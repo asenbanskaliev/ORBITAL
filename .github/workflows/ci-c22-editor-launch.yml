@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -74,7 +74,7 @@ jobs:
             if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
               throw "El recorrido C22 salio con errores (exit=$($process.ExitCode))"
             }
-            foreach ($mark in @('C22BUILDTST NEGATIVE OK', 'C22BUILDTST DESIGN OK', 'C22BUILDTST FLIGHT OK', 'C22FLIGHTTST LAUNCH OK', 'C22FLIGHTTST CONTROLS OK', 'C22FLIGHTTST REVERT OK', 'C22FLIGHTTST PAD CHUTE REFUSED', 'C22FLIGHTTST ALTITUDE OK', 'C22FLIGHTTST PARACHUTE OK', 'C22FLIGHTTST CONTACT OK')) {
+            foreach ($mark in @('C22BUILDTST NEGATIVE OK', 'C22BUILDTST DESIGN OK', 'C22BUILDTST FLIGHT OK', 'C22FLIGHTTST LAUNCH OK', 'C22FLIGHTTST CONTROLS OK', 'C22FLIGHTTST REVERT OK', 'C22FLIGHTTST PAD CHUTE REFUSED', 'C22FLIGHTTST ALTITUDE OK', 'C22FLIGHTTST PARACHUTE OK', 'C22FLIGHTTST CONTACT OK', 'C22FLIGHTTST REWARD OK', 'C22FLIGHTTST REWARD HUD OK', 'C22FLIGHTTST SAVE OK')) {
               $literal = [regex]::Escape($mark)
               if ([regex]::Matches($output, "(?m)^$literal\r?$").Count -ne 1) { throw "Falta marca unica: $mark" }
             }
