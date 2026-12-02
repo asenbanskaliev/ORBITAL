@@ -164,6 +164,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--c22-purchase-test"))
+        {
+            RunC22Purchase();
+            return;
+        }
+
         // Autotest del menu: comprueba que la escena construye su interfaz y
         // que cada nave de ejemplo se puede armar y lanzar sin error.
         if (SelfTest.HasFlag("--menu-test"))

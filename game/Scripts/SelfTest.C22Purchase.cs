@@ -1,0 +1,115 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Career;
+using Ors.Core.Challenges;
+using Ors.Core.Persistence;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Menu
+{
+    private async void RunC22Purchase()
+    {
+        SceneTree tree = GetTree();
+        try
+        {
+            Editor.C22ValidateProfile(fresh: false);
+            string? mode = System.Environment.GetEnvironmentVariable(Editor.C22PurchaseMode);
+            C22RequireReopen(mode is "buy" or "check", "Modo de compra invalido");
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            C22ClickMenuButton("menu.build");
+            for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+
+            C22RequireReopen(tree.CurrentScene is Editor, "Construir del menu no abrio el editor");
+            await ((Editor)tree.CurrentScene!).C22CheckPurchase(tree, verifyExisting: mode == "check");
+            tree.Quit(0);
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr("C22BUILDTST FAILED purchase: " + error.Message);
+            tree.Quit(1);
+        }
+    }
+}
+
+public partial class Editor
+{
+    internal const string C22PurchaseMode = "ORS_CI_C22_PURCHASE_MODE";
+    private const string C22UpgradeId = "upgrade_rcs";
+    private const double C22FundsBeforePurchase = 1398;
+
+    internal async Task C22CheckPurchase(SceneTree tree, bool verifyExisting)
+    {
+        CareerUpgrade offer = UpgradeTree.Find(C22UpgradeId)
+            ?? throw new InvalidOperationException("No se encontro la mejora del recorrido");
+        double expectedFunds = C22FundsBeforePurchase - offer.Cost;
+        string challengeBefore = File.ReadAllText(GameFlow.ChallengePath);
+        string careerBefore = File.ReadAllText(GameFlow.CareerPath);
+        string slotBefore = File.ReadAllText(GameFlow.SavePath);
+        C22Assert(_challenges.CompletedSteps(Main.C22ChallengeId) == 1
+            && _challenges.ToJson() == challengeBefore && _career.CompletedMissions == 1,
+            "El editor no leyo el paso real de 5 km y una mision");
+
+        string offerText = string.Format(Localization.Get("shop.offer"), UpgradeText.Name(offer), offer.Cost);
+        C22Key(Key.F7);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        C22Assert(_shop.IsOpen, "F7 no abrio la tienda");
+        Button[] buttons = _shop.FindChildren("*", "Button", true, false).OfType<Button>()
+            .Where(button => button.Text == offerText && button.IsVisibleInTree()).ToArray();
+
+        if (verifyExisting)
+        {
+            C22Assert(buttons.Length == 0 && CareerUpgrades.IsPurchased(_career, C22UpgradeId)
+                && _career.Funds == expectedFunds && File.Exists(GameFlow.UpgradePath)
+                && careerBefore == File.ReadAllText(GameFlow.CareerPath)
+                && challengeBefore == File.ReadAllText(GameFlow.ChallengePath)
+                && slotBefore == File.ReadAllText(GameFlow.SavePath),
+                "El editor de un proceso nuevo no recupero fondos, mejora y desafio");
+            GD.Print(FormattableString.Invariant(
+                $"C22PURCHASETST REOPEN OK id={C22UpgradeId} funds={_career.Funds:F0} steps=1 pid={System.Environment.ProcessId}"));
+            return;
+        }
+
+        C22Assert(buttons.Length == 1 && !CareerUpgrades.IsPurchased(_career, C22UpgradeId)
+            && _career.Funds == C22FundsBeforePurchase && !File.Exists(GameFlow.UpgradePath)
+            && careerBefore == File.ReadAllText(GameFlow.CareerPath)
+            && challengeBefore == File.ReadAllText(GameFlow.ChallengePath)
+            && slotBefore == File.ReadAllText(GameFlow.SavePath),
+            "Solo abrir la tienda altero los archivos o no puso a la vista la oferta");
+        GD.Print("C22PURCHASETST OFFER OK");
+
+        // El boton real llama Buy y el editor recibe Purchased; el arnes no
+        // escribe fondos, mejoras ni progreso ni invoca la compra directamente.
+        Vector2 center = buttons[0].GetGlobalRect().GetCenter();
+        C22Assert(GetViewport().GetVisibleRect().HasPoint(center), "Oferta fuera de la vista");
+        Click(center);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+
+        C22Assert(_shop.IsOpen && CareerUpgrades.IsPurchased(_career, C22UpgradeId)
+            && _career.Funds == expectedFunds && _career.CompletedMissions == 1
+            && _shop.Notice == string.Format(Localization.Get("shop.bought"), UpgradeText.Name(offer), offer.Cost),
+            $"El clic no realizo una sola compra: saldo={_career.Funds}, aviso={_shop.Notice}");
+        CareerState diskCareer = CareerState.FromJson(File.ReadAllText(GameFlow.CareerPath));
+        CareerUpgrades.FromJson(File.ReadAllText(GameFlow.UpgradePath), diskCareer);
+        string challengeAfter = File.ReadAllText(GameFlow.ChallengePath);
+        C22Assert(diskCareer.Funds == expectedFunds && diskCareer.CompletedMissions == 1
+            && CareerUpgrades.IsPurchased(diskCareer, C22UpgradeId)
+            && ChallengeProgress.FromJson(challengeAfter).CompletedSteps(Main.C22ChallengeId) == 1
+            && challengeAfter == challengeBefore
+            && File.ReadAllText(GameFlow.ChallengePath + PlayerFile.BackupSuffix) == challengeBefore
+            && File.ReadAllText(GameFlow.CareerPath + PlayerFile.BackupSuffix) == careerBefore
+            && slotBefore == File.ReadAllText(GameFlow.SavePath),
+            "La compra no reescribio los tres primarios sin alterar desafio o partida");
+        C22Key(Key.F7);
+        C22Assert(!_shop.IsOpen, "F7 no cerro la tienda");
+        GD.Print(FormattableString.Invariant(
+            $"C22PURCHASETST BUY OK id={C22UpgradeId} cost={offer.Cost:F0} funds={diskCareer.Funds:F0} missions=1 steps=1 pid={System.Environment.ProcessId}"));
+    }
+}
