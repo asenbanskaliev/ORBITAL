@@ -1,0 +1,28 @@
+name: C20 - banco FPS sin ejecutar el juego
+on:
+  push:
+    branches: [tools/c20-banco-fps]
+    paths:
+      - tools/measure-c20-fps.ps1
+      - .github/workflows/ci-c20-banco-fps.yml
+permissions:
+  contents: read
+jobs:
+  dry-run:
+    name: C20 - plan y parser (sin medición)
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validar el plan y los fixtures
+        shell: pwsh
+        run: |
+          $plan = ./tools/measure-c20-fps.ps1 -PlanOnly | ConvertFrom-Json
+          if ($plan.Mode -ne 'PLAN_ONLY' -or $plan.Runs.Count -ne 42) { throw 'Plan externo inválido' }
+          if (@($plan.Runs | Where-Object { Test-Path -LiteralPath $_.Log }).Count) { throw 'El plan escribió logs' }
+          ./tools/measure-c20-fps.ps1 -SelfTest
+          $guarded = $false
+          try { ./tools/measure-c20-fps.ps1 } catch { $guarded = $_.Exception.Message -like 'Medición bloqueada:*' }
+          if (!$guarded) { throw 'La medición no falló cerrada' }
