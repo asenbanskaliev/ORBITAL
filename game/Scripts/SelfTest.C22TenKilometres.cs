@@ -91,7 +91,9 @@ public partial class Main
             await C22Hold(this, tree, Key.S, 80);
             RequireNoReward();
             C22RequireFlight(initialFiles.SequenceEqual(C22ProfileSnapshot(profile))
-                && !File.Exists(GameFlow.ChallengePath) && income.HasArmedLanding,
+                // La compra termica escribe una vez el archivo vacio; el vuelo
+                // no puede alterarlo (ya incluido en la huella de initialFiles).
+                && (thermalSetup || !File.Exists(GameFlow.ChallengePath)) && income.HasArmedLanding,
                 "Completar el desafio escribio la carrera o pago antes de aterrizar");
             GD.Print(FormattableString.Invariant(
                 $"C22TENKMTST COMPLETE OK height={completionAltitude:F3} next={_challenge.Id} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions} persisted=False"));
