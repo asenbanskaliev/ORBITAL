@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor, ci/c22-desafio-invalido, ci/c22-no-recobro-real, ci/c22-salto-corto-pausa]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor, ci/c22-desafio-invalido, ci/c22-no-recobro-real, ci/c22-salto-corto-pausa, ci/c22-editor-rechazos]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -192,6 +192,19 @@ jobs:
             } finally {
               Remove-Item -LiteralPath $scratch -Recurse -Force
             }
+          }
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_C22_REPEAT_LANDING = '1'
+          Remove-Item Env:ORS_CI_C22_SHORT_HOP -ErrorAction SilentlyContinue
+          try {
+            $result = Invoke-C22Phase 'res://Scenes/Editor.tscn' '--c22-build-launch-test' 'n5-repeat'
+            if ($result -notmatch '(?m)^C22N5TST FIRST OK ' -or
+                $result -notmatch '(?m)^C22N5TST REPEAT OK sameFlight=True ') { throw 'No se acredito N5' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
           }
       - name: Conservar la evidencia
         if: always()
