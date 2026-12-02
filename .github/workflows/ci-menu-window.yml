@@ -61,7 +61,7 @@ jobs:
               }
               $reloj.Stop()
               $codigo = $proceso.ExitCode
-              Write-Host "Menu intento $n: codigo=$codigo, duracion_ms=$($reloj.ElapsedMilliseconds)"
+              Write-Host "Menu intento ${n}: codigo=$codigo, duracion_ms=$($reloj.ElapsedMilliseconds)"
               if ($codigo -ne 0) { throw ('Godot salio con 0x{0:X8} al abrir el menu' -f $codigo) }
               if (Select-String -LiteralPath $salida, $errorLog -Pattern 'ObjectDB instances were leaked|^ERROR:' -Quiet) {
                 throw "Godot registro un error o una fuga al abrir el menu: intento $n"
