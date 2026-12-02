@@ -58,7 +58,10 @@ public partial class Menu
 
             C22RequireReopen(tree.CurrentScene is Main, "Inicio rapido no abrio el vuelo");
             var flight = (Main)tree.CurrentScene!;
-            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            // Medio segundo de fotogramas reales: un aviso escondido por el
+            // tutorial al entrar no cuenta aunque estuviera presente en _Ready.
+            for (int frames = 0; frames < 30; frames++)
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             flight.C22VerifyChallengeStartup(mode!);
             C22RequireReopen(File.ReadAllText(challengePath) == fixtureJson && !File.Exists(backupPath)
                 && !File.Exists(GameFlow.CareerPath) && !File.Exists(GameFlow.SavePath),
@@ -92,7 +95,8 @@ public partial class Main
             : "El progreso del desafío 'challenge_orbit'";
         // El HUD puede recortar el final de una linea larga. La parte visible
         // distingue la causa y comprueba la etiqueta real que ve el jugador.
-        C22RequireFlight(valid ? notice.Length == 0 : notice.StartsWith(prefix + cause, StringComparison.Ordinal),
+        C22RequireFlight(valid ? notice == Hud.StepDoneNotice(_flightTutorial.Steps[0].Title)
+            : notice.StartsWith(prefix + cause, StringComparison.Ordinal),
             $"Aviso HUD incorrecto en el arranque {mode}: {notice}");
         GD.Print($"C22INVALIDTST START OK mode={mode} firstSteps={expectedSteps} orbitSteps={expectedSteps} hud={notice}");
     }
