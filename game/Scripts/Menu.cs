@@ -158,6 +158,12 @@ public partial class Menu : Control
         _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
         AddChild(_status);
 
+        if (SelfTest.HasFlag("--c22-challenge-reopen"))
+        {
+            RunC22ChallengeReopen();
+            return;
+        }
+
         // Autotest del menu: comprueba que la escena construye su interfaz y
         // que cada nave de ejemplo se puede armar y lanzar sin error.
         if (SelfTest.HasFlag("--menu-test"))
