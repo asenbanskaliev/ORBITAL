@@ -30,13 +30,9 @@ public partial class AudioSystem : Node
 
     public override void _Ready()
     {
-        // En headless no hay dispositivo de audio: el motor corre con el driver
-        // Dummy. Sintetizar los cinco streams ahi no se escucha y sus objetos
-        // nativos sobreviven al cierre, asi que la escena de vuelo corrida sin
-        // ventana terminaba informando una fuga de AudioStreamWAV y
-        // AudioStreamPlaybackWAV que el verificador cuenta como fallo. Sin audio
-        // no hay nada que reproducir ni que soltar.
-        if (DisplayServer.GetName() == "headless")
+        // Dummy no emite audio, incluso si hay ventana (como en el HUD de CI).
+        // Evita crear el WAV del motor y su playback para una salida inexistente.
+        if (DisplayServer.GetName() == "headless" || AudioServer.GetDriverName() == "Dummy")
         {
             return;
         }
