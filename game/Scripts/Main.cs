@@ -140,6 +140,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// distintos.
     /// </summary>
     private FlightIncome? _income;
+    private string? _startupNoticeOnHud;
 
     /// <summary>
     /// El tiempo acelerado es uno solo para la flota. La escena escribe siempre
@@ -349,6 +350,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (noticeText.Length > 0)
         {
             _hud.ShowMessage(noticeText);
+            _startupNoticeOnHud = _hud.MessageText;
         }
     }
 
@@ -2002,7 +2004,10 @@ public partial class Main : Node2D, IFixedKeySink
         TutorialStep? before = _flightTutorial.Current;
         _flightTutorial = FlightTutorial.Evaluate(_flightTutorial, _sim);
 
-        if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null)
+        // El tutorial sigue avanzando, pero su confirmacion no debe tapar un
+        // aviso de arranque (p. ej. un archivo de desafios ilegible).
+        if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null
+            && _hud.MessageText != _startupNoticeOnHud)
         {
             _hud.ShowMessage(Hud.StepDoneNotice(before.Title));
         }
