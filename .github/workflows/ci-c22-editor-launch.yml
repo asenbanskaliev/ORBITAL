@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -80,6 +80,46 @@ jobs:
             }
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Reabrir desafio tras cerrar con y sin F5
+        shell: pwsh
+        run: |
+          function Invoke-C22Phase($scene, $flag, $name) {
+            $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-logs'
+            $out = Join-Path $logs "$name-stdout.txt"
+            $err = Join-Path $logs "$name-stderr.txt"
+            $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+              -RedirectStandardOutput $out -RedirectStandardError $err `
+              -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', $scene, '--', $flag)
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado: $name" }
+            $process.Refresh()
+            $output = Get-Content -LiteralPath $out -Raw
+            $errors = Get-Content -LiteralPath $err -Raw
+            Write-Host $output
+            Write-Host $errors
+            if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "C22 $name salio con errores (exit=$($process.ExitCode))"
+            }
+            return $output
+          }
+          foreach ($mode in @('save', 'omit')) {
+            $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $scratch | Out-Null
+            $env:APPDATA = $scratch
+            $env:ORS_CI_C22_PROFILE = $scratch
+            $env:ORS_CI_C22_CHALLENGE_MODE = $mode
+            try {
+              $launch = Invoke-C22Phase 'res://Scenes/Editor.tscn' '--c22-build-launch-test' "$mode-close"
+              $close = $mode.ToUpperInvariant()
+              if ($launch -notmatch '(?m)^C22CHALLENGETST MEMORY OK ' -or
+                  $launch -notmatch "(?m)^C22CHALLENGETST $close CLOSE OK\r?$") {
+                throw "No se acredito el avance y cierre en $mode"
+              }
+              $restart = Invoke-C22Phase 'res://Scenes/Menu.tscn' '--c22-challenge-reopen' "$mode-reopen"
+              if ($restart -notmatch "(?m)^C22CHALLENGETST REOPEN OK mode=$mode ") { throw "No se acredito el reinicio en $mode" }
+            } finally {
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
           }
       - name: Conservar la evidencia
         if: always()
