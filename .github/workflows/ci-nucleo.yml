@@ -1,13 +1,13 @@
 # CI del nucleo: compilacion de la biblioteca pura, suite de pruebas y
 # auditoria de mutacion. Este grupo no necesita Godot: corre en cualquier agente
-# con.NET 8 y es la puerta rapida del proyecto.
+# con.NET 11 y es la puerta rapida del proyecto.
 name: CI del nucleo
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, fix/ci-workflow-expressions]
   workflow_dispatch:
 
 permissions:
@@ -31,10 +31,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Restaurar paquetes
         run: dotnet restore tests/Ors.Core.Tests/Ors.Core.Tests.csproj
@@ -68,10 +68,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Compilar
         run: dotnet build tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo
@@ -110,10 +110,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Compilar
         run: dotnet build tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo
