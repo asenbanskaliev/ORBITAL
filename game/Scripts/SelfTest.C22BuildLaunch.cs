@@ -66,6 +66,13 @@ public partial class Editor
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_REPEAT_LANDING") == "1")
+            {
+                await C22RunRepeatLandingDesign(tree);
+                tree.Quit(0);
+                return;
+            }
+
             string design = GameFlow.DesignPath;
             C22Assert(_vessel.Parts.Count == 0 && _rotation == 0, "Editor no arranco vacio");
             if (_symmetry)
