@@ -2500,6 +2500,8 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Enter:
+                    if (_c22ObservedEnter is int count)
+                        _c22ObservedEnter = count + 1;
                     Launch();
                     return;
 

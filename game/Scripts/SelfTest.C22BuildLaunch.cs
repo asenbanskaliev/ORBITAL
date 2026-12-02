@@ -11,6 +11,7 @@ namespace Ors.Game;
 public partial class Editor
 {
     private const string C22BuildLaunchFlag = "--c22-build-launch-test";
+    private int? _c22ObservedEnter;
 
     private bool C22RequireFreshProfile()
     {
@@ -73,10 +74,13 @@ public partial class Editor
             await C22PlaceByInput(tree, "engine_kolibri", 0, 0, 1);
             await C22PlaceByInput(tree, "tank_1x2", 0, 1, 2);
             // Separado a proposito: motor y tanque conectados, pero sin mando.
+            // No basta con quedar en Editor: el manejador debe recibir Enter.
+            _c22ObservedEnter = 0;
             C22Key(Key.Enter);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            C22Assert(tree.CurrentScene is Editor && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
-                "Enter sin mando no debe cambiar la escena ni escribir el diseno");
+            C22Assert(tree.CurrentScene is Editor && _c22ObservedEnter == 1
+                && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
+                "Enter sin mando debe llegar al Editor sin cambiar la escena ni escribir el diseno");
             GD.Print("C22BUILDTST NEGATIVE OK");
 
             await C22PlaceByInput(tree, "capsule_small", 0, 3, 3);
