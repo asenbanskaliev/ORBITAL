@@ -96,7 +96,19 @@ jobs:
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verificacion completa (build, suite y escenas)
-        run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
+        run: |
+          dotnet --info
+          pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
+
+      - name: Mostrar el diagnostico del HUD si falla
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path 'analisis/ejecuciones/*/*-hud-test-ventana.*.txt' -File -ErrorAction SilentlyContinue |
+            ForEach-Object {
+              Write-Host "=== $($_.Name) ==="
+              Get-Content -LiteralPath $_.FullName -Tail 100
+            }
 
   export-windows:
     name: Exportacion Windows x64
