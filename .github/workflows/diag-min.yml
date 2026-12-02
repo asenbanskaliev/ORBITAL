@@ -1,0 +1,18 @@
+name: Diagnostico minimo
+
+on:
+  push:
+    branches: [diagnostico/ci]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prueba:
+    name: Prueba minima
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Saludo
+        run: echo ok
