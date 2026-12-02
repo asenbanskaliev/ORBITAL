@@ -86,13 +86,14 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
-          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (-not (Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontro el ejecutable de consola: $consola"
+          }
           & $consola --version
+          if ($LASTEXITCODE -ne 0) { throw "Godot no arranco: $LASTEXITCODE" }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Verificacion completa (build, suite y escenas)
         run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
@@ -120,11 +121,13 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (-not (Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontro el ejecutable de consola: $consola"
+          }
+          & $consola --version
+          if ($LASTEXITCODE -ne 0) { throw "Godot no arranco: $LASTEXITCODE" }
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Compilar la solucion
@@ -133,9 +136,14 @@ jobs:
       - name: Exportar el ejecutable
         shell: pwsh
         run: |
-          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" export/OrbitalRocketSimulator.exe
-          if (-not (Test-Path -LiteralPath "export/OrbitalRocketSimulator.exe")) {
-            throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
+          $salida = Join-Path $env:GITHUB_WORKSPACE 'export/OrbitalRocketSimulator.exe'
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $salida) | Out-Null
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "La importacion de recursos fallo: $LASTEXITCODE" }
+          & $env:RUTA_GODOT --headless --path game --export-release 'Windows Desktop' $salida
+          if ($LASTEXITCODE -ne 0) { throw "Godot no pudo exportar: $LASTEXITCODE" }
+          if (-not (Test-Path -LiteralPath $salida -PathType Leaf)) {
+            throw "La exportacion no produjo $salida"
           }
 
       - name: Publicar el ejecutable
@@ -171,23 +179,30 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (-not (Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontro el ejecutable de consola: $consola"
+          }
+          & $consola --version
+          if ($LASTEXITCODE -ne 0) { throw "Godot no arranco: $LASTEXITCODE" }
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: Compilar la solucion
-        run: dotnet build Ors.slnx --configuration Release --nologo
 
       - name: Instrumentacion de vuelo
         shell: pwsh
         continue-on-error: true
         run: |
-          & $env:RUTA_GODOT --headless --path game -- --c21-instrument 2>&1 |
+          $scratch = Join-Path $env:RUNNER_TEMP ("orbital-c21-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_C21_ISOLATED_APPDATA = $scratch
+          dotnet build game/Ors.Game.csproj --configuration Debug --nologo
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar el juego para la instrumentacion: $LASTEXITCODE" }
+          & $env:RUTA_GODOT --headless --path game res://Scenes/Main.tscn -- --c21-instrument --c21-duration=120 --c21-sample-seconds=30 --c21-warp-index=0 2>&1 |
             Tee-Object -FilePath campana-instrumentacion.txt
-          "codigo_de_salida=$LASTEXITCODE" | Tee-Object -FilePath campana-instrumentacion.txt -Append
+          $codigo = $LASTEXITCODE
+          "codigo_de_salida=$codigo" | Tee-Object -FilePath campana-instrumentacion.txt -Append
+          exit $codigo
 
       - name: Publicar el informe
         if: ${{ always() }}
