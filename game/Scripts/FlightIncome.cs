@@ -44,6 +44,9 @@ public sealed class FlightIncome
     /// <summary>Estado de carrera que recibe los premios y aporta el saldo.</summary>
     public CareerState Career => _career;
 
+    // Estado de la misión en curso; se arma durante el vuelo, no al cobrar.
+    internal bool HasArmedLanding => _airborne;
+
     /// <summary>
     /// Mira el vuelo y acredita el premio cuando acaba de terminar un aterrizaje
     /// de un vuelo real. Devuelve los créditos acreditados; cero cuando no hubo
