@@ -58,10 +58,12 @@ public partial class Menu
 
             C22RequireReopen(tree.CurrentScene is Main, "Inicio rapido no abrio el vuelo");
             var flight = (Main)tree.CurrentScene!;
+            flight.C22TraceChallengeStartup(mode!, "scene");
             // Medio segundo de fotogramas reales: un aviso escondido por el
             // tutorial al entrar no cuenta aunque estuviera presente en _Ready.
             for (int frames = 0; frames < 30; frames++)
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            flight.C22TraceChallengeStartup(mode!, "settled");
             flight.C22VerifyChallengeStartup(mode!);
             C22RequireReopen(File.ReadAllText(challengePath) == fixtureJson && !File.Exists(backupPath)
                 && !File.Exists(GameFlow.CareerPath) && !File.Exists(GameFlow.SavePath),
@@ -78,6 +80,14 @@ public partial class Menu
 
 public partial class Main
 {
+    internal void C22TraceChallengeStartup(string mode, string stage)
+    {
+        string path = GameFlow.ChallengePath;
+        string primary = File.Exists(path) ? File.ReadAllText(path) : "[missing]";
+        ChallengeProgress read = LoadChallengeProgress(path, out string? readerNote);
+        GD.Print($"C22INVALIDTST TRACE mode={mode} stage={stage} primary={primary} readSteps={read.CompletedSteps(C22ChallengeId)} loader=[{readerNote}] initial=[{_startupNoticeOnHud}] visible=[{_hud.MessageText}]");
+    }
+
     internal void C22VerifyChallengeStartup(string mode)
     {
         bool valid = mode == "valid";
