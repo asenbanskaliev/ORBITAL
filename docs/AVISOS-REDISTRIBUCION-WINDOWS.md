@@ -35,11 +35,25 @@ SHA-256 del ZIP:
 | `licenses/dotnet-11.0.0/THIRD-PARTY-NOTICES.TXT` | `THIRD-PARTY-NOTICES.TXT` extraído del mismo paquete; SHA-256 `e3a241a6cf35167d82bf7e081de9641c59d10d2dbd8824409817bed31980d407`. |
 | `THIRD-PARTY-NOTICES.txt` | Índice que enumere componentes y versiones efectivamente incluidos y remita a los textos que acompañan al binario. No sustituir textos completos por enlaces. |
 
+SHA-256 de los textos extraídos del tag de Godot:
+
+- `LICENSE.txt`: `b0435e3b3e4e55238f05f4b306f30524a1b2e20147810d436eaa554fa6855c80`.
+- `COPYRIGHT.txt`: `cb1980c88089573bcacd7221d777c689bb8bbd778799f24c27fca0fe5f774d6d`.
+- `AUTHORS.md`: `6ca51d335b9de108ea53c5621e820c187d98c6faf92e14c8413ddb946b5e56cf`.
+
+El [paquete GodotSharp 4.7.2](https://www.nuget.org/packages/GodotSharp/4.7.2)
+declara MIT, con copyright de colaboradores de Godot y origen en el commit
+`ed1daf0bf001b61586d9930840f2f1394092c079`; no lleva un texto de licencia
+separado. Identificar también GodotSharp en el índice de los avisos, con el
+texto de Godot de la misma versión como referencia.
+
 Paquete de runtime comprobado mediante su
 [descarga oficial](https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/11.0.0/microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg):
 SHA-256 `1acb5da59cd994d3d50c9c52a9701bc8342948a1d8e4165f49bedf267c286b36`.
 Para .NET se prefieren los archivos de la distribución exacta; no tomar los
 de `main` ni reescribir saltos de línea de los archivos copiados del paquete.
+Los dos textos coinciden con el tag `v11.0.0` del runtime al normalizar los
+saltos de línea; los hashes de la tabla son del paquete, no del repositorio.
 La [guía de Godot 4.7](https://docs.godotengine.org/en/4.7/about/complying_with_licenses.html)
 describe incluir archivos acompañantes en distribuciones de escritorio y
 recuerda auditar también los recursos.
