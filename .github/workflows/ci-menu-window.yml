@@ -1,0 +1,85 @@
+name: CI de arranque del menu con ventana
+
+on:
+  pull_request:
+    branches: [main, fix/ci-workflow-expressions]
+    paths:
+      - '.github/workflows/ci-menu-window.yml'
+      - 'game/**'
+      - 'src/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: menu-window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  menu-window:
+    name: Arranque real del menu (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+      - name: Preparar .NET del proyecto
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Preparar Godot 4.7.2 mono
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+      - name: Compilar el juego en Debug
+        run: dotnet build game/Ors.Game.csproj --configuration Debug --nologo
+      - name: Comprobar el menu con ventana
+        shell: pwsh
+        run: |
+          $binario = Join-Path $HOME 'godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe'
+          if (-not (Test-Path -LiteralPath $binario -PathType Leaf)) { throw "No se encontro Godot: $binario" }
+          $registro = Join-Path $env:GITHUB_WORKSPACE 'menu-ci'
+          New-Item -ItemType Directory -Force -Path $registro | Out-Null
+          $appDataOriginal = $env:APPDATA
+          try {
+            for ($n = 1; $n -le 4; $n++) {
+              $scratch = Join-Path $env:RUNNER_TEMP ("orbital-menu-$n-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              $env:APPDATA = $scratch
+              $salida = Join-Path $registro "$n.stdout.txt"
+              $errorLog = Join-Path $registro "$n.stderr.txt"
+              # Se arranca la escena principal configurada, sin --headless y sin forzar el renderizador.
+              $argumentos = @('--path', 'game', '--audio-driver', 'Dummy', '--verbose', '--max-fps', '60', '--quit-after', '240')
+              if ($n -eq 4) { $argumentos += @('--', '--menu-test') }
+              $reloj = [System.Diagnostics.Stopwatch]::StartNew()
+              $proceso = Start-Process -FilePath $binario -ArgumentList $argumentos -PassThru `
+                -WorkingDirectory $env:GITHUB_WORKSPACE -RedirectStandardOutput $salida -RedirectStandardError $errorLog
+              if (-not $proceso.WaitForExit(45000)) {
+                if (-not $proceso.HasExited) { $proceso.Kill($true) }
+                throw "El menu no cerro antes del limite: intento $n"
+              }
+              $reloj.Stop()
+              $codigo = $proceso.ExitCode
+              Write-Host "Menu intento ${n}: codigo=$codigo, duracion_ms=$($reloj.ElapsedMilliseconds)"
+              if ($codigo -ne 0) { throw ('Godot salio con 0x{0:X8} al abrir el menu' -f $codigo) }
+              if (Select-String -LiteralPath $salida, $errorLog -Pattern 'ObjectDB instances were leaked|^ERROR:' -Quiet) {
+                throw "Godot registro un error o una fuga al abrir el menu: intento $n"
+              }
+              if ($n -eq 4) {
+                if (-not (Select-String -LiteralPath $salida -Pattern '^MENUTEST OK\s*$' -Quiet)) { throw 'El autotest del menu no dio MENUTEST OK' }
+              } else {
+                if ($reloj.ElapsedMilliseconds -lt 2000) { throw "El arranque termino antes de medir la ventana: intento $n" }
+                if (-not (Select-String -LiteralPath $salida -Pattern 'Loading resource: res://Scenes/Menu\.tscn' -Quiet)) { throw "No consta que se cargara la escena Menu: intento $n" }
+              }
+            }
+          } finally {
+            $env:APPDATA = $appDataOriginal
+          }
+      - name: Publicar el registro del menu
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-window-windows
+          path: menu-ci/*.txt
+          retention-days: 7
