@@ -1,0 +1,78 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.nupkg
+
+# Godot
+.godot/
+*.import
+export/
+.mono/
+*.pck
+*.translation
+
+# Pruebas
+TestResults/
+*.trx
+*.coverage
+
+# Sistema operativo
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Herramientas
+.atl/
+.atl/.skill-registry.cache.json
+
+# Salidas locales
+artefactos/
+*.log
+analisis/ejecuciones/
+analisis/cambios/*.tmp
+
+# Temporales y copias de trabajo
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
+*~
+*.bak.*
+copia/
+copias/
+*-copia-accidental*/
+*WARNING*
+quarantine/
+
+# Credenciales, claves y configuracion privada
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.keystore
+credentials.json
+secrets.json
+.npmrc
+.pypirc
+.netrc
+opencode.json
+agentes.txt
+*.local.json
+
+# Datos personales y partidas locales
+partidas/
+saves/
+*.sav
+*.savegame
+
+# Recursos de terceros sin autorizacion de distribucion verificada
+game/assets/externo/
+game/assets/third-party/
+*.fbx
+*.blend
