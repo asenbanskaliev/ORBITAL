@@ -1,7 +1,7 @@
 # Avisos de terceros del ZIP de ORBITAL para Windows
 
-Estado: diagnóstico verificado y plan de empaquetado. No autoriza una
-publicación ni cambia la licencia de ORBITAL.
+Estado: diagnóstico y candidato de empaquetado verificados. No se publica el
+binario ni se cambia la licencia de ORBITAL.
 
 ## Evidencia del corte
 
@@ -76,3 +76,35 @@ recuerda auditar también los recursos.
 
 Este documento no certifica el cumplimiento de todas las licencias. No
 modifica workflows, no elige licencia para ORBITAL y no publica un binario.
+
+## Reproducción del candidato
+
+Con Python 3.11 o posterior y acceso a los orígenes oficiales, sobre el ZIP
+de CI exacto indicado arriba:
+
+```sh
+python3 tools/stage-windows-notices.py original.zip staged.zip windows-notices-manifest.json \
+  --expected-original-sha256 ebf1bab7131e09321ee1fc4ccf65b84821457a7e25a9495f278d31d1d808cbbf
+```
+
+El script no ejecuta ni sobrescribe el ZIP de entrada. Verifica los hashes de
+las fuentes, contrasta los metadatos de .NET y GodotSharp, conserva los bytes de
+cada archivo y compara el manifiesto completo después de reabrir el ZIP final.
+Cada entrada incluye ruta relativa, tamaño descomprimido y SHA-256. El flujo
+de prueba en esta rama conserva **solo** el manifiesto y no sube el ZIP final.
+
+La [ejecución 46970466691](https://github.com/asenbanskaliev/ORBITAL/actions/runs/46970466691)
+comprobó **204 archivos originales idénticos** (203.797.033 bytes
+descomprimidos) y **6 nuevos avisos** (207.426 bytes). El
+[manifiesto permanente](evidence/windows-notices-pr5-manifest.tsv) permite
+reconstruir ambos inventarios sin depender de la caducidad del artefacto.
+El SHA-256 del ZIP candidato de esa ejecución es
+`44ed03d110187a7673cfdea31bc9e171e74847b67366765761bb53f2c18598da`.
+
+Para una futura integración, conservar esta comprobación de archivos y
+vincular el empaquetado a la versión efectiva de la plantilla nativa que
+descargue CI: los metadatos de GodotSharp no prueban por sí solos la versión
+del motor nativo de otro ZIP. Ninguno de estos pasos inspecciona el interior
+del PCK, sustituye la auditoría de recursos de juego ni activa una publicación.
+El flujo con ese artefacto histórico es una prueba de esta rama, no una
+dependencia permanente de la entrega.
