@@ -1,0 +1,17 @@
+name: A disparadores
+
+on:
+  push:
+    branches: [diagnostico/ci]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo a

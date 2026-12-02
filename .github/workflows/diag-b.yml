@@ -1,0 +1,23 @@
+name: B concurrencia y env
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo b

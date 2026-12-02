@@ -1,0 +1,16 @@
+name: E nombre con expresion
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+jobs:
+  p:
+    name: Pruebas (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - grupo: completas
+    steps:
+      - run: echo e

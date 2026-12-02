@@ -1,0 +1,24 @@
+name: C matriz
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: completas
+            filtro: ""
+          - grupo: orbitales
+            filtro: "FullyQualifiedName~Orbital|FullyQualifiedName~PropertyOrbit"
+    steps:
+      - name: Suite completa
+        if: matrix.filtro == ""
+        run: echo c
+      - name: Grupo de pruebas
+        if: matrix.filtro != ""
+        run: echo d
