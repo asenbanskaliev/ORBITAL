@@ -187,7 +187,7 @@ public partial class Main
         bool water = _system.IsWaterAt(flight.CurrentBody, surfaceAngle);
         double gravity = flight.ContactGravityMagnitudeAt(body.Position);
         return FormattableString.Invariant(
-            $"modo={flight.Mode} t={flight.Time:F3} alt={flight.Altitude:F3} vr={flight.VerticalSpeed:F3} planeta={flight.CurrentBody.Name} superficie={surfaceRadius:F3} agua={water} angulo={surfaceAngle:F6} alineacion={normalAlignment:F6} motor={engine.EngineOn} unido={engine.Attached} etapa={engine.StageIndex}/{vessel.ActiveStageIndex} piloto={Piloting} control={vessel.HasControl} acelerador={_throttle:F3}/{flight.Throttle:F3} giro={flight.TurnAxis:F3} combustible={vessel.FuelMass:F3}/{vessel.HasReachableFuel} masa={vessel.TotalMass:F3}/{body.Mass:F3} empujeRadialKN={radialThrust:F3} pesoLocalKN={body.Mass * gravity:F3}");
+            $"modo={flight.Mode} t={flight.Time:F3} alt={flight.Altitude:F3} vr={flight.VerticalSpeed:F3} planeta={flight.CurrentBody.CodeName} superficie={surfaceRadius:F3} agua={water} angulo={surfaceAngle:F6} alineacion={normalAlignment:F6} motor={engine.EngineOn} unido={engine.Attached} etapa={engine.StageIndex}/{vessel.ActiveStageIndex} piloto={Piloting} control={vessel.HasControl} acelerador={_throttle:F3}/{flight.Throttle:F3} giro={flight.TurnAxis:F3} combustible={vessel.FuelMass:F3}/{vessel.HasReachableFuel} masa={vessel.TotalMass:F3}/{body.Mass:F3} empujeRadialKN={radialThrust:F3} pesoLocalKN={body.Mass * gravity:F3}");
     }
 
     private static string[] C22ProfileSnapshot(string profile) =>
