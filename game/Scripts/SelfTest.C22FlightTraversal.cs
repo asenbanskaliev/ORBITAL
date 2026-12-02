@@ -215,8 +215,18 @@ public partial class Main
         // P7/C5: seguir la entrada F5, leer ambos primarios y comprobar sus datos.
         string expectedProgress = _challengeProgress.ToJson();
         C22TapFlightKey(Key.F5);
+        const string savePrefix = "Partida guardada en ";
+        string saveNotice = _hud.MessageText;
+        string expectedNotice = savePrefix + GameFlow.SavePath;
+        // La ruta temporal de CI excede el ancho del HUD. El prefijo visible
+        // debe corresponder a la ruta real aunque la etiqueta añada "...".
+        bool pathShown = saveNotice == expectedNotice
+            || (saveNotice.StartsWith(savePrefix, StringComparison.Ordinal)
+                && saveNotice.Length > savePrefix.Length + 3
+                && saveNotice.EndsWith("...", StringComparison.Ordinal)
+                && expectedNotice.StartsWith(saveNotice[..^3], StringComparison.Ordinal));
         C22RequireFlight(File.Exists(GameFlow.SavePath) && File.Exists(GameFlow.ChallengePath)
-            && _hud.MessageText.Contains(GameFlow.SavePath, StringComparison.Ordinal),
+            && pathShown,
             $"F5 no guardo partida/desafios o no anuncio la ruta: {_hud.MessageText}");
         var savedFleet = FleetSaveService.LoadFile(
             GameFlow.SavePath, _system, out bool slotBackup, out int? missionsAtSave);
@@ -229,6 +239,18 @@ public partial class Main
         C22RequireFlight(savedProgress.ToJson() == expectedProgress
             && paidCareerJson == File.ReadAllText(GameFlow.CareerPath),
             "F5 no guardo el progreso de desafios o altero la carrera");
+        // F9 del jugador recupera una instancia nueva del contacto ya cobrado.
+        // No pretende repetir N12: ese caso exige un guardado anterior al cobro.
+        C22TapFlightKey(Key.F9);
+        await C22Wait(tree, 2);
+        C22RequireFlight(_sim != flight && _sim.Mode == FlightMode.Landed && _sim.LandingPaid
+            && (_sim.RigidBody.Position - flight.RigidBody.Position).SqrMagnitude < 1e-8
+            && C22Near(income.Career.Funds, expectedFunds)
+            && income.Career.CompletedMissions == expectedMissions
+            && paidCareerJson == File.ReadAllText(GameFlow.CareerPath),
+            "F9 no restauro el aterrizaje cobrado o altero la recompensa");
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST SAVED RELOADED missionsAtSave={missionsAtSave} funds={income.Career.Funds:F0} landedPaid={_sim.LandingPaid}"));
         GD.Print("C22FLIGHTTST SAVE OK");
     }
 
