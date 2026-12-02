@@ -61,7 +61,10 @@ public partial class Editor
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             string design = GameFlow.DesignPath;
-            C22Assert(_vessel.Parts.Count == 0 && !_symmetry && _rotation == 0, "Editor no arranco vacio");
+            C22Assert(_vessel.Parts.Count == 0 && _rotation == 0, "Editor no arranco vacio");
+            if (_symmetry)
+                C22Key(Key.X);
+            C22Assert(!_symmetry, "La tecla X no apago la simetria");
             C22Assert(GameFlow.Settings.Difficulty == Ors.Core.Career.Difficulty.Normal && GameFlow.PendingTerrainSeed is null,
                 "Configuracion inicial no determinista");
 
@@ -69,16 +72,15 @@ public partial class Editor
             // Launch ni SaveDesign. La preparacion de scroll solo revela controles.
             await C22PlaceByInput(tree, "engine_kolibri", 0, 0, 1);
             await C22PlaceByInput(tree, "tank_1x2", 0, 1, 2);
-            await C22PlaceByInput(tree, "parachute_2x1", 0, 5, 3);
-
-            // Separado a proposito: sin mando no debe salir del editor ni escribir.
-            C22Enter();
+            // Separado a proposito: motor y tanque conectados, pero sin mando.
+            C22Key(Key.Enter);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             C22Assert(tree.CurrentScene is Editor && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
                 "Enter sin mando no debe cambiar la escena ni escribir el diseno");
             GD.Print("C22BUILDTST NEGATIVE OK");
 
-            await C22PlaceByInput(tree, "capsule_small", 0, 3, 4);
+            await C22PlaceByInput(tree, "capsule_small", 0, 3, 3);
+            await C22PlaceByInput(tree, "parachute_2x1", 0, 5, 4);
             var expected = new (string Id, double X, double Y, int Rotation)[]
             {
                 ("capsule_small", 0, 3, 0),
@@ -89,7 +91,7 @@ public partial class Editor
             C22Assert(C22DesignSignature(_vessel).SequenceEqual(expected) && _vessel.Validate().IsValid,
                 "El diseno de cuatro piezas no coincide antes de Enter");
             C22Assert(!File.Exists(design), "El diseno se escribio antes de Enter");
-            C22Enter();
+            C22Key(Key.Enter);
 
             // El Editor puede estar liberado aqui: el reloj y la espera pertenecen al arbol.
             for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
@@ -130,11 +132,11 @@ public partial class Editor
         GD.Print($"C22BUILDTST INPUT {id} ({x},{y}) count={count}");
     }
 
-    private static void C22Enter()
+    private static void C22Key(Key key)
     {
-        GD.Print("C22BUILDTST INPUT Enter");
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = true });
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
+        GD.Print($"C22BUILDTST INPUT {key}");
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
         Input.FlushBufferedEvents();
     }
 
