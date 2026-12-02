@@ -1,0 +1,156 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    private const string C22BuildLaunchFlag = "--c22-build-launch-test";
+
+    private bool C22RequireFreshProfile()
+    {
+        try
+        {
+            const string prefix = "ors-ci-c22-editor-";
+            string? configured = Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE");
+            C22Assert(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(configured ?? ""),
+                "Perfil Win64 temporal explicito requerido");
+            string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured!));
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            string name = Path.GetFileName(profile);
+            C22Assert(name.StartsWith(prefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(name[prefix.Length..], "N", out _)
+                && string.Equals(Path.GetDirectoryName(profile), temp, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
+                && Directory.Exists(profile)
+                && (File.GetAttributes(profile) & FileAttributes.ReparsePoint) == 0,
+                "Perfil C22 no aislado");
+            string design = Path.GetFullPath(GameFlow.DesignPath);
+            string relative = Path.GetRelativePath(profile, design);
+            C22Assert(!Path.IsPathRooted(relative)
+                && relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
+                "La ruta de diseno no esta aislada o ya tiene datos");
+            string directory = Path.GetDirectoryName(design)!;
+            while (!string.Equals(directory, profile, StringComparison.OrdinalIgnoreCase))
+            {
+                C22Assert(!Directory.Exists(directory)
+                    || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0, "Ruta redirigida");
+                directory = Path.GetDirectoryName(directory)!;
+            }
+            return true;
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr("C22BUILDTST FAILED profile: " + error.Message);
+            GetTree().Quit(1);
+            return false;
+        }
+    }
+
+    private async void RunC22BuildLaunch()
+    {
+        SceneTree tree = GetTree();
+        try
+        {
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            string design = GameFlow.DesignPath;
+            C22Assert(_vessel.Parts.Count == 0 && !_symmetry && _rotation == 0, "Editor no arranco vacio");
+            C22Assert(GameFlow.Settings.Difficulty == Ors.Core.World.Difficulty.Normal && GameFlow.PendingTerrainSeed is null,
+                "Configuracion inicial no determinista");
+
+            // La sonda usa botones y coordenadas del juego; no llama a Place,
+            // Launch ni SaveDesign. La preparacion de scroll solo revela controles.
+            await C22PlaceByInput(tree, "engine_kolibri", 0, 0, 1);
+            await C22PlaceByInput(tree, "tank_1x2", 0, 1, 2);
+            await C22PlaceByInput(tree, "parachute_2x1", 0, 5, 3);
+
+            // Separado a proposito: sin mando no debe salir del editor ni escribir.
+            C22Enter();
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            C22Assert(tree.CurrentScene is Editor && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
+                "Enter sin mando no debe cambiar la escena ni escribir el diseno");
+            GD.Print("C22BUILDTST NEGATIVE OK");
+
+            await C22PlaceByInput(tree, "capsule_small", 0, 3, 4);
+            var expected = new (string Id, double X, double Y, int Rotation)[]
+            {
+                ("capsule_small", 0, 3, 0),
+                ("engine_kolibri", 0, 0, 0),
+                ("parachute_2x1", 0, 5, 0),
+                ("tank_1x2", 0, 1, 0),
+            };
+            C22Assert(C22DesignSignature(_vessel).SequenceEqual(expected) && _vessel.Validate().IsValid,
+                "El diseno de cuatro piezas no coincide antes de Enter");
+            C22Assert(!File.Exists(design), "El diseno se escribio antes de Enter");
+            C22Enter();
+
+            // El Editor puede estar liberado aqui: el reloj y la espera pertenecen al arbol.
+            for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            C22Assert(tree.CurrentScene is Main, "Enter no llevo a Main.tscn antes del limite");
+            var flight = (Main)tree.CurrentScene!;
+            C22Assert(flight.SceneFilePath == "res://Scenes/Main.tscn", "Escena de vuelo inesperada");
+            C22Assert(File.Exists(design) && C22DesignSignature(VesselDesignStore.LoadFile(design)).SequenceEqual(expected),
+                "El diseno escrito no conserva las cuatro piezas exactas");
+            GD.Print("C22BUILDTST DESIGN OK");
+            C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
+                && flight.C22TerrainSeed == 0 && GameFlow.PendingVessel is null,
+                "La nave activa o la semilla no coinciden con lo esperado");
+            GD.Print("C22BUILDTST FLIGHT OK");
+            tree.Quit(0);
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr("C22BUILDTST FAILED: " + error.Message);
+            tree.Quit(1);
+        }
+    }
+
+    private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count)
+    {
+        Button button = _paletteButtons.Single(b => b.Text == PartCatalog.Require(id).DisplayName);
+        _paletteScroll.EnsureControlVisible(button);
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        Vector2 center = button.GetGlobalRect().GetCenter();
+        C22Assert(_paletteScroll.GetGlobalRect().HasPoint(center), "Boton fuera de la paleta: " + id);
+        int before = _vessel.Parts.Count;
+        Click(center);
+        C22Assert(_selected.Id == id && _vessel.Parts.Count == before, "Seleccion de paleta incorrecta: " + id);
+        Click(ToScreen(x + 0.5, y + 0.5));
+        C22Assert(_vessel.Parts.Count == count
+            && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == 0),
+            "Colocacion incorrecta: " + id);
+        GD.Print($"C22BUILDTST INPUT {id} ({x},{y}) count={count}");
+    }
+
+    private static void C22Enter()
+    {
+        GD.Print("C22BUILDTST INPUT Enter");
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
+        Input.FlushBufferedEvents();
+    }
+
+    private static (string Id, double X, double Y, int Rotation)[] C22DesignSignature(Vessel vessel) =>
+        vessel.Parts.OrderBy(p => p.Definition.Id, StringComparer.Ordinal)
+            .Select(p => (p.Definition.Id, p.GridX, p.GridY, p.Rotation)).ToArray();
+
+    private static void C22Assert(bool pass, string detail)
+    {
+        if (!pass)
+            throw new InvalidOperationException(detail);
+    }
+}
+
+public partial class Main
+{
+    internal Vessel C22ActiveVessel => _sim.Vessel;
+    internal int C22TerrainSeed => _world.TerrainSeed;
+}

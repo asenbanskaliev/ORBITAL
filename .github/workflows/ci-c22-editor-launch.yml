@@ -1,0 +1,88 @@
+name: C22 - recorrido editor a vuelo
+
+on:
+  push:
+    branches: [ci/c22-editor-launch-checkpoint]
+  pull_request:
+    branches: [main, ci/guardado-reinicio-windows]
+    paths:
+      - '.github/workflows/ci-c22-editor-launch.yml'
+      - 'game/**'
+      - 'src/**'
+      - 'global.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c22-editor-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  editor-launch:
+    name: C22 - entrada, diseno y vuelo (Windows headless)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Compilar e importar sin ventana
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Compilacion fallo: $LASTEXITCODE" }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
+          "C22_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Recorrer el editor y verificar la nave y el diseno persistido
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-logs'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $out = Join-Path $logs 'stdout.txt'
+          $err = Join-Path $logs 'stderr.txt'
+          $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err `
+            -ArgumentList @('--headless', '--path', 'game', 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
+          try {
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'El recorrido C22 supero los 90 segundos' }
+            $process.Refresh()
+            $output = Get-Content -LiteralPath $out -Raw
+            $errors = Get-Content -LiteralPath $err -Raw
+            Write-Host $output
+            Write-Host $errors
+            if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "El recorrido C22 salio con errores (exit=$($process.ExitCode))"
+            }
+            foreach ($mark in @('NEGATIVE OK', 'DESIGN OK', 'FLIGHT OK')) {
+              $literal = [regex]::Escape("C22BUILDTST $mark")
+              if ([regex]::Matches($output, "(?m)^$literal\r?$").Count -ne 1) { throw "Falta marca unica: $mark" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar la evidencia
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c22-editor-launch-logs
+          path: c22-logs/

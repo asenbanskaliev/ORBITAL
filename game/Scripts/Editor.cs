@@ -120,6 +120,10 @@ public partial class Editor : Node2D
 
     public override void _Ready()
     {
+        bool c22BuildLaunch = OS.GetCmdlineUserArgs().Contains(C22BuildLaunchFlag);
+        if (c22BuildLaunch && !C22RequireFreshProfile())
+            return;
+
         // El idioma guardado se aplica antes de armar la primera etiqueta, como
         // en el menu: si se aplicara despues, la paleta quedaria en el idioma
         // anterior hasta el proximo cambio de escena.
@@ -135,6 +139,12 @@ public partial class Editor : Node2D
         // costar el disenio.
         TryLoadDesign(announce: false);
         UpdateStatus();
+
+        if (c22BuildLaunch)
+        {
+            RunC22BuildLaunch();
+            return;
+        }
 
         // Verificacion sin ventana del editor: coloca una nave con el mismo
         // camino que usan los clics y comprueba que la estructura sea valida.
