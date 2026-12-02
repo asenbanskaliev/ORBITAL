@@ -120,5 +120,7 @@ public partial class Main
             $"No se verifico el descenso atmosferico sin aterrizaje ni pago: {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"C22RETURNTST ENTRY OK height={flight.AltitudeAboveSeaLevel:F3} vertical={flight.VerticalSpeed:F3} steps=2 funds={funds:F0} missions={missions}"));
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1")
+            await C22CheckSoftReturn(tree, flight, income);
     }
 }
