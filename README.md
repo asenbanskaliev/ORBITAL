@@ -115,9 +115,9 @@ píxeles de la nave y necesita framebuffer, por eso se abre con ventana.
 
 ## Limitaciones conocidas
 
-- **Publicación**: falta `LICENSE` (sin ella el repositorio queda con todos los
-  derechos reservados) y hay datos personales en `PROGRESO.md`; qué documentos
-  internos suben sigue sin decidirse (`ESTADO.md`).
+- **Publicación**: ORBITAL ya está en [GitHub](https://github.com/asenbanskaliev/ORBITAL),
+  con `main` como rama principal. No hay `LICENSE` para el proyecto propio;
+  los avisos de terceros se mantienen por separado. Véase [el traspaso](TRASPASO-GITHUB.md).
 - **Ningún ciclo con PASS**: las mediciones del paquete en curso están
   incompletas. El contraste contra 60 FPS quedó `NO_MEDIDO` (ítem 729), la
   última medición registrada del ciclo C23 deja 9 de 34 criterios visuales con
@@ -147,7 +147,8 @@ píxeles de la nave y necesita framebuffer, por eso se abre con ventana.
 | Archivo | Contenido |
 | --- | --- |
 | `docs/MANUAL.md` | Manual del jugador: cómo se juega, controles, piezas, mecánicas y dificultades. |
-| `ESTADO.md` | Página de entrada: qué es, cómo compilar, cifras al día, qué está cerrado y qué no. |
+| `ESTADO.md` | Cómo compilar, dónde verificar cifras y qué está cerrado o pendiente. |
+| `PUBLICAR.md` | Lista de comprobación para nuevas versiones y artefactos. |
 | `PLAN.md` | Plan por megatandas y cola de trabajo. |
 | `TODO.md` | Cola viva de unidades y deuda declarada. |
 | `PRUEBAS.md` | Estrategia de pruebas, suites, verificación sin ventana y fuentes de verdad. |

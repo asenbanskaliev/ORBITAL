@@ -27,10 +27,15 @@ pwsh -File tools/verify.ps1 -RutaGodot '<ruta al exe>'   # Godot explícito
 `
 
 `tools/verify.ps1` devuelve 0 solo si pasó todo; si no encuentra Godot **sale
-con código 1 y enumera las escenas que no corrió**. Estrategia y criterios de
+con código 2 y enumera las escenas que no corrió**. Estrategia y criterios de
 escritura de pruebas: `PRUEBAS.md`.
 
-## 3. Cifras al día
+## 3. Cifras de referencia histórica
+
+Esta tabla conserva una medición local. Para resultados posteriores, consulta
+[los jobs de GitHub Actions](https://github.com/asenbanskaliev/ORBITAL/actions)
+por rama y commit, o ejecuta los comandos de la tabla. No se combinan cifras
+históricas de mutación con recuentos de una ejecución más reciente.
 
 | cifra | valor | comando que la produce |
 | --- | ---: | --- |
@@ -66,8 +71,8 @@ Una línea por área; la evidencia es la suite que lo fija o la bandera que lo c
 Los ítems `[ ]` de `TODO.md` (fuente única; se actualizan al cerrar cada unidad).
 Agrupados por frente:
 
-- **Publicación** (ítem 173): `LICENSE` ausente, correo personal versionado y
-  decisión sobre qué documentos internos suben.
+- **Publicación** (ítem 173): el repositorio ya es público; sigue pendiente
+  decidir la licencia de los materiales propios y revisar el contenido distribuido.
 - **Herramientas** (ítem 190, cerrado): el índice de auditorías ya no se
   actualiza a mano; `tools/cobertura-mutacion.ps1 -Actualizar` reescribe el
   recuento y los dos bloques de huecos desde los informes y `--list-tests`
@@ -106,15 +111,15 @@ cierra en «509 auditadas + 711 en suites auditadas sin auditar + 0 en suites
 sin auditar = 1220 [OK]».
 <!-- fin cifras de auditoria -->
 
-## 7. Decisiones pendientes de publicación
+## 7. Estado de publicación
 
-- **`LICENSE` ausente**: sin licencia, el repositorio público queda con todos los
-  derechos reservados (`Test-Path LICENSE` → `False`).
-- **Correo personal** en `PROGRESO.md:9`, junto con la ruta local del repositorio.
-- **Documentos internos**: `PROGRESO.md` (1512 líneas), `PLAN.md`, `TODO.md` (816),
-  `AGENTS.md` y `analisis/` no tienen decisión de subida.
-- **Rama**: la bitácora registra la rama local `master` (`PROGRESO.md:9`); si la
-  publicación usa `main` y qué remoto se configura: **no determinado**.
+- **Repositorio y rama**: [ORBITAL](https://github.com/asenbanskaliev/ORBITAL)
+  es público y `main` es su rama principal. La publicación inicial está descrita
+  en [TRASPASO-GITHUB.md](TRASPASO-GITHUB.md).
+- **Licencia del proyecto**: no hay `LICENSE` en la raíz y no se presume una
+  licencia de reutilización. Los avisos de terceros son independientes y se
+  conservan junto a los recursos que correspondan.
+- **Próximas publicaciones**: seguir la [lista de comprobación](PUBLICAR.md).
 
 ## 8. Qué NO está verificado
 
@@ -130,7 +135,7 @@ sin auditar = 1220 [OK]».
   «verificacion COMPLETA en verde: build, suite y 28 verificaciones de escena»; una de
   las 28, `--hud-test`, se corre con ventana porque su familia de píxeles no mide sin
   framebuffer (ítems 615 y 649).
-  Sin Godot el script sale con código 1 y enumera las escenas que no corrió.
+  Sin Godot el script sale con código 2 y enumera las escenas que no corrió.
 - **La suite del núcleo y las 28 escenas** sí se corrieron para esta página
   (`dotnet test`, 1220 superadas y 0 omitidas sobre 1220; `verify.ps1`, 28 de
   28); el render solo lo mira `--hud-test`, que la puerta corre con ventana.
