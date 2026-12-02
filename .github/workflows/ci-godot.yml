@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, fix/ci-workflow-expressions, upgrade/dotnet-11, ci/limpiar-avisos-dotnet11]
+    branches: [main, fix/ci-workflow-expressions, upgrade/dotnet-11, ci/limpiar-avisos-dotnet11, ci/guardado-reinicio-windows]
   workflow_dispatch:
 
 permissions:
@@ -191,6 +191,13 @@ jobs:
               (Select-String -LiteralPath $registro -Pattern '^ERROR:|ObjectDB instances were leaked' -Quiet)) {
             throw 'El menu exportado no acredita MENUTEST OK sin errores ni fugas'
           }
+          # El init del EXE valida la plantilla nativa usada, no solo el editor o GodotSharp.
+          if ($env:GODOT_VERSION -cne '4.7.2' -or
+              -not (Select-String -LiteralPath $registro -CaseSensitive -Pattern '^Godot Engine v4\.7\.2\.stable\.mono\.official\.ed1daf0bf(?:\s|$)' -Quiet)) {
+            throw 'El motor nativo del EXE no coincide con los avisos fijados de Godot 4.7.2'
+          }
+          $hashNativo = (Get-FileHash -LiteralPath $binario -Algorithm SHA256).Hash
+          "ORS_VERIFIED_NATIVE_SHA256=$hashNativo" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Guardar, cerrar y reabrir el binario Windows
         shell: pwsh
@@ -238,11 +245,54 @@ jobs:
           path: save-restart-evidence/*.log
           retention-days: 7
 
-      - name: Publicar el ejecutable
+      - name: Preparar y verificar los avisos de redistribucion
+        shell: pwsh
+        run: |
+          $export = Join-Path $env:GITHUB_WORKSPACE 'export'
+          $binario = Join-Path $export 'OrbitalRocketSimulator.exe'
+          if ([string]::IsNullOrWhiteSpace($env:ORS_VERIFIED_NATIVE_SHA256) -or
+              (Get-FileHash -LiteralPath $binario -Algorithm SHA256).Hash -cne $env:ORS_VERIFIED_NATIVE_SHA256) {
+            throw 'El EXE ya no coincide con el verificado por la prueba del menu'
+          }
+          $pack = Join-Path $env:RUNNER_TEMP 'ors-packaged-windows'
+          New-Item -ItemType Directory -Path $pack | Out-Null
+          $original = Join-Path $pack 'original.zip'
+          $candidate = Join-Path $pack 'verified.zip'
+          $manifest = Join-Path $pack 'windows-notices-manifest.json'
+          $verified = Join-Path $pack 'verified-export'
+          [IO.Compression.ZipFile]::CreateFromDirectory($export, $original, [IO.Compression.CompressionLevel]::Optimal, $false)
+          $sourceHash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+          python tools/stage-windows-notices.py "$original" "$candidate" "$manifest" --expected-original-sha256 "$sourceHash"
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudieron verificar los avisos del ZIP' }
+          # upload-artifact conserva un solo ZIP descargable al recibir el directorio.
+          [IO.Compression.ZipFile]::ExtractToDirectory($candidate, $verified)
+          $expected = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json -AsHashtable)['final']['files']
+          $files = @(Get-ChildItem -LiteralPath $verified -File -Recurse -Force)
+          if ($files.Count -ne $expected.Count) { throw 'El staging no coincide con el manifiesto' }
+          foreach ($file in $files) {
+            $name = [IO.Path]::GetRelativePath($verified, $file.FullName).Replace('\', '/')
+            if (-not $expected.Contains($name) -or $file.Length -ne $expected[$name]['size'] -or
+                (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -cne $expected[$name]['sha256']) {
+              throw "El archivo preparado no coincide con el manifiesto: $name"
+            }
+          }
+          Write-Host "Directorio final cotejado con el manifiesto: $($files.Count) archivos"
+
+      - name: Conservar el manifiesto de avisos de Windows
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: windows-notices-manifest
+          path: ${{ runner.temp }}/ors-packaged-windows/windows-notices-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar el ejecutable de CI con sus avisos
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: orbital-rocket-simulator-windows-x64
-          path: export/
+          path: ${{ runner.temp }}/ors-packaged-windows/verified-export/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 14
 
   estabilidad:
