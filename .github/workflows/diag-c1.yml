@@ -1,4 +1,4 @@
-name: C matriz
+name: C1 matriz sin if
 
 on:
   push:
@@ -8,7 +8,6 @@ jobs:
   p:
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
         include:
           - grupo: completas
@@ -16,9 +15,4 @@ jobs:
           - grupo: orbitales
             filtro: "FullyQualifiedName~Orbital|FullyQualifiedName~PropertyOrbit"
     steps:
-      - name: Suite completa
-        if: matrix.filtro == ""
-        run: echo c
-      - name: Grupo de pruebas
-        if: matrix.filtro != ""
-        run: echo d
+      - run: echo c1

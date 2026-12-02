@@ -1,0 +1,18 @@
+name: C5 if comillas simples
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - grupo: completas
+            filtro: ""
+    steps:
+      - name: Con filtro vacio
+        if: matrix.filtro == ''
+        run: echo c5

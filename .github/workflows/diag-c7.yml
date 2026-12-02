@@ -1,0 +1,16 @@
+name: C7 pipe
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - grupo: orbitales
+            filtro: "FullyQualifiedName~Orbital|FullyQualifiedName~PropertyOrbit"
+    steps:
+      - run: echo c7

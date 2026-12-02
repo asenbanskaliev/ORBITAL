@@ -1,0 +1,17 @@
+name: C2 fail-fast
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - grupo: completas
+            filtro: ""
+    steps:
+      - run: echo c2
