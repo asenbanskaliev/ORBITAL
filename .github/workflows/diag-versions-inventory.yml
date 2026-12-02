@@ -1,0 +1,79 @@
+name: Auditoria de versiones de ORBITAL
+
+on:
+  push:
+    branches: [audit/versions-inventory]
+    paths: ['.github/workflows/diag-versions-inventory.yml']
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  nuget:
+    name: Grafo resuelto y avisos de NuGet
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restaurar sin cambiar referencias
+        shell: pwsh
+        run: |
+          dotnet --info
+          dotnet restore Ors.slnx -p:NuGetAudit=true -p:NuGetAuditMode=all
+      - name: Inventariar referencias directas y transitivas
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path auditoria-versiones | Out-Null
+          dotnet package list --project Ors.slnx --no-restore --include-transitive --format json > auditoria-versiones/paquetes.json
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo inventariar NuGet' }
+          Get-Content -Raw auditoria-versiones/paquetes.json | ConvertFrom-Json | Out-Null
+          dotnet package list --project Ors.slnx --no-restore --include-transitive --vulnerable --format json > auditoria-versiones/avisos.json
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo consultar la fuente de vulnerabilidades' }
+          Get-Content -Raw auditoria-versiones/avisos.json | ConvertFrom-Json | Out-Null
+          Get-Content auditoria-versiones/paquetes.json
+          Get-Content auditoria-versiones/avisos.json
+          if (git status --porcelain --untracked-files=no) { throw 'La auditoria no debe cambiar archivos versionados' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: inventario-nuget-orbital
+          path: auditoria-versiones/*.json
+          retention-days: 7
+
+  runtime:
+    name: Runtime y avisos del binario Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: orbital-rocket-simulator-windows-x64
+          path: binario-inspeccion
+          run-id: '46951700024'
+          github-token: ${{ github.token }}
+      - name: Identificar los archivos sin ejecutar el binario
+        shell: pwsh
+        run: |
+          $base = (Resolve-Path -LiteralPath binario-inspeccion).Path
+          $ficheros = @(Get-ChildItem -LiteralPath $base -File -Recurse)
+          $core = @($ficheros | Where-Object { $_.Name -ieq 'coreclr.dll' })
+          $config = @($ficheros | Where-Object { $_.Name -like '*.runtimeconfig.json' })
+          $avisos = @($ficheros | Where-Object { $_.Name -match 'license|licen[cs]ia|copyright|notice' })
+          Write-Host "Total archivos: $($ficheros.Count)"
+          foreach ($dll in $core) {
+            Write-Host "CoreCLR: $([System.IO.Path]::GetRelativePath($base, $dll.FullName)), ProductVersion=$($dll.VersionInfo.ProductVersion), FileVersion=$($dll.VersionInfo.FileVersion)"
+          }
+          foreach ($archivo in $config) { Write-Host $archivo.Name; Get-Content -LiteralPath $archivo.FullName }
+          foreach ($aviso in $avisos) { Write-Host "Aviso: $([System.IO.Path]::GetRelativePath($base, $aviso.FullName))" }
+          if ($core.Count -eq 0) { throw 'No se pudo identificar la version del runtime en el artefacto' }
+          if ($avisos.Count -eq 0) { Write-Warning 'No se localizaron avisos o licencias como archivos separados' }
