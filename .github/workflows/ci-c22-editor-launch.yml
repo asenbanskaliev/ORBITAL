@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor, ci/c22-desafio-invalido, ci/c22-no-recobro-real, ci/c22-salto-corto-pausa, ci/c22-editor-rechazos, ci/c22-relanzamiento-real]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor, ci/c22-desafio-invalido, ci/c22-no-recobro-real, ci/c22-salto-corto-pausa, ci/c22-editor-rechazos, ci/c22-relanzamiento-real, ci/c22-desafio-diez-km]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -211,11 +211,14 @@ jobs:
           $env:APPDATA = $scratch
           $env:ORS_CI_C22_PROFILE = $scratch
           $env:ORS_CI_C22_TEN_KILOMETRES = '1'
+          $env:ORS_CI_C22_ORBIT = '1'
           Remove-Item Env:ORS_CI_C22_REPEAT_LANDING -ErrorAction SilentlyContinue
           try {
             $result = Invoke-C22Phase 'res://Scenes/Editor.tscn' '--c22-build-launch-test' 'challenge-ten-km'
             if ($result -notmatch '(?m)^C22TENKMTST FIRST OK ' -or
                 $result -notmatch '(?m)^C22TENKMTST COMPLETE OK ') { throw 'No se acredito el desafio real de 10 km' }
+            if ($result -notmatch '(?m)^C22ORBITTST HEIGHT OK ' -or
+                $result -notmatch '(?m)^C22ORBITTST COMPLETE OK ') { throw 'No se acredito el desafio orbital real' }
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
