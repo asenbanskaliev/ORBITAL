@@ -124,7 +124,7 @@ public class PlayerFileWriteGateTests
     /// archivos deja de contener los dos guardados.
     /// </summary>
     [Fact]
-    public void R3_VeinteRondasDeDosEscritoresEnLaMismaRuta_ConservanLosDosGuardados()
+    public async Task R3_VeinteRondasDeDosEscritoresEnLaMismaRuta_ConservanLosDosGuardados()
     {
         using var scratch = new Scratch();
         string path = scratch.File("partida.json");
@@ -169,7 +169,7 @@ public class PlayerFileWriteGateTests
                     }
                 });
 
-                Task.WaitAll(uno, dos);
+                await Task.WhenAll(uno, dos);
             }
 
             if (errorPrimero is not null)
