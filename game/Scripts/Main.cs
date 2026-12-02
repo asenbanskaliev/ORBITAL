@@ -140,6 +140,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// distintos.
     /// </summary>
     private FlightIncome? _income;
+    private string? _startupNoticeOnHud;
 
     /// <summary>
     /// El tiempo acelerado es uno solo para la flota. La escena escribe siempre
@@ -349,6 +350,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (noticeText.Length > 0)
         {
             _hud.ShowMessage(noticeText);
+            _startupNoticeOnHud = _hud.MessageText;
         }
     }
 
@@ -1818,18 +1820,8 @@ public partial class Main : Node2D, IFixedKeySink
     {
         CrewRoster roster = CrewRoster.Of(_vessel);
 
-        // Sin tripulo a bordo una capsula no responde: la sonda si, porque su
-        // mando no lleva gente.
-        bool hadControl = _vessel.HasControl;
-        _vessel.HasControl = CrewControl.HasControl(_vessel, roster);
-
-        // Se avisa solo en la transicion: repetir el aviso cada fotograma lo
-        // convertiria en ruido y taparia los mensajes que importan.
-        if (hadControl && !_vessel.HasControl)
-        {
-            _hud.ShowMessage(CrewControl.WhyNoControl(_vessel, roster) ?? "La nave no responde.");
-        }
-
+        // Los tripulantes iniciales ya deben existir al resolver el control;
+        // de lo contrario se avisa falsamente de una capsula vacia al arrancar.
         if (roster.Count == 0)
         {
             int capacity = _vessel.Parts
@@ -1840,6 +1832,18 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 roster.Add(new CrewMember(Hud.CrewName(i + 1)));
             }
+        }
+
+        // Sin tripulo a bordo una capsula no responde: la sonda si, porque su
+        // mando no lleva gente.
+        bool hadControl = _vessel.HasControl;
+        _vessel.HasControl = CrewControl.HasControl(_vessel, roster);
+
+        // Se avisa solo en la transicion: repetir el aviso cada fotograma lo
+        // convertiria en ruido y taparia los mensajes que importan.
+        if (hadControl && !_vessel.HasControl)
+        {
+            _hud.ShowMessage(CrewControl.WhyNoControl(_vessel, roster) ?? "La nave no responde.");
         }
 
         CrewMember? outside = roster.Outside;
@@ -2002,7 +2006,10 @@ public partial class Main : Node2D, IFixedKeySink
         TutorialStep? before = _flightTutorial.Current;
         _flightTutorial = FlightTutorial.Evaluate(_flightTutorial, _sim);
 
-        if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null)
+        // El tutorial sigue avanzando, pero su confirmacion no debe tapar un
+        // aviso de arranque (p. ej. un archivo de desafios ilegible).
+        if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null
+            && _hud.MessageText != _startupNoticeOnHud)
         {
             _hud.ShowMessage(Hud.StepDoneNotice(before.Title));
         }

@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -130,6 +130,23 @@ jobs:
               Remove-Item -LiteralPath $scratch -Recurse -Force
             }
           }
+          $challengeFailures = @()
+          foreach ($case in @('version', 'skipped', 'valid')) {
+            $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $scratch | Out-Null
+            $env:APPDATA = $scratch
+            $env:ORS_CI_C22_PROFILE = $scratch
+            $env:ORS_CI_C22_INVALID_CHALLENGE_CASE = $case
+            try {
+              $result = Invoke-C22Phase 'res://Scenes/Menu.tscn' '--c22-invalid-challenge-test' "challenge-$case"
+              if ($result -notmatch "(?m)^C22INVALIDTST START OK mode=$case ") { throw "No se acredito N11: $case" }
+            } catch {
+              $challengeFailures += "${case}: $_"
+            } finally {
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
+          }
+          if ($challengeFailures.Count -gt 0) { throw ($challengeFailures -join '; ') }
       - name: Conservar la evidencia
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
