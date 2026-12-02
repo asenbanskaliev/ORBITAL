@@ -110,6 +110,7 @@ public partial class Editor
                 && flight.C22TerrainSeed == 0 && GameFlow.PendingVessel is null,
                 "La nave activa o la semilla no coinciden con lo esperado");
             GD.Print("C22BUILDTST FLIGHT OK");
+            await flight.C22CheckPlayerFlightControls(tree);
             tree.Quit(0);
         }
         catch (Exception error)

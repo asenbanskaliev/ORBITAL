@@ -3,7 +3,7 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
   pull_request:
-    branches: [main, ci/guardado-reinicio-windows]
+    branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato]
     paths:
       - '.github/workflows/ci-c22-editor-launch.yml'
       - 'game/**'
@@ -63,7 +63,7 @@ jobs:
           $err = Join-Path $logs 'stderr.txt'
           $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err `
-            -ArgumentList @('--headless', '--path', 'game', 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
+            -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
           try {
             if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'El recorrido C22 supero los 90 segundos' }
             $process.Refresh()
@@ -74,8 +74,8 @@ jobs:
             if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
               throw "El recorrido C22 salio con errores (exit=$($process.ExitCode))"
             }
-            foreach ($mark in @('NEGATIVE OK', 'DESIGN OK', 'FLIGHT OK')) {
-              $literal = [regex]::Escape("C22BUILDTST $mark")
+            foreach ($mark in @('C22BUILDTST NEGATIVE OK', 'C22BUILDTST DESIGN OK', 'C22BUILDTST FLIGHT OK', 'C22FLIGHTTST LAUNCH OK', 'C22FLIGHTTST CONTROLS OK', 'C22FLIGHTTST REVERT OK')) {
+              $literal = [regex]::Escape($mark)
               if ([regex]::Matches($output, "(?m)^$literal\r?$").Count -ne 1) { throw "Falta marca unica: $mark" }
             }
           } finally {
