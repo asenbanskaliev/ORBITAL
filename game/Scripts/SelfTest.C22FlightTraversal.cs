@@ -12,20 +12,22 @@ public partial class Main
     internal async Task C22CheckPlayerFlightControls(SceneTree tree)
     {
         FlightSimulator launched = _sim;
+        // Main inicia en Physics medio metro sobre el suelo. Esperar el primer
+        // contacto real, sin forzar modo ni tocar los recursos de la nave.
+        for (int frames = 0; frames < 180 && launched.Mode == FlightMode.Physics; frames++)
+            await C22Wait(tree, 1);
         PartInstance engine = launched.Vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri");
         PartInstance tank = launched.Vessel.Parts.Single(p => p.Definition.Id == "tank_1x2");
-        C22RequireFlight(launched.Mode == FlightMode.Landed && !engine.EngineOn && !_paused && !Piloting,
-            "La nave construida no arranco apoyada y bajo control manual");
+        C22RequireFlight(launched.Mode == FlightMode.Landed && !engine.EngineOn && !_paused && !Piloting
+            && launched.Time > 0 && tank.Fuel > 0,
+            $"La nave no quedo en suelo bajo control manual: modo={launched.Mode}, motor={engine.EngineOn}, pausa={_paused}, piloto={Piloting}, t={launched.Time}");
 
-        // El arranque de Main ya toma una foto. Una carga de combustible distinta,
-        // puesta solo en esta sonda, distingue esa foto de la captura por Enter.
-        double initialFuel = tank.Fuel;
-        C22RequireFlight(initialFuel > 0, "El tanque inicial no tiene combustible");
-        double markerFuel = initialFuel * 0.75;
-        tank.Fuel = markerFuel;
+        // La foto de Main es Physics a t=0. Este contacto natural da un estado
+        // Landed posterior y permite detectar si Enter omitiera la nueva foto.
+        double landedFuel = tank.Fuel;
         double launchTime = launched.Time;
         var launchPosition = launched.RigidBody.Position;
-        await C22Wait(tree, 2);
+        GD.Print(FormattableString.Invariant($"C22FLIGHTTST PAD mode={launched.Mode} time={launchTime:F6}"));
         C22TapFlightKey(Key.Enter);
         C22RequireFlight(_sim == launched && launched.Mode == FlightMode.Physics && engine.EngineOn
             && _revert.CanRevertToLaunch, "Enter no activo el motor y no puso la nave en fisica");
@@ -63,8 +65,8 @@ public partial class Main
         C22RequireFlight(_sim != launched && _sim.Mode == FlightMode.Landed
             && C22Near(_sim.Time, launchTime) && (_sim.RigidBody.Position - launchPosition).SqrMagnitude < 1e-8
             && !_sim.Vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").EngineOn
-            && C22Near(_sim.Vessel.Parts.Single(p => p.Definition.Id == "tank_1x2").Fuel, markerFuel),
-            "F4 no restauro la foto nueva de Enter, la posicion o el combustible testigo");
+            && C22Near(_sim.Vessel.Parts.Single(p => p.Definition.Id == "tank_1x2").Fuel, landedFuel),
+            "F4 no restauro la foto nueva de Enter, la posicion o el combustible al contacto");
         GD.Print("C22FLIGHTTST REVERT OK");
     }
 
