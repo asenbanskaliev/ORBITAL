@@ -1,0 +1,56 @@
+ORBITAL ROCKET SIMULATOR — THIRD-PARTY NOTICES
+=============================================
+
+This distribution of Orbital Rocket Simulator (ORS) bundles third-party
+runtime components under their respective open-source licenses:
+
+1. Godot Engine (v4.7.2-stable Mono)
+   Copyright (c) 2014-present Godot Engine contributors
+   Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur
+   License: MIT License (https://godotengine.org/license)
+
+   Third-party libraries included by Godot Engine (e.g., FreeType, HarfBuzz,
+   libpng, zlib, mbedTLS, ENet, ICU, SDL, etc.) are used under their
+   respective permissive licenses as published in Godot Engine's official
+   COPYRIGHT.txt (https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt).
+
+2. .NET 8 Runtime & Libraries (CoreCLR, System.*, Microsoft.*)
+   Copyright (c) .NET Foundation and Contributors
+   License: MIT License (https://github.com/dotnet/runtime/blob/main/LICENSE.TXT)
+
+    El export C24-B identifica la versión 8.0.28 del runtime. El texto
+    siguiente procede del archivo LICENSE.TXT del paquete local
+    Microsoft.NETCore.App.Runtime.win-x64 8.0.28:
+
+The MIT License (MIT)
+
+Copyright (c) .NET Foundation and Contributors
+
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+    Fuentes locales verificadas del paquete:
+    LICENSE.TXT del paquete `microsoft.netcore.app.runtime.win-x64` 8.0.28
+    THIRD-PARTY-NOTICES.TXT del paquete `microsoft.netcore.app.runtime.win-x64` 8.0.28
+
+    Pendiente: incorporar o distribuir íntegramente los avisos de terceros
+    del segundo archivo. Su extensión y la restricción de editar únicamente
+    este archivo mediante patch impiden incorporarlos en esta entrega.
+    Estas rutas locales no sustituyen los avisos en una distribución.

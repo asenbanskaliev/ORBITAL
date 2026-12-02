@@ -1,0 +1,33 @@
+; Configuracion del proyecto Godot.
+;
+; Nombre oficial del producto: Orbital Rocket Simulator (ORS).
+; Eslogan: Construye. Despega. Explora.
+;
+; La escena principal es el menu; el resto del arbol (renderizador, HUD, pausa)
+; se construye por codigo, para que las escenas no dependan de recursos binarios
+; ni de rutas fragiles.
+
+config_version=5
+
+[application]
+
+config/name="Orbital Rocket Simulator"
+config/description="Rocket Simulator, Space Simulator and Rocket Builder. 2D Space Simulator with realistic rocket physics and orbital mechanics."
+run/main_scene="res://Scenes/Menu.tscn"
+config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
+config/version="0.1.0"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+
+[dotnet]
+
+project/assembly_name="Ors.Game"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.02, 0.03, 0.07, 1)
