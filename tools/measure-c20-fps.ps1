@@ -57,6 +57,7 @@ function Read-FpsResult([string[]]$Lines, [string]$Scenario) {
         throw 'Falta una única línea FPSTEST válida; revisar el log íntegro.'
     }
     $values = @{}
+    foreach ($token in ($selected[0].Trim() -split '\s+' | Select-Object -Skip 1)) {
         $field = [regex]::Match($token, '^([a-z0-9_]+)=([^=]+)$')
         if (!$field.Success -or $values.ContainsKey($field.Groups[1].Value)) {
             throw 'Campo FPSTEST duplicado o ilegible.'
@@ -237,10 +238,10 @@ try {
         $scenarioRows = @($rows | Where-Object Scenario -eq $s)
         $measured = @($scenarioRows | Where-Object { !$_.Warmup })
         $scores = @($measured | Where-Object { $null -ne $_.Mean } | ForEach-Object Mean | Sort-Object)
-        $verdict = if (@($measured | Where-Object Status -eq 'NO_ALCANZA').Count) { 'NO_ALCANZA' }
+        $verdict = if ($s -eq 'warp' -and $scores.Count) { 'EXPLORATORIO_ESTADO_WARP_NO_ACREDITADO' }
+        elseif (@($measured | Where-Object Status -eq 'NO_ALCANZA').Count) { 'NO_ALCANZA' }
         elseif ($measured.Count -ne 5 -or $scores.Count -ne 5 -or $scenarioRows[0].Status -eq 'NO_MEDIDO') { 'NO_MEDIDO' }
         elseif (@($measured | Where-Object Status -ne 'CUMPLE').Count) { 'UMBRAL_INDETERMINADO' }
-        elseif ($s -eq 'warp') { 'EXPLORATORIO_ESTADO_WARP_NO_ACREDITADO' }
         else { 'POSIBLE_CUMPLE_REQUIERE_REVISION' }
         [pscustomobject]@{
             Scenario = $s; Primary = ($s -eq 'vuelo'); Verdict = $verdict; Measured = $scores.Count
