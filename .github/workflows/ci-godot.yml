@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, fix/ci-workflow-expressions, upgrade/dotnet-11]
+    branches: [main, fix/ci-workflow-expressions, upgrade/dotnet-11, ci/limpiar-avisos-dotnet11]
   workflow_dispatch:
 
 permissions:
@@ -191,6 +191,52 @@ jobs:
               (Select-String -LiteralPath $registro -Pattern '^ERROR:|ObjectDB instances were leaked' -Quiet)) {
             throw 'El menu exportado no acredita MENUTEST OK sin errores ni fugas'
           }
+
+      - name: Guardar, cerrar y reabrir el binario Windows
+        shell: pwsh
+        run: |
+          $binario = Join-Path $env:GITHUB_WORKSPACE 'export/OrbitalRocketSimulator.exe'
+          $perfil = Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-save-restart-' + [guid]::NewGuid().ToString('N'))
+          $registros = Join-Path $env:GITHUB_WORKSPACE 'save-restart-evidence'
+          New-Item -ItemType Directory -Path $perfil, $registros | Out-Null
+          $env:APPDATA = $perfil
+          $env:ORS_CI_SAVE_RESTART_ROOT = $perfil
+
+          function Invoke-SaveRestart([string]$fase, [string]$marca) {
+            $log = Join-Path $registros ($fase + '.log')
+            $proceso = Start-Process -FilePath $binario -WorkingDirectory (Split-Path -Parent $binario) -PassThru `
+              -ArgumentList @('--headless', '--log-file', ('"{0}"' -f $log), '--', "--save-restart-$fase")
+            if (-not $proceso.WaitForExit(45000)) {
+              if (-not $proceso.HasExited) { $proceso.Kill($true) }
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log }
+              throw "La fase $fase no cerro por si misma."
+            }
+            if (-not (Test-Path -LiteralPath $log -PathType Leaf)) { throw "Falta el log de $fase" }
+            Get-Content -LiteralPath $log
+            if ($proceso.ExitCode -ne 0 -or
+                (-not (Select-String -LiteralPath $log -Pattern ("^" + [regex]::Escape($marca) + "\s*$") -Quiet)) -or
+                (Select-String -LiteralPath $log -Pattern '^ERROR:|^SCRIPT ERROR:|ObjectDB instances were leaked|^SAVERESTART FAILED' -Quiet)) {
+              throw "Fallo en $fase (codigo $($proceso.ExitCode))."
+            }
+            $proceso.Dispose()
+          }
+
+          Invoke-SaveRestart 'write' 'SAVERESTART WRITE OK'
+          $partida = @(Get-ChildItem -LiteralPath $perfil -Filter partida.json -Recurse -File)
+          if ($partida.Count -ne 1 -or $partida[0].Length -lt 1) { throw 'Falta la partida original o no es unica.' }
+          $hash = (Get-FileHash -LiteralPath $partida[0].FullName -Algorithm SHA256).Hash
+          Invoke-SaveRestart 'read' 'SAVERESTART READ OK'
+          $despues = (Get-FileHash -LiteralPath $partida[0].FullName -Algorithm SHA256).Hash
+          if ($despues -ne $hash) { throw 'El lector modifico los bytes de la partida.' }
+          Write-Host "Guardado persistente: dos procesos, SHA256 sin cambios $hash."
+
+      - name: Conservar evidencia de guardado y reapertura
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: guardado-reinicio-windows
+          path: save-restart-evidence/*.log
+          retention-days: 7
 
       - name: Publicar el ejecutable
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
