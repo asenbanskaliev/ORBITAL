@@ -17,7 +17,7 @@ public partial class Editor
         try
         {
             const string prefix = "ors-ci-c22-editor-";
-            string? configured = Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE");
+            string? configured = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE");
             C22Assert(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(configured ?? ""),
                 "Perfil Win64 temporal explicito requerido");
             string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured!));
@@ -26,7 +26,7 @@ public partial class Editor
             C22Assert(name.StartsWith(prefix, StringComparison.Ordinal)
                 && Guid.TryParseExact(name[prefix.Length..], "N", out _)
                 && string.Equals(Path.GetDirectoryName(profile), temp, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(System.Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
                 && Directory.Exists(profile)
                 && (File.GetAttributes(profile) & FileAttributes.ReparsePoint) == 0,
                 "Perfil C22 no aislado");
@@ -62,7 +62,7 @@ public partial class Editor
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             string design = GameFlow.DesignPath;
             C22Assert(_vessel.Parts.Count == 0 && !_symmetry && _rotation == 0, "Editor no arranco vacio");
-            C22Assert(GameFlow.Settings.Difficulty == Ors.Core.World.Difficulty.Normal && GameFlow.PendingTerrainSeed is null,
+            C22Assert(GameFlow.Settings.Difficulty == Ors.Core.Career.Difficulty.Normal && GameFlow.PendingTerrainSeed is null,
                 "Configuracion inicial no determinista");
 
             // La sonda usa botones y coordenadas del juego; no llama a Place,
