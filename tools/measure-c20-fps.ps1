@@ -139,7 +139,7 @@ if ($SelfTest) {
 if (!$IsWindows -or !$ConfirmConditions -or !$Executable -or !$OutputDirectory -or
     $ExpectedExeSha256 -notmatch '^[a-fA-F0-9]{64}$' -or ![Environment]::UserInteractive -or
     $env:SESSIONNAME -ne 'Console' -or $env:CI -or $env:GITHUB_ACTIONS) {
-    throw 'Medición no autorizada: exige Windows físico en consola, condiciones declaradas, exe, hash y destino nuevo. Use -PlanOnly para simular.'
+    throw 'Medición bloqueada: exige Windows físico en consola, condiciones declaradas, exe, hash y destino nuevo. Use -PlanOnly para simular.'
 }
 $exe = Get-Item -LiteralPath $Executable
 if ($exe.PSIsContainer -or $exe.Extension -ine '.exe' -or $exe.BaseName -match 'install|setup|unins') {
