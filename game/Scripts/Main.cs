@@ -1163,7 +1163,8 @@ public partial class Main : Node2D, IFixedKeySink
                 out LoadedSave? loadedGame,
                 out bool loadOk,
                 out string saveMessage,
-                GameFlow.Tutorials))
+                GameFlow.Tutorials,
+                _income?.Career.CompletedMissions))
         {
             HandleSaveOutcome(loadedGame, loadOk, saveMessage);
             return;
