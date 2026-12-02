@@ -16,6 +16,10 @@ namespace Ors.Game;
 
 public partial class Main
 {
+    internal const string C22ChallengeFlightMode = "ORS_CI_C22_CHALLENGE_MODE";
+    internal const string C22ChallengeId = "challenge_10km";
+    internal const string C22ChallengeStepId = "step_5km";
+
     internal async Task C22CheckPlayerFlightControls(SceneTree tree)
     {
         FlightSimulator launched = _sim;
@@ -142,6 +146,10 @@ public partial class Main
             $"C22FLIGHTTST THRESHOLD altitude={crossedAt:F3} funds={initialFunds:F0} missions={initialMissions} files={initialFiles.Length}"));
         GD.Print("C22FLIGHTTST ALTITUDE OK");
 
+        string? challengeMode = System.Environment.GetEnvironmentVariable(C22ChallengeFlightMode);
+        if (challengeMode is "save" or "omit")
+            await C22CheckChallengeInMemory(tree, flight, profile, initialFiles);
+
         await C22Hold(this, tree, Key.S, 80);
         C22RequireFlight(C22Near(_throttle, 0) && C22Near(flight.Throttle, 0), "S no corto el acelerador del ascenso");
         for (int frames = 0; frames < 4800 && flight.Mode == FlightMode.Physics
@@ -173,11 +181,56 @@ public partial class Main
         C22RequireFlight(_sim == flight && (flight.Mode is FlightMode.Landed or FlightMode.Splashed),
             "El descenso del diseno inicial no termino en contacto sin destruir la nave");
         GD.Print("C22FLIGHTTST CONTACT OK");
-        await C22CheckLandingRewardAndSave(tree, flight, income, initialFunds, initialMissions);
+        await C22CheckLandingRewardAndSave(tree, flight, income, initialFunds, initialMissions, challengeMode);
     }
 
+    private async Task C22CheckChallengeInMemory(
+        SceneTree tree, FlightSimulator flight, string profile, string[] initialFiles)
+    {
+        C22RequireFlight(_challenge.Id == C22ChallengeId && _challenge.CompletedStepCount == 0,
+            "El desafio inicial no empezo sin pasos");
+        Key? steeringKey = null;
+        try
+        {
+            C22Press(Key.W, true);
+            for (int frames = 0; frames < 4800 && flight.Mode == FlightMode.Physics
+                && !_challenge.CompletedStepIds.Contains(C22ChallengeStepId); frames++)
+            {
+                C22RequireFlight(flight.Altitude < 5_000.0 || _challenge.CompletedStepCount == 1,
+                    "La altura real supero 5 km sin avanzar el desafio");
+                C22SteerForAscent(flight, ref steeringKey);
+                await C22Wait(tree, 1);
+            }
+        }
+        finally
+        {
+            if (steeringKey is Key held)
+                C22Press(held, false);
+            C22Press(Key.W, false);
+        }
+
+        // El hito del desafio mide la altura sobre la superficie.
+        C22RequireFlight(flight.Altitude >= 5_000.0
+            && C22ChallengeStepInMemory(expected: true)
+            && !File.Exists(GameFlow.ChallengePath) && !File.Exists(GameFlow.SavePath)
+            && initialFiles.SequenceEqual(C22ProfileSnapshot(profile)),
+            $"No se avanzo solo en memoria: altMar={flight.AltitudeAboveSeaLevel:F3} altSuelo={flight.Altitude:F3} pasos={_challenge.CompletedStepCount}; {C22LiftState(flight)}");
+        GD.Print(FormattableString.Invariant(
+            $"C22CHALLENGETST MEMORY OK altitude={flight.Altitude:F3} steps={_challenge.CompletedStepCount} challengeFile=False slot=False"));
+    }
+
+    internal bool C22ChallengeStepInMemory(bool expected)
+        => _challenge.Id == C22ChallengeId
+            && _challenge.CompletedStepCount == (expected ? 1 : 0)
+            && _challenge.CompletedStepIds.Contains(C22ChallengeStepId) == expected
+            && _challengeProgress.CompletedSteps(C22ChallengeId) == (expected ? 1 : 0);
+
+    internal bool C22CareerRestored()
+        => _income is not null && _income.Career.CompletedMissions == 1
+            && C22Near(_income.Career.Funds, 1398);
+
     private async Task C22CheckLandingRewardAndSave(
-        SceneTree tree, FlightSimulator flight, FlightIncome income, double initialFunds, int initialMissions)
+        SceneTree tree, FlightSimulator flight, FlightIncome income, double initialFunds, int initialMissions, string? challengeMode)
     {
         // P5/C3: la carrera se cobra y persiste al tocar tierra, antes de F5.
         const double expectedReward = 198;
@@ -211,6 +264,15 @@ public partial class Main
             && paidCareerJson == File.ReadAllText(GameFlow.CareerPath),
             "Permanecer en el suelo repitio el cobro o cambio carrera.json");
         GD.Print("C22FLIGHTTST REWARD HUD OK");
+
+        if (challengeMode == "omit")
+        {
+            C22RequireFlight(C22ChallengeStepInMemory(expected: true)
+                && !File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.ChallengePath),
+                "El desafio no seguia vivo solo en memoria al cerrar sin F5");
+            GD.Print("C22CHALLENGETST OMIT CLOSE OK");
+            return;
+        }
 
         // P7/C5: seguir la entrada F5, leer ambos primarios y comprobar sus datos.
         string expectedProgress = _challengeProgress.ToJson();
@@ -252,6 +314,12 @@ public partial class Main
         GD.Print(FormattableString.Invariant(
             $"C22FLIGHTTST SAVED RELOADED missionsAtSave={missionsAtSave} funds={income.Career.Funds:F0} landedPaid={_sim.LandingPaid}"));
         GD.Print("C22FLIGHTTST SAVE OK");
+        if (challengeMode == "save")
+        {
+            C22RequireFlight(savedProgress.CompletedSteps(C22ChallengeId) == 1,
+                "F5 no persistio el paso real de 5 km");
+            GD.Print("C22CHALLENGETST SAVE CLOSE OK");
+        }
     }
 
     // Las piezas tienen el borde izquierdo alineado, no sus centros. El motor
