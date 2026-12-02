@@ -230,7 +230,7 @@ jobs:
             if ($result -notmatch '(?m)^C22RETURNTST ARC OK ' -or
                 $result -notmatch '(?m)^C22RETURNTST DEORBIT OK ' -or
                 $result -notmatch '(?m)^C22RETURNTST ENTRY OK ') { throw 'No se acredito el descenso del desafio de regreso' }
-            if ($result -notmatch '(?m)^C22SOFTRETURNTST COMPLETE OK ') { throw 'No se acredito el regreso con contacto terrestre suave' }
+            if ($result -notmatch '(?m)^C22SOFTRETURNTST SPLASH OK ') { throw 'No se acredito N8: amerizaje pagado sin pasos terrestres' }
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
