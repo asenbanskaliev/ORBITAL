@@ -1,0 +1,198 @@
+# CI del juego: compilacion de la solucion completa, verificacion con escenas de
+# Godot, exportacion para Windows x64 y campana corta de instrumentacion.
+#
+# Requisitos de este grupo:.NET 8 y Godot 4.7.2 mono. Las plantillas de
+# exportacion las instala la propia accion. Lo que NO puede decidir este grupo,
+# y sigue exigiendo una maquina local, son las mediciones de rendimiento reales
+# (excluyen el agente por su presupuesto) y la aceptacion visual humana.
+name: CI del juego y exportacion
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-juego-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  compilacion:
+    name: Compilacion de la solucion completa
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restaurar paquetes
+        run: dotnet restore Ors.slnx
+
+      - name: Compilar
+        run: dotnet build Ors.slnx --configuration Release --no-restore --nologo
+
+  verificacion-propia:
+    # La puerta del proyecto: tools/verify.ps1 decide por codigo de salida y
+    # ademas cruza los documentos. Con -SoloNucleo corre build y suite.
+    name: Verificacion propia (build y suite)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Verificacion del nucleo
+        run: pwsh -File tools/verify.ps1 -SoloNucleo
+
+  escenas:
+    name: Escenas de Godot (verificacion completa)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Preparar Godot 4.7.2 mono
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+
+      - name: Localizar el ejecutable de Godot
+        shell: pwsh
+        run: |
+          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
+          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
+          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
+          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $consola --version
+
+      - name: Verificacion completa (build, suite y escenas)
+        run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
+
+  export-windows:
+    name: Exportacion Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Preparar Godot 4.7.2 mono con plantillas
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+
+      - name: Localizar el ejecutable de Godot
+        shell: pwsh
+        run: |
+          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
+          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
+          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
+          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Compilar la solucion
+        run: dotnet build Ors.slnx --configuration Release --nologo
+
+      - name: Exportar el ejecutable
+        shell: pwsh
+        run: |
+          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" export/OrbitalRocketSimulator.exe
+          if (-not (Test-Path -LiteralPath "export/OrbitalRocketSimulator.exe")) {
+            throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
+          }
+
+      - name: Publicar el ejecutable
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbital-rocket-simulator-windows-x64
+          path: export/
+          retention-days: 14
+
+  estabilidad:
+    # Campana corta de instrumentacion. Las campanas largas de 120, 600 y
+    # 1800 s y las mediciones de rendimiento reales exigen una maquina local
+    # exclusiva: aqui solo corre una senal y su salida se publica.
+    name: Campana de instrumentacion (informe)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Preparar Godot 4.7.2 mono
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+
+      - name: Localizar el ejecutable de Godot
+        shell: pwsh
+        run: |
+          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
+          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
+          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
+          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Compilar la solucion
+        run: dotnet build Ors.slnx --configuration Release --nologo
+
+      - name: Instrumentacion de vuelo
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          & $env:RUTA_GODOT --headless --path game -- --c21-instrument 2>&1 |
+            Tee-Object -FilePath campana-instrumentacion.txt
+          "codigo_de_salida=$LASTEXITCODE" | Tee-Object -FilePath campana-instrumentacion.txt -Append
+
+      - name: Publicar el informe
+        if: always
+        uses: actions/upload-artifact@v4
+        with:
+          name: campana-instrumentacion
+          path: campana-instrumentacion.txt
+          retention-days: 14
