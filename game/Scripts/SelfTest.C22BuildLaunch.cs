@@ -17,34 +17,7 @@ public partial class Editor
     {
         try
         {
-            const string prefix = "ors-ci-c22-editor-";
-            string? configured = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE");
-            C22Assert(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(configured ?? ""),
-                "Perfil Win64 temporal explicito requerido");
-            string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured!));
-            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
-            string name = Path.GetFileName(profile);
-            C22Assert(name.StartsWith(prefix, StringComparison.Ordinal)
-                && Guid.TryParseExact(name[prefix.Length..], "N", out _)
-                && string.Equals(Path.GetDirectoryName(profile), temp, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(System.Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
-                && Directory.Exists(profile)
-                && (File.GetAttributes(profile) & FileAttributes.ReparsePoint) == 0,
-                "Perfil C22 no aislado");
-            string design = Path.GetFullPath(GameFlow.DesignPath);
-            string relative = Path.GetRelativePath(profile, design);
-            C22Assert(!Path.IsPathRooted(relative)
-                && relative != ".."
-                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
-                "La ruta de diseno no esta aislada o ya tiene datos");
-            string directory = Path.GetDirectoryName(design)!;
-            while (!string.Equals(directory, profile, StringComparison.OrdinalIgnoreCase))
-            {
-                C22Assert(!Directory.Exists(directory)
-                    || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0, "Ruta redirigida");
-                directory = Path.GetDirectoryName(directory)!;
-            }
+            C22ValidateProfile(fresh: true);
             return true;
         }
         catch (Exception error)
@@ -52,6 +25,38 @@ public partial class Editor
             GD.PrintErr("C22BUILDTST FAILED profile: " + error.Message);
             GetTree().Quit(1);
             return false;
+        }
+    }
+
+    internal static void C22ValidateProfile(bool fresh)
+    {
+        const string prefix = "ors-ci-c22-editor-";
+        string? configured = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE");
+        C22Assert(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(configured ?? ""),
+            "Perfil Win64 temporal explicito requerido");
+        string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured!));
+        string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+        string name = Path.GetFileName(profile);
+        C22Assert(name.StartsWith(prefix, StringComparison.Ordinal)
+            && Guid.TryParseExact(name[prefix.Length..], "N", out _)
+            && string.Equals(Path.GetDirectoryName(profile), temp, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(System.Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
+            && Directory.Exists(profile)
+            && (File.GetAttributes(profile) & FileAttributes.ReparsePoint) == 0,
+            "Perfil C22 no aislado");
+        string design = Path.GetFullPath(GameFlow.DesignPath);
+        string relative = Path.GetRelativePath(profile, design);
+        C22Assert(!Path.IsPathRooted(relative)
+            && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && (!fresh || (!File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix))),
+            "La ruta de diseno no esta aislada o ya tiene datos");
+        string directory = Path.GetDirectoryName(design)!;
+        while (!string.Equals(directory, profile, StringComparison.OrdinalIgnoreCase))
+        {
+            C22Assert(!Directory.Exists(directory)
+                || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0, "Ruta redirigida");
+            directory = Path.GetDirectoryName(directory)!;
         }
     }
 
