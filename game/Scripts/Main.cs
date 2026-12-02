@@ -1820,18 +1820,8 @@ public partial class Main : Node2D, IFixedKeySink
     {
         CrewRoster roster = CrewRoster.Of(_vessel);
 
-        // Sin tripulo a bordo una capsula no responde: la sonda si, porque su
-        // mando no lleva gente.
-        bool hadControl = _vessel.HasControl;
-        _vessel.HasControl = CrewControl.HasControl(_vessel, roster);
-
-        // Se avisa solo en la transicion: repetir el aviso cada fotograma lo
-        // convertiria en ruido y taparia los mensajes que importan.
-        if (hadControl && !_vessel.HasControl)
-        {
-            _hud.ShowMessage(CrewControl.WhyNoControl(_vessel, roster) ?? "La nave no responde.");
-        }
-
+        // Los tripulantes iniciales ya deben existir al resolver el control;
+        // de lo contrario se avisa falsamente de una capsula vacia al arrancar.
         if (roster.Count == 0)
         {
             int capacity = _vessel.Parts
@@ -1842,6 +1832,18 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 roster.Add(new CrewMember(Hud.CrewName(i + 1)));
             }
+        }
+
+        // Sin tripulo a bordo una capsula no responde: la sonda si, porque su
+        // mando no lleva gente.
+        bool hadControl = _vessel.HasControl;
+        _vessel.HasControl = CrewControl.HasControl(_vessel, roster);
+
+        // Se avisa solo en la transicion: repetir el aviso cada fotograma lo
+        // convertiria en ruido y taparia los mensajes que importan.
+        if (hadControl && !_vessel.HasControl)
+        {
+            _hud.ShowMessage(CrewControl.WhyNoControl(_vessel, roster) ?? "La nave no responde.");
         }
 
         CrewMember? outside = roster.Outside;
