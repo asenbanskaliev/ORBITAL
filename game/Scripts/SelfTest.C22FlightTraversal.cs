@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Parts;
@@ -68,7 +70,92 @@ public partial class Main
             && C22Near(_sim.Vessel.Parts.Single(p => p.Definition.Id == "tank_1x2").Fuel, landedFuel),
             "F4 no restauro la foto nueva de Enter, la posicion o el combustible al contacto");
         GD.Print("C22FLIGHTTST REVERT OK");
+        await C22CheckAltitudeAndDescent(tree);
     }
+
+    private async Task C22CheckAltitudeAndDescent(SceneTree tree)
+    {
+        FlightSimulator flight = _sim;
+        FlightIncome income = _income ?? throw new InvalidOperationException("No se cargo la carrera");
+        PartInstance chute = flight.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
+        double initialFunds = income.Career.Funds;
+        int initialMissions = income.Career.CompletedMissions;
+        string profile = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE")!;
+        string[] initialFiles = C22ProfileSnapshot(profile);
+        C22RequireFlight(flight.Mode == FlightMode.Landed && chute.Attached && !chute.ParachuteDeployed,
+            "Se necesita el mismo vuelo revertido y su paracaidas cerrado");
+        await C22Wait(tree, 2);
+        C22RequireFlight(!income.HasArmedLanding, "Aterrizar desde el inicio no debe armar la mision");
+        C22TapFlightKey(Key.F);
+        C22RequireFlight(!chute.ParachuteDeployed, "F abrio el paracaidas en el suelo");
+        GD.Print("C22FLIGHTTST PAD CHUTE REFUSED");
+
+        C22TapFlightKey(Key.Enter);
+        C22RequireFlight(flight.Mode == FlightMode.Physics, "Enter no inicio el segundo despegue");
+        C22Press(Key.W, true);
+        try
+        {
+            for (int frames = 0; frames < 2400 && flight.Altitude < 1_000.0; frames++)
+            {
+                C22RequireFlight(!income.HasArmedLanding,
+                    FormattableString.Invariant($"Carrera armada antes de 1000 m: alt={flight.Altitude:F3}"));
+                await C22Wait(tree, 1);
+            }
+        }
+        finally
+        {
+            C22Press(Key.W, false);
+        }
+
+        double crossedAt = flight.Altitude;
+        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Physics
+            && crossedAt >= 1_000.0 && flight.VerticalSpeed > 0 && income.HasArmedLanding,
+            FormattableString.Invariant(
+                $"Despegue de 1000 m no verificado: alt={crossedAt:F3} t={flight.Time:F3} ascenso={flight.VerticalSpeed:F3} modo={flight.Mode} armado={income.HasArmedLanding}"));
+        C22RequireFlight(C22Near(income.Career.Funds, initialFunds) && income.Career.CompletedMissions == initialMissions
+            && initialFiles.SequenceEqual(C22ProfileSnapshot(profile)),
+            "Superar 1000 m cambio el saldo, las misiones o los archivos del perfil");
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST THRESHOLD altitude={crossedAt:F3} funds={initialFunds:F0} missions={initialMissions} files={initialFiles.Length}"));
+        GD.Print("C22FLIGHTTST ALTITUDE OK");
+
+        await C22Hold(this, tree, Key.S, 80);
+        C22RequireFlight(C22Near(_throttle, 0) && C22Near(flight.Throttle, 0), "S no corto el acelerador del ascenso");
+        for (int frames = 0; frames < 4800 && flight.Mode == FlightMode.Physics
+            && !(flight.Altitude <= 2_000 && flight.VerticalSpeed <= -10
+                && ParachuteRules.CanDeploy(flight).CanDeploy); frames++)
+            await C22Wait(tree, 1);
+
+        double deploymentAltitude = flight.Altitude;
+        double deploymentSpeed = flight.VerticalSpeed;
+        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Physics && deploymentAltitude > 0
+            && deploymentAltitude <= 2_000 && deploymentSpeed <= -10 && !chute.ParachuteDeployed,
+            FormattableString.Invariant(
+                $"No hubo descenso apto para F: alt={deploymentAltitude:F3} v={deploymentSpeed:F3} modo={flight.Mode}"));
+        C22TapFlightKey(Key.F);
+        C22RequireFlight(chute.Attached && chute.ParachuteDeployed && flight.Vessel.DeployedParachuteArea > 0,
+            "La tecla F no abrio el paracaidas durante el descenso");
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST DEPLOY altitude={deploymentAltitude:F3} verticalSpeed={deploymentSpeed:F3} area={flight.Vessel.DeployedParachuteArea:F1}"));
+        GD.Print("C22FLIGHTTST PARACHUTE OK");
+
+        for (int frames = 0; frames < 8400 && flight.Mode == FlightMode.Physics; frames++)
+            await C22Wait(tree, 1);
+
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST CONTACT mode={flight.Mode} altitude={flight.Altitude:F3} verticalSpeed={flight.VerticalSpeed:F3}"));
+        C22RequireFlight(_sim == flight && (flight.Mode is FlightMode.Landed or FlightMode.Splashed),
+            "El descenso del diseno inicial no termino en contacto intacto");
+        GD.Print("C22FLIGHTTST CONTACT OK");
+    }
+
+    private static string[] C22ProfileSnapshot(string profile) =>
+        Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(path).Contains(".json", StringComparison.OrdinalIgnoreCase))
+            .Select(path => Path.GetRelativePath(profile, path) + ":" +
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))
+            .OrderBy(value => value, StringComparer.Ordinal).ToArray();
+
 
     private static void C22TapFlightKey(Key key)
     {
