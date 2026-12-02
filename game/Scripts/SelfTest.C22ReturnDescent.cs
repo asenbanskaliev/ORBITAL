@@ -13,6 +13,7 @@ public partial class Main
         SceneTree tree, FlightSimulator flight, FlightIncome income, string profile, string[] initialFiles)
     {
         const string id = "challenge_return";
+        bool softReturn = System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1";
         double funds = income.Career.Funds;
         int missions = income.Career.CompletedMissions;
         C22RequireFlight(_sim == flight && flight.CurrentOrbit is { IsClosed: true }
@@ -47,6 +48,9 @@ public partial class Main
             && fuelBefore > 0.5 && C22Near(flight.Throttle, 0),
             "No hay orbita atmosfericamente segura, acelerador cerrado o reserva para el regreso");
 
+        // Para el vuelo de contacto, entrar mas raso deja que el aire frene
+        // antes de que la nave penetre en las capas mas densas.
+        double targetPeriapsis = softReturn ? 22_000 : -5_000;
         Key? steering = null;
         bool throttlePressed = false;
         async Task AimOneFrame()
@@ -78,11 +82,11 @@ public partial class Main
             C22Press(Key.W, true);
             throttlePressed = true;
             for (int frames = 0; frames < 420 && flight.Mode == FlightMode.Physics
-                && PeriapsisAltitude(flight) > -5_000.0; frames++)
+                && PeriapsisAltitude(flight) > targetPeriapsis; frames++)
                 await AimOneFrame();
             C22Press(Key.W, false);
             throttlePressed = false;
-            C22RequireFlight(PeriapsisAltitude(flight) <= -5_000.0
+            C22RequireFlight(PeriapsisAltitude(flight) <= targetPeriapsis
                 && fuelBefore > flight.Vessel.FuelMass,
                 $"El mando retrogrado no bajo el periapsis: peri={PeriapsisAltitude(flight):F3}; {C22RepeatState(flight)}");
 
@@ -100,7 +104,8 @@ public partial class Main
             C22Press(Key.S, false);
         }
 
-        C22RequireFlight(C22Near(flight.Throttle, 0) && PeriapsisAltitude(flight) < 0
+        C22RequireFlight(C22Near(flight.Throttle, 0)
+            && PeriapsisAltitude(flight) < (softReturn ? flight.CurrentBody.AtmosphereHeight : 0)
             && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight,
             "El regreso no quedo en trayectoria de descenso atmosferico sin empuje");
         GD.Print(FormattableString.Invariant(
@@ -120,5 +125,7 @@ public partial class Main
             $"No se verifico el descenso atmosferico sin aterrizaje ni pago: {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"C22RETURNTST ENTRY OK height={flight.AltitudeAboveSeaLevel:F3} vertical={flight.VerticalSpeed:F3} steps=2 funds={funds:F0} missions={missions}"));
+        if (softReturn)
+            await C22CheckSoftReturn(tree, flight, income);
     }
 }

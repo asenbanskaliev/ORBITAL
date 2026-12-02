@@ -25,7 +25,8 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Landed && _challenge.Id == C22ChallengeId
             && _challenge.CompletedStepCount == 0 && !income.HasArmedLanding,
             "El desafio debe comenzar sin pasos en la plataforma real");
-        C22RequireFlight(initialFunds == 635 && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
+        bool thermalSetup = System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1";
+        C22RequireFlight(initialFunds == (thermalSetup ? 315 : 635) && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
             "La carrera del ascenso no conserva las compras reales del editor");
         await C22Hold(this, tree, Key.W, 50);
         C22RequireFlight(flight.Throttle >= 0.63 && flight.Throttle <= 0.70,
@@ -90,7 +91,9 @@ public partial class Main
             await C22Hold(this, tree, Key.S, 80);
             RequireNoReward();
             C22RequireFlight(initialFiles.SequenceEqual(C22ProfileSnapshot(profile))
-                && !File.Exists(GameFlow.ChallengePath) && income.HasArmedLanding,
+                // La compra termica escribe una vez el archivo vacio; el vuelo
+                // no puede alterarlo (ya incluido en la huella de initialFiles).
+                && (thermalSetup || !File.Exists(GameFlow.ChallengePath)) && income.HasArmedLanding,
                 "Completar el desafio escribio la carrera o pago antes de aterrizar");
             GD.Print(FormattableString.Invariant(
                 $"C22TENKMTST COMPLETE OK height={completionAltitude:F3} next={_challenge.Id} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions} persisted=False"));

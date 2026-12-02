@@ -7,6 +7,7 @@ using Ors.Core.Career;
 using Ors.Core.Parts;
 using Ors.Core.Persistence;
 using Ors.Core.Physics;
+using Ors.Core.Text;
 
 namespace Ors.Game;
 
@@ -32,6 +33,26 @@ public partial class Editor
             C22Assert(_career.Funds == expectedFunds
                 && CareerRules.IsUnlocked(_career, "engine_hawk") && CareerRules.IsUnlocked(_career, "tank_2x8"),
                 "La nave de 10 km no se compro por la paleta con sus precios reales");
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1")
+            {
+                var thermal = UpgradeTree.Find("upgrade_thermal")
+                    ?? throw new InvalidOperationException("Falta la mejora termica del juego");
+                C22Key(Key.F7);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                string offer = string.Format(Localization.Get("shop.offer"), UpgradeText.Name(thermal), thermal.Cost);
+                Button button = _shop.FindChildren("*", "Button", true, false).OfType<Button>()
+                    .Single(item => item.IsVisibleInTree() && item.Text == offer);
+                C22Assert(_shop.IsOpen, "F7 no abrio la tienda termica");
+                Click(button.GetGlobalRect().GetCenter());
+                C22Assert(CareerRules.IsUnlocked(_career, "heat_shield_2x1")
+                    && _career.Funds == expectedFunds - thermal.Cost,
+                    "La tienda no compro y desbloqueo el escudo real");
+                C22Key(Key.F7);
+                C22Assert(!_shop.IsOpen, "F7 no cerro la tienda termica");
+                // Todo el cuerpo mantiene el centro en el eje del escudo.
+                await C22PlaceByInput(tree, "heat_shield_2x1", -1, 13, ++count);
+            }
         }
         else
         {
