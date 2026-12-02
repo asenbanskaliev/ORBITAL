@@ -173,6 +173,9 @@ public partial class Main
         C22RequireFlight(!File.Exists(GameFlow.CareerPath)
             && !File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.ChallengePath),
             "La carrera, la partida o los desafios se escribieron antes del contacto");
+        string? airborneSlot = System.Environment.GetEnvironmentVariable(C22ReplayMode) == "1"
+            ? C22SaveForLandingReplay(flight)
+            : null;
         for (int frames = 0; frames < 8400 && flight.Mode == FlightMode.Physics; frames++)
             await C22Wait(tree, 1);
 
@@ -181,7 +184,7 @@ public partial class Main
         C22RequireFlight(_sim == flight && (flight.Mode is FlightMode.Landed or FlightMode.Splashed),
             "El descenso del diseno inicial no termino en contacto sin destruir la nave");
         GD.Print("C22FLIGHTTST CONTACT OK");
-        await C22CheckLandingRewardAndSave(tree, flight, income, initialFunds, initialMissions, challengeMode);
+        await C22CheckLandingRewardAndSave(tree, flight, income, initialFunds, initialMissions, challengeMode, airborneSlot);
     }
 
     private async Task C22CheckChallengeInMemory(
@@ -230,9 +233,11 @@ public partial class Main
             && C22Near(_income.Career.Funds, 1398);
 
     private async Task C22CheckLandingRewardAndSave(
-        SceneTree tree, FlightSimulator flight, FlightIncome income, double initialFunds, int initialMissions, string? challengeMode)
+        SceneTree tree, FlightSimulator flight, FlightIncome income, double initialFunds, int initialMissions,
+        string? challengeMode, string? airborneSlot)
     {
-        // P5/C3: la carrera se cobra y persiste al tocar tierra, antes de F5.
+        // P5/C3: el pago se persiste al tocar tierra sin necesitar F5.
+        // N12 conserva por separado la foto previa al primer cobro.
         const double expectedReward = 198;
         double expectedFunds = initialFunds + expectedReward;
         int expectedMissions = initialMissions + 1;
@@ -241,15 +246,17 @@ public partial class Main
             && income.Career.CompletedMissions == expectedMissions,
             $"El contacto no acredito una mision terrestre: modo={flight.Mode}, saldo={income.Career.Funds}, misiones={income.Career.CompletedMissions}, cobrado={flight.LandingPaid}");
         C22RequireFlight(File.Exists(GameFlow.CareerPath)
-            && !File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.ChallengePath),
-            "El cobro no guardo solo carrera.json, antes de F5");
+            && (airborneSlot is null
+                ? !File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.ChallengePath)
+                : File.ReadAllText(GameFlow.SavePath) == airborneSlot && File.Exists(GameFlow.ChallengePath)),
+            "El cobro no guardo solo carrera.json o modifico la foto en vuelo");
         string paidCareerJson = File.ReadAllText(GameFlow.CareerPath);
         CareerState paidCareer = CareerState.FromJson(paidCareerJson);
         C22RequireFlight(C22Near(paidCareer.Funds, expectedFunds)
             && paidCareer.CompletedMissions == expectedMissions,
             "El disco no conserva el saldo y la mision ya acreditados");
         GD.Print(FormattableString.Invariant(
-            $"C22FLIGHTTST REWARD reward={expectedReward:F0} funds={paidCareer.Funds:F0} missions={paidCareer.CompletedMissions} slot=False challengeFile=False"));
+            $"C22FLIGHTTST REWARD reward={expectedReward:F0} funds={paidCareer.Funds:F0} missions={paidCareer.CompletedMissions} slot={airborneSlot is not null} challengeFile={airborneSlot is not null}"));
         GD.Print("C22FLIGHTTST REWARD OK");
 
         // P6: observar la etiqueta real; los frames son el reloj fijo del runner.
@@ -264,6 +271,14 @@ public partial class Main
             && paidCareerJson == File.ReadAllText(GameFlow.CareerPath),
             "Permanecer en el suelo repitio el cobro o cambio carrera.json");
         GD.Print("C22FLIGHTTST REWARD HUD OK");
+
+        if (airborneSlot is not null)
+        {
+            C22TapFlightKey(Key.F9);
+            C22RequireFlight(_sim != flight, "F9 no cargo una instancia nueva del vuelo");
+            await C22CheckNoSecondLandingReward(tree, "f9", airborneSlot, paidCareerJson);
+            return;
+        }
 
         if (challengeMode == "omit")
         {
