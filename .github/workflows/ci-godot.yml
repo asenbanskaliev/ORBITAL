@@ -1,7 +1,7 @@
 # CI del juego: compilacion de la solucion completa, verificacion con escenas de
 # Godot, exportacion para Windows x64 y campana corta de instrumentacion.
 #
-# Requisitos de este grupo:.NET 8 y Godot 4.7.2 mono. Las plantillas de
+# Requisitos de este grupo:.NET 11 y Godot 4.7.2 mono. Las plantillas de
 # exportacion las instala la propia accion. Lo que NO puede decidir este grupo,
 # y sigue exigiendo una maquina local, son las mediciones de rendimiento reales
 # (excluyen el agente por su presupuesto) y la aceptacion visual humana.
@@ -11,7 +11,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, fix/ci-workflow-expressions]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,8 @@ env:
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
   GODOT_VERSION: "4.7.2"
+  # El editor de Godot 4.7.2 tiene base net8; en CI se ejecuta en el runtime nuevo.
+  DOTNET_ROLL_FORWARD: LatestMajor
 
 jobs:
   compilacion:
@@ -35,10 +37,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Restaurar paquetes
         run: dotnet restore Ors.slnx
@@ -56,10 +58,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Verificacion del nucleo
         run: pwsh -File tools/verify.ps1 -SoloNucleo
@@ -72,10 +74,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Preparar Godot 4.7.2 mono
         uses: chickensoft-games/setup-godot@v2
@@ -118,10 +120,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Preparar Godot 4.7.2 mono con plantillas
         uses: chickensoft-games/setup-godot@v2
@@ -158,6 +160,38 @@ jobs:
             throw "La exportacion no produjo $salida"
           }
 
+      - name: Verificar el runtime exportado y el menu
+        shell: pwsh
+        run: |
+          $binario = Join-Path $env:GITHUB_WORKSPACE 'export/OrbitalRocketSimulator.exe'
+          $runtime = @(Get-ChildItem -LiteralPath export -Filter 'Ors.Game.runtimeconfig.json' -Recurse -File)
+          if ($runtime.Count -ne 1) { throw 'No hay un runtimeconfig unico en la exportacion' }
+          $opts = (Get-Content -LiteralPath $runtime[0].FullName -Raw | ConvertFrom-Json).runtimeOptions
+          $framework = @($opts.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' })
+          if ($opts.tfm -ne 'net11.0' -or $framework.Count -ne 1 -or $framework[0].version -notmatch '^11\.0\.\d+$') {
+            throw "La exportacion no incluye un runtime .NET 11 estable: $($opts | ConvertTo-Json -Compress)"
+          }
+          $core = @(Get-ChildItem -LiteralPath export -Filter coreclr.dll -Recurse -File)
+          if ($core.Count -ne 1 -or $core[0].VersionInfo.ProductMajorPart -ne 11) { throw 'La exportacion no contiene CoreCLR 11' }
+          Write-Host "Runtime exportado: $($framework[0].version); CoreCLR $($core[0].VersionInfo.ProductVersion)"
+          $scratch = Join-Path $env:RUNNER_TEMP ("orbital-net11-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $registro = Join-Path $scratch 'menu.log'
+          $proceso = Start-Process -FilePath $binario -WorkingDirectory (Split-Path -Parent $binario) -PassThru `
+            -ArgumentList @('--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $registro), '--', '--menu-test')
+          if (-not $proceso.WaitForExit(45000)) {
+            if (-not $proceso.HasExited) { $proceso.Kill($true) }
+            throw 'El binario exportado no cerro tras ejecutar el menu'
+          }
+          if (Test-Path -LiteralPath $registro -PathType Leaf) { Get-Content -LiteralPath $registro }
+          if ($proceso.ExitCode -ne 0) { throw ('Menu exportado salio con 0x{0:X8}' -f $proceso.ExitCode) }
+          if (-not (Test-Path -LiteralPath $registro -PathType Leaf) -or
+              -not (Select-String -LiteralPath $registro -Pattern '^MENUTEST OK\s*$' -Quiet) -or
+              (Select-String -LiteralPath $registro -Pattern '^ERROR:|ObjectDB instances were leaked' -Quiet)) {
+            throw 'El menu exportado no acredita MENUTEST OK sin errores ni fugas'
+          }
+
       - name: Publicar el ejecutable
         uses: actions/upload-artifact@v4
         with:
@@ -177,10 +211,10 @@ jobs:
       - name: Obtener el codigo
         uses: actions/checkout@v4
 
-      - name: Preparar.NET 8
+      - name: Preparar.NET 11
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Preparar Godot 4.7.2 mono
         uses: chickensoft-games/setup-godot@v2
