@@ -66,5 +66,7 @@ public partial class Main
             $"No se valido la orbita cerrada sobre la atmosfera: pico={peak:F3}, peri={periapsis:F3}, minimo={clearance:F3}, pasos={_challengeProgress.CompletedSteps(id)}; {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"C22ORBITTST COMPLETE OK peri={periapsis:F3} min={clearance:F3} next={_challenge.Id} funds={balance:F0} missions={missions}"));
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_RETURN") == "1")
+            await C22CheckReturnDescent(tree, flight, income, profile, initialFiles);
     }
 }
