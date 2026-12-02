@@ -2,7 +2,7 @@
 
 **Construye. Despega. Explora.** — *Build. Launch. Explore.*
 
-Simulador de vuelo espacial 2D en C#. El núcleo (`Ors.Core`) es una biblioteca.NET 8 sin motor gráfico; `Ors.Game` es la capa de presentación en Godot 4.7.2
+Simulador de vuelo espacial 2D en C#. El núcleo (`Ors.Core`) es una biblioteca.NET 11 sin motor gráfico; `Ors.Game` es la capa de presentación en Godot 4.7.2
 mono que lo consume. La versión declarada es `0.1.0`
 (`game/project.godot`).
 
@@ -19,7 +19,7 @@ mono que lo consume. La versión declarada es `0.1.0`
 
 ## Requisitos
 
-- **SDK de.NET 8** (el proyecto apunta a `net8.0`).
+- **SDK de .NET 11.0.100**, fijado en `global.json` (el proyecto apunta a `net11.0`).
 - **Godot 4.7.2 mono**, solo para jugar y para los autotests de escena. El
   núcleo y las pruebas no lo necesitan: `Godot.NET.Sdk` 4.7.2 está publicado en
   nuget.org y `NuGet.config` declara únicamente esa fuente, así que la primera
@@ -88,7 +88,7 @@ píxeles de la nave y necesita framebuffer, por eso se abre con ventana.
 | Ruta | Contenido |
 | --- | --- |
 | `Ors.slnx` | Solución con el núcleo, el juego y las pruebas. |
-| `src/Ors.Core/` | Biblioteca.NET 8 pura: física, órbitas, mundo, piezas, persistencia, ajustes, telemetría, texto, carrera y tutoriales. Sin dependencias de motor. |
+| `src/Ors.Core/` | Biblioteca.NET 11 pura: física, órbitas, mundo, piezas, persistencia, ajustes, telemetría, texto, carrera y tutoriales. Sin dependencias de motor. |
 | `game/` | Capa de presentación en Godot 4.7.2 mono: escenas, renderizador, HUD, menús, editor, hub y audio. |
 | `tests/Ors.Core.Tests/` | Pruebas xUnit del núcleo. |
 | `docs/` | Manual del jugador y diseños de mecánica. |
