@@ -25,7 +25,8 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Landed && _challenge.Id == C22ChallengeId
             && _challenge.CompletedStepCount == 0 && !income.HasArmedLanding,
             "El desafio debe comenzar sin pasos en la plataforma real");
-        C22RequireFlight(initialFunds == 635 && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
+        bool thermalSetup = System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1";
+        C22RequireFlight(initialFunds == (thermalSetup ? 315 : 635) && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
             "La carrera del ascenso no conserva las compras reales del editor");
         await C22Hold(this, tree, Key.W, 50);
         C22RequireFlight(flight.Throttle >= 0.63 && flight.Throttle <= 0.70,
