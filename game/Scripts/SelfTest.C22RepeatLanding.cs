@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Ors.Core.Career;
 using Ors.Core.Parts;
 using Ors.Core.Persistence;
 using Ors.Core.Physics;
@@ -11,36 +12,54 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private async Task C22RunRepeatLandingDesign(SceneTree tree)
+    private async Task C22RunSymmetricDesign(SceneTree tree, bool tenKilometres)
     {
-        const int parachutes = 10;
         C22Assert(_vessel.Parts.Count == 0 && _rotation == 0,
             "El editor no inicio vacio para construir la nave recuperable");
         if (_symmetry)
             C22Key(Key.X);
         C22Assert(!_symmetry, "La simetria debe quedar desactivada");
-        await C22PlaceByInput(tree, "engine_kolibri", -1, 0, 1);
-        await C22PlaceByInput(tree, "engine_kolibri", 0, 0, 2);
-        await C22PlaceByInput(tree, "tank_1x2", -1, 1, 3);
-        await C22PlaceByInput(tree, "tank_1x2", 0, 1, 4);
-        await C22PlaceByInput(tree, "capsule_small", -1, 3, 5);
-        // Mas superficie de frenado real para conservar los motores en tierra.
-        for (int i = 0; i < parachutes; i++)
-            await C22PlaceByInput(tree, "parachute_2x1", -1, 5 + i, 6 + i);
+        int count = 0;
+        if (tenKilometres)
+        {
+            // Comprar y alinear en la paleta real: consumir combustible de un
+            // tanque centrado no desplaza la masa hacia un lateral del motor.
+            await C22PlaceByInput(tree, "engine_hawk", -1, 0, ++count);
+            await C22PlaceByInput(tree, "tank_2x8", -1, 2, ++count);
+            await C22PlaceByInput(tree, "capsule_small", -1, 10, ++count);
+            await C22PlaceByInput(tree, "parachute_2x1", -1, 12, ++count);
+            double expectedFunds = 1200 - CareerRules.PriceOf("engine_hawk") - CareerRules.PriceOf("tank_2x8");
+            C22Assert(_career.Funds == expectedFunds
+                && CareerRules.IsUnlocked(_career, "engine_hawk") && CareerRules.IsUnlocked(_career, "tank_2x8"),
+                "La nave de 10 km no se compro por la paleta con sus precios reales");
+        }
+        else
+        {
+            for (int x = -1; x <= 0; x++)
+                await C22PlaceByInput(tree, "engine_kolibri", x, 0, ++count);
+            for (int x = -1; x <= 0; x++)
+                await C22PlaceByInput(tree, "tank_1x2", x, 1, ++count);
+            await C22PlaceByInput(tree, "capsule_small", -1, 3, ++count);
+            for (int i = 0; i < 10; i++)
+                await C22PlaceByInput(tree, "parachute_2x1", -1, 5 + i, ++count);
+        }
 
-        C22Assert(_vessel.Validate().IsValid && _vessel.Parts.Count == 5 + parachutes,
+        C22Assert(_vessel.Validate().IsValid && _vessel.Parts.Count == count,
             "El montaje recuperable no quedo unido");
         var expected = C22DesignSignature(_vessel);
         C22Key(Key.Enter);
         for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
 
-        C22Assert(tree.CurrentScene is Main, "Enter no lanzo la nave de N5");
+        C22Assert(tree.CurrentScene is Main, "Enter no lanzo la nave simetrica");
         var flight = (Main)tree.CurrentScene!;
         C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
-            "La nave de N5 no coincide con lo construido por el jugador");
-        await flight.C22CheckRepeatLanding(tree);
+            "La nave activa no coincide con lo construido por el jugador");
+        if (tenKilometres)
+            await flight.C22CheckTenKilometreChallenge(tree);
+        else
+            await flight.C22CheckRepeatLanding(tree);
     }
 }
 
