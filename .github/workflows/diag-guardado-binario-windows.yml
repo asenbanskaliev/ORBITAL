@@ -1,0 +1,56 @@
+name: Validar guardado del ejecutable Windows
+
+on:
+  pull_request:
+    branches: [ci/limpiar-avisos-dotnet11]
+    paths: ['.github/workflows/diag-guardado-binario-windows.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  guardado:
+    name: Guardado y carga en el ejecutable .NET 11
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Descargar el binario exacto validado
+        uses: actions/download-artifact@v4
+        with:
+          name: orbital-rocket-simulator-windows-x64
+          path: exportado
+          run-id: '46964298250'
+          github-token: ${{ github.token }}
+      - name: Ejecutar la prueba de guardado y carga del binario
+        shell: pwsh
+        run: |
+          $binario = Join-Path $env:GITHUB_WORKSPACE 'exportado/OrbitalRocketSimulator.exe'
+          if (-not (Test-Path -LiteralPath $binario -PathType Leaf)) { throw 'Falta el ejecutable en el artefacto' }
+          Get-FileHash -LiteralPath $binario -Algorithm SHA256 | Format-List
+          $perfil = Join-Path $env:RUNNER_TEMP ("orbital-save-export-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $perfil | Out-Null
+          $env:APPDATA = $perfil
+          $registro = Join-Path $env:GITHUB_WORKSPACE 'guardado-exportado.log'
+          $proceso = Start-Process -FilePath $binario -WorkingDirectory (Split-Path -Parent $binario) `
+            -PassThru -ArgumentList @('--headless', '--log-file', ('"{0}"' -f $registro), '--', '--save-test')
+          if (-not $proceso.WaitForExit(45000)) {
+            if (-not $proceso.HasExited) { $proceso.Kill($true) }
+            if (Test-Path -LiteralPath $registro -PathType Leaf) { Get-Content -LiteralPath $registro }
+            throw 'El autotest de guardado no finalizo por si mismo'
+          }
+          if (-not (Test-Path -LiteralPath $registro -PathType Leaf)) { throw 'No hay registro del ejecutable' }
+          Get-Content -LiteralPath $registro
+          if ($proceso.ExitCode -ne 0) { throw ('Guardado exportado salio con 0x{0:X8}' -f $proceso.ExitCode) }
+          if ((Select-String -LiteralPath $registro -Pattern '^ERROR:|^SCRIPT ERROR:|ObjectDB instances were leaked|^SAVETEST FALLIDO' -Quiet) -or
+              (-not (Select-String -LiteralPath $registro -Pattern '^SAVETEST OK\s*$' -Quiet)) -or
+              (-not (Select-String -LiteralPath $registro -Pattern '^SAVETEST 10d .*ok=True' -Quiet))) {
+            throw 'No queda acreditado el guardado, la carga y el respaldo en el artefacto'
+          }
+      - name: Conservar el registro del ejecutable
+        if: ${{ always() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: guardado-exportado-windows
+          path: guardado-exportado.log
+          retention-days: 7
