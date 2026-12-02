@@ -1,9 +1,13 @@
 using System;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Godot;
+using Ors.Core.Numerics;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
+using RigidBody2D = Ors.Core.Physics.RigidBody2D;
 
 namespace Ors.Game;
 
@@ -68,7 +72,157 @@ public partial class Main
             && C22Near(_sim.Vessel.Parts.Single(p => p.Definition.Id == "tank_1x2").Fuel, landedFuel),
             "F4 no restauro la foto nueva de Enter, la posicion o el combustible al contacto");
         GD.Print("C22FLIGHTTST REVERT OK");
+        await C22CheckAltitudeAndDescent(tree);
     }
+
+    private async Task C22CheckAltitudeAndDescent(SceneTree tree)
+    {
+        FlightSimulator flight = _sim;
+        FlightIncome income = _income ?? throw new InvalidOperationException("No se cargo la carrera");
+        PartInstance chute = flight.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
+        double initialFunds = income.Career.Funds;
+        int initialMissions = income.Career.CompletedMissions;
+        string profile = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE")!;
+        string[] initialFiles = C22ProfileSnapshot(profile);
+        C22RequireFlight(flight.Mode == FlightMode.Landed && chute.Attached && !chute.ParachuteDeployed,
+            "Se necesita el mismo vuelo revertido y su paracaidas cerrado");
+        await C22Wait(tree, 2);
+        C22RequireFlight(!income.HasArmedLanding, "Aterrizar desde el inicio no debe armar la mision");
+        C22TapFlightKey(Key.F);
+        C22RequireFlight(!chute.ParachuteDeployed, "F abrio el paracaidas en el suelo");
+        GD.Print("C22FLIGHTTST PAD CHUTE REFUSED");
+
+        // Enter con acelerador cero vuelve al suelo antes de que W pueda
+        // generar sustentacion. Preparar el mando en el suelo antes de encender.
+        await C22Hold(this, tree, Key.W, 80);
+        C22RequireFlight(flight.Mode == FlightMode.Landed && C22Near(flight.Throttle, 1)
+            && !flight.Vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").EngineOn,
+            "W no preparo el acelerador sin encender el motor en la plataforma");
+        string padState = C22LiftState(flight);
+        C22TapFlightKey(Key.Enter);
+        string ignitionState = C22LiftState(flight);
+        GD.Print($"C22FLIGHTTST PAD STATE {padState}");
+        GD.Print($"C22FLIGHTTST IGNITION {ignitionState}");
+        C22RequireFlight(flight.Mode == FlightMode.Physics, $"Enter no inicio el segundo despegue: {ignitionState}");
+        C22Press(Key.W, true);
+        double peakAltitude = flight.Altitude;
+        Key? steeringKey = null;
+        try
+        {
+            for (int frames = 0; frames < 2400 && flight.Mode == FlightMode.Physics && flight.Altitude < 1_000.0; frames++)
+            {
+                C22RequireFlight(!income.HasArmedLanding,
+                    FormattableString.Invariant($"Carrera armada antes de 1000 m: alt={flight.Altitude:F3}"));
+                C22SteerForAscent(flight, ref steeringKey);
+                await C22Wait(tree, 1);
+                peakAltitude = System.Math.Max(peakAltitude, flight.Altitude);
+                if (frames is 0 or 4 or 19)
+                    GD.Print($"C22FLIGHTTST ASCENT SAMPLE frame={frames + 1} {C22LiftState(flight)}");
+            }
+        }
+        finally
+        {
+            if (steeringKey is Key held)
+                C22Press(held, false);
+            C22Press(Key.W, false);
+        }
+
+        double crossedAt = flight.Altitude;
+        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Physics
+            && crossedAt >= 1_000.0 && flight.VerticalSpeed > 0 && income.HasArmedLanding,
+            FormattableString.Invariant(
+                $"Despegue de 1000 m no verificado: maxima={peakAltitude:F3} impacto={flight.LastImpactSpeed:F3} armado={income.HasArmedLanding}; {C22LiftState(flight)}"));
+        C22RequireFlight(C22Near(income.Career.Funds, initialFunds) && income.Career.CompletedMissions == initialMissions
+            && initialFiles.SequenceEqual(C22ProfileSnapshot(profile)),
+            "Superar 1000 m cambio el saldo, las misiones o los archivos del perfil");
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST THRESHOLD altitude={crossedAt:F3} funds={initialFunds:F0} missions={initialMissions} files={initialFiles.Length}"));
+        GD.Print("C22FLIGHTTST ALTITUDE OK");
+
+        await C22Hold(this, tree, Key.S, 80);
+        C22RequireFlight(C22Near(_throttle, 0) && C22Near(flight.Throttle, 0), "S no corto el acelerador del ascenso");
+        for (int frames = 0; frames < 4800 && flight.Mode == FlightMode.Physics
+            && !(flight.Altitude <= 2_000 && flight.VerticalSpeed <= -10
+                && ParachuteRules.CanDeploy(flight).CanDeploy); frames++)
+            await C22Wait(tree, 1);
+
+        double deploymentAltitude = flight.Altitude;
+        double deploymentSpeed = flight.VerticalSpeed;
+        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Physics && deploymentAltitude > 0
+            && deploymentAltitude <= 2_000 && deploymentSpeed <= -10 && !chute.ParachuteDeployed,
+            FormattableString.Invariant(
+                $"No hubo descenso apto para F: alt={deploymentAltitude:F3} v={deploymentSpeed:F3} modo={flight.Mode}"));
+        C22TapFlightKey(Key.F);
+        C22RequireFlight(chute.Attached && chute.ParachuteDeployed && flight.Vessel.DeployedParachuteArea > 0,
+            "La tecla F no abrio el paracaidas durante el descenso");
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST DEPLOY altitude={deploymentAltitude:F3} verticalSpeed={deploymentSpeed:F3} area={flight.Vessel.DeployedParachuteArea:F1}"));
+        GD.Print("C22FLIGHTTST PARACHUTE OK");
+
+        for (int frames = 0; frames < 8400 && flight.Mode == FlightMode.Physics; frames++)
+            await C22Wait(tree, 1);
+
+        GD.Print(FormattableString.Invariant(
+            $"C22FLIGHTTST CONTACT mode={flight.Mode} altitude={flight.Altitude:F3} verticalSpeed={flight.VerticalSpeed:F3} impact={flight.LastImpactSpeed:F3}"));
+        C22RequireFlight(_sim == flight && (flight.Mode is FlightMode.Landed or FlightMode.Splashed),
+            "El descenso del diseno inicial no termino en contacto sin destruir la nave");
+        GD.Print("C22FLIGHTTST CONTACT OK");
+    }
+
+    // Las piezas tienen el borde izquierdo alineado, no sus centros. El motor
+    // queda lateral al centro de masa y un ascenso con solo W vuelca la nave.
+    // Corregir el rumbo como un jugador: leer la inclinacion y pulsar A/D,
+    // sin escribir el angulo, el acelerador directo ni la trayectoria.
+    private static void C22SteerForAscent(FlightSimulator flight, ref Key? held)
+    {
+        RigidBody2D body = flight.RigidBody;
+        double vertical = body.Position.AngleRadians - System.Math.PI / 2.0;
+        double tilt = MathUtil.NormalizeAngle(body.Angle - vertical);
+        double predictedTilt = tilt + 0.4 * body.AngularVelocity;
+        Key? next = predictedTilt < -0.02 ? Key.A : predictedTilt > 0.02 ? Key.D : null;
+        if (held == next)
+            return;
+
+        if (held is Key previous)
+            C22Press(previous, false);
+        if (next is Key correction)
+            C22Press(correction, true);
+        held = next;
+    }
+
+    // La sonda usa el mismo calculo de empuje sobre una copia para no tocar
+    // el gimbal ni el cuerpo del vuelo real, que solo responde a las teclas.
+    private string C22LiftState(FlightSimulator flight)
+    {
+        Vessel vessel = flight.Vessel;
+        PartInstance engine = vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri");
+        RigidBody2D body = flight.RigidBody;
+        Vec2d up = body.Position.Normalized;
+        var probe = new RigidBody2D(body.Position, body.Velocity, body.Mass, body.Inertia)
+        {
+            Angle = body.Angle,
+            LocalCenterOfMass = body.LocalCenterOfMass,
+        };
+        Vessel copy = vessel.Clone();
+        copy.HasControl = vessel.HasControl;
+        copy.ApplyThrust(probe, flight.Throttle, flight.TurnAxis);
+        double radialThrust = Vec2d.Dot(probe.AccumulatedForce, up);
+        double normalAlignment = Vec2d.Dot(Vec2d.FromAngle(body.Angle + System.Math.PI / 2.0), up);
+        double surfaceAngle = MathUtil.PositiveAngle(body.Position.AngleRadians);
+        double surfaceRadius = _system.SurfaceRadiusAt(flight.CurrentBody, surfaceAngle);
+        bool water = _system.IsWaterAt(flight.CurrentBody, surfaceAngle);
+        double gravity = flight.ContactGravityMagnitudeAt(body.Position);
+        return FormattableString.Invariant(
+            $"modo={flight.Mode} t={flight.Time:F3} alt={flight.Altitude:F3} vr={flight.VerticalSpeed:F3} planeta={flight.CurrentBody.CodeName} superficie={surfaceRadius:F3} agua={water} angulo={surfaceAngle:F6} alineacion={normalAlignment:F6} motor={engine.EngineOn} unido={engine.Attached} etapa={engine.StageIndex}/{vessel.ActiveStageIndex} piloto={Piloting} control={vessel.HasControl} acelerador={_throttle:F3}/{flight.Throttle:F3} giro={flight.TurnAxis:F3} combustible={vessel.FuelMass:F3}/{vessel.HasReachableFuel} masa={vessel.TotalMass:F3}/{body.Mass:F3} descentreMotor={engine.LocalCenter.X - body.LocalCenterOfMass.X:F3} empujeRadialKN={radialThrust:F3} pesoLocalKN={body.Mass * gravity:F3} parMotorKNm={probe.AccumulatedTorque:F3}");
+    }
+
+    private static string[] C22ProfileSnapshot(string profile) =>
+        Directory.EnumerateFiles(profile, "*", SearchOption.AllDirectories)
+            .Where(path => Path.GetFileName(path).Contains(".json", StringComparison.OrdinalIgnoreCase))
+            .Select(path => Path.GetRelativePath(profile, path) + ":" +
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))
+            .OrderBy(value => value, StringComparer.Ordinal).ToArray();
+
 
     private static void C22TapFlightKey(Key key)
     {
