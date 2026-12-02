@@ -9,7 +9,7 @@ name: CI del juego y exportacion
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci/orbital-fase1-candidato]
   pull_request:
     branches: [main, fix/ci-workflow-expressions, upgrade/dotnet-11, ci/limpiar-avisos-dotnet11, ci/guardado-reinicio-windows]
   workflow_dispatch:
@@ -29,6 +29,10 @@ env:
   DOTNET_ROLL_FORWARD: LatestMajor
 
 jobs:
+  c22-candidato:
+    if: github.ref == 'refs/heads/ci/orbital-fase1-candidato'
+    uses: ./.github/workflows/ci-c22-editor-launch.yml
+
   compilacion:
     name: Compilacion de la solucion completa
     runs-on: windows-latest
