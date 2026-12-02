@@ -1,0 +1,226 @@
+using Ors.Core.Orbital;
+using Ors.Core.Parts;
+using Ors.Core.World;
+
+namespace Ors.Core.Physics;
+
+/// <summary>
+/// Conjunto de naves simuladas a la vez.
+///
+/// El reloj no se comparte: cada simulador avanza su propio tiempo y, como todos
+/// reciben el mismo delta, quedan sincronizados. Lo que si es unico es la
+/// aceleracion temporal, porque dos naves a distinta velocidad de tiempo no
+/// pueden interactuar entre si.
+///
+/// La dificultad de vuelo tambien es unica: la flota la guarda y la escribe en
+/// cada simulador al incorporarlo, asi que ninguna nave entra en vuelo con los
+/// valores de fabrica mientras las otras tienen el ajuste del jugador. Las
+/// casillas de sandbox siguen la misma regla y por el mismo motivo.
+/// </summary>
+public sealed class VesselFleet
+{
+    private readonly List<FlightSimulator> _simulators = new();
+    private readonly SolarSystem _system;
+    private FlightDifficulty _difficulty = FlightDifficulty.Default;
+    private SandboxOptions _sandbox = SandboxOptions.None;
+
+    public VesselFleet(SolarSystem system)
+    {
+        _system = system ?? throw new ArgumentNullException(nameof(system));
+    }
+
+    /// <summary>Control de tiempo acelerado de toda la flota.</summary>
+    public TimeWarpController Warp { get; } = new();
+
+    /// <summary>Naves en vuelo, en orden de alta.</summary>
+    public IReadOnlyList<FlightSimulator> Vessels => _simulators;
+
+    /// <summary>Nave que recibe la entrada del jugador.</summary>
+    public FlightSimulator? Active { get; private set; }
+
+    /// <summary>
+    /// Dificultad de vuelo de la flota entera.
+    ///
+    /// Al asignarla se escribe en todas las naves que ya estan en vuelo, y las
+    /// que se incorporen despues la heredan. Es el unico dueno del valor: sin
+    /// esto la escena lo escribia solo en el simulador activo y al pasar el mando
+    /// con <c>C</c> la fisica y el HUD volvian a los valores de fabrica.
+    /// </summary>
+    public FlightDifficulty Difficulty
+    {
+        get => _difficulty;
+        set
+        {
+            _difficulty = value;
+
+            foreach (FlightSimulator simulator in _simulators)
+            {
+                _difficulty.ApplyTo(simulator);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Casillas de sandbox de la partida.
+    ///
+    /// Igual que la dificultad, es un dato de la partida y no de una nave: al
+    /// asignarlo se escribe en todos los simuladores en vuelo y las naves que se
+    /// incorporen despues lo heredan. Sin ese unico dueno, encender una casilla
+    /// mientras se pilota una nave dejaba a las otras con el vuelo de siempre y
+    /// pasar el mando con <c>C</c> devolvia la fisica a las reglas sin trucos.
+    /// </summary>
+    public SandboxOptions Sandbox
+    {
+        get => _sandbox;
+        set
+        {
+            _sandbox = value;
+
+            foreach (FlightSimulator simulator in _simulators)
+            {
+                _sandbox.ApplyTo(simulator);
+            }
+        }
+    }
+
+    public FlightSimulator Add(Vessel vessel, CelestialBody body, OrbitalState state)
+    {        ArgumentNullException.ThrowIfNull(vessel);
+        ArgumentNullException.ThrowIfNull(body);
+
+        var simulator = new FlightSimulator(_system, vessel, body, state);
+        _difficulty.ApplyTo(simulator);
+        _sandbox.ApplyTo(simulator);
+        _simulators.Add(simulator);
+        Active ??= simulator;
+
+        return simulator;
+    }
+
+    /// <summary>
+    /// Incorpora un simulador ya existente. Es lo que usa la escena al cargar una
+    /// partida: crear uno nuevo descartaria el modo de vuelo, el tiempo acelerado
+    /// y la actitud que la persistencia ya habia restaurado.
+    /// </summary>
+    public void Adopt(FlightSimulator simulator)
+    {
+        ArgumentNullException.ThrowIfNull(simulator);
+
+        if (_simulators.Contains(simulator))
+        {
+            return;
+        }
+
+        _difficulty.ApplyTo(simulator);
+        _sandbox.ApplyTo(simulator);
+        _simulators.Add(simulator);
+        Active ??= simulator;
+    }
+
+    /// <summary>Vacia la flota. Se usa al cargar una partida.</summary>
+    public void Clear()
+    {
+        _simulators.Clear();
+        Active = null;
+    }
+
+    /// <summary>Cambia la nave activa por indice.</summary>
+    public void SetActive(int index)
+    {
+        if (index >= 0 && index < _simulators.Count)
+        {
+            Active = _simulators[index];
+        }
+    }
+
+    /// <summary>Quita una nave de la flota, por ejemplo al acoplarse.</summary>
+    public bool Remove(FlightSimulator simulator)
+    {
+        bool removed = _simulators.Remove(simulator);
+
+        if (removed && ReferenceEquals(Active, simulator))
+        {
+            Active = _simulators.FirstOrDefault();
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Avanza todas las naves el mismo tiempo real. La aceleracion temporal se
+    /// copia antes de avanzar para que ninguna quede en un modo distinto.
+    /// </summary>
+    public void Advance(double realDeltaSeconds)
+    {
+        if (realDeltaSeconds <= 0)
+        {
+            return;
+        }
+
+        foreach (var simulator in _simulators)
+        {
+            simulator.Warp.SetIndex(Warp.Index);
+        }
+
+        foreach (var simulator in _simulators)
+        {
+            simulator.Advance(realDeltaSeconds);
+        }
+
+        ResolveCollisions();
+    }
+
+    /// <summary>
+    /// Resuelve el contacto entre todos los pares de naves una vez avanzadas.
+    ///
+    /// Los pares que cumplen <see cref="DockingRules.CanDock"/> quedan fuera. Sin
+    /// esa exclusion, el impulso de contacto separaria las naves justo cuando
+    /// intentan acoplarse y el atraque nunca llegaria a ocurrir: atracar es
+    /// tocarse a proposito.
+    ///
+    /// Se resuelve una sola vez por paso: <see cref="VesselCollision.Resolve"/>
+    /// ya corrige la posicion la penetracion medida, asi que el contacto no se
+    /// repite en el paso siguiente. No hace falta filtrar el modo aqui: el
+    /// propio <see cref="VesselCollision.Resolve"/> solo actua sobre naves en
+    /// fisica y sobre el mismo cuerpo central.
+    /// </summary>
+    private void ResolveCollisions()
+    {
+        for (int i = 0; i < _simulators.Count; i++)
+        {
+            FlightSimulator first = _simulators[i];
+
+            for (int j = i + 1; j < _simulators.Count; j++)
+            {
+                FlightSimulator second = _simulators[j];
+
+                if (DockingRules.CanDock(
+                        first.Vessel,
+                        first.RigidBody,
+                        second.Vessel,
+                        second.RigidBody,
+                        out _))
+                {
+                    continue;
+                }
+
+                VesselCollision.Resolve(first, second);
+            }
+        }
+    }
+
+    /// <summary>Todas las naves comparten el mismo instante de mision.</summary>
+    /// <remarks>Se queda: la comprueban las pruebas de flota; el HUD de flota deberia avisar si se desincronizan.</remarks>
+    public bool IsSynchronized
+    {
+        get
+        {
+            if (_simulators.Count <= 1)
+            {
+                return true;
+            }
+
+            double first = _simulators[0].Time;
+            return _simulators.All(s => System.Math.Abs(s.Time - first) < 1e-6);
+        }
+    }
+}
