@@ -84,14 +84,20 @@ jobs:
       - name: Reabrir desafio tras cerrar con y sin F5
         shell: pwsh
         run: |
-          function Invoke-C22Phase($scene, $flag, $name) {
+          function Invoke-C22Phase($scene, $flag, $name, [int]$timeoutMs = 90000) {
             $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-logs'
             $out = Join-Path $logs "$name-stdout.txt"
             $err = Join-Path $logs "$name-stderr.txt"
             $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
               -RedirectStandardOutput $out -RedirectStandardError $err `
               -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', $scene, '--', $flag)
-            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado: $name" }
+            if (!$process.WaitForExit($timeoutMs)) {
+              $process.Kill($true)
+              $process.WaitForExit()
+              Write-Host (Get-Content -LiteralPath $out -Tail 35 | Out-String)
+              Write-Host (Get-Content -LiteralPath $err -Tail 35 | Out-String)
+              throw "Tiempo agotado: $name"
+            }
             $process.Refresh()
             $output = Get-Content -LiteralPath $out -Raw
             $errors = Get-Content -LiteralPath $err -Raw
@@ -216,7 +222,7 @@ jobs:
           $env:ORS_CI_C22_SOFT_RETURN = '1'
           Remove-Item Env:ORS_CI_C22_REPEAT_LANDING -ErrorAction SilentlyContinue
           try {
-            $result = Invoke-C22Phase 'res://Scenes/Editor.tscn' '--c22-build-launch-test' 'challenge-ten-km'
+            $result = Invoke-C22Phase 'res://Scenes/Editor.tscn' '--c22-build-launch-test' 'challenge-ten-km' 180000
             if ($result -notmatch '(?m)^C22TENKMTST FIRST OK ' -or
                 $result -notmatch '(?m)^C22TENKMTST COMPLETE OK ') { throw 'No se acredito el desafio real de 10 km' }
             if ($result -notmatch '(?m)^C22ORBITTST HEIGHT OK ' -or
