@@ -1,0 +1,44 @@
+name: Verificar avisos Windows (fixture PR 5)
+on:
+  pull_request:
+    paths:
+      - tools/stage-windows-notices.py
+      - .github/workflows/verify-windows-notices.yml
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify-notices:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'docs/avisos-redistribucion-windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch immutable export fixture from PR 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/15650902014/zip" > original.zip
+      - name: Stage and verify notices without publishing the executable
+        run: |
+          python3 tools/stage-windows-notices.py original.zip staged.zip windows-notices-manifest.json \
+            --expected-original-sha256 ebf1bab7131e09321ee1fc4ccf65b84821457a7e25a9495f278d31d1d808cbbf
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path("windows-notices-manifest.json").read_text())
+          original = manifest["original"]["files"]
+          final = manifest["final"]["files"]
+          assert len(original) == 204 and len(final) == 210
+          assert all(final[path] == item for path, item in original.items())
+          print(f"Original payload: {sum(item['size'] for item in original.values())} bytes; unchanged.")
+          print(f"Added only: {', '.join(sorted(final.keys() - original.keys()))}")
+          PY
+      - name: Retain the manifest only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-notices-manifest
+          path: windows-notices-manifest.json
+          if-no-files-found: error
+          retention-days: 7
