@@ -25,12 +25,15 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Landed && _challenge.Id == C22ChallengeId
             && _challenge.CompletedStepCount == 0 && !income.HasArmedLanding,
             "El desafio debe comenzar sin pasos en la plataforma real");
-        await C22Hold(this, tree, Key.W, 80);
-        C22RequireFlight(C22Near(flight.Throttle, 1), "W no preparo el acelerador del desafio");
+        C22RequireFlight(initialFunds == 635 && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
+            "La carrera del ascenso no conserva las compras reales del editor");
+        await C22Hold(this, tree, Key.W, 50);
+        C22RequireFlight(flight.Throttle >= 0.63 && flight.Throttle <= 0.70,
+            "W no ajusto el acelerador para dar margen al ascenso");
         C22TapFlightKey(Key.Enter);
         C22RequireFlight(flight.Mode == FlightMode.Physics
-            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.IsEngine && part.EngineOn) == 4,
-            "Enter no inicio el ascenso real con cuatro motores");
+            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == "engine_hawk" && part.EngineOn) == 1,
+            "Enter no inicio el ascenso real con el motor centrado");
 
         Key? steer = null;
         double firstAltitude = 0;
@@ -56,6 +59,9 @@ public partial class Main
                 C22RequireFlight(_sim == flight && progress == expected,
                     $"Pasos fuera de orden durante ascenso: alt={flight.Altitude}, pasos={progress}");
                 RequireNoReward();
+                if (frames % 600 == 0)
+                    GD.Print(FormattableString.Invariant(
+                        $"C22TENKMTST ASCENT t={flight.Time:F1} throttle={flight.Throttle:F3} {C22RepeatState(flight)}"));
                 if (progress == 1 && firstAltitude == 0)
                 {
                     firstAltitude = flight.Altitude;
@@ -84,7 +90,6 @@ public partial class Main
             await C22Hold(this, tree, Key.S, 80);
             RequireNoReward();
             C22RequireFlight(initialFiles.SequenceEqual(C22ProfileSnapshot(profile))
-                && !File.Exists(GameFlow.CareerPath)
                 && !File.Exists(GameFlow.ChallengePath) && income.HasArmedLanding,
                 "Completar el desafio escribio la carrera o pago antes de aterrizar");
             GD.Print(FormattableString.Invariant(
