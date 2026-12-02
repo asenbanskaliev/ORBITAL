@@ -174,6 +174,12 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--save-restart-write") || HasFlag("--save-restart-read"))
+        {
+            Quit(RunSaveRestartTest(HasFlag("--save-restart-write"), HasFlag("--save-restart-read")));
+            return true;
+        }
+
         if (HasFlag("--save-test"))
         {
             Quit(RunSaveTest());
