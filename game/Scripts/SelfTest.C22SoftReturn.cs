@@ -20,6 +20,7 @@ public partial class Main
         int initialMissions = income.Career.CompletedMissions;
         string design = File.ReadAllText(GameFlow.DesignPath);
         string initialCareer = File.ReadAllText(GameFlow.CareerPath);
+        string initialChallenge = File.ReadAllText(GameFlow.ChallengePath);
         C22RequireFlight(_challenge.Id == id && _challenge.CompletedStepCount == 2
             && flight.Mode == FlightMode.Physics && flight.Vessel.FuelMass > 0
             && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
@@ -142,7 +143,7 @@ public partial class Main
             && income.Career.CompletedMissions == initialMissions + 1
             && disk.Funds == income.Career.Funds && disk.CompletedMissions == income.Career.CompletedMissions
             && File.ReadAllText(GameFlow.CareerPath + PlayerFile.BackupSuffix) == initialCareer
-            && !File.Exists(GameFlow.ChallengePath) && !File.Exists(GameFlow.SavePath)
+            && File.ReadAllText(GameFlow.ChallengePath) == initialChallenge && !File.Exists(GameFlow.SavePath)
             && design == File.ReadAllText(GameFlow.DesignPath),
             "El regreso pago algo distinto del aterrizaje normal o guardo el desafio por su cuenta");
         GD.Print(FormattableString.Invariant(
