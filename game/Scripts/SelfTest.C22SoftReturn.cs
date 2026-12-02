@@ -131,11 +131,13 @@ public partial class Main
         var progress = _challengeProgress.Challenges.Single(entry => entry.ChallengeId == id);
         GD.Print(FormattableString.Invariant(
             $"C22SOFTRETURNTST CONTACT mode={flight.Mode} body={flight.CurrentBody.CodeName} impact={flight.LastImpactSpeed:F3} steps={progress.CompletedSteps?.Count} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions}; {C22RepeatState(flight)}"));
-        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Landed
+        // N8: incluso un contacto suave en agua remunera la mision, pero
+        // no pasa ninguno de los dos ultimos pasos, que exigen tocar tierra.
+        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Splashed
             && flight.CurrentBody.CodeName == "Earth" && flight.LastImpactSpeed > 0 && flight.LastImpactSpeed <= 5.0
-            && progress.Completed && progress.CompletedSteps is not null
-            && progress.CompletedSteps.SequenceEqual(new[] { "step_takeoff", "step_downrange", "step_landing", "step_soft_touch" }),
-            "El contacto no fue terrestre y suave con todos los pasos del regreso");
+            && _challenge.Id == id && !progress.Completed && progress.CompletedSteps is not null
+            && progress.CompletedSteps.SequenceEqual(new[] { "step_takeoff", "step_downrange" }),
+            "El amerizaje no fue suave o avanzo pasos reservados al contacto terrestre");
 
         const double normalLandingReward = 198;
         var disk = CareerState.FromJson(File.ReadAllText(GameFlow.CareerPath));
@@ -147,6 +149,6 @@ public partial class Main
             && design == File.ReadAllText(GameFlow.DesignPath),
             "El regreso pago algo distinto del aterrizaje normal o guardo el desafio por su cuenta");
         GD.Print(FormattableString.Invariant(
-            $"C22SOFTRETURNTST COMPLETE OK impact={flight.LastImpactSpeed:F3} landingReward={normalLandingReward:F0} challengeReward=0 funds={disk.Funds:F0} missions={disk.CompletedMissions}"));
+            $"C22SOFTRETURNTST SPLASH OK impact={flight.LastImpactSpeed:F3} landingReward={normalLandingReward:F0} challengeReward=0 funds={disk.Funds:F0} missions={disk.CompletedMissions}"));
     }
 }
