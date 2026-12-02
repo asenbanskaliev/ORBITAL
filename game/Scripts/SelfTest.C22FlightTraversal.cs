@@ -90,6 +90,12 @@ public partial class Main
         C22RequireFlight(!chute.ParachuteDeployed, "F abrio el paracaidas en el suelo");
         GD.Print("C22FLIGHTTST PAD CHUTE REFUSED");
 
+        // Enter con acelerador cero vuelve al suelo antes de que W pueda
+        // generar sustentacion. Preparar el mando en el suelo antes de encender.
+        await C22Hold(this, tree, Key.W, 80);
+        C22RequireFlight(flight.Mode == FlightMode.Landed && C22Near(flight.Throttle, 1)
+            && !flight.Vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").EngineOn,
+            "W no preparo el acelerador sin encender el motor en la plataforma");
         C22TapFlightKey(Key.Enter);
         C22RequireFlight(flight.Mode == FlightMode.Physics, "Enter no inicio el segundo despegue");
         C22Press(Key.W, true);
@@ -143,9 +149,9 @@ public partial class Main
             await C22Wait(tree, 1);
 
         GD.Print(FormattableString.Invariant(
-            $"C22FLIGHTTST CONTACT mode={flight.Mode} altitude={flight.Altitude:F3} verticalSpeed={flight.VerticalSpeed:F3}"));
+            $"C22FLIGHTTST CONTACT mode={flight.Mode} altitude={flight.Altitude:F3} verticalSpeed={flight.VerticalSpeed:F3} impact={flight.LastImpactSpeed:F3}"));
         C22RequireFlight(_sim == flight && (flight.Mode is FlightMode.Landed or FlightMode.Splashed),
-            "El descenso del diseno inicial no termino en contacto intacto");
+            "El descenso del diseno inicial no termino en contacto sin destruir la nave");
         GD.Print("C22FLIGHTTST CONTACT OK");
     }
 
