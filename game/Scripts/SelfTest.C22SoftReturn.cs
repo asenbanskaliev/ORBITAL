@@ -21,18 +21,43 @@ public partial class Main
         string design = File.ReadAllText(GameFlow.DesignPath);
         string initialCareer = File.ReadAllText(GameFlow.CareerPath);
         C22RequireFlight(_challenge.Id == id && _challenge.CompletedStepCount == 2
-            && flight.Mode == FlightMode.Physics && flight.Vessel.FuelMass > 0,
+            && flight.Mode == FlightMode.Physics && flight.Vessel.FuelMass > 0
+            && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
             "No hay entrada real ni reserva para el contacto del regreso");
 
-        int reentryFrames = 0;
-        for (; reentryFrames < 30_000 && flight.Mode == FlightMode.Physics
-            && !(flight.Altitude <= 2_000.0 && flight.VerticalSpeed < -10
-                && ParachuteRules.CanDeploy(flight).CanDeploy); reentryFrames++)
+        // Alinear el escudo con el aire de entrada usando los mandos
+        // normales, sin escribir actitud ni temperatura en el simulador.
+        Key? heatSteer = null;
+        try
         {
-            await C22Wait(tree, 1);
-            if (reentryFrames % 900 == 0)
-                GD.Print(FormattableString.Invariant(
-                    $"C22SOFTRETURNTST REENTRY t={flight.Time:F1} heat={flight.PeakTemperature:F1} {C22RepeatState(flight)}"));
+            for (int frames = 0; frames < 30_000 && flight.Mode == FlightMode.Physics
+                && !(flight.Altitude <= 2_000.0 && flight.VerticalSpeed < -10
+                    && ParachuteRules.CanDeploy(flight).CanDeploy); frames++)
+            {
+                var body = flight.RigidBody;
+                Vec2d air = CoRotation.AirRelativeVelocity(flight.CurrentBody, body.Position, body.Velocity);
+                double error = MathUtil.NormalizeAngle(air.AngleRadians - System.Math.PI / 2.0 - body.Angle);
+                double predict = error - 0.45 * body.AngularVelocity;
+                Key? next = predict > 0.014 ? Key.A : predict < -0.014 ? Key.D : null;
+                if (next != heatSteer)
+                {
+                    if (heatSteer is Key released)
+                        C22Press(released, false);
+                    if (next is Key pressed)
+                        C22Press(pressed, true);
+                    heatSteer = next;
+                }
+
+                await C22Wait(tree, 1);
+                if (frames % 900 == 0)
+                    GD.Print(FormattableString.Invariant(
+                        $"C22SOFTRETURNTST REENTRY t={flight.Time:F1} heat={flight.PeakTemperature:F1} alignment={error:F3} {C22RepeatState(flight)}"));
+            }
+        }
+        finally
+        {
+            if (heatSteer is Key held)
+                C22Press(held, false);
         }
         C22RequireFlight(flight.Mode == FlightMode.Physics && flight.Altitude > 0
             && !(flight.Altitude > 2_000.0) && ParachuteRules.CanDeploy(flight).CanDeploy,
