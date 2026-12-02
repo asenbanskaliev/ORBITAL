@@ -130,6 +130,7 @@ jobs:
               Remove-Item -LiteralPath $scratch -Recurse -Force
             }
           }
+          $challengeFailures = @()
           foreach ($case in @('version', 'skipped', 'valid')) {
             $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory -Path $scratch | Out-Null
@@ -139,10 +140,13 @@ jobs:
             try {
               $result = Invoke-C22Phase 'res://Scenes/Menu.tscn' '--c22-invalid-challenge-test' "challenge-$case"
               if ($result -notmatch "(?m)^C22INVALIDTST START OK mode=$case ") { throw "No se acredito N11: $case" }
+            } catch {
+              $challengeFailures += "${case}: $_"
             } finally {
               Remove-Item -LiteralPath $scratch -Recurse -Force
             }
           }
+          if ($challengeFailures.Count -gt 0) { throw ($challengeFailures -join '; ') }
       - name: Conservar la evidencia
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
