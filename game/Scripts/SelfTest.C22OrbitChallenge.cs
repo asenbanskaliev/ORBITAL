@@ -28,7 +28,8 @@ public partial class Main
         C22TapFlightKey(Key.P);
         C22RequireFlight(Piloting && _guidance is not null, "P no activo el piloto normal de ascenso");
 
-        for (int frames = 0; frames < 18_000 && flight.Mode == FlightMode.Physics
+        // La costa anterior a circularizar dura mas de 300 s simulados.
+        for (int frames = 0; frames < 36_000 && flight.Mode == FlightMode.Physics
             && !_challengeProgress.IsCompleted(id); frames++)
         {
             await C22Wait(tree, 1);
