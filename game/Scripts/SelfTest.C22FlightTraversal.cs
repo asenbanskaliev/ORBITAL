@@ -7,6 +7,7 @@ using Godot;
 using Ors.Core.Numerics;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
+using RigidBody2D = Ors.Core.Physics.RigidBody2D;
 
 namespace Ors.Game;
 
@@ -105,12 +106,14 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Physics, $"Enter no inicio el segundo despegue: {ignitionState}");
         C22Press(Key.W, true);
         double peakAltitude = flight.Altitude;
+        Key? steeringKey = null;
         try
         {
             for (int frames = 0; frames < 2400 && flight.Mode == FlightMode.Physics && flight.Altitude < 1_000.0; frames++)
             {
                 C22RequireFlight(!income.HasArmedLanding,
                     FormattableString.Invariant($"Carrera armada antes de 1000 m: alt={flight.Altitude:F3}"));
+                C22SteerForAscent(flight, ref steeringKey);
                 await C22Wait(tree, 1);
                 peakAltitude = System.Math.Max(peakAltitude, flight.Altitude);
                 if (frames is 0 or 4 or 19)
@@ -119,6 +122,8 @@ public partial class Main
         }
         finally
         {
+            if (steeringKey is Key held)
+                C22Press(held, false);
             C22Press(Key.W, false);
         }
 
@@ -164,6 +169,27 @@ public partial class Main
         GD.Print("C22FLIGHTTST CONTACT OK");
     }
 
+    // Las piezas tienen el borde izquierdo alineado, no sus centros. El motor
+    // queda lateral al centro de masa y un ascenso con solo W vuelca la nave.
+    // Corregir el rumbo como un jugador: leer la inclinacion y pulsar A/D,
+    // sin escribir el angulo, el acelerador directo ni la trayectoria.
+    private static void C22SteerForAscent(FlightSimulator flight, ref Key? held)
+    {
+        RigidBody2D body = flight.RigidBody;
+        double vertical = body.Position.AngleRadians - System.Math.PI / 2.0;
+        double tilt = MathUtil.NormalizeAngle(body.Angle - vertical);
+        double predictedTilt = tilt + 0.4 * body.AngularVelocity;
+        Key? next = predictedTilt < -0.02 ? Key.A : predictedTilt > 0.02 ? Key.D : null;
+        if (held == next)
+            return;
+
+        if (held is Key previous)
+            C22Press(previous, false);
+        if (next is Key correction)
+            C22Press(correction, true);
+        held = next;
+    }
+
     // La sonda usa el mismo calculo de empuje sobre una copia para no tocar
     // el gimbal ni el cuerpo del vuelo real, que solo responde a las teclas.
     private string C22LiftState(FlightSimulator flight)
@@ -187,7 +213,7 @@ public partial class Main
         bool water = _system.IsWaterAt(flight.CurrentBody, surfaceAngle);
         double gravity = flight.ContactGravityMagnitudeAt(body.Position);
         return FormattableString.Invariant(
-            $"modo={flight.Mode} t={flight.Time:F3} alt={flight.Altitude:F3} vr={flight.VerticalSpeed:F3} planeta={flight.CurrentBody.CodeName} superficie={surfaceRadius:F3} agua={water} angulo={surfaceAngle:F6} alineacion={normalAlignment:F6} motor={engine.EngineOn} unido={engine.Attached} etapa={engine.StageIndex}/{vessel.ActiveStageIndex} piloto={Piloting} control={vessel.HasControl} acelerador={_throttle:F3}/{flight.Throttle:F3} giro={flight.TurnAxis:F3} combustible={vessel.FuelMass:F3}/{vessel.HasReachableFuel} masa={vessel.TotalMass:F3}/{body.Mass:F3} empujeRadialKN={radialThrust:F3} pesoLocalKN={body.Mass * gravity:F3}");
+            $"modo={flight.Mode} t={flight.Time:F3} alt={flight.Altitude:F3} vr={flight.VerticalSpeed:F3} planeta={flight.CurrentBody.CodeName} superficie={surfaceRadius:F3} agua={water} angulo={surfaceAngle:F6} alineacion={normalAlignment:F6} motor={engine.EngineOn} unido={engine.Attached} etapa={engine.StageIndex}/{vessel.ActiveStageIndex} piloto={Piloting} control={vessel.HasControl} acelerador={_throttle:F3}/{flight.Throttle:F3} giro={flight.TurnAxis:F3} combustible={vessel.FuelMass:F3}/{vessel.HasReachableFuel} masa={vessel.TotalMass:F3}/{body.Mass:F3} descentreMotor={engine.LocalCenter.X - body.LocalCenterOfMass.X:F3} empujeRadialKN={radialThrust:F3} pesoLocalKN={body.Mass * gravity:F3} parMotorKNm={probe.AccumulatedTorque:F3}");
     }
 
     private static string[] C22ProfileSnapshot(string profile) =>
