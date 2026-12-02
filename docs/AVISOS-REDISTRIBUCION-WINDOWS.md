@@ -1,0 +1,64 @@
+# Avisos de terceros del ZIP de ORBITAL para Windows
+
+Estado: diagnóstico verificado y plan de empaquetado. No autoriza una
+publicación ni cambia la licencia de ORBITAL.
+
+## Evidencia del corte
+
+Se descargó e inspeccionó íntegramente el
+[ZIP de CI 15650902014](https://github.com/asenbanskaliev/ORBITAL/actions/runs/46964298250/artifacts/15650902014)
+del SHA `35ccbea1b61d216b092bfe5e2bdf6c0f65dec4e7`, sin ejecutar su binario.
+SHA-256 del ZIP:
+`ebf1bab7131e09321ee1fc4ccf65b84821457a7e25a9495f278d31d1d808cbbf`.
+
+- El ZIP contiene 204 archivos. La raíz contiene `OrbitalRocketSimulator.exe`
+  y `OrbitalRocketSimulator.pck`. No contiene archivos **separados** cuyo nombre
+  identifique una licencia, copyright, autores o avisos. Esto no comprueba el
+  contenido interno del PCK ni la eventual pantalla de créditos.
+- `data_Ors.Game_windows_x86_64/Ors.Game.runtimeconfig.json` declara
+  `net11.0` y `Microsoft.NETCore.App` **11.0.0** incluido, no solo el SDK de CI.
+  `Ors.Game.deps.json` contiene `runtimepack.Microsoft.NETCore.App.Runtime.win-x64/11.0.0`,
+  `GodotSharp/4.7.2`, `Ors.Game/1.0.0` y `Ors.Core/1.0.0`. Esta lista no
+  sustituye el inventario de librerías nativas de la plantilla ni de recursos.
+- `game/THIRD-PARTY-NOTICES.txt` aún describe .NET **8.0.28** y declara
+  pendiente el texto completo de sus avisos. El workflow sube `export/` y,
+  en este corte, no copia avisos explícitamente a ese directorio.
+
+## Archivos que debe incluir el siguiente candidato
+
+| Destino propuesto dentro del ZIP | Fuente de los bytes |
+| --- | --- |
+| `licenses/Godot-4.7.2/LICENSE.txt` | [LICENSE.txt del tag 4.7.2-stable](https://github.com/godotengine/godot/blob/4.7.2-stable/LICENSE.txt). |
+| `licenses/Godot-4.7.2/COPYRIGHT.txt` | [COPYRIGHT.txt del mismo tag](https://github.com/godotengine/godot/blob/4.7.2-stable/COPYRIGHT.txt), con avisos de los componentes del motor. |
+| `licenses/Godot-4.7.2/AUTHORS.md` | [AUTHORS.md del mismo tag](https://github.com/godotengine/godot/blob/4.7.2-stable/AUTHORS.md), referenciado por la licencia. |
+| `licenses/dotnet-11.0.0/LICENSE.TXT` | `LICENSE.TXT` extraído de [Microsoft.NETCore.App.Runtime.win-x64 11.0.0](https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.win-x64/11.0.0); SHA-256 `d7a68596ab69b06f51ca278a6545148e4269a9381c26d597c13df5d88e08cf5b`. |
+| `licenses/dotnet-11.0.0/THIRD-PARTY-NOTICES.TXT` | `THIRD-PARTY-NOTICES.TXT` extraído del mismo paquete; SHA-256 `e3a241a6cf35167d82bf7e081de9641c59d10d2dbd8824409817bed31980d407`. |
+| `THIRD-PARTY-NOTICES.txt` | Índice que enumere componentes y versiones efectivamente incluidos y remita a los textos que acompañan al binario. No sustituir textos completos por enlaces. |
+
+Paquete de runtime comprobado mediante su
+[descarga oficial](https://api.nuget.org/v3-flatcontainer/microsoft.netcore.app.runtime.win-x64/11.0.0/microsoft.netcore.app.runtime.win-x64.11.0.0.nupkg):
+SHA-256 `1acb5da59cd994d3d50c9c52a9701bc8342948a1d8e4165f49bedf267c286b36`.
+Para .NET se prefieren los archivos de la distribución exacta; no tomar los
+de `main` ni reescribir saltos de línea de los archivos copiados del paquete.
+La [guía de Godot 4.7](https://docs.godotengine.org/en/4.7/about/complying_with_licenses.html)
+describe incluir archivos acompañantes en distribuciones de escritorio y
+recuerda auditar también los recursos.
+
+## Criterios de validación del siguiente corte
+
+1. Vincular fuentes a su versión y registrar sus hashes. Verificar de forma
+   separada si la copia de `GodotSharp.dll` y cualquier componente nativo o
+   recurso adicional necesita atribución propia; no presumir que el manifiesto
+   de dependencias de .NET enumera todo el contenido del PCK o del ZIP.
+2. Generar los avisos **junto al ejecutable** en el directorio de distribución,
+   no solo en el repositorio. Antes de subir el ZIP, fallar si falta un archivo
+   obligatorio, está vacío, no coincide con su fuente o no concuerda con la
+   versión de `runtimeconfig.json`. Mantener la licencia del código propio
+   como una decisión aparte.
+3. Descargar el ZIP resultante, comprobar sus rutas y hashes y abrir el
+   ejecutable extraído en Windows. Registrar SHA, run, ID de artefacto,
+   digest y resultado. No marcarlo como candidato a publicación hasta revisar
+   también la procedencia de recursos y el recorrido de aceptación pendiente.
+
+Este documento no certifica el cumplimiento de todas las licencias. No
+modifica workflows, no elige licencia para ORBITAL y no publica un binario.
