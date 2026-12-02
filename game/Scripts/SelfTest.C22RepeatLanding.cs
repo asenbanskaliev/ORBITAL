@@ -11,36 +11,41 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private async Task C22RunRepeatLandingDesign(SceneTree tree)
+    private async Task C22RunSymmetricDesign(SceneTree tree, bool tenKilometres)
     {
-        const int parachutes = 10;
+        int parachutes = tenKilometres ? 1 : 10;
+        int halfWidth = tenKilometres ? 2 : 1;
         C22Assert(_vessel.Parts.Count == 0 && _rotation == 0,
             "El editor no inicio vacio para construir la nave recuperable");
         if (_symmetry)
             C22Key(Key.X);
         C22Assert(!_symmetry, "La simetria debe quedar desactivada");
-        await C22PlaceByInput(tree, "engine_kolibri", -1, 0, 1);
-        await C22PlaceByInput(tree, "engine_kolibri", 0, 0, 2);
-        await C22PlaceByInput(tree, "tank_1x2", -1, 1, 3);
-        await C22PlaceByInput(tree, "tank_1x2", 0, 1, 4);
-        await C22PlaceByInput(tree, "capsule_small", -1, 3, 5);
-        // Mas superficie de frenado real para conservar los motores en tierra.
+        int count = 0;
+        for (int x = -halfWidth; x < halfWidth; x++)
+            await C22PlaceByInput(tree, "engine_kolibri", x, 0, ++count);
+        for (int x = -halfWidth; x < halfWidth; x++)
+            await C22PlaceByInput(tree, "tank_1x2", x, 1, ++count);
+        await C22PlaceByInput(tree, "capsule_small", -1, 3, ++count);
+        // La variante N5 necesita mas frenado para conservar los motores.
         for (int i = 0; i < parachutes; i++)
-            await C22PlaceByInput(tree, "parachute_2x1", -1, 5 + i, 6 + i);
+            await C22PlaceByInput(tree, "parachute_2x1", -1, 5 + i, ++count);
 
-        C22Assert(_vessel.Validate().IsValid && _vessel.Parts.Count == 5 + parachutes,
+        C22Assert(_vessel.Validate().IsValid && _vessel.Parts.Count == count,
             "El montaje recuperable no quedo unido");
         var expected = C22DesignSignature(_vessel);
         C22Key(Key.Enter);
         for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
 
-        C22Assert(tree.CurrentScene is Main, "Enter no lanzo la nave de N5");
+        C22Assert(tree.CurrentScene is Main, "Enter no lanzo la nave simetrica");
         var flight = (Main)tree.CurrentScene!;
         C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
-            "La nave de N5 no coincide con lo construido por el jugador");
-        await flight.C22CheckRepeatLanding(tree);
+            "La nave activa no coincide con lo construido por el jugador");
+        if (tenKilometres)
+            await flight.C22CheckTenKilometreChallenge(tree);
+        else
+            await flight.C22CheckRepeatLanding(tree);
     }
 }
 
