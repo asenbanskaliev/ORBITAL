@@ -33,6 +33,9 @@ public partial class Main
             && launched.Time > 0 && tank.Fuel > 0,
             $"La nave no quedo en suelo bajo control manual: modo={launched.Mode}, motor={engine.EngineOn}, pausa={_paused}, piloto={Piloting}, t={launched.Time}");
 
+        if (C22ShortHopEnabled)
+            await C22CheckNoInitialPadReward(tree, launched);
+
         // La foto de Main es Physics a t=0. Este contacto natural da un estado
         // Landed posterior y permite detectar si Enter omitiera la nueva foto.
         double landedFuel = tank.Fuel;
@@ -105,6 +108,12 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Landed && C22Near(flight.Throttle, 1)
             && !flight.Vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").EngineOn,
             "W no preparo el acelerador sin encender el motor en la plataforma");
+        if (C22ShortHopEnabled)
+        {
+            await C22CheckShortHopAndPause(tree, flight, income, profile, initialFiles);
+            return;
+        }
+
         string padState = C22LiftState(flight);
         C22TapFlightKey(Key.Enter);
         string ignitionState = C22LiftState(flight);
