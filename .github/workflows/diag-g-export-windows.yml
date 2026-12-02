@@ -1,0 +1,65 @@
+name: G job export-windows
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+    name: Exportacion Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Preparar Godot 4.7.2 mono con plantillas
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+
+      - name: Localizar el ejecutable de Godot
+        shell: pwsh
+        run: |
+          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
+          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
+          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
+          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Compilar la solucion
+        run: dotnet build Ors.slnx --configuration Release --nologo
+
+      - name: Exportar el ejecutable
+        shell: pwsh
+        run: |
+          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" export/OrbitalRocketSimulator.exe
+          if (-not (Test-Path -LiteralPath "export/OrbitalRocketSimulator.exe")) {
+            throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
+          }
+
+      - name: Publicar el ejecutable
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbital-rocket-simulator-windows-x64
+          path: export/
+          retention-days: 14

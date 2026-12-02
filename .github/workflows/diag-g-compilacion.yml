@@ -1,0 +1,36 @@
+name: G job compilacion
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+    name: Compilacion de la solucion completa
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Restaurar paquetes
+        run: dotnet restore Ors.slnx
+
+      - name: Compilar
+        run: dotnet build Ors.slnx --configuration Release --no-restore --nologo

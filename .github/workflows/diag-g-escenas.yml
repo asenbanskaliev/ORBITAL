@@ -1,0 +1,50 @@
+name: G job escenas
+
+on:
+  push:
+    branches: [diagnostico/ci]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: g-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+    name: Escenas de Godot (verificacion completa)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Obtener el codigo
+        uses: actions/checkout@v4
+
+      - name: Preparar.NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Preparar Godot 4.7.2 mono
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+
+      - name: Localizar el ejecutable de Godot
+        shell: pwsh
+        run: |
+          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
+          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
+          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
+          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $consola --version
+
+      - name: Verificacion completa (build, suite y escenas)
+        run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
