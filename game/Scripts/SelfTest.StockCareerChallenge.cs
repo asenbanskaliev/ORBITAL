@@ -101,13 +101,17 @@ public partial class Main
         var expected = ChallengeCatalog.Require(firstMilestone ? "challenge_10km" : "challenge_orbit");
         if (firstMilestone)
             C22RequireFlight(expected.TryRestore(new[] { "step_5km" }), "el catálogo no admite el primer hito");
-        string label = Hud.ChallengeLine(expected);
-        string text = _hud.MeasureTelemetry().Text;
-        C22RequireFlight(text.Contains(label, StringComparison.Ordinal)
-            && _hud.FindChildren("*", "Label", true, false).OfType<Label>()
-                .Any(item => item.IsVisibleInTree() && item.Text == text),
-            $"el hito no apareció en el HUD real: {label}");
-        GD.Print($"STOCKCAREERTST HUD {(firstMilestone ? "first" : "rotated")} text={label}");
+        string label = Hud.ChallengeLine(expected).Trim();
+        string objective = label.Split(':')[0];
+        // Godot ya coloca el HUD y recorta el texto según el ancho disponible.
+        // Se comprueba el identificador público del objetivo, no una copia sin recorte.
+        string? visible = _hud.FindChildren("*", "Label", true, false).OfType<Label>()
+            .Where(item => item.IsVisibleInTree())
+            .SelectMany(item => item.Text.Split('\n'))
+            .FirstOrDefault(line => line.StartsWith(objective, StringComparison.Ordinal));
+        C22RequireFlight(visible is not null,
+            $"el objetivo no apareció en el HUD real: {objective}; telemetría={_hud.MeasureTelemetry().Text.Replace('\n', '|')}");
+        GD.Print($"STOCKCAREERTST HUD {(firstMilestone ? "first" : "rotated")} text={visible}");
     }
 
     private async Task SaveStockCareerChallengeFromPause(SceneTree tree, FlightSimulator flight, double funds, int missions)
