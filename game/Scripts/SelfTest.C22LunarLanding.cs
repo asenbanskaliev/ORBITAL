@@ -10,18 +10,19 @@ namespace Ors.Game;
 
 public partial class Main
 {
-    private async Task C22ProbeLunarLanding(SceneTree tree, FlightSimulator flight, double isp)
+    private async Task C22ProbeLunarLanding(SceneTree tree, FlightSimulator flight, double isp,
+        int expectedAttached = 13, double reserveMinimum = 650.0, double reserveAtTouchdown = 0)
     {
-        const double reserveMinimum = 650.0;
         var moon = flight.CurrentBody;
         double fuel = flight.Vessel.FuelMass;
         double dry = flight.Vessel.TotalMass - fuel;
         double reserve = isp * MathUtil.G0 * Math.Log(flight.Vessel.TotalMass / dry);
-        var originalParts = flight.Vessel.Parts.ToArray();
+        var originalParts = flight.Vessel.Parts.Where(part => part.Attached).ToArray();
+        int collectionCount = flight.Vessel.Parts.Count;
         GD.Print(FormattableString.Invariant(
             $"MOONLANDTST BUDGET body={moon.CodeName} fuel={fuel:F3} dry={dry:F3} dv={reserve:F3} minimum={reserveMinimum:F0}"));
         C22RequireFlight(moon.CodeName == "Moon" && moon.Atmosphere is null && double.IsFinite(reserve)
-            && !_sim.Sandbox.Any && !Piloting && reserve >= reserveMinimum && originalParts.Length == 13
+            && !_sim.Sandbox.Any && !Piloting && reserve >= reserveMinimum && originalParts.Length == expectedAttached
             && originalParts.All(part => part.Attached && part.Integrity > 0),
             "No se ordeno descender: el presupuesto medido o el estado de la nave no permite probar un contacto seguro.");
         GD.Print(FormattableString.Invariant($"MOONLANDTST RESERVE OK dv={reserve:F3} fuel={fuel:F3}"));
@@ -142,7 +143,8 @@ public partial class Main
                 ("DRY_SURFACE", !_system.IsWaterAt(moon, longitude)),
                 ("SURFACE_EPSILON", surfaceError < 0.01),
                 ("IMPACT_LIMIT", impact is > 0 and <= 4.0),
-                ("PIECE_COUNT", flight.Vessel.Parts.Count == originalParts.Length),
+                ("PIECE_COUNT", flight.Vessel.Parts.Count == collectionCount
+                    && flight.Vessel.Parts.Count(part => part.Attached) == expectedAttached),
                 ("ORIGINAL_PIECES_ATTACHED_AND_POSITIVE_INTEGRITY",
                     originalParts.All(part => part.Attached && part.Integrity > 0)),
                 ("FUEL_USED", flight.Vessel.FuelMass < fuel),
@@ -162,6 +164,17 @@ public partial class Main
             GD.Print($"MOONLANDTST CHECK HUD_LANDED_VISIBLE={landedVisible}");
             C22RequireFlight(sameHudSim && landedVisible,
                 "La etiqueta visible del HUD no mostro el modo aterrizado para la misma nave");
+            if (reserveAtTouchdown > 0)
+            {
+                double remainingFuel = flight.Vessel.FuelMass;
+                double remainingDry = flight.Vessel.TotalMass - remainingFuel;
+                double remainingDv = isp * MathUtil.G0 * Math.Log(flight.Vessel.TotalMass / remainingDry);
+                GD.Print(FormattableString.Invariant(
+                    $"MOONSTAGETST TOUCHDOWN BUDGET dv={remainingDv:F3} fuel={remainingFuel:F3} dry={remainingDry:F3} minimum={reserveAtTouchdown:F0}"));
+                C22RequireFlight(double.IsFinite(remainingDv) && remainingDv >= reserveAtTouchdown,
+                    "Contacto seguro, pero no se alcanzo la reserva de salida solicitada");
+                GD.Print("MOONSTAGETST TOUCHDOWN RESERVE OK");
+            }
             GD.Print(FormattableString.Invariant(
                 $"MOONLANDTST CONTACT OK body=Moon mode={flight.Mode} impact={impact:F3} parts={originalParts.Length} fuel={flight.Vessel.FuelMass:F3} hud={landed}"));
         }

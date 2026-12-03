@@ -17,16 +17,18 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
-            if ((System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
+            string? stageMode = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT");
+            if ((stageMode is "earn" or "fly"
+                    || System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_FIRST_MOON_LEG") == "1")
                 && SelfTest.HasFlag("--c22-build-launch-test"))
             {
                 // A release executable cannot override project.godot's startup
                 // scene from CLI. Use the actual menu button; Editor owns the test.
-                Editor.C22ValidateProfile(fresh: true);
+                Editor.C22ValidateProfile(fresh: stageMode != "fly");
                 bool moonProbe = System.Environment.GetEnvironmentVariable("ORS_CI_FIRST_MOON_LEG") == "1";
-                if (moonProbe)
+                if (moonProbe && stageMode != "fly" || stageMode == "earn")
                 {
                     string profile = System.Environment.GetEnvironmentVariable("ORS_CI_C22_PROFILE")!;
                     C22RequireReopen(Main.C22ProfileSnapshot(profile).Length == 0, "El perfil lunar no está vacío.");
@@ -37,7 +39,9 @@ public partial class Menu
                 for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
                     await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 C22RequireReopen(tree.CurrentScene is Editor, "El menú exportado no abrió el editor.");
-                if (moonProbe)
+                if (stageMode is "earn" or "fly")
+                    GD.Print($"MOONSTAGETST MENU OK phase={stageMode} pid={System.Environment.ProcessId}");
+                else if (moonProbe)
                     GD.Print($"MOONLEGTST MENU BUILD OK pid={System.Environment.ProcessId} blank=True");
                 return;
             }
