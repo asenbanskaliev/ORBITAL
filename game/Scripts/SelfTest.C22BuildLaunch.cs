@@ -18,7 +18,7 @@ public partial class Editor
     {
         try
         {
-            C22ValidateProfile(fresh: true);
+            C22ValidateProfile(fresh: System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT") != "fly");
             return true;
         }
         catch (Exception error)
@@ -67,6 +67,12 @@ public partial class Editor
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT") == "fly")
+            {
+                await C22BuildStagedMoonCheckpoint(tree);
+                tree.Quit(0);
+                return;
+            }
             bool tenKilometres = System.Environment.GetEnvironmentVariable("ORS_CI_C22_TEN_KILOMETRES") == "1"
                 || System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1";
             if (tenKilometres || System.Environment.GetEnvironmentVariable("ORS_CI_C22_REPEAT_LANDING") == "1")
@@ -198,7 +204,7 @@ public partial class Editor
         return before;
     }
 
-    private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count)
+    private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count, int expectedRotation = 0)
     {
         Button button = _paletteButtons.Single(b => b.Text == PartCatalog.Require(id).DisplayName);
         _paletteScroll.EnsureControlVisible(button);
@@ -208,9 +214,16 @@ public partial class Editor
         int before = _vessel.Parts.Count;
         Click(center);
         C22Assert(_selected.Id == id && _vessel.Parts.Count == before, "Seleccion de paleta incorrecta: " + id);
-        Click(ToScreen(x + 0.5, y + 0.5));
+        Vector2 cell = ToScreen(x + 0.5, y + 0.5);
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1")
+        {
+            C22Assert(GetViewportRect().HasPoint(cell) && !_paletteScroll.GetGlobalRect().HasPoint(cell)
+                && (!_status.GetGlobalRect().HasPoint(cell) || _status.MouseFilter == Control.MouseFilterEnum.Ignore)
+                && !_shop.IsOpen, $"La celda real no está visible o un control tapa {id}: {cell}");
+        }
+        Click(cell);
         C22Assert(_vessel.Parts.Count == count
-            && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == 0),
+            && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == expectedRotation),
             "Colocacion incorrecta: " + id);
         GD.Print($"C22BUILDTST INPUT {id} ({x},{y}) count={count}");
     }

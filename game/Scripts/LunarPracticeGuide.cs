@@ -1,6 +1,7 @@
 using System.Linq;
 using Ors.Core.Career;
 using Ors.Core.Physics;
+using Ors.Core.Orbital;
 using Ors.Core.Text;
 using Ors.Core.World;
 
@@ -51,15 +52,17 @@ internal static class LunarPracticeGuide
                 + "• Frontier ×6: y −3, x −6/−4/−2/0/2/4. Tanque 4×8 ×3: y 0, x −6/−2/2. Separador: (−1,8).\n"
                 + "• Kolibri ×2: y 9, x −1/0. Tanque 1×2 ×2: y 10, x −1/0. Separador: (−1,12).\n"
                 + "• Escudo (−1,13), cápsula (−1,14), paracaídas centrado (−1,16). Con R gira dos campanas 90°: (−1,17) y (0,17), detrás del escudo.\n"
+                + "Mandos: M mapa, A/D gira, W/S empuje, T acelera el reloj y R vuelve a tiempo real. La guía no calcula la dirección ni el momento de salida lunar.\n"
                 + "Usa Construir cuando quieras. La guía no compra, no pilota, no da premios y sólo dura esta sesión.",
                 "Plan (x,y), bottom to top; switch symmetry off with X.\n"
                 + "• 6 Frontiers: y −3, x −6/−4/−2/0/2/4. Three 4×8 tanks: y 0, x −6/−2/2. Separator: (−1,8).\n"
                 + "• 2 Kolibris: y 9, x −1/0. Two 1×2 tanks: y 10, x −1/0. Separator: (−1,12).\n"
                 + "• Shield (−1,13), capsule (−1,14), centered chute (−1,16). Rotate two chutes 90° with R: (−1,17) and (0,17), behind the shield.\n"
+                + "Controls: M map, A/D turn, W/S thrust, T speed up time and R return to real time. This guide does not calculate the lunar departure heading or time.\n"
                 + "Choose Build when ready. The guide does not buy, fly or award anything and lasts only for this session.");
     }
 
-    internal static string TelemetryLine(FlightSimulator flight, CelestialBody? target)
+    internal static string TelemetryLine(FlightSimulator flight, CelestialBody? target, TransferPlan? plan)
     {
         if (!Enabled) return string.Empty;
         if (!object.ReferenceEquals(_observed, flight))
@@ -74,6 +77,9 @@ internal static class LunarPracticeGuide
         string body = flight.CurrentBody.CodeName;
         bool orbit = flight.CurrentOrbit is { IsClosed: true } path
             && path.Periapsis > flight.CurrentBody.Radius + System.Math.Max(0, flight.CurrentBody.AtmosphereHeight);
+        bool protectedStack = flight.Vessel.Stages.Count == 3
+            && flight.Vessel.Parts.Any(part => part.Attached && part.StageIndex == 2 && part.Definition.Id == "heat_shield_2x1")
+            && flight.Vessel.Parts.Count(part => part.Attached && part.StageIndex == 2 && part.Definition.HasParachute) == 3;
         string hint;
         if (flight.Mode == FlightMode.Destroyed)
             hint = Text("Consulta la recuperación del vuelo.", "See flight recovery.");
@@ -87,12 +93,12 @@ internal static class LunarPracticeGuide
             hint = flight.Mode == FlightMode.Landed
                 ? Text("Enter: despegue lunar manual.", "Enter: manual lunar liftoff.")
                 : _seenMoonTouch && orbit && flight.CurrentOrbit!.Periapsis > flight.CurrentBody.Radius + 5_000
-                    ? Text("M: revisa la salida hacia Tierra. G no la dirige.", "M: inspect the Earth departure. G does not guide it.")
+                    ? Text("M: verifica trayectoria a Tierra. G no la dirige.", "M: check the path to Earth. G does not guide it.")
                 : _seenMoonTouch
                     ? Text("Apoapsis 14–18 km: corta y gira al horizonte.", "Apoapsis 14–18 km: cut thrust and turn horizontal.")
                 : orbit
-                    ? flight.Vessel.ActiveStageIndex == 0 && flight.Vessel.Stages.Count == 3
-                        ? Text("Comprueba reserva y etapa antes de bajar.", "Check fuel and stage before descending.")
+                    ? protectedStack && flight.Vessel.ActiveStageIndex == 0
+                        ? Text("Espacio: separa la etapa de traslado.", "Space: separate the transfer stage.")
                         : Text("M: baja el periapsis lunar; frena con W/S.", "M: lower lunar periapsis; slow down with W/S.")
                     : Text("Frena antes del contacto lunar.", "Brake before lunar contact.");
         }
@@ -105,14 +111,24 @@ internal static class LunarPracticeGuide
             else if (flight.Mode == FlightMode.Landed)
                 hint = Text("Enter: despega. Busca una órbita terrestre.", "Enter: launch. Aim for Earth orbit.");
             else if (_seenMoonTouch && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight)
-                hint = Text("Verifica periapsis y prepara el escudo.", "Check periapsis and prepare the heat shield.");
+                hint = protectedStack && flight.Vessel.ActiveStageIndex == 1
+                    && flight.AltitudeAboveSeaLevel > 150_000 && flight.VerticalSpeed < 0
+                    && flight.CurrentOrbit is { IsClosed: true } entry
+                    && entry.Periapsis > flight.CurrentBody.Radius
+                    && entry.Periapsis < flight.CurrentBody.Radius + flight.CurrentBody.AtmosphereHeight
+                    ? Text("Espacio: separa el módulo de reentrada.", "Space: separate the reentry module.")
+                    : Text("Verifica periapsis y prepara el escudo.", "Check periapsis and prepare the heat shield.");
             else if (_seenMoonTouch)
-                hint = ParachuteRules.CanDeploy(flight).CanDeploy
-                    ? Text("F: despliega los paracaídas.", "F: deploy the parachutes.")
-                    : Text("Orienta el escudo; vigila calor y altura.", "Face the shield into the airflow; monitor heat and altitude.");
+                hint = flight.Vessel.DeployedParachuteArea > 0
+                    ? Text("Campanas abiertas: vigila el descenso.", "Chutes open: monitor the descent.")
+                    : ParachuteRules.CanDeploy(flight).CanDeploy
+                        ? Text("F: despliega los paracaídas.", "F: deploy the parachutes.")
+                        : Text("A/D: escudo al aire; vigila el calor.", "A/D: face the shield into the airflow.");
             else if (orbit)
                 hint = target?.CodeName == "Moon"
-                    ? Text("G: inicia la transferencia lunar.", "G: start the lunar transfer.")
+                    ? plan is { HasWindow: true }
+                        ? Text("G: inicia la transferencia lunar.", "G: start the lunar transfer.")
+                        : Text("M: todavía no hay una ventana lunar.", "M: no lunar transfer window yet.")
                     : Text("M: abre mapa. Tab: elige la Luna.", "M: map. Tab: select the Moon.");
             else
                 hint = Text("Sube y establece una órbita terrestre.", "Climb and establish Earth orbit.");
