@@ -332,6 +332,7 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.LoadRequested += LoadGame;
         _pause.EditorRequested += OpenEditorFromFlight;
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
+        InstallCheckpointPanel();
         InstallLossRecovery();
 
         // La pantalla de trucos es hermana del menu de pausa y escribe el estado
@@ -1497,6 +1498,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void ResumeGame()
     {
+        _checkpointPanel?.Close();
         _paused = false;
         _pause.Close();
         _sandboxPanel.Close();

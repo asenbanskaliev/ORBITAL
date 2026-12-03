@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+using Ors.Core.Career;
+using Ors.Core.Persistence;
+using Ors.Core.Physics;
+using Ors.Core.Tutorials;
+using Ors.Core.World;
+
+namespace Ors.Game;
+
+public partial class Main
+{
+    internal static async void StartCheckpointPauseSelfTest()
+    {
+        string profile = Path.Combine(Path.GetTempPath(), $"ors-checkpoint-pause-{Guid.NewGuid():N}");
+        try
+        {
+            var tree = (SceneTree)Engine.GetMainLoop();
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (tree.CurrentScene is not Main scene)
+            {
+                throw new InvalidOperationException("sin Main");
+            }
+
+            Directory.CreateDirectory(profile);
+            GameFlow.UseUserDataDir(profile);
+            RunCheckpointPauseFlow(scene, profile);
+            GD.Print("CHECKPOINTPAUSE OK");
+            SelfTest.Quit(0);
+        }
+        catch (Exception error)
+        {
+            GD.Print($"CHECKPOINTPAUSE FALLIDO {error.GetType().Name}: {error.Message}");
+            SelfTest.Quit(1);
+        }
+        finally
+        {
+            GameFlow.ResetUserDataDir();
+            if (Directory.Exists(profile))
+            {
+                Directory.Delete(profile, recursive: true);
+            }
+        }
+    }
+
+    private static void RunCheckpointPauseFlow(Main scene, string profile)
+    {
+        const string point = "Antes del descenso";
+        string normalPath = GameFlow.SavePath;
+        string careerPath = GameFlow.CareerPath;
+        string history = Path.Combine(profile, FlightCheckpointStore.HistoryFileName);
+        var career = CareerRules.NewCareer();
+        double start = career.Funds;
+        career.SaveFile(careerPath);
+        scene._income = new FlightIncome(career);
+        File.WriteAllText(normalPath, "slot normal de control");
+        var expectedWorld = new WorldSettings { Difficulty = Difficulty.Normal, TerrainSeed = 4242 };
+        var system = DefaultSolarSystem.Create(expectedWorld);
+        var moon = system.Require("Moon");
+        var first = C22LanderProbe(system, moon, 1_100.0);
+        var active = C22LanderProbe(system, moon, 1_200.0);
+        first.Vessel.Name = "Sonda de prueba";
+        active.Vessel.Name = "Nave activa de prueba";
+        scene.ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { first, active },
+            system, expectedWorld, 0, 1));
+        scene._fleet!.SetActive(1);
+        scene._fleet.Warp.SetIndex(2);
+        var tutorial = new TutorialProgress();
+        tutorial.Complete(BuildTutorial.TutorialId);
+        GameFlow.BeginTutorials(tutorial);
+        var tank = active.Vessel.Parts[1];
+        tank.Fuel = 13.25;
+        active.AdvancePhysics(1.0);
+        double time = active.Time;
+        RequireCheckpoint(time > 0.0, "el reloj de la captura no se ejercitó");
+        scene.PauseGame();
+        PressCheckpointButton(scene._pause, "OpenCheckpoints");
+        var panel = scene._checkpointPanel ?? throw new InvalidOperationException("sin panel");
+        RequireCheckpoint(scene._paused && panel.IsOpen && !scene._pause.IsOpen, "pausa y panel no excluyentes");
+        var name = FindCheckpointControl<LineEdit>(panel, "CheckpointName");
+        name.Text = point;
+        name.EmitSignal(LineEdit.SignalName.TextChanged, point);
+        PressCheckpointButton(panel, "CheckpointSave");
+        var entries = FindCheckpointControl<ItemList>(panel, "CheckpointList");
+        RequireCheckpoint(entries.ItemCount == 1 && entries.GetItemText(0) == point && File.Exists(history),
+            "la captura no aparece en la lista");
+        string savedHistory = File.ReadAllText(history);
+
+        // Una misión real desde este tramo acredita y persiste mientras el
+        // checkpoint y el slot ordinario no se tocan.
+        scene.AnnounceFlightEvents();
+        C22BrakeToContact(active, 0.02);
+        RequireCheckpoint(active.Mode == FlightMode.Landed, "aterrizaje de control");
+        scene.AnnounceFlightEvents();
+        double paid = start + CareerRules.MissionReward;
+        string savedCareer = File.ReadAllText(careerPath);
+        RequireCheckpoint(C22Near(CareerState.FromJson(savedCareer).Funds, paid) && career.CompletedMissions == 1,
+            "el control no cobró");
+        var anotherWorld = new WorldSettings { TerrainSeed = 77 };
+        var anotherSystem = DefaultSolarSystem.Create(anotherWorld);
+        var live = C22LanderProbe(anotherSystem, anotherSystem.Require("Moon"), 1_100);
+        scene.ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { live }, anotherSystem, anotherWorld, 1));
+
+        entries.Select(0);
+        entries.EmitSignal(ItemList.SignalName.ItemSelected, 0);
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
+        RequireCheckpoint(ReferenceEquals(scene._sim, live), "la solicitud restauró sin confirmar");
+        PressCheckpointButton(panel, "CheckpointCancel");
+        RequireCheckpoint(ReferenceEquals(scene._sim, live) && File.ReadAllText(history) == savedHistory,
+            "cancelar cambió vuelo o historia");
+        GD.Print("CHECKPOINTPAUSE cancel unchanged=True");
+
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
+        PressCheckpointButton(panel, "CheckpointConfirm");
+        var restored = scene._sim;
+        RequireCheckpoint(!ReferenceEquals(restored, active) && !ReferenceEquals(restored, live) &&
+            scene._fleet!.Vessels.Count == 2 && ReferenceEquals(scene._fleet.Active, restored) &&
+            ReferenceEquals(scene._fleet.Vessels[1], restored) && ReferenceEquals(scene._hud.Sim, restored) &&
+            ReferenceEquals(scene._renderer.Sim, restored), "no se reemplazó la flota completa y su mando");
+        RequireCheckpoint(scene._paused && panel.IsOpen && scene._world.TerrainSeed == 4242 &&
+            scene._fleet.Warp.Index == 2 && C22Near(restored.Time, time) &&
+            C22Near(restored.Vessel.Parts[1].Fuel, 13.25) && GameFlow.Tutorials.IsCompleted(BuildTutorial.TutorialId),
+            "no se recuperó mundo, reloj, recursos o tutorial");
+        RequireCheckpoint(C22Near(career.Funds, paid) && File.ReadAllText(careerPath) == savedCareer &&
+            File.ReadAllText(normalPath) == "slot normal de control" && File.ReadAllText(history) == savedHistory,
+            "restaurar tocó los archivos normales o el historial");
+        GD.Print($"CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 time={restored.Time:0.000} fuel={restored.Vessel.Parts[1].Fuel:0.00} files_unchanged=True");
+
+        // Un archivo incompleto debe fallar en la misma acción visible, sin
+        // perder el vuelo actual ni corregir archivos por cuenta del usuario.
+        var status = FindCheckpointControl<Label>(panel, "CheckpointStatus");
+        string priorStatus = status.Text;
+        File.WriteAllText(history, "{");
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
+        PressCheckpointButton(panel, "CheckpointConfirm");
+        RequireCheckpoint(ReferenceEquals(scene._sim, restored) && File.ReadAllText(history) == "{" &&
+            File.ReadAllText(careerPath) == savedCareer && File.ReadAllText(normalPath) == "slot normal de control" &&
+            !string.IsNullOrWhiteSpace(status.Text) && status.Text != priorStatus,
+            "corrupción modificó la sesión o no se informó");
+        GD.Print("CHECKPOINTPAUSE corrupt unchanged=True");
+
+        PressCheckpointButton(panel, "CheckpointBack");
+        RequireCheckpoint(scene._paused && scene._pause.IsOpen && !panel.IsOpen, "volver no devolvió la pausa");
+        scene.AnnounceFlightEvents();
+        C22BrakeToContact(restored, 0.02);
+        RequireCheckpoint(restored.Mode == FlightMode.Landed, "no se repitió el aterrizaje real");
+        scene.AnnounceFlightEvents();
+        RequireCheckpoint(career.CompletedMissions == 1 && C22Near(career.Funds, paid) &&
+            File.ReadAllText(careerPath) == savedCareer, "la recuperación volvió a pagar");
+        GD.Print("CHECKPOINTPAUSE replay paid_again=False");
+    }
+
+    private static T FindCheckpointControl<T>(Node root, string name) where T : Node
+        => root.FindChild(name, recursive: true, owned: false) as T
+        ?? throw new InvalidOperationException($"falta control {name}");
+
+    private static void PressCheckpointButton(Node root, string name)
+    {
+        var button = FindCheckpointControl<Button>(root, name);
+        RequireCheckpoint(!button.Disabled && button.IsVisibleInTree(), $"botón inaccesible {name}");
+        button.EmitSignal(Button.SignalName.Pressed);
+    }
+
+    private static void RequireCheckpoint(bool value, string error)
+    {
+        if (!value)
+        {
+            throw new InvalidOperationException(error);
+        }
+    }
+}
