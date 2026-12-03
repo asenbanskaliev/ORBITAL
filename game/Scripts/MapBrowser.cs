@@ -185,7 +185,7 @@ public partial class MapBrowser : CanvasLayer
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
         StageControls.Refresh();
-        EarthApproach.Refresh(allowed && !mapOpen && LunarPracticeGuide.Enabled ? sim : null, delta);
+        EarthApproach.Refresh(allowed && LunarPracticeGuide.Enabled ? sim : null, delta, !mapOpen);
         if (!allowed || !mapOpen)
             PracticeCard.CancelAdvancePress();
         if (!allowed)
