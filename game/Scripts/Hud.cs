@@ -311,6 +311,14 @@ public partial class Hud : CanvasLayer
             float width = Mathf.Min(column, Mathf.Max(0, clear));
             SetText(_telemetry, WrapLaunchTutorial(text, width), width);
         }
+        else if (LaunchArtworkRenderer is { } pointRenderer
+            && pointRenderer.TryGetPointHeadingFootprint(out Rect2 point)
+            && StripRectFor(TelemetryRect()).Intersects(point))
+        {
+            float clear = point.Position.X - StripPadding - _telemetry.Position.X;
+            float width = Mathf.Min(column, Mathf.Max(0, clear));
+            SetText(_telemetry, WrapLaunchTutorial(text, width), width);
+        }
     }
 
     /// <summary>

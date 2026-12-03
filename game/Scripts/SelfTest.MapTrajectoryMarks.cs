@@ -488,6 +488,90 @@ public partial class Main
                                     && ReferenceEquals(startFlight, scene._sim), "el zoom perdió la orientación o cambió la nave");
                                 await Capture(prefix + "-heading-zoom");
                                 GD.Print($"POINTHEADINGTST OK {prefix} mouseTurn=True sameFlight=True zoom=True pixelDirection=True thrustZero=True");
+                                if (System.Environment.GetEnvironmentVariable("ORS_CI_HEADING_TRIAL") == "1")
+                                    await TryWithArrow();
+
+                                async Task TryWithArrow()
+                                {
+                                    var approach = browser.EarthApproach;
+                                    string closer = es ? "más cerca" : "closer";
+                                    string farther = es ? "más lejos" : "farther";
+                                    string inside = es ? "dentro de la atmósfera" : "within the atmosphere";
+                                    bool stable = false;
+                                    bool reached = false;
+                                    int trials = 0;
+                                    string reason = "trialLimit";
+                                    string start = approach.Approach.Text.Replace('\n', '|');
+                                    await Capture(prefix + "-heading-trial-before");
+                                    for (int attempt = 0; attempt < 4; attempt++)
+                                    {
+                                        // Cada prueba usa un gesto distinto, no
+                                        // un rumbo calculado. Los datos sólo se
+                                        // leen del dibujo y los rótulos.
+                                        var action = attempt % 2 == 0 ? PracticeManualCommand.Right : PracticeManualCommand.Left;
+                                        Button button = panel.ButtonFor(action);
+                                        Vector2 where = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                                        Input.ParseInputEvent(new InputEventMouseMotion { Position = where, GlobalPosition = where });
+                                        Input.FlushBufferedEvents();
+                                        await MapUiFrames(tree, 2);
+                                        MapUiMouse(where, true);
+                                        heldAt = where;
+                                        Input.FlushBufferedEvents();
+                                        await MapUiFrames(tree, attempt < 2 ? 18 : 32);
+                                        MapUiMouse(where, false);
+                                        heldAt = null;
+                                        Input.FlushBufferedEvents();
+                                        await MapUiFrames(tree, 2);
+                                        Vector2 released = ReadArrow();
+                                        await MapUiFrames(tree, 18);
+                                        Vector2 later = ReadArrow();
+                                        float alignment = released.Dot(later);
+                                        GD.Print($"HEADINGTRIALTST TURN {prefix} attempt={attempt + 1} sameArrow={alignment:F4}");
+                                        if (alignment < 0.997f)
+                                        {
+                                            reason = "arrowKeepsTurning";
+                                            continue;
+                                        }
+
+                                        stable = true;
+                                        if (!approach.IsVisibleInTree())
+                                        {
+                                            reason = "approachUnavailable";
+                                            break;
+                                        }
+
+                                        // Un pulso de prueba, sin cambiar el
+                                        // vuelo fuera de sus botones. Sólo se
+                                        // continúa si la lectura del juego da
+                                        // información nueva y útil.
+                                        await HoldForReading(PracticeManualCommand.More, 45);
+                                        await HoldForReading(PracticeManualCommand.Less, 0);
+                                        trials++;
+                                        string current = approach.Approach.Text.Replace('\n', '|');
+                                        string change = approach.Flow.Text;
+                                        GD.Print($"HEADINGTRIALTST PULSE {prefix} trial={trials} visible={current} / {change}");
+                                        reached = current.Contains(inside, StringComparison.Ordinal);
+                                        if (reached)
+                                        {
+                                            reason = "band";
+                                            break;
+                                        }
+                                        if (change.Contains(closer, StringComparison.Ordinal))
+                                        {
+                                            reason = "closerNotInBand";
+                                            break;
+                                        }
+                                        reason = change.Contains(farther, StringComparison.Ordinal)
+                                            ? "fartherAfterTrial" : "noVisibleChange";
+                                    }
+
+                                    NeedMapUi(ReferenceEquals(startFlight, scene._sim)
+                                        && panel.ThrustReadout.Contains($"{thrust} 0%", StringComparison.Ordinal),
+                                        "la prueba no mantuvo la nave o dejó empuje tras salir");
+                                    string end = approach.Approach.Text.Replace('\n', '|');
+                                    await Capture(prefix + "-heading-trial-after");
+                                    GD.Print($"HEADINGTRIALTST OK {prefix} mouseOnly=True sameFlight=True stable={stable} trials={trials} inBand={reached} stop={reason} before={start} after={end}");
+                                }
 
                                 Vector2 ReadArrow()
                                 {
