@@ -85,7 +85,7 @@ public static partial class VesselDesignStore
     /// <summary>Reconstruye la nave desde el plano, con los tanques llenos.</summary>
     public static Vessel Restore(VesselDesign design) => RestoreEditorBlueprint(design).Model;
 
-    private static EditorBlueprint RestoreEditorBlueprint(VesselDesign design)
+    private static EditorBlueprint RestoreEditorBlueprint(VesselDesign design, PartLibrary? localLibrary = null)
     {
         ArgumentNullException.ThrowIfNull(design);
 
@@ -117,12 +117,16 @@ public static partial class VesselDesignStore
             PartDefinition definition;
             try
             {
-                definition = PartCatalog.Require(saved.DefinitionId);
+                definition = PartCatalog.Default.Find(saved.DefinitionId) ?? localLibrary?.Find(saved.DefinitionId)
+                    ?? throw new KeyNotFoundException(saved.DefinitionId);
             }
             catch (KeyNotFoundException error)
             {
                 throw new DesignException(
-                    $"El disenio usa la pieza '{saved.DefinitionId}', que no existe en el catalogo.", error);
+                    localLibrary is null
+                        ? $"El disenio usa la pieza '{saved.DefinitionId}', que no existe en el catalogo."
+                        : $"Falta '{saved.DefinitionId}' en la biblioteca local del plano; no se sustituyó.",
+                    error);
             }
 
             // Las cifras propias son opcionales: sin ellas la pieza vuelve del
@@ -189,7 +193,11 @@ public static partial class VesselDesignStore
 
     public static Vessel FromJson(string json) => FromEditorJson(json).Model;
 
-    public static EditorBlueprint FromEditorJson(string json)
+    public static EditorBlueprint FromEditorJson(string json) => FromEditorJson(json, localLibrary: null);
+
+    // Explicit caller-owned scope. Stock lookup always wins and no state is
+    // registered globally in the catalogue or in ordinary flight save loading.
+    public static EditorBlueprint FromEditorJson(string json, PartLibrary? localLibrary)
     {
         VesselDesign? design;
         try
@@ -206,7 +214,7 @@ public static partial class VesselDesignStore
             throw new DesignException("El disenio guardado esta vacio.");
         }
 
-        return RestoreEditorBlueprint(design);
+        return RestoreEditorBlueprint(design, localLibrary);
     }
 
     public static void Save(Vessel vessel, string path)
