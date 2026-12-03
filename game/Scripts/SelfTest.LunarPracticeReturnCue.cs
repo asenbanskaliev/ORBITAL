@@ -29,6 +29,12 @@ public partial class Main
             return;
         string mapCue = LunarPracticeGuide.Text("Mapa lunar: esta trayectoria no prevé Tierra.",
             "Lunar map: this path does not predict Earth.");
+        // G abre el mapa al transferir. Medimos ambos estados por la tecla
+        // real y restituimos el que había, no suponemos que quedó cerrado.
+        bool startedOpen = _renderer.MapMode;
+        C22RequireFlight(!_renderer.SystemView, "La ruta usa mapa orbital, no la vista de sistema");
+        if (startedOpen)
+            C22TapFlightKey(Key.M);
         C22RequireFlight(!_renderer.MapMode && !_renderer.SystemView
             && !C22ReadVisibleReturnCue().Contains(mapCue, StringComparison.Ordinal),
             "El pronóstico del mapa aparece cuando está cerrado");
@@ -41,7 +47,10 @@ public partial class Main
         C22TapFlightKey(Key.M);
         C22RequireFlight(!_renderer.MapMode && !C22ReadVisibleReturnCue().Contains(mapCue, StringComparison.Ordinal),
             "El mapa cerrado retuvo una predicción visible");
-        GD.Print("LUNARRETURNCUETST NO ENCOUNTER OK moon=True mapOnly=True");
+        if (startedOpen)
+            C22TapFlightKey(Key.M);
+        C22RequireFlight(_renderer.MapMode == startedOpen, "No se conservó el mapa original de G");
+        GD.Print($"LUNARRETURNCUETST NO ENCOUNTER OK moon=True mapOnly=True restoredMapOpen={startedOpen}");
     }
 
     private void C22CheckLunarMapEarthForecast(FlightSimulator flight, CelestialBody earth)
