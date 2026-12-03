@@ -36,6 +36,8 @@ public partial class Main
             $"No se cubrio el arco real antes del siguiente paso: arco={travelled:F3}");
         GD.Print(FormattableString.Invariant(
             $"C22RETURNTST ARC OK distance={travelled:F3} steps=2 altitude={flight.Altitude:F3}"));
+        if (C22DryReturnEnabled)
+            await C22WaitForDryPass(tree, flight);
 
         static double PeriapsisAltitude(FlightSimulator sim) =>
             (sim.CurrentOrbit?.Periapsis ?? double.NaN) - sim.CurrentBody.Radius;
