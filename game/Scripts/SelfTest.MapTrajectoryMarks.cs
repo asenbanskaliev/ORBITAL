@@ -134,18 +134,19 @@ public partial class Main
                 var to = kind == MapTrajectoryMarks.Kind.Escape ? earth : moon;
                 var size = scene.GetViewport().GetVisibleRect().Size;
                 renderer.Zoom = 1.0; // sólo encuadre del banco antes del zoom real de teclado
-                for (int i = 0; i < 36; i++)
+                int found = 0;
+                for (int i = 0; i < 72; i++)
                 {
                     double time = kind == MapTrajectoryMarks.Kind.Escape ? 0
-                        : (moon.Orbit?.Period ?? 100_000) * i / 36;
+                        : (moon.Orbit?.Period ?? 100_000) * (i % 36) / 36;
                     Vec2d moonRelative = moon.SolarSystemPosition(time) - earth.SolarSystemPosition(time);
                     Vec2d moonVelocity = moon.SolarSystemVelocity(time) - earth.SolarSystemVelocity(time);
                     Vec2d direction = kind == MapTrajectoryMarks.Kind.Escape
-                        ? Vec2d.FromAngle((i - 8) * Math.PI / 18)
+                        ? Vec2d.FromAngle((i % 36 - 8) * Math.PI / 18)
                         : moonRelative.Normalized;
                     Vec2d position = kind == MapTrajectoryMarks.Kind.Escape
-                        ? direction * (0.78 * moon.SphereOfInfluence)
-                        : moonRelative + direction * (1.24 * moon.SphereOfInfluence);
+                        ? direction * ((i < 36 ? 0.78 : 0.60) * moon.SphereOfInfluence)
+                        : moonRelative + direction * ((i < 36 ? 1.24 : 1.60) * moon.SphereOfInfluence);
                     Vec2d velocity = kind == MapTrajectoryMarks.Kind.Escape
                         ? direction * 125 + direction.Perpendicular * 22
                         : moonVelocity - direction * 180 + direction.Perpendicular * 22;
@@ -153,6 +154,7 @@ public partial class Main
                     var path = TrajectoryPredictor.Predict(scene._system, from, state);
                     if (path.Count < 2 || path[0].NextBody != to || path[1].Body != to)
                         continue;
+                    found++;
                     Install(from, state);
                     await Near(true);
                     await DrawFrames();
@@ -161,10 +163,14 @@ public partial class Main
                     // encuadre deja margen al HUD para las dos escalas.
                     if (!actual.Label.HasArea() || actual.Anchor.X < size.X * 0.52f || actual.Anchor.Y < size.Y * 0.27f
                         || actual.Anchor.Y > size.Y * 0.80f)
+                    {
+                        if (found <= 3 || found % 6 == 0)
+                            GD.Print($"TRAJECTORYMARKTST SAMPLE kind={kind} i={i} direct={path.Count} {marks.LayoutStatus}");
                         continue;
+                    }
                     return Verify(kind);
                 }
-                throw new InvalidOperationException($"el predictor real no proyectó una {kind} rotulada en {size}");
+                throw new InvalidOperationException($"el predictor real no proyectó una {kind} rotulada en {size}; rutas={found}; {marks.LayoutStatus}");
             }
             MapTrajectoryMarks.Mark Verify(MapTrajectoryMarks.Kind kind)
             {

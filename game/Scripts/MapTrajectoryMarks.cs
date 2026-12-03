@@ -42,6 +42,7 @@ public partial class MapTrajectoryMarks : Node2D
     private int _gesture;
 
     internal IReadOnlyList<Mark> LastDrawn => _drawn;
+    internal string LayoutStatus { get; private set; } = "not drawn";
 
     public override void _Process(double delta) => QueueRedraw();
 
@@ -54,6 +55,7 @@ public partial class MapTrajectoryMarks : Node2D
         _drawSource = renderer.Prediction;
         _drawSize = GetViewportRect().Size;
         _drawZoom = renderer.Zoom;
+        LayoutStatus = $"enabled={Allowed()} orbital={renderer.MapMode} system={renderer.SystemView} mode={_drawFlight?.Mode} segments={_drawSource?.Count ?? 0} body={_drawBody?.CodeName}";
         if (!Allowed() || !renderer.MapMode || renderer.SystemView
             || _drawFlight is not { Mode: FlightMode.Physics or FlightMode.OnRails } flight
             || _drawSource is not { Count: >= 2 } source
@@ -89,8 +91,16 @@ public partial class MapTrajectoryMarks : Node2D
             var absolute = to.SolarSystemPosition(after.StartTime) + after.Orbit.PositionAt(after.StartTime);
             var anchor = renderer.MapPointFor(_drawSize, absolute - origin);
             var glyph = Around(anchor, AnchorRadius);
-            if (!anchor.IsFinite() || !viewport.Encloses(glyph) || !Free(glyph))
-                continue; // nunca simular una marca pegada al borde o debajo de la interfaz
+            if (!anchor.IsFinite() || !viewport.Encloses(glyph))
+            {
+                LayoutStatus += $" {kind} {anchor}:offscreen";
+                continue; // no simular una marca en el borde
+            }
+            if (!Free(glyph))
+            {
+                LayoutStatus += $" {kind} {anchor}:occupied";
+                continue; // no simular una marca debajo de la interfaz
+            }
 
             string words = LabelText(kind, from, to, after.StartTime - flight.Time);
             float textWidth = font.GetStringSize(words, HorizontalAlignment.Left, -1, FontSize).X;
@@ -117,6 +127,7 @@ public partial class MapTrajectoryMarks : Node2D
             var mark = new Mark(kind, from, to, after.StartTime, anchor, glyph, label ?? default, words, accent);
             Paint(mark, font);
             _drawn.Add(mark);
+            LayoutStatus += $" {kind} {anchor}:drawn/label={mark.Label.HasArea()}";
         }
 
         bool Free(Rect2 area)
