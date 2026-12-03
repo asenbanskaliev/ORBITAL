@@ -1,9 +1,7 @@
 name: ORBITAL - sonda lunar exploratoria
 on:
-  pull_request:
-    branches: [ci/orbital-fase1-interno]
-    paths:
-      - '.github/workflows/ci-sonda-lunar-inicial.yml'
+  push:
+    branches: [test/orbital-sonda-lunar-inicial]
 concurrency:
   group: orbital-sonda-lunar-${{ github.ref }}
   cancel-in-progress: false
@@ -11,7 +9,7 @@ permissions:
   contents: read
 jobs:
   comprobar:
-    if: github.head_ref == 'test/orbital-sonda-lunar-inicial'
+    if: github.ref == 'refs/heads/test/orbital-sonda-lunar-inicial'
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -20,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           global-json-file: global.json
