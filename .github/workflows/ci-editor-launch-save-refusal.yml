@@ -57,7 +57,7 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP 'editor-launch-refusal.log'
           try {
             $process = Start-Process -FilePath $exe -WorkingDirectory $outDir.FullName -PassThru `
-              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
             if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Se agoto el tiempo de la sonda' }
             $process.Refresh()
             if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro del ejecutable; exit=$($process.ExitCode)" }
