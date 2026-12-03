@@ -12,6 +12,7 @@ internal partial class PracticeManualControls : PanelContainer
     internal Func<double> ReadThrust { get; set; } = null!;
     internal Func<(double Command, double Motion)> ReadTurn { get; set; } = null!;
     internal string TurnReadout => _turnText;
+    internal string ActiveMotionReadout { get; private set; } = string.Empty;
     private string _turnText = string.Empty;
     internal string ThrustReadout => _note.Text;
     private readonly Dictionary<PracticeManualCommand, Button> _buttons = new();
@@ -106,8 +107,17 @@ internal partial class PracticeManualControls : PanelContainer
         (double command, double motion) = ReadTurn();
         // El mando puede volver a cero mientras la nave conserva su giro.
         // La tolerancia sólo afecta al rótulo, jamás al simulador.
+        ActiveMotionReadout = string.Empty;
         if (Math.Abs(command) > 0.001)
+        {
             _turnText = Text("Mando de giro activo.", "Turn input held.");
+            if (!double.IsFinite(motion))
+                ActiveMotionReadout = Text("sin lectura", "no reading");
+            else if (Math.Abs(motion) <= 0.08)
+                ActiveMotionReadout = Text("giro casi quieto", "turn nearly stopped");
+            else
+                ActiveMotionReadout = motion > 0 ? Text("sigue ↻", "still ↻") : Text("sigue ↺", "still ↺");
+        }
         else if (!double.IsFinite(motion))
             _turnText = Text("Mando suelto · giro sin lectura.", "Input released · turn unavailable.");
         else if (Math.Abs(motion) <= 0.08)
@@ -116,7 +126,9 @@ internal partial class PracticeManualControls : PanelContainer
             _turnText = motion > 0
                 ? Text("Suelto · giro residual. Frena →", "Released · still turning. Brake →")
                 : Text("Suelto · giro residual. Frena ←", "Released · still turning. Brake ←");
-        _note.Text = _turnText + "\n" + Text($"Empuje: {percent}% (se mantiene).", $"Thrust: {percent}% (stays set).");
+        _note.Text = _turnText
+            + (ActiveMotionReadout.Length == 0 ? string.Empty : " " + ActiveMotionReadout)
+            + "\n" + Text($"Empuje: {percent}% (se mantiene).", $"Thrust: {percent}% (stays set).");
     }
 
     internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];
