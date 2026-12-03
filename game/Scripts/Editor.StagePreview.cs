@@ -59,6 +59,7 @@ public partial class Editor
     {
         Vector2 size = GetViewportRect().Size;
         LayoutConstructionUndo(size);
+        LayoutStageDraft(size);
         float width = System.Math.Clamp(size.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 220f, 375f);
         _stagePreviewPanel.Position = new Vector2(size.X - width - 12f, size.Y - 138f);
         _stagePreviewPanel.Size = new Vector2(width, 0f);
@@ -74,11 +75,11 @@ public partial class Editor
         _previewStageParts.Clear();
         int count = _vessel.Stages.Count;
         bool canPreview = structure.IsValid && count > 1;
-        _stagePreviewPanel.Visible = canPreview;
+        _stagePreviewPanel.Visible = canPreview && !StageDraftActive;
         if (!canPreview || _previewStageIndex >= count)
             _previewStageIndex = -1;
 
-        _stagePreviewInfo.Visible = canPreview && _previewStageIndex >= 0;
+        _stagePreviewInfo.Visible = _stagePreviewPanel.Visible && _previewStageIndex >= 0;
         _stagePreviewNext.Text = _previewStageIndex < 0
             ? string.Format(Localization.Get("editor.stagePreview.open"), count)
             : Localization.Get(_previewStageIndex == count - 1 ? "editor.stagePreview.close" : "editor.stagePreview.next");

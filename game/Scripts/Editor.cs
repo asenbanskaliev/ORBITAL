@@ -137,6 +137,7 @@ public partial class Editor : Node2D
         BuildPalette();
         BuildStatus();
         BuildConstructionUndo();
+        BuildStageDraft();
         BuildStagePreview();
         BuildShop();
 
@@ -2385,6 +2386,7 @@ public partial class Editor : Node2D
         StructureReport report = _vessel.Validate();
         UpdateCornerJoins(report);
         UpdateStagePreview(report);
+        UpdateStageDraft(report);
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2511,6 +2513,8 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (HandleStageDraftInput(@event)) return;
+
         if (@event is InputEventKey { Pressed: true } key)
         {
             // F7 abre y cierra la tienda de mejoras; es la unica tecla que
@@ -2940,6 +2944,7 @@ public partial class Editor : Node2D
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0, 0, 0, 0.55f), 1.0f);
             DrawStagePreviewOutline(corners, part.Id);
+            DrawStageDraftSelection(corners, part.Id);
         }
     }
 
