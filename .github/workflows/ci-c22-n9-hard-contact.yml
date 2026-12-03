@@ -2,6 +2,12 @@ name: C22 - contacto duro N9 y control suave
 
 on:
   workflow_call:
+    inputs:
+      compare_fragility:
+        description: Comparar sólo nominal y componentes de menor tolerancia
+        type: boolean
+        default: false
+  workflow_call:
   pull_request:
     branches: [ci/c21-estado-integridad, ci/c22-n9-contact-terrestre]
     paths:
@@ -50,8 +56,10 @@ jobs:
           & $godot --headless --path game --editor --import
           if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
           "C22_GODOT=$godot" >> $env:GITHUB_ENV
-      - name: Guardar órbita real y recorrer tres vuelos suborbitales de contacto
+      - name: Guardar órbita real y recorrer contactos suborbitales
         shell: pwsh
+        env:
+          ORS_CI_C22_COMPARE_FRAGILITY: ${{ inputs.compare_fragility && '1' || '0' }}
         run: |
           $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-n9-logs'
           New-Item -ItemType Directory -Path $logs | Out-Null
@@ -96,7 +104,9 @@ jobs:
             Invoke-C22 $authentic 'prepare' 'res://Scenes/Editor.tscn' '--c22-build-launch-test' @('C22ORDERTST PREPARE OK ')
             $env:ORS_CI_C22_ORDER_PHASE = 'retry'
             $errors = @()
-            foreach ($case in @('hard','unprotected','soft')) {
+            $matched = $env:ORS_CI_C22_COMPARE_FRAGILITY -eq '1'
+            $cases = if ($matched) { @('nominal','fragile') } else { @('hard','unprotected','soft') }
+            foreach ($case in $cases) {
               $copy = New-Profile
               $scratch += $copy
               Get-ChildItem -LiteralPath $authentic -Force | Copy-Item -Destination $copy -Recurse -Force
@@ -107,6 +117,31 @@ jobs:
               } catch { $errors += $_.Exception.Message }
             }
             if ($errors.Count) { throw ($errors -join '; ') }
+            if ($matched) {
+              $impacts = @{}
+              foreach ($case in $cases) {
+                $content = Get-Content -LiteralPath (Join-Path $logs "$case-stdout.txt") -Raw
+                $pattern = '(?m)^C22N9TST TOLERANCE OK case=' + [regex]::Escape($case) + ' .* impact=([0-9]+\.[0-9]+)\r?
+          } finally {
+            foreach ($path in $scratch) { Remove-Item -LiteralPath $path -Recurse -Force }
+          }
+      - name: Conservar los registros N9
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c22-n9-logs
+          path: c22-n9-logs/
+
+                $entry = [regex]::Match($content, $pattern)
+                if (!$entry.Success -or $content -notmatch ('(?m)^C22N9TST BUILD OK case=' + [regex]::Escape($case) + ' ')) {
+                  throw "No hay medición del montaje y corte catastrófico para $case"
+                }
+                $impacts[$case] = [double]::Parse($entry.Groups[1].Value, [Globalization.CultureInfo]::InvariantCulture)
+              }
+              $gap = [Math]::Abs($impacts.nominal - $impacts.fragile)
+              if ($gap -gt 1.0) { throw "Los contactos difieren más de 1 m/s: $gap" }
+              Write-Host ("C22N9TST PAIR OK nominal={0:F3} fragile={1:F3} gap={2:F3}" -f $impacts.nominal,$impacts.fragile,$gap)
+            }
           } finally {
             foreach ($path in $scratch) { Remove-Item -LiteralPath $path -Recurse -Force }
           }
