@@ -15,8 +15,26 @@ namespace Ors.Game;
 /// </summary>
 public static class GameFlow
 {
-    /// <summary>Nave construida en el editor.</summary>
-    public static Ors.Core.Parts.Vessel? PendingVessel { get; set; }
+    private static Ors.Core.Parts.Vessel? _pendingVessel;
+    private static bool _pendingEditorBuildTutorial;
+
+    /// <summary>Nave pendiente de abrir en vuelo.</summary>
+    public static Ors.Core.Parts.Vessel? PendingVessel
+    {
+        get => _pendingVessel;
+        set
+        {
+            _pendingVessel = value;
+            _pendingEditorBuildTutorial = false;
+        }
+    }
+
+    /// <summary>Prepara el lanzamiento y su guia de construccion para el mismo vuelo.</summary>
+    internal static void PrepareEditorLaunch(Ors.Core.Parts.Vessel vessel)
+    {
+        PendingVessel = vessel;
+        _pendingEditorBuildTutorial = Tutorials.IsCompleted(BuildTutorial.TutorialId);
+    }
 
     /// <summary>Pide que el vuelo arranque desde la partida guardada.</summary>
     public static bool StartFromSave { get; set; }
@@ -278,9 +296,12 @@ public static class GameFlow
     }
 
     /// <summary>Toma la nave pendiente y la olvida.</summary>
-    public static Ors.Core.Parts.Vessel? TakeVessel()
+    public static Ors.Core.Parts.Vessel? TakeVessel() => TakeVessel(out _);
+
+    internal static Ors.Core.Parts.Vessel? TakeVessel(out bool editorBuildTutorial)
     {
         var vessel = PendingVessel;
+        editorBuildTutorial = vessel is not null && _pendingEditorBuildTutorial;
         PendingVessel = null;
         return vessel;
     }
