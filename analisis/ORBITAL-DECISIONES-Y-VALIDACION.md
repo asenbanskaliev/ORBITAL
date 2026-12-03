@@ -1,6 +1,8 @@
 # ORBITAL: validación pendiente y decisiones de producto
 
-Corte sobre #41 `fd491538ecebd7f23c394b2be22fefcdf68f153e`. No es una aceptación final. La [puerta integral Windows de #32][gate] verificó 1.291 pruebas, 31 comprobaciones de escena y el ejecutable empaquetado (.NET 11, menú y guardado/reapertura). Los cortes siguientes sirven para las filas que indican, no para sustituir medición en el equipo real ni certificar una release.
+Corte sobre #44 `2ad1463a3ef37135139d5abf00be4cc8f520112d`. No es una aceptación final. La [puerta integral Windows de #32][gate] verificó 1.291 pruebas, 31 comprobaciones de escena y el ejecutable empaquetado (.NET 11, menú y guardado/reapertura). Los cortes siguientes sirven para las filas que indican, no para sustituir medición en el equipo real ni certificar una release.
+
+**Alcance de CI.** [Comparación exacta #32→#44][compare]: 53 commits por delante, 0 por detrás, 34 rutas cambiadas. Sin cambios en `src/` ni en código de juego de producción: los únicos cambios bajo `game/` son ocho `game/Scripts/SelfTest.C22*.cs`; el resto son pruebas, workflows, herramientas y documentos. Esto no significa binario idéntico (también compila código de autotest). Los trabajos posteriores son dirigidos al SHA indicado; **no** hay una segunda ejecución de toda la puerta integral sobre #44.
 
 ## Decisiones del propietario
 
@@ -15,9 +17,13 @@ Corte sobre #41 `fd491538ecebd7f23c394b2be22fefcdf68f153e`. No es una aceptació
 
 ## Trabajo que se puede hacer sin esperar al equipo físico
 
-- **C24, siguiente prioridad técnica:** [#34][exports] produjo dos exportaciones limpias del mismo SHA, 204 archivos cada una, 199 idénticos; ambas arrancan. [#35][binary] localizó los cinco hashes distintos: cuatro escenas binarias generadas dentro del PCK son sus únicos payloads distintos; DLL/PDB propios tienen IL y checksums de documentos iguales, pero aún varían MVID/CodeView aun con rutas PDB igualadas por PathMap. Hacer un único diagnóstico acotado: comparar metadatos/UID y estado de esas cuatro escenas, más directorio de depuración y registros PDB de ambos builds. Conservar hashes crudos; si hace falta experimentar, cambiar una variable por pareja sin alterar exportación de producción. Sólo investigar reproducibilidad estricta si cambia una decisión de distribución.
-- **C22, regreso orbital continuo:** [#38][soft] acredita 4/4 en un nuevo vuelo suborbital y contacto seco a 3,153 m/s. [#32][base] acredita deórbita/entrada/amerizaje en la misma trayectoria, no seco. Reintentar el recorrido orbital sólo tras predecir una zona seca accesible con combustible y frenado suficientes, sin inyectar estado; no repetir trayectorias húmedas. El criterio histórico sigue abierto.
+- **C24, siguiente prioridad técnica:** [#34][exports] produjo dos exportaciones limpias del mismo SHA, 204 archivos cada una, 199 idénticos; ambas arrancan. [#35][binary] localizó los cinco hashes distintos: cuatro escenas binarias generadas dentro del PCK son sus únicos payloads distintos; DLL/PDB propios tienen IL y checksums de documentos iguales, pero aún varían MVID/CodeView aun con rutas PDB igualadas por PathMap. [#43][scn] descartó UID raíz y externo como causa en el par medido: cuatro bytes diferentes por escena fuera de esos campos. Si vale la pena otra tanda, localizar posiciones y campo serializado exacto, y examinar el resto de metadatos PE/PDB sin mezclar variables. Conservar hashes crudos y no alterar exportación de producción. Sólo investigar reproducibilidad estricta si cambia una decisión de distribución.
+- **C22, regreso orbital continuo: ya acreditado en el alcance técnico.** [#44][dry] prueba una órbita cerrada, corredor sin agua (171 muestras), deórbita y aterrizaje seco en la misma nave a **3,022 m/s**, 4/4 pasos, cinco piezas y sólo +198 ordinarios. [#38][soft] se conserva como control suborbital y [#32][base] como control de amerizaje; no reemplazan #44. No repetir este recorrido para decidir política ni confundirlo con aceptación integral.
 - Consultar la [matriz completa de C22](c22/C22-A-MATRIZ.md). No repetir una batería extensa para resolver una cuestión de producto. Sigue pendiente la aceptación independiente y, donde el paquete lo exige, la evidencia en ventana.
+
+## Propuesta de pruebas para 739, sólo si se aprueba archivar
+
+Aún no implementada. Ampliar la sonda aislada de Windows con un v99 estrictamente reconocido como formato futuro, un respaldo válido y un control corrupto genérico. En dos procesos y dos guardados, comparar SHA-256 del archivo archivado y del vivo, verificar que los lectores viejos no cargan la copia opaca y que el respaldo válido mantiene su rotación. Repetir el mismo respaldo para comprobar que no se multiplica y probar ausencia de espacio/permiso sin sobrescribir el único original. El propietario debe fijar **qué cuenta como futuro**, nombre/retención, límite de espacio y respuesta ante fallo antes de exigir el verde. No aplicar la propuesta a perfiles reales ni dar por aprobada una política.
 
 ## Trabajo que requiere un escritorio real
 
@@ -27,6 +33,9 @@ Corte sobre #41 `fd491538ecebd7f23c394b2be22fefcdf68f153e`. No es una aceptació
 
 **Propuesta:** decidir primero la protección de respaldos 739 por el riesgo irreversible, documentar 740 sin prometer transacciones, y reservar una sola ventana del equipo para las tres verificaciones físicas. En paralelo en GitHub, ejecutar sólo el diagnóstico binario C24 descrito arriba si interesa la reproducibilidad; no tocar `main` ni publicar.
 
+[compare]: https://github.com/asenbanskaliev/ORBITAL/compare/dfc9eff45b881d1022117f45f88ee0c3c4e02949...2ad1463a3ef37135139d5abf00be4cc8f520112d
+[dry]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47016491181/job/143947130745
+[scn]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47015583575/job/143944120916
 [gate]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379
 [base]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913381847
 [visual]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47008244166/job/143919040123
