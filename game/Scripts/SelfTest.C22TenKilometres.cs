@@ -31,9 +31,10 @@ public partial class Main
         await C22Hold(this, tree, Key.W, 50);
         C22RequireFlight(flight.Throttle >= 0.63 && flight.Throttle <= 0.70,
             "W no ajusto el acelerador para dar margen al ascenso");
+        int expectedEngines = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1" ? 2 : 1;
         C22TapFlightKey(Key.Enter);
         C22RequireFlight(flight.Mode == FlightMode.Physics
-            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == "engine_hawk" && part.EngineOn) == 1,
+            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == "engine_hawk" && part.EngineOn) == expectedEngines,
             "Enter no inicio el ascenso real con el motor centrado");
 
         Key? steer = null;
