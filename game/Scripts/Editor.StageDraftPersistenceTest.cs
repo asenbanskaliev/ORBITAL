@@ -1,0 +1,170 @@
+using System.Linq;
+using System.IO;
+using System.Text.Json.Nodes;
+using Godot;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    private const string PersistStageDraftTestFlag = "--editor-persist-stage-draft-test";
+
+    private async void RunPersistStageDraftTest()
+    {
+        try
+        {
+            string? evidence = System.Environment.GetEnvironmentVariable("ORS_EDITOR_PERSIST_EVIDENCE");
+            string? scratch = System.Environment.GetEnvironmentVariable("ORS_EDITOR_PERSIST_PROFILE");
+            CheckCornerTest(!string.IsNullOrEmpty(scratch) && scratch == System.Environment.GetEnvironmentVariable("APPDATA")
+                && Path.GetFileName(scratch).StartsWith("ors-ci-editor-persist-", System.StringComparison.Ordinal)
+                && Directory.Exists(scratch), "perfil de persistencia no aislado");
+            bool capture = !string.IsNullOrEmpty(evidence);
+            var tree = GetTree();
+            var design = new Vessel("Propuesta verificable");
+            design.AddPart(PartCatalog.Require("engine_kolibri"), 0, 0);
+            design.AddPart(PartCatalog.Require("tank_1x2"), 0, 1);
+            design.AddPart(PartCatalog.Require("decoupler_2x1"), 0, 3);
+            design.AddPart(PartCatalog.Require("capsule_small"), 0, 4);
+
+            foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
+            {
+                tree.Root.ContentScaleSize = size;
+                if (capture) tree.Root.Size = size;
+                await Wait();
+                var viewport = GetViewportRect();
+                CheckCornerTest(viewport.Size == new Vector2(size.X, size.Y), $"viewport inesperado: {viewport.Size}");
+
+                foreach (var language in new[] { Language.Spanish, Language.English })
+                {
+                    bool es = language == Language.Spanish;
+                    Localization.SetLanguage(language);
+                    foreach (int version in new[] { 1, 2 })
+                    {
+                        _designPath = Path.Combine(scratch!, $"stage-{size.Y}-{language}-v{version}.json");
+                        var stored = VesselDesignStore.Capture(design);
+                        stored.Version = version;
+                        File.WriteAllText(_designPath, VesselDesignStore.ToJson(stored));
+                        byte[] old = File.ReadAllBytes(_designPath);
+                        Press(Key.F9);
+                        await Wait();
+                        CheckCornerTest(_vessel.Name == design.Name && _vessel.Stages.Count == 2 &&
+                            File.ReadAllBytes(_designPath).SequenceEqual(old), "F9 tocó el formato anterior");
+                        var toggle = FindChild("StageDraftToggle", true, false) as Button;
+                        var later = FindChild("StageDraftLater", true, false) as Button;
+                        var keep = FindChild("StageDraftKeep", true, false) as Button;
+                        var automatic = FindChild("StageDraftAutomatic", true, false) as Button;
+                        var info = FindChild("StageDraftInfo", true, false) as Label;
+                        CheckCornerTest(toggle is not null && later is not null && info is not null, "falta el ensayo existente");
+                        Click(toggle!.GetGlobalRect().GetCenter());
+                        await Wait();
+                        Click(ToScreen(0.5, 0.5));
+                        await Wait();
+                        Click(later!.GetGlobalRect().GetCenter());
+                        await Wait();
+                        CheckCornerTest(keep is not null && keep.IsVisibleInTree() && !keep.Disabled &&
+                            automatic is not null, "no existe guardado voluntario de propuesta");
+                        string prefix = es ? "Ensayo: " : "Draft: ";
+                        CheckCornerTest(info!.Text.Contains(prefix + "2"), "propuesta no seleccionada");
+                        if (capture && version == 1)
+                        {
+                            CheckCornerTest(viewport.Encloses(keep!.GetGlobalRect()) && viewport.Encloses(info.GetGlobalRect()),
+                                "modal de guardar fuera del viewport");
+                            var im = tree.Root.GetTexture().GetImage();
+                            CheckCornerTest(im is not null && im.GetSize() == size, "captura incompleta");
+                            CheckCornerTest(im!.SavePng(Path.Combine(evidence!, $"{size.Y}p-persist-{(es ? "es" : "en")}.png")) == Error.Ok,
+                                "no pudo guardar captura");
+                        }
+                        Click(keep!.GetGlobalRect().GetCenter());
+                        await Wait();
+                        CheckCornerTest(!info.IsVisibleInTree() && File.ReadAllBytes(_designPath + ".bak").SequenceEqual(old),
+                            "guardar no conservó la generación previa");
+                        var v3 = Read();
+                        var ids = v3["Parts"]!.AsArray().Select(p => p!["BlueprintPartId"]!.GetValue<int>()).ToArray();
+                        int engineId = v3["Parts"]!.AsArray().Single(p => p!["DefinitionId"]!.GetValue<string>() == "engine_kolibri")!["BlueprintPartId"]!.GetValue<int>();
+                        CheckCornerTest(v3["Version"]!.GetValue<int>() == 3 && ids.All(id => id > 0) && ids.Distinct().Count() == ids.Length
+                            && v3["StageDraft"]!.AsArray().Single()!["PartId"]!.GetValue<int>() == engineId
+                            && v3["StageDraft"]!.AsArray().Single()!["TargetStage"]!.GetValue<int>() == 1,
+                            "faltan identidades durables o el destino correcto");
+                        InvalidCopies(v3, _designPath);
+
+                        Press(Key.F9);
+                        await Wait();
+                        CheckCornerTest(_vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").StageIndex == 0 &&
+                            _vessel.ActiveStageIndex == 0, "leer v3 aplicó etapas en vuelo");
+                        Click(toggle.GetGlobalRect().GetCenter());
+                        await Wait();
+                        Click(ToScreen(0.5, 0.5));
+                        await Wait();
+                        CheckCornerTest(info.Text.Contains(prefix + "2"), "reabrir no recuperó la propuesta guardada");
+                        Click(toggle.GetGlobalRect().GetCenter());
+                        await Wait();
+                        Press(Key.F5);
+                        await Wait();
+                        CheckCornerTest(Read()["Parts"]!.AsArray().Select(p => p!["BlueprintPartId"]!.GetValue<int>()).SequenceEqual(ids),
+                            "F5 perdió las identidades de la propuesta");
+                        Click(automatic!.GetGlobalRect().GetCenter());
+                        await Wait();
+                        var back = Read();
+                        CheckCornerTest(back["Version"]!.GetValue<int>() == 2 && back["StageDraft"] is null &&
+                            back["Parts"]!.AsArray().All(p => p!["BlueprintPartId"] is null), "volver a automático no retiró la propuesta");
+                        Press(Key.F9);
+                        await Wait();
+                        Click(toggle.GetGlobalRect().GetCenter());
+                        await Wait();
+                        Click(ToScreen(0.5, 0.5));
+                        await Wait();
+                        CheckCornerTest(info.Text.Contains(prefix + "1"), "automático arrastró una propuesta antigua");
+                        Press(Key.Escape);
+                        await Wait();
+                        GD.Print($"EDITORPERSISTTST OK {size.X}x{size.Y} {language} v{version} v3 ids fallback automatic flight-unmodified");
+                    }
+                }
+            }
+            tree.Quit();
+            JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
+            static void Press(Key key)
+            {
+                Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = true });
+                Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = false });
+            }
+            async System.Threading.Tasks.Task Wait()
+            {
+                for (int i = 0; i < 5; i++) await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+        }
+        catch (System.Exception error)
+        {
+            GD.Print($"EDITORPERSISTTST FAIL {error.Message}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private static void InvalidCopies(JsonObject good, string live)
+    {
+        for (int defect = 0; defect < 5; defect++)
+        {
+            var json = good.DeepClone().AsObject();
+            var parts = json["Parts"]!.AsArray();
+            var assignments = json["StageDraft"]!.AsArray();
+            switch (defect)
+            {
+                case 0: parts[1]!["BlueprintPartId"] = parts[0]!["BlueprintPartId"]!.DeepClone(); break;
+                case 1: assignments.Add(assignments[0]!.DeepClone()); break;
+                case 2: assignments[0]!["PartId"] = int.MaxValue; break;
+                case 3: assignments[0]!["TargetStage"] = int.MaxValue; break;
+                case 4: assignments[0]!.AsObject().Remove("TargetStage"); break;
+            }
+            string broken = live + $".invalid-{defect}";
+            File.WriteAllText(broken, json.ToJsonString());
+            byte[] fingerprint = File.ReadAllBytes(broken);
+            bool rejected = false;
+            try { _ = VesselDesignStore.LoadFile(broken); }
+            catch (DesignException) { rejected = true; }
+            CheckCornerTest(rejected && File.ReadAllBytes(broken).SequenceEqual(fingerprint),
+                $"se aceptó o reescribió un plano v3 inválido: {defect}");
+        }
+    }
+}
