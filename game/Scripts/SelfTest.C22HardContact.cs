@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Ors.Core.Career;
+using Ors.Core.Text;
 using Ors.Core.Challenges;
 using Ors.Core.Numerics;
 using Ors.Core.Physics;
@@ -10,25 +12,56 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    internal void C22LaunchSavedN9Design()
+    internal async Task C22LaunchSavedN9Design(SceneTree tree, string mode)
     {
         C22Assert(_vessel.Validate().IsValid
             && _vessel.Parts.Any(p => p.Definition.Id == "engine_hawk")
             && _vessel.Parts.Any(p => p.Definition.Id == "parachute_2x1"),
             "El editor no reabrió el diseño real guardado al preparar la órbita");
+        if (mode is "nominal" or "fragile")
+        {
+            int before = _vessel.Parts.Count;
+            double fundsBefore = _career.Funds;
+            var offer = UpgradeTree.Find("upgrade_rcs") ?? throw new InvalidOperationException("No existe la mejora RCS");
+            C22Key(Key.F7);
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            string text = string.Format(Localization.Get("shop.offer"), UpgradeText.Name(offer), offer.Cost);
+            Button buy = _shop.FindChildren("*", "Button", true, false).OfType<Button>()
+                .Single(x => x.IsVisibleInTree() && x.Text == text);
+            C22Assert(_shop.IsOpen && _vessel.Parts.Count == 4, "No se abrió la tienda sobre el mismo cohete de referencia");
+            Click(buy.GetGlobalRect().GetCenter());
+            C22Assert(_career.Funds == fundsBefore - offer.Cost && CareerRules.IsUnlocked(_career, "rcs_thruster"),
+                "La compra real no liberó RCS con su coste");
+            C22Key(Key.F7);
+            C22Assert(!_shop.IsOpen, "F7 no cerró la tienda");
+            if (mode == "fragile")
+            {
+                if (_symmetry) C22Key(Key.X);
+                await C22PlaceByInput(tree, "rcs_thruster", -2, 4, before + 1);
+                await C22PlaceByInput(tree, "rcs_thruster", 1, 4, before + 2);
+            }
+            C22Assert(_vessel.Validate().IsValid && _vessel.Parts.Count == before + (mode == "fragile" ? 2 : 0),
+                "La variante de contacto no quedó válida en el mismo editor");
+            GD.Print($"C22N9TST BUILD OK case={mode} RCS={(mode == "fragile" ? 2 : 0)} funds={_career.Funds:F0}");
+        }
         C22Key(Key.Enter);
     }
 }
 
 public partial class Main
 {
-    internal async Task C22CheckHardContact(SceneTree tree, bool unprotected, bool softControl)
+    internal async Task C22CheckHardContact(SceneTree tree, string mode)
     {
         const string id = "challenge_return";
         const string landingStep = "step_landing";
         const string softStep = "step_soft_touch";
+        bool unprotected = mode == "unprotected";
+        bool softControl = mode == "soft";
+        bool matched = mode is "nominal" or "fragile";
+        bool fragile = mode == "fragile";
         double chosenPitch = 0.32;
-        double descentTarget = softControl ? -3.2 : -8.5;
+        double descentTarget = matched ? -12.5 : softControl ? -3.2 : -8.5;
         FlightSimulator flight = _sim;
         FlightIncome income = _income ?? throw new InvalidOperationException("Falta la carrera real");
         double initialFunds = income.Career.Funds;
@@ -43,6 +76,10 @@ public partial class Main
             await C22Wait(tree, 1);
         C22RequireFlight(flight.Mode == FlightMode.Landed && !flight.LandingPaid,
             $"La nave no partió de terreno seco real: {C22RepeatState(flight)}");
+        if (matched)
+            C22RequireFlight(flight.Vessel.Parts.Count(x => x.Attached && x.Definition.Id == "rcs_thruster") == (fragile ? 2 : 0)
+                && C22Near(flight.CrashSpeed, fragile ? 2.5 : 5.5) && initialFunds == 385,
+                $"El vuelo no conserva variante del editor: {mode}, tolerancia={flight.CrashSpeed:F3}, fondos={initialFunds:F0}");
         Challenge active = _challenge;
         ChallengeStep soft = active.Steps.Single(x => x.Id == softStep);
         await C22Hold(this, tree, Key.W, 50);
@@ -95,6 +132,7 @@ public partial class Main
             bool deployed = false;
             bool priorMeasured = false;
             bool lastApproachDry = false;
+            double contactTolerance = double.NaN;
             for (int i = 0; i < 12000 && flight.Mode == FlightMode.Physics; i++)
             {
                 if (!priorMeasured && active.NextStep?.Id == landingStep)
@@ -133,6 +171,7 @@ public partial class Main
                         GD.Print(FormattableString.Invariant(
                             $"C22N9TST FLARE altitude={flight.Altitude:F3} vertical={flight.VerticalSpeed:F3} targetThrottle={target:F3} throttle={flight.Throttle:F3}"));
                 }
+                contactTolerance = flight.CrashSpeed;
                 lastApproachDry = !_system.IsWaterAt(flight.CurrentBody, flight.RigidBody.Position.AngleRadians);
                 if (i % 600 == 0)
                     GD.Print(FormattableString.Invariant(
@@ -147,12 +186,22 @@ public partial class Main
                     : flight.LastImpactSpeed > 5.0 && !soft.IsMet(flight) && !_challengeProgress.IsCompleted(id))
                 && _challengeProgress.IsCompleted(C22ChallengeId) && _challengeProgress.IsCompleted("challenge_orbit"),
                 $"No hay contacto terrestre probado con los pasos previos: dry={dry} arc={arc:F3} peak={peak:F3} steps={string.Join(',', active.CompletedStepIds)}; {C22RepeatState(flight)}");
-            if (unprotected)
+            if (matched)
+            {
+                double cutoff = contactTolerance * FlightSimulator.CatastrophicImpactFactor;
+                double impact = flight.LastImpactSpeed;
+                C22RequireFlight(deployed && C22Near(contactTolerance, fragile ? 2.5 : 5.5)
+                    && impact > 10.0 && impact < 22.0 && (fragile ? impact > cutoff : impact < cutoff),
+                    $"El impacto {impact:F3} no separa los umbrales comparables; mínimo={contactTolerance:F3} corte={cutoff:F3}");
+                GD.Print(FormattableString.Invariant(
+                    $"C22N9TST TOLERANCE OK case={mode} min={contactTolerance:F3} catastrophic={cutoff:F3} impact={impact:F3}"));
+            }
+            if (unprotected || fragile)
                 C22RequireFlight(flight.Mode == FlightMode.Destroyed && flight.LastDestruction == DestructionCause.Impact
                     && active.State == ChallengeState.Failed && _challengeProgress.IsFailed(id)
                     && !flight.LandingPaid && income.Career.Funds == initialFunds
                     && income.Career.CompletedMissions == initialMissions,
-                    $"El choque sin F no destruyó por impacto sin premio: {C22RepeatState(flight)}");
+                    $"El caso de destrucción no terminó por impacto sin premio: {C22RepeatState(flight)}");
             else if (softControl)
                 C22RequireFlight(deployed && flight.Mode == FlightMode.Landed
                     && active.State == ChallengeState.Completed && active.NextStep is null
@@ -169,7 +218,7 @@ public partial class Main
                     && income.Career.CompletedMissions - initialMissions is 0 or 1,
                     $"El golpe con F no quedó seco con paso suave pendiente: {C22RepeatState(flight)}");
             GD.Print(FormattableString.Invariant(
-                $"C22N9TST OUTCOME OK case={(unprotected ? "unprotected" : softControl ? "soft" : "hard")} body=Earth dry=True arc={arc:F3} peak={peak:F3} impact={flight.LastImpactSpeed:F3} mode={flight.Mode} state={active.State} soft={soft.IsMet(flight)} steps={active.CompletedStepCount} funds={initialFunds:F0}->{income.Career.Funds:F0} missions={initialMissions}->{income.Career.CompletedMissions}"));
+                $"C22N9TST OUTCOME OK case={mode} body=Earth dry=True arc={arc:F3} peak={peak:F3} impact={flight.LastImpactSpeed:F3} mode={flight.Mode} state={active.State} soft={soft.IsMet(flight)} steps={active.CompletedStepCount} funds={initialFunds:F0}->{income.Career.Funds:F0} missions={initialMissions}->{income.Career.CompletedMissions}"));
         }
         finally
         {
