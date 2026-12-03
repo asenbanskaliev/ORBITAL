@@ -6,6 +6,7 @@ on:
       - .github/workflows/ci-orbital-career-mission-rule.yml
       - game/Scripts/SelfTest.CareerMission.cs
       - game/Scripts/SelfTest.cs
+      - game/Scripts/FlightIncome.cs
       - src/Ors.Core/Text/Localization.cs
 permissions:
   contents: read
@@ -24,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           global-json-file: global.json
@@ -43,7 +45,37 @@ jobs:
           $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
           $binary = Join-Path $export 'OrbitalRocketSimulator.exe'
           $log = Join-Path $out 'mission-rule.log'
+          $control = Join-Path $out 'original-below-threshold.log'
+          $patchFile = (Resolve-Path -LiteralPath 'game/Scripts/FlightIncome.cs').Path
+          $fixed = [IO.File]::ReadAllBytes($patchFile)
+          $base = '9cd2e04deabde73cb29f5cd21bcd66870e6e35b7'
+          $original = git show ($base + ':game/Scripts/FlightIncome.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'Falta el control original #67.' }
+          $app = $env:APPDATA
+          $local = $env:LOCALAPPDATA
           try {
+            try {
+              [IO.File]::WriteAllText($patchFile,($original -join [char]10) + [char]10,[Text.UTF8Encoding]::new($false))
+              dotnet build game/Ors.Game.csproj --nologo
+              if ($LASTEXITCODE -ne 0) { throw 'No compiló el control.' }
+              & $godot --headless --path game --editor --import
+              if ($LASTEXITCODE -ne 0) { throw 'No se importó el control.' }
+              $env:APPDATA = $profile
+              $env:LOCALAPPDATA = $profile
+              & $godot --headless --path game --quit-after 6000 --log-file $control res://Scenes/Main.tscn -- --career-mission-rule-test
+              $baselineExit = $LASTEXITCODE
+              $baseline = Get-Content -LiteralPath $control -Raw
+              if ($baselineExit -ne 1 -or
+                  $baseline -notmatch '(?m)^CAREERMISSION second same_vessel=True .*missions=2 .*repeat=0 ok=True' -or
+                  $baseline -notmatch '(?m)^CAREERMISSION replay modern=True below=False .*repeat=0 missions=2 .*bytes_unchanged=True' -or
+                  $baseline -notmatch '(?m)^CAREERMISSION replay modern=True below=True .*repeat=[1-9]\d* missions=3 .*bytes_unchanged=False') {
+                throw 'No se reprodujo el pago doble exacto en el control original.'
+              }
+            } finally {
+              [IO.File]::WriteAllBytes($patchFile,$fixed)
+              $env:APPDATA = $app
+              $env:LOCALAPPDATA = $local
+            }
             dotnet build game/Ors.Game.csproj -c Release --nologo
             if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
             & $godot --headless --path game --editor --import
@@ -70,7 +102,9 @@ jobs:
               '(?m)^CAREERMISSION short_hop .*missions=0 .*ok=True',
               '(?m)^CAREERMISSION first .*missions=1 .*repeat=0 ok=True',
               '(?m)^CAREERMISSION second same_vessel=True .*missions=2 .*repeat=0 ok=True',
-              '(?m)^CAREERMISSION replay modern=True repeat=0 missions=2 .*ok=True',
+              '(?m)^CAREERMISSION replay modern=True below=False .*repeat=0 missions=2 .*bytes_unchanged=True',
+              '(?m)^CAREERMISSION replay modern=True below=True .*repeat=0 missions=2 .*bytes_unchanged=True',
+              '(?m)^CAREERMISSION continue modern=True below=True .*repeat=0 missions=2 .*bytes_unchanged=True',
               '(?m)^CAREERMISSION OK\s*$'
             )) { if ($evidence -notmatch $pattern) { throw "Falta evidencia $pattern." } }
             if ($evidence -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Se detectaron errores de motor.' }
