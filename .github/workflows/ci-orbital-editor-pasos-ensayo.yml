@@ -3,7 +3,7 @@ on:
   push:
     branches: [ui/editor-pasos-ensayo-etapas]
 concurrency:
-  group: orbital-editor-pasos-ensayo-etapas-${{ github.ref }}
+  group: orbital-editor-pasos-ensayo-etapas-${{ github.sha }}
   cancel-in-progress: true
 permissions:
   contents: read
