@@ -117,11 +117,33 @@ public partial class Main
 
     private async Task CheckMatchedContacts(SceneTree tree, string profile, CelestialBody earth)
     {
-        double dry = C22DryAngle(_system, earth);
         double wet = C22WaterAngle(_system, earth);
-        C22RequireFlight(double.IsFinite(dry) && double.IsFinite(wet)
+        // El mar es plano. Selecciona también en tierra un intervalo local
+        // casi plano antes de soltar la nave, no un impacto a posteriori.
+        double dry = double.NaN, dryRelief = double.PositiveInfinity;
+        for (int i = 0; i < 2048; i++)
+        {
+            double angle = i * Math.Tau / 2048;
+            double low = double.PositiveInfinity, high = double.NegativeInfinity;
+            bool dryWindow = true;
+            for (int j = -4; j <= 4; j++)
+            {
+                double point = angle + j * 0.00005;
+                dryWindow &= !_system.IsWaterAt(earth, point);
+                double height = _system.SurfaceRadiusAt(earth, point);
+                low = Math.Min(low, height);
+                high = Math.Max(high, height);
+            }
+            if (dryWindow && high - low < dryRelief)
+            {
+                dry = angle;
+                dryRelief = high - low;
+            }
+        }
+        C22RequireFlight(double.IsFinite(dry) && dryRelief < 0.03 && double.IsFinite(wet)
             && !_system.IsWaterAt(earth, dry) && _system.IsWaterAt(earth, wet),
-            "No se aislaron superficies seca y acuática.");
+            $"No se aislaron tierra casi plana y agua (variación seca={dryRelief:F3}).");
+        GD.Print(FormattableString.Invariant($"PHYSICSCONTRAST SURFACE dry_relief={dryRelief:F5}"));
         double dryImpact = await Contact(dry, "dry", FlightMode.Landed, "hud.telemetry.mode.landed");
         double wetImpact = await Contact(wet, "water", FlightMode.Splashed, "hud.telemetry.mode.splashed");
         C22RequireFlight(Math.Abs(dryImpact - wetImpact) < 0.15,
