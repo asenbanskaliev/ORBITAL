@@ -82,8 +82,12 @@ public partial class Main
             double recorded = _telemetry.Log(1).Single().AltitudeMeters;
             string referenceHeight = Hud.Distance(recorded);
             Rect2 screen = GetViewportRect();
+            var mapButton = _mapBrowser?.ToggleButton;
             RequireCheckpoint(_hud.LogOpen && screen.Size.Y == height && screen.Encloses(liveBox) &&
-                screen.Encloses(historyBox) && !liveBox.Intersects(historyBox), "el HUD y la bitácora chocan o se cortan");
+                screen.Encloses(historyBox) && !liveBox.Intersects(historyBox)
+                && mapButton is { } && mapButton.IsVisibleInTree()
+                && historyBox.Position.Y >= mapButton.GetGlobalRect().End.Y + 6,
+                "la bitácora se corta o se solapa con la telemetría o el botón real de mapa");
             RequireCheckpoint(recorded > 10 && Math.Abs(_sim.Altitude) < 0.05 &&
                 live.Split('\n')[0] == (es ? "Altura sobre superficie " : "Height above surface ") + Hud.Distance(_sim.Altitude) &&
                 live.Contains(es ? "altura max (radio base)" : "peak altitude (base radius)") &&

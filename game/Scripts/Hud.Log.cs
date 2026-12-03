@@ -259,6 +259,10 @@ public partial class Hud
     /// </summary>
     private const float LogColumnGap = 18.0f;
 
+    // Keep the first line below the existing top-right Open Map control.
+    // The exported HUD probe checks its actual bounds, not this constant.
+    private const float LogTopMargin = 52.0f;
+
     private Vector2 LogPosition()
-        => new(GetViewport().GetVisibleRect().Size.X - _log.GetMinimumSize().X - LogRightMargin, 14);
+        => new(GetViewport().GetVisibleRect().Size.X - _log.GetMinimumSize().X - LogRightMargin, LogTopMargin);
 }
