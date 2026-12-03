@@ -18,7 +18,7 @@ public partial class Editor
     {
         try
         {
-            C22ValidateProfile(fresh: true);
+            C22ValidateProfile(fresh: System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT") != "fly");
             return true;
         }
         catch (Exception error)
@@ -67,6 +67,12 @@ public partial class Editor
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT") == "fly")
+            {
+                await C22BuildStagedMoonCheckpoint(tree);
+                tree.Quit(0);
+                return;
+            }
             bool tenKilometres = System.Environment.GetEnvironmentVariable("ORS_CI_C22_TEN_KILOMETRES") == "1"
                 || System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1";
             if (tenKilometres || System.Environment.GetEnvironmentVariable("ORS_CI_C22_REPEAT_LANDING") == "1")

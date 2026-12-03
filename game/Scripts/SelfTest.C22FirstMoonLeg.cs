@@ -94,7 +94,10 @@ public partial class Main
         {
             C22RequireFlight(captured && _hud.MessageText == $"Llegada a {moon.DisplayName} en orbita.",
                 "No se acredito captura y aviso lunar reales; no se ordeno descender.");
-            await C22ProbeLunarLanding(tree, flight, engine.Definition.Isp);
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT") == "fly")
+                await C22StageAfterLunarCapture(tree, flight);
+            else
+                await C22ProbeLunarLanding(tree, flight, engine.Definition.Isp);
         }
         else if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
             C22RequireFlight(captured, "No se acreditó una captura lunar sostenida; ver fase, cuerpo y reserva del intento.");
