@@ -128,13 +128,16 @@ public partial class Main
             "la partida no está en el relevo natural antes del siguiente hito");
         byte[] career = File.ReadAllBytes(GameFlow.CareerPath);
         OpenProbePause();
+        await MapUiFrames(tree, 5); // Godot debe ubicar los controles recién abiertos.
         string caption = string.Format(Localization.Get("pause.save"), KeyMap.Label(KeyAction.Save));
         var save = _pause.FindChildren("*", "Button", true, false).OfType<Button>()
             .Single(button => button.IsVisibleInTree() && !button.Disabled && button.Text == caption);
+        int presses = 0;
+        save.Pressed += () => presses++;
         await MapUiClick(tree, save.GetGlobalRect().GetCenter());
-        C22RequireFlight(_paused && File.Exists(GameFlow.SavePath) && File.Exists(GameFlow.ChallengePath)
+        C22RequireFlight(presses == 1 && _paused && File.Exists(GameFlow.SavePath) && File.Exists(GameFlow.ChallengePath)
             && File.ReadAllBytes(GameFlow.CareerPath).SequenceEqual(career),
-            "Guardar desde pausa no escribió partida y progreso sin tocar la carrera");
+            $"Guardar en pausa: clics={presses}, zona={save.GetGlobalRect()}, pausa={_paused}, partida={File.Exists(GameFlow.SavePath)}, desafíos={File.Exists(GameFlow.ChallengePath)}, HUD={_hud.MessageText}");
         var disk = ChallengeProgress.LoadFile(GameFlow.ChallengePath, out bool restoredBackup);
         C22RequireFlight(!restoredBackup && disk.IsCompleted("challenge_10km")
             && disk.CompletedSteps("challenge_10km") == 2 && disk.CompletedSteps("challenge_orbit") == 0,
