@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
@@ -607,6 +608,7 @@ public partial class WorldRenderer : Node2D
     private void DrawDebris(FlightSimulator simulator, Vec2d reference, Vector2 center, double scale)
     {
         double referenceAngle = reference.AngleRadians;
+        Rect2 viewport = GetViewportRect();
 
         foreach (Debris debris in simulator.Debris)
         {
@@ -640,15 +642,23 @@ public partial class WorldRenderer : Node2D
                 corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
             }
 
-            Color color = PartColorOf(part);
-
-            // Mismo umbral que la nave: un escombro sub-pixel tampoco se le
-            // entrega al triangulador.
-            if (ShortSideOf(corners) < MinPartSidePixels)
+            // La etapa separada se aleja mucho de la camara. Aunque su lado
+            // sea >=1px, no se debe triangular fuera de la vista o si las
+            // coordenadas proyectadas ya no forman un contorno valido.
+            var bounds = new Rect2(corners[0], Vector2.Zero);
+            foreach (Vector2 corner in corners)
+            {
+                bounds = bounds.Expand(corner);
+            }
+            if (!viewport.Intersects(bounds)
+                || ShortSideOf(corners) < MinPartSidePixels
+                || !corners.All(corner => corner.IsFinite())
+                || Geometry2D.TriangulatePolygon(corners).Length != 6)
             {
                 continue;
             }
 
+            Color color = PartColorOf(part);
             DrawColoredPolygon(corners, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
         }
     }

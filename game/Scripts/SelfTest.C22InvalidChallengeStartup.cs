@@ -95,8 +95,10 @@ public partial class Main
             : "El progreso del desafío 'challenge_orbit'";
         // El HUD puede recortar el final de una linea larga. La parte visible
         // distingue la causa y comprueba la etiqueta real que ve el jugador.
-        C22RequireFlight(valid ? notice == Hud.StepDoneNotice(_flightTutorial.Steps[0].Title)
-            : notice.StartsWith(prefix + cause, StringComparison.Ordinal),
+        bool normalLaunchGuide = !notice.StartsWith(prefix, StringComparison.Ordinal)
+            && _flightTutorial.Current is { Id: "launch" } first
+            && _hud.TutorialText.Contains(first.Title, StringComparison.Ordinal);
+        C22RequireFlight(valid ? normalLaunchGuide : notice.StartsWith(prefix + cause, StringComparison.Ordinal),
             $"Aviso HUD incorrecto en el arranque {mode}: {notice}");
         GD.Print($"C22INVALIDTST START OK mode={mode} firstSteps={expectedSteps} orbitSteps={expectedSteps} hud={notice}");
     }
