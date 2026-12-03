@@ -80,6 +80,11 @@ public partial class Editor
             await Wait();
             CheckCornerTest(!WorkshopActive && _workshopModal.Visible && !File.Exists(WorkshopPath) &&
                 _workshopMessage.Text.Contains("No se aceptó"), "el panel dio por bueno un campo externo");
+            var dialog = (Control)FindChild("WorkshopDialog", true, false)!;
+            Rect2 viewport = GetViewportRect();
+            CheckCornerTest(_workshopBackdrop.GetGlobalRect() == viewport && viewport.Encloses(dialog.GetGlobalRect()) &&
+                dialog.GetGlobalRect().GetCenter().DistanceTo(viewport.GetCenter()) < 2,
+                "el modal no cubre el editor o no está centrado");
             Capture("rechazo");
             _workshopInput.Text = library;
             ClickNamed("WorkshopImport");

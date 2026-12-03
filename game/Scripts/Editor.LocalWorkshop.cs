@@ -22,6 +22,8 @@ public partial class Editor
     private PartLibrary? _workshopLibrary;
     private string? _workshopLibraryJson;
     private Control _workshopModal = null!;
+    private ColorRect _workshopBackdrop = null!;
+    private CenterContainer _workshopCenter = null!;
     private Button _workshopOpen = null!;
     private Button _workshopSelect = null!;
     private Button _workshopExit = null!;
@@ -39,6 +41,7 @@ public partial class Editor
                 return;
             _workshopMessage.Text = string.Empty;
             _workshopModal.Show();
+            LayoutWorkshopOverlay();
             _workshopInput.GrabFocus();
         });
         _workshopSelect = DraftButton("WorkshopSelect", () =>
@@ -53,15 +56,19 @@ public partial class Editor
 
         _workshopModal = new Control { Name = "WorkshopModal", Visible = false, ZIndex = 35 };
         AddChild(_workshopModal);
-        _workshopModal.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var backdrop = new ColorRect { Color = new Color(0.03f, 0.04f, 0.07f, 0.94f) };
-        _workshopModal.AddChild(backdrop);
-        backdrop.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var center = new CenterContainer();
-        _workshopModal.AddChild(center);
-        center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(560, 0) };
-        center.AddChild(panel);
+        _workshopBackdrop = new ColorRect { Color = new Color(0.03f, 0.04f, 0.07f, 0.94f) };
+        _workshopModal.AddChild(_workshopBackdrop);
+        _workshopCenter = new CenterContainer();
+        _workshopModal.AddChild(_workshopCenter);
+        var panel = new PanelContainer { Name = "WorkshopDialog", CustomMinimumSize = new Vector2(560, 0) };
+        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.09f, 0.12f, 0.19f),
+            BorderColor = new Color(0.35f, 0.48f, 0.65f),
+            BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
+            ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 10, ContentMarginBottom = 10,
+        });
+        _workshopCenter.AddChild(panel);
         var column = new VBoxContainer { CustomMinimumSize = new Vector2(540, 0) };
         column.AddThemeConstantOverride("separation", 6);
         panel.AddChild(column);
@@ -97,6 +104,20 @@ public partial class Editor
         var cancel = DraftButton("WorkshopCancel", () => _workshopModal.Hide());
         cancel.Text = WorkshopText("Cancelar", "Cancel");
         buttons.AddChild(cancel);
+        LayoutWorkshopOverlay();
+        GetViewport().SizeChanged += LayoutWorkshopOverlay;
+    }
+
+    private void LayoutWorkshopOverlay()
+    {
+        if (_workshopModal is null)
+            return;
+        // The editor is a Node2D, not a Control parent with a layout rect.
+        // Set the modal viewport rect explicitly so its blocker covers the canvas.
+        Vector2 size = GetViewportRect().Size;
+        _workshopModal.Size = size;
+        _workshopBackdrop.Size = size;
+        _workshopCenter.Size = size;
     }
 
     private void RefreshLocalWorkshop()
