@@ -181,6 +181,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--stock-career-challenge-test"))
+        {
+            RunStockCareerChallenge();
+            return;
+        }
+
         if (SelfTest.HasFlag("--c22-challenge-reopen"))
         {
             RunC22ChallengeReopen();
