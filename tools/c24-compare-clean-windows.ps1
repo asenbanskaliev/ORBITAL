@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence')
+param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence', [switch]$InspectMetadata, [switch]$PathMapExperiment)
 $ErrorActionPreference = 'Stop'
 $Godot = (Resolve-Path -LiteralPath $Godot).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -8,7 +8,7 @@ $expectedEngine = '4.7.2.stable.mono.official.ed1daf0bf'
 $templateVersion = '4.7.2.stable.mono'
 $templateFile = 'windows_release_x86_64.exe'
 $expectedTemplateSha = 'B6B6E9D3BCEB5B6C5A2E26C6676C32C76BD98CD0FA93AB244F84CF297F780E53205A63A960941B749BDB6FD6FB1C8CC4922425813D395118FFCB9174A6864A6F'
-$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO','UseSharedCompilation','MSBUILDDISABLENODEREUSE','DOTNET_CLI_USE_MSBUILD_SERVER')
+$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO','UseSharedCompilation','MSBUILDDISABLENODEREUSE','DOTNET_CLI_USE_MSBUILD_SERVER','PathMap')
 $previousEnv = @{}
 foreach ($key in $envNames) { $previousEnv[$key] = [Environment]::GetEnvironmentVariable($key) }
 $sourceTemplates = Join-Path $env:APPDATA "Godot/export_templates/$templateVersion"
@@ -71,6 +71,7 @@ try {
         $env:UseSharedCompilation = 'false'
         $env:MSBUILDDISABLENODEREUSE = '1'
         $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
+        if ($PathMapExperiment) { $env:PathMap = "$source=/_/ors" }
         $templates = (New-Item -ItemType Directory -Path (Join-Path $env:APPDATA "Godot/export_templates/$templateVersion") -Force).FullName
         Copy-Item -LiteralPath @($releaseTemplate,(Join-Path $sourceTemplates 'version.txt')) -Destination $templates
         if ((Get-FileHash -LiteralPath (Join-Path $templates $templateFile) -Algorithm SHA512).Hash -cne $expectedTemplateSha) {
@@ -142,6 +143,12 @@ try {
             arch='x86_64'; runtime='11.0.0'; menu='MENUTEST OK'; sdk_inputs=$restored;
             count=$files.Count; bytes=($files.Values.bytes | Measure-Object -Sum).Sum; files=$files
         }
+        if ($InspectMetadata) {
+            $probe = Join-Path $PSScriptRoot 'c24-export-probe.cs'
+            $metadata = Join-Path $evidenceDir "$id-metadata.json"
+            & dotnet run --file $probe -- $out $metadata
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $metadata)) { throw "Falló el lector de metadatos $id" }
+        }
         $runs[$id] | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $evidenceDir "$id-inventario.json")
         Write-Host "C24 EXPORT $id sha=$sha files=$($files.Count) bytes=$($runs[$id].bytes) packages=$($restored.Count) MENUTEST OK"
     }
@@ -170,6 +177,36 @@ try {
         Write-Host "C24 DELTA $($change.kind) $($change.layer) $($change.path) A=$($change.A.bytes) B=$($change.B.bytes)"
     }
     Write-Host "C24 COMPARACION two_clean_exports=True input_package_digests_equal=$sameInputs files_distintos=$($delta.Count)"
+    if ($InspectMetadata) {
+        $ma = Get-Content -LiteralPath (Join-Path $evidenceDir 'A-metadata.json') -Raw | ConvertFrom-Json -AsHashtable
+        $mb = Get-Content -LiteralPath (Join-Path $evidenceDir 'B-metadata.json') -Raw | ConvertFrom-Json -AsHashtable
+        function Compact($value) { ConvertTo-Json -InputObject $value -Depth 20 -Compress }
+        $entryNames = @($ma.pack.entries.Keys) + @($mb.pack.entries.Keys) | Sort-Object -Unique
+        $payload = @($entryNames | Where-Object {
+            $ma.pack.entries[$_].sha256 -cne $mb.pack.entries[$_].sha256
+        })
+        foreach ($entry in $payload) { Write-Host "C24 PAYLOAD $entry" }
+        $packEvidence = [ordered]@{ pathmap=[bool]$PathMapExperiment; entriesA=$ma.pack.entries.Count; entriesB=$mb.pack.entries.Count;
+            sameEntryOrder=((Compact $ma.pack.order) -ceq (Compact $mb.pack.order)); differentPayloads=$payload }
+        Write-Host "C24 PCK $((Compact $packEvidence))"
+        $peEvidence = @(
+            foreach ($name in @('Ors.Core','Ors.Game')) {
+                $pa = $ma.managed[$name]
+                $pb = $mb.managed[$name]
+                $case = [ordered]@{ assembly=$name; methodBodiesA=$pa.pe.methods.Count; methodBodiesB=$pb.pe.methods.Count;
+                    sameMethodTokenSignaturesAndIlBytes=((Compact $pa.pe.methods) -ceq (Compact $pb.pe.methods));
+                    sameMvid=($pa.pe.mvid -ceq $pb.pe.mvid);
+                    sameCodeView=((Compact $pa.pe.codeview) -ceq (Compact $pb.pe.codeview));
+                    samePdbDocumentPathsAndChecksums=((Compact $pa.pdb) -ceq (Compact $pb.pdb));
+                    samePdbDocumentChecksums=((Compact @($pa.pdb.documentChecksum)) -ceq (Compact @($pb.pdb.documentChecksum)));
+                    documentExampleA=$pa.pdb[0].name; documentExampleB=$pb.pdb[0].name }
+                Write-Host "C24 MANAGED $((Compact $case))"
+                $case
+            }
+        )
+        [ordered]@{ pack=$packEvidence; managed=$peEvidence } |
+            ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $evidenceDir 'atribucion.json')
+    }
     if (!$sameInputs) { throw 'Cambió el inventario de paquetes restaurados: comparación controlada no válida' }
 } finally {
     foreach ($key in $envNames) { [Environment]::SetEnvironmentVariable($key, $previousEnv[$key]) }
