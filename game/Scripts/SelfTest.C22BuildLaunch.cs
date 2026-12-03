@@ -67,7 +67,8 @@ public partial class Editor
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            bool tenKilometres = System.Environment.GetEnvironmentVariable("ORS_CI_C22_TEN_KILOMETRES") == "1";
+            bool tenKilometres = System.Environment.GetEnvironmentVariable("ORS_CI_C22_TEN_KILOMETRES") == "1"
+                || System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1";
             if (tenKilometres || System.Environment.GetEnvironmentVariable("ORS_CI_C22_REPEAT_LANDING") == "1")
             {
                 await C22RunSymmetricDesign(tree, tenKilometres);
