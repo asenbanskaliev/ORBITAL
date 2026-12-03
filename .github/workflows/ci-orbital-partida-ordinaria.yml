@@ -77,7 +77,7 @@ jobs:
                   '--ordinary-recovery-test'
                 }
                 $view = if ($phase -eq 'free-flight') { @('--headless') } else { @('--rendering-method','gl_compatibility') }
-                foreach ($arg in ($view + @('--audio-driver','Dummy','--log-file',$log,'--',$flag))) { $info.ArgumentList.Add($arg) }
+                foreach ($arg in (@($view) + @('--audio-driver','Dummy','--log-file',$log,'--',$flag))) { $info.ArgumentList.Add($arg) }
                 $proc = [Diagnostics.Process]::Start($info)
                 try {
                   if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $phase." }
