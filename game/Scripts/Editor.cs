@@ -136,6 +136,7 @@ public partial class Editor : Node2D
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
         BuildStatus();
+        BuildStagePreview();
         BuildShop();
 
         // El editor abre con el ultimo cohete guardado: cerrar el juego no debe
@@ -146,6 +147,12 @@ public partial class Editor : Node2D
         if (c22BuildLaunch)
         {
             RunC22BuildLaunch();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(StagePreviewTestFlag))
+        {
+            RunStagePreviewTest();
             return;
         }
 
@@ -2363,6 +2370,7 @@ public partial class Editor : Node2D
 
         StructureReport report = _vessel.Validate();
         UpdateCornerJoins(report);
+        UpdateStagePreview(report);
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2912,6 +2920,7 @@ public partial class Editor : Node2D
             DrawColoredPolygon(corners, color);
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0, 0, 0, 0.55f), 1.0f);
+            DrawStagePreviewOutline(corners, part.Id);
         }
     }
 
