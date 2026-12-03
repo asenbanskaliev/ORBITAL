@@ -9,40 +9,51 @@ using System.Text.Json;
 if (args.Length != 3)
     throw new ArgumentException("Expected publish directory A, publish directory B, JSON output.");
 
-var reports = new List<object>();
-foreach (string assembly in new[] { "Ors.Core", "Ors.Game" })
+using var buffer = new MemoryStream();
+using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
 {
-    var a = Read(args[0], assembly);
-    var b = Read(args[1], assembly);
-    var allowed = new Dictionary<string, Guid>
+    json.WriteStartArray();
+    foreach (string assembly in new[] { "Ors.Core", "Ors.Game" })
     {
-        ["CompilationOptions"] = Guid.Parse("b5feec05-8cd0-4a83-96da-466284bb4bd8"),
-        ["CompilationMetadataReferences"] = Guid.Parse("7e4d4708-096e-4c5c-aeda-cb10ba6a740d"),
-        ["SourceLink"] = Guid.Parse("cc110556-a091-4d38-9fec-25ab9a351a6a"),
-    };
-    var custom = allowed.ToDictionary(e => e.Key, e =>
-    {
-        byte[]? aa = a.debug.GetValueOrDefault(e.Value);
-        byte[]? bb = b.debug.GetValueOrDefault(e.Value);
-        bool? equal = aa is null || bb is null ? null : aa.AsSpan().SequenceEqual(bb);
-        return new { presentA = aa is not null, presentB = bb is not null, equal };
-    });
-    reports.Add(new
-    {
-        assembly,
-        dllHashEqual = a.dll == b.dll,
-        pdbHashEqual = a.pdb == b.pdb,
-        mvidEqual = a.mvid == b.mvid,
-        codeViewPathEqual = a.path == b.path,
-        codeViewGuidEqual = a.guid == b.guid,
-        documentCountA = a.documents.Length,
-        documentCountB = b.documents.Length,
-        documentPathsEqual = a.documents.Select(d => d.path).SequenceEqual(b.documents.Select(d => d.path)),
-        documentChecksumsEqual = a.documents.Select(d => d.hash).SequenceEqual(b.documents.Select(d => d.hash)),
-        custom,
-    });
+        var a = Read(args[0], assembly);
+        var b = Read(args[1], assembly);
+        var allowed = new Dictionary<string, Guid>
+        {
+            ["CompilationOptions"] = Guid.Parse("b5feec05-8cd0-4a83-96da-466284bb4bd8"),
+            ["CompilationMetadataReferences"] = Guid.Parse("7e4d4708-096e-4c5c-aeda-cb10ba6a740d"),
+            ["SourceLink"] = Guid.Parse("cc110556-a091-4d38-9fec-25ab9a351a6a"),
+        };
+        json.WriteStartObject();
+        json.WriteString("assembly", assembly);
+        json.WriteBoolean("dllHashEqual", a.dll == b.dll);
+        json.WriteBoolean("pdbHashEqual", a.pdb == b.pdb);
+        json.WriteBoolean("mvidEqual", a.mvid == b.mvid);
+        json.WriteBoolean("codeViewPathEqual", a.path == b.path);
+        json.WriteBoolean("codeViewGuidEqual", a.guid == b.guid);
+        json.WriteNumber("documentCountA", a.documents.Length);
+        json.WriteNumber("documentCountB", b.documents.Length);
+        json.WriteBoolean("documentPathsEqual", a.documents.Select(d => d.path).SequenceEqual(b.documents.Select(d => d.path)));
+        json.WriteBoolean("documentChecksumsEqual", a.documents.Select(d => d.hash).SequenceEqual(b.documents.Select(d => d.hash)));
+        json.WriteStartObject("custom");
+        foreach (var e in allowed)
+        {
+            byte[]? aa = a.debug.GetValueOrDefault(e.Value);
+            byte[]? bb = b.debug.GetValueOrDefault(e.Value);
+            json.WriteStartObject(e.Key);
+            json.WriteBoolean("presentA", aa is not null);
+            json.WriteBoolean("presentB", bb is not null);
+            if (aa is null || bb is null)
+                json.WriteNull("equal");
+            else
+                json.WriteBoolean("equal", aa.AsSpan().SequenceEqual(bb));
+            json.WriteEndObject();
+        }
+        json.WriteEndObject();
+        json.WriteEndObject();
+    }
+    json.WriteEndArray();
 }
-var report = JsonSerializer.Serialize(reports, new JsonSerializerOptions { WriteIndented = true });
+var report = Encoding.UTF8.GetString(buffer.ToArray());
 File.WriteAllText(args[2], report);
 Console.WriteLine(report);
 
