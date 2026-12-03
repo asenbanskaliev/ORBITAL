@@ -44,6 +44,11 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1")
+                {
+                    await VerifyLunarNextStep(prefix);
+                    continue;
+                }
 
                 await Near(false);
                 // Vuelo cerrado bajo y sin encuentro: cero anotaciones.
@@ -160,6 +165,9 @@ public partial class Main
                 var browser = scene._mapBrowser;
                 var card = browser.PracticeCard;
                 bool es = prefix == "720p";
+                bool continuous = System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1";
+                string historyFile = System.IO.Path.Combine(GameFlow.UserDataDir, FlightCheckpointStore.HistoryFileName);
+                FlightSimulator? startFlight = null;
                 string missing = es ? "Sin cruce" : "No crossing";
                 string escape = es ? "PRONÓSTICO · Escape a Tierra" : "FORECAST · Escape to Earth";
                 string thrust = es ? "Empuje:" : "Thrust:";
@@ -167,14 +175,18 @@ public partial class Main
                 Vector2? heldAt = null;
                 try
                 {
-                    Install(moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
-                    // Preparación declarada del banco: órbita lunar, nave de
-                    // catálogo apuntada a lo largo de la órbita y motor listo.
-                    // Tras este punto no se toca nave, rumbo ni predicción.
-                    scene._sim.RigidBody.Angle = 0.3;
-                    scene._sim.Vessel.SetEngines(true);
                     LunarPracticeGuide.SetEnabled(true);
                     Localization.SetLanguage(es ? Language.Spanish : Language.English);
+                    if (continuous)
+                        await ChooseProtectedStart();
+                    else
+                    {
+                        Install(moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
+                        // Preparación declarada: órbita lunar y motor listo.
+                        scene._sim.RigidBody.Angle = 0.3;
+                        scene._sim.Vessel.SetEngines(true);
+                    }
+                    startFlight = scene._sim;
                     await Near(true);
                     scene.UpdatePrediction();
                     await DrawFrames();
@@ -208,8 +220,11 @@ public partial class Main
                     await Capture(prefix + "-lunar-next-result");
                     NeedMapUi(observed && ShowsEscape(),
                         $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
+                    if (continuous)
+                        NeedMapUi(card.Proposal.Text.Contains(es ? "Escudo y paracaídas unidos" : "Shield and chutes attached",
+                            StringComparison.Ordinal), "el mapa no confirmó protección disponible antes de avanzar");
                     GD.Print($"LUNARNEXTTST OK {prefix} mouseOnly=True thrustUp100=True thrustDown0=True uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
-                    if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_RETURN_UI") == "1")
+                    if (continuous || System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_RETURN_UI") == "1")
                         await FollowVisibleReturn();
                 }
                 finally
@@ -220,6 +235,8 @@ public partial class Main
                         Input.FlushBufferedEvents();
                     }
                     scene.SetProcess(false);
+                    if (continuous && File.Exists(historyFile))
+                        File.Delete(historyFile);
                     scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { restored },
                         scene._system, scene._world, null, 0, GameFlow.Tutorials));
                     LunarPracticeGuide.SetEnabled(false);
@@ -251,6 +268,67 @@ public partial class Main
                     await DrawFrames();
                     NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
                         "soltar cambió el nivel que el panel mostraba");
+                }
+
+                async Task ChooseProtectedStart()
+                {
+                    if (File.Exists(historyFile))
+                        File.Delete(historyFile);
+                    string good = es ? "Practica lunar - escudo y paracaidas" : "Lunar practice - shield and chutes";
+                    string bare = es ? "Practica lunar - sin escudo" : "Lunar practice - no shield";
+                    var store = new FlightCheckpointStore(GameFlow.UserDataDir);
+                    Seed(good, true);
+                    Seed(bare, false);
+                    await Near(false);
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    await ClickPause("Puntos de vuelo", "Flight checkpoints");
+                    var checkpoints = scene._checkpointPanel ?? throw new InvalidOperationException("sin puntos de vuelo");
+                    var menu = checkpoints.FindChildren("CheckpointList", "ItemList", true, false).OfType<ItemList>().Single();
+                    int choice = Enumerable.Range(0, menu.ItemCount).Single(index => menu.GetItemText(index) == good);
+                    NeedMapUi(menu.IsVisibleInTree() && Enumerable.Range(0, menu.ItemCount).Any(index => menu.GetItemText(index) == bare),
+                        "no hay elección visible entre los perfiles lunares");
+                    await Capture(prefix + "-lunar-next-continuous-choice");
+                    await MapUiClick(tree, menu.GetGlobalRect().Position + menu.GetItemRect(choice).GetCenter());
+                    await ClickCheckpoint("CheckpointRequestRestore");
+                    await ClickCheckpoint("CheckpointConfirm");
+                    string status = checkpoints.FindChildren("CheckpointStatus", "Label", true, false).OfType<Label>().Single().Text;
+                    NeedMapUi(status.Contains(es ? "Punto restaurado" : "Checkpoint restored", StringComparison.Ordinal), status);
+                    await ClickCheckpoint("CheckpointBack");
+                    await ClickPause("Continuar", "Resume");
+
+                    void Seed(string name, bool shield)
+                    {
+                        var vessel = MakePracticeCapsule(shield);
+                        // Componentes existentes del módulo civil del juego,
+                        // sólo para preparar un perfil de prueba reproducible.
+                        foreach (int x in new[] { -1, 0 })
+                        {
+                            vessel.AddPart(PartCatalog.Require("engine_kolibri"), x, 9);
+                            vessel.AddPart(PartCatalog.Require("tank_1x2"), x, 10);
+                        }
+                        vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 12);
+                        var fleet = new VesselFleet(scene._system);
+                        var flight = fleet.Add(vessel, moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
+                        flight.RigidBody.Angle = 0.3;
+                        flight.Vessel.SetEngines(true);
+                        store.Capture(name, fleet, GameFlow.Tutorials,
+                            (scene._income ?? throw new InvalidOperationException("sin carrera")).Career.CompletedMissions, flight);
+                    }
+
+                    async Task ClickPause(string spanish, string english)
+                    {
+                        Button button = scene._pause.FindChildren("*", "Button", true, false).OfType<Button>()
+                            .Single(button => button.IsVisibleInTree() && (button.Text == spanish || button.Text == english));
+                        await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    }
+
+                    async Task ClickCheckpoint(string name)
+                    {
+                        Button button = checkpoints.FindChildren(name, "Button", true, false).OfType<Button>().Single();
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, $"no disponible: {name}");
+                        await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    }
                 }
 
                 async Task FollowVisibleReturn()
@@ -287,6 +365,18 @@ public partial class Main
                     // Observación interna posterior, nunca criterio de mando.
                     NeedMapUi(scene._sim.CurrentBody.CodeName == "Earth", "La cabecera no coincidió con el cambio efectivo de cuerpo.");
                     GD.Print($"LUNARRETURNUI OK {prefix} mouseOnly=True actualEarth=True timeRestored=True visible={area} / {path} / {shield}");
+                    if (continuous)
+                    {
+                        NeedMapUi(ReferenceEquals(startFlight, scene._sim)
+                            && shield.Contains(es ? "Escudo unido" : "Shield attached", StringComparison.Ordinal),
+                            "La nave restaurada al inicio no hizo la aproximación protegida continua.");
+                        bool outside = path.Contains(es ? "fuera de la atmósfera" : "outside the atmosphere",
+                            StringComparison.Ordinal);
+                        if (outside)
+                            NeedMapUi(approach.Flow.Text.Contains("×1", StringComparison.Ordinal),
+                                "no se explica el siguiente paso de esta aproximación");
+                        GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
+                    }
 
                     string ReadMapHeading()
                     {

@@ -173,6 +173,20 @@ internal partial class LunarPracticeMapCard : PanelContainer
                 int minutes = (int)Math.Ceiling(eta / 60);
                 string time = minutes < 60 ? $"{minutes} min" : $"{minutes / 60} h {minutes % 60:00} min";
                 bool escape = ReferenceEquals(current.Parent, routeBody);
+                if (escape && current.CodeName == "Moon")
+                {
+                    bool shield = flight.Vessel.Parts.Any(part => part.Attached
+                        && part.Definition.Id.StartsWith("heat_shield_", StringComparison.Ordinal));
+                    bool parachutes = flight.Vessel.Parts.Any(part => part.Attached && part.Definition.HasParachute);
+                    string equipment = shield && parachutes
+                        ? Text("Escudo y paracaídas unidos.", "Shield and chutes attached.")
+                        : !shield && !parachutes
+                            ? Text("Faltan escudo y paracaídas.", "Missing shield and chutes.")
+                            : !shield
+                                ? Text("Falta escudo unido.", "No shield attached.")
+                                : Text("Faltan paracaídas unidos.", "No chutes attached.");
+                    Proposal.Text = Text("SIN PROPUESTA A TIERRA", "NO EARTH PROPOSAL") + "\n" + equipment;
+                }
                 Forecast.Text = escape
                     ? Text($"PRONÓSTICO · Escape a {BodyName(next.Body)}\nEn {time} (reloj de vuelo).",
                         $"FORECAST · Escape to {BodyName(next.Body)}\nIn {time} (flight time).")
