@@ -117,7 +117,7 @@ public partial class Main
                 {
                     bool water = _system.IsWaterAt(flight.CurrentBody, body.Position.AngleRadians);
                     GD.Print(FormattableString.Invariant(
-                        $"C22SOFTRETURNTST APPROACH h={height:F3} vertical={vertical:F3} horizontal={horizontal:F3} fuel={flight.Vessel.FuelMass:F3} throttle={flight.Throttle:F3} water={water}"));
+                        $"C22SOFTRETURNTST APPROACH h={height:F3} vertical={vertical:F3} horizontal={horizontal:F3} fuel={flight.Vessel.FuelMass:F3} throttle={flight.Throttle:F3} water={water} longitude={body.Position.AngleRadians:F6}"));
                 }
                 await C22Wait(tree, 1);
             }
@@ -128,16 +128,24 @@ public partial class Main
             UseKey(ref throttle, null);
         }
 
+        double contactAngle = flight.RigidBody.Position.AngleRadians;
+        bool dryContact = !_system.IsWaterAt(flight.CurrentBody, contactAngle);
+        GD.Print(FormattableString.Invariant($"C22DRYONETST CONTACT TERRAIN longitude={contactAngle:F6} dry={dryContact} parts={flight.Vessel.Parts.Count(part => part.Attached)} fuel={flight.Vessel.FuelMass:F3}"));
         var progress = _challengeProgress.Challenges.Single(entry => entry.ChallengeId == id);
         GD.Print(FormattableString.Invariant(
             $"C22SOFTRETURNTST CONTACT mode={flight.Mode} body={flight.CurrentBody.CodeName} impact={flight.LastImpactSpeed:F3} steps={progress.CompletedSteps?.Count} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions}; {C22RepeatState(flight)}"));
-        // N8: incluso un contacto suave en agua remunera la mision, pero
-        // no pasa ninguno de los dos ultimos pasos, que exigen tocar tierra.
-        C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Splashed
+        // El tramo de agua se conserva para N8. El candidato a tierra exige
+        // modo y cuatro pasos reales; no equipara el impacto suave en agua.
+        string[] steps = C22DryReturnCandidateEnabled
+            ? new[] { "step_takeoff", "step_downrange", "step_landing", "step_soft_touch" }
+            : new[] { "step_takeoff", "step_downrange" };
+        C22RequireFlight(_sim == flight
+            && flight.Mode == (C22DryReturnCandidateEnabled ? FlightMode.Landed : FlightMode.Splashed)
             && flight.CurrentBody.CodeName == "Earth" && flight.LastImpactSpeed > 0 && flight.LastImpactSpeed <= 5.0
-            && _challenge.Id == id && !progress.Completed && progress.CompletedSteps is not null
-            && progress.CompletedSteps.SequenceEqual(new[] { "step_takeoff", "step_downrange" }),
-            "El amerizaje no fue suave o avanzo pasos reservados al contacto terrestre");
+            && (C22DryReturnCandidateEnabled ? dryContact : _challenge.Id == id)
+            && progress.Completed == C22DryReturnCandidateEnabled
+            && progress.CompletedSteps is not null && progress.CompletedSteps.SequenceEqual(steps),
+            "El contacto no coincide con el terreno y los pasos que exige la ruta");
 
         const double normalLandingReward = 198;
         var disk = CareerState.FromJson(File.ReadAllText(GameFlow.CareerPath));
@@ -149,6 +157,6 @@ public partial class Main
             && design == File.ReadAllText(GameFlow.DesignPath),
             "El regreso pago algo distinto del aterrizaje normal o guardo el desafio por su cuenta");
         GD.Print(FormattableString.Invariant(
-            $"C22SOFTRETURNTST SPLASH OK impact={flight.LastImpactSpeed:F3} landingReward={normalLandingReward:F0} challengeReward=0 funds={disk.Funds:F0} missions={disk.CompletedMissions}"));
+            $"C22SOFTRETURNTST {(C22DryReturnCandidateEnabled ? "DRY" : "SPLASH")} OK impact={flight.LastImpactSpeed:F3} landingReward={normalLandingReward:F0} challengeReward=0 funds={disk.Funds:F0} missions={disk.CompletedMissions}"));
     }
 }

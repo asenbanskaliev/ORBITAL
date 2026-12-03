@@ -36,6 +36,7 @@ public partial class Main
             $"No se cubrio el arco real antes del siguiente paso: arco={travelled:F3}");
         GD.Print(FormattableString.Invariant(
             $"C22RETURNTST ARC OK distance={travelled:F3} steps=2 altitude={flight.Altitude:F3}"));
+        double? dryPeriapsis = C22DryReturnCandidateEnabled ? await C22PreflightOneDryCandidate(tree, flight) : null;
 
         static double PeriapsisAltitude(FlightSimulator sim) =>
             (sim.CurrentOrbit?.Periapsis ?? double.NaN) - sim.CurrentBody.Radius;
@@ -50,7 +51,7 @@ public partial class Main
 
         // Para el vuelo de contacto, entrar mas raso deja que el aire frene
         // antes de que la nave penetre en las capas mas densas.
-        double targetPeriapsis = softReturn ? 22_000 : -5_000;
+        double targetPeriapsis = dryPeriapsis ?? (softReturn ? 22_000 : -5_000);
         Key? steering = null;
         bool throttlePressed = false;
         async Task AimOneFrame()
@@ -81,8 +82,18 @@ public partial class Main
 
             C22Press(Key.W, true);
             throttlePressed = true;
-            for (int frames = 0; frames < 420 && flight.Mode == FlightMode.Physics
-                && PeriapsisAltitude(flight) > targetPeriapsis; frames++)
+            if (dryPeriapsis is not null)
+            {
+                // Una pulsacion corta deja el acelerador bajo para no
+                // pasarse de la trayectoria al soltarlo con S.
+                for (int frames = 0; frames < 6; frames++)
+                    await AimOneFrame();
+                C22Press(Key.W, false);
+                throttlePressed = false;
+            }
+
+            for (int frames = 0; frames < (dryPeriapsis is null ? 420 : 1800)
+                && flight.Mode == FlightMode.Physics && PeriapsisAltitude(flight) > targetPeriapsis; frames++)
                 await AimOneFrame();
             C22Press(Key.W, false);
             throttlePressed = false;
@@ -108,6 +119,10 @@ public partial class Main
             && PeriapsisAltitude(flight) < (softReturn ? flight.CurrentBody.AtmosphereHeight : 0)
             && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight,
             "El regreso no quedo en trayectoria de descenso atmosferico sin empuje");
+        if (dryPeriapsis is not null)
+            C22RequireFlight(PeriapsisAltitude(flight) >= dryPeriapsis.Value - 700
+                && PeriapsisAltitude(flight) <= dryPeriapsis.Value && flight.Vessel.FuelMass >= 3.15,
+                $"El periapsis/reserva se salió de la calibración: {PeriapsisAltitude(flight):F3}, fuel={flight.Vessel.FuelMass:F3}");
         GD.Print(FormattableString.Invariant(
             $"C22RETURNTST DEORBIT OK periBefore={periapsisBefore:F3} periAfter={PeriapsisAltitude(flight):F3} fuelBefore={fuelBefore:F3} fuelAfter={flight.Vessel.FuelMass:F3}"));
 
