@@ -92,7 +92,12 @@ jobs:
                 finally { $p.Dispose() }
               }
               $logText = Get-Content -LiteralPath $log -Raw
-              $patterns = if ($case -eq 'pause-test') { @('(?m)^PAUSATEST OK\s*
+              $patterns = if ($case -eq 'pause-test') { @('(?m)^PAUSATEST OK\s*$') } elseif ($case -eq 'reopen') {
+                @('(?m)^CHECKPOINTPAUSE restarted restored=True paid_again=False files_unchanged=True', '(?m)^CHECKPOINTPAUSE OK\s*$')
+              } elseif ($case -eq 'free-flight') {
+                if ([regex]::Matches($logText,'(?m)^EDITORFREEFLIGHT OK ').Count -ne 8) { throw 'Faltó recorrido de vuelo libre.' }
+                @('(?m)^EDITORPERSISTTST OK ')
+              } else {
                 @('(?m)^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
                   '(?m)^CHECKPOINTPAUSE cancel unchanged=True',
                   '(?m)^CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True',
@@ -119,62 +124,5 @@ jobs:
         with:
           name: orbital-recuperacion-integrada
           path: checkpoint-pause-evidence/
-          if-no-files-found: warn
-          retention-days: 7
-) } elseif ($case -eq 'reopen') {
-                @('(?m)^CHECKPOINTPAUSE restarted restored=True paid_again=False files_unchanged=True', '(?m)^CHECKPOINTPAUSE OK\s*
-                @('(?m)^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
-                  '(?m)^CHECKPOINTPAUSE cancel unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True',
-                  '(?m)^CHECKPOINTPAUSE keyboard explicit=Yes enter_confirm=True',
-                  '(?m)^CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 .*files_unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE corrupt unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE replay paid_again=False',
-                  '(?m)^CHECKPOINTPAUSE OK\s*$')
-              }
-              foreach ($pattern in $patterns) {
-                if ($logText -notmatch $pattern) { throw "Falta evidencia $pattern." }
-              }
-              if ($logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "$case produjo errores de motor." }
-            }
-          } finally {
-            Remove-Item -LiteralPath $scratch -Recurse -Force
-          }
-      - name: Conservar sólo las trazas
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: orbital-recuperacion-integrada
-          path: checkpoint-pause-evidence/*.log
-          if-no-files-found: warn
-          retention-days: 7
-)
-              } elseif ($case -eq 'free-flight') {
-                if ([regex]::Matches($logText,'(?m)^EDITORFREEFLIGHT OK ').Count -ne 8) { throw 'Faltó recorrido de vuelo libre.' }
-                @('(?m)^EDITORPERSISTTST OK ')
-              } else {
-                @('(?m)^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
-                  '(?m)^CHECKPOINTPAUSE cancel unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True',
-                  '(?m)^CHECKPOINTPAUSE keyboard explicit=Yes enter_confirm=True',
-                  '(?m)^CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 .*files_unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE corrupt unchanged=True',
-                  '(?m)^CHECKPOINTPAUSE replay paid_again=False',
-                  '(?m)^CHECKPOINTPAUSE OK\s*$')
-              }
-              foreach ($pattern in $patterns) {
-                if ($logText -notmatch $pattern) { throw "Falta evidencia $pattern." }
-              }
-              if ($logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "$case produjo errores de motor." }
-            }
-          } finally {
-            Remove-Item -LiteralPath $scratch -Recurse -Force
-          }
-      - name: Conservar sólo las trazas
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: orbital-recuperacion-integrada
-          path: checkpoint-pause-evidence/*.log
           if-no-files-found: warn
           retention-days: 7
