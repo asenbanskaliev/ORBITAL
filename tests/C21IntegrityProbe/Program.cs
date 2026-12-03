@@ -148,8 +148,9 @@ static void Seed(string profile)
 
 static void WriteBatch(string profile)
 {
-    CareerState state = NewCareer(newFunds);
-    CareerUpgrades.Record(state, RootUpgrade());
+    CareerUpgrade upgrade = UpgradeTree.All.First(x => x.Requires is null);
+    CareerState state = NewCareer(newFunds + upgrade.Cost);
+    Need(UpgradeRules.Buy(state, upgrade) && state.Funds == newFunds, "La compra de control no se completó.");
     PlayerFile.Write(Path.Combine(profile, career), state.ToJson());
     PlayerFile.Write(Path.Combine(profile, upgrades), CareerUpgrades.ToJson(state));
     File.WriteAllText(Path.Combine(profile, "ready"), "both writes returned successfully");
