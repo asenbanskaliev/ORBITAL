@@ -175,6 +175,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--lunar-practice-test"))
+        {
+            RunLunarPracticeUiTest();
+            return;
+        }
+
         if (SelfTest.HasFlag("--c22-challenge-reopen"))
         {
             RunC22ChallengeReopen();
