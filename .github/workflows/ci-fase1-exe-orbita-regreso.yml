@@ -1,0 +1,109 @@
+name: Fase 1 - ejecutable Windows, órbita y regreso
+on:
+  pull_request:
+    branches: [fix/partida-y-respaldo-coherentes]
+    paths:
+      - '.github/workflows/ci-fase1-exe-orbita-regreso.yml'
+concurrency:
+  group: fase1-exe-orbita-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  viaje:
+    if: github.head_ref == 'ci/fase1-exe-menu-orbita-regreso'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-phase1-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $runtime = @(Get-ChildItem -LiteralPath $export -Filter 'Ors.Game.runtimeconfig.json' -Recurse -File)
+          if ($runtime.Count -ne 1) { throw 'No hay runtimeconfig único en el ejecutable' }
+          $opts = (Get-Content -LiteralPath $runtime[0].FullName -Raw | ConvertFrom-Json).runtimeOptions
+          $core = @($opts.includedFrameworks | Where-Object { $_.name -eq 'Microsoft.NETCore.App' })
+          if ($opts.tfm -ne 'net11.0' -or $core.Count -ne 1 -or $core[0].version -notmatch '^11\.0\.\d+$') { throw 'La exportación no incorpora .NET 11' }
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          Write-Host "PHASE1EXETST BINARY runtime=$($core[0].version) sha256=$hash"
+          "ORS_PHASE1_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Un solo intento, menú a regreso a tierra
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          if (@(Get-ChildItem -LiteralPath $scratch -Force).Count -ne 0) { throw 'El perfil inicial no está vacío' }
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_C22_TEN_KILOMETRES = '1'
+          $env:ORS_CI_C22_ORBIT = '1'
+          $env:ORS_CI_C22_RETURN = '1'
+          $env:ORS_CI_C22_SOFT_RETURN = '1'
+          $env:ORS_CI_C22_DRY_CANDIDATE = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'phase1-exe-logs'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $log = Join-Path $logs 'trip.log'
+          try {
+            $arguments = @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log),
+              '--', '--phase1-export-route', '--c22-build-launch-test')
+            $process = Start-Process -FilePath $env:ORS_PHASE1_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PHASE1_EXE) -PassThru -ArgumentList $arguments
+            if (!$process.WaitForExit(300000)) {
+              $process.Kill($true)
+              $process.WaitForExit()
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 }
+              throw 'Tiempo agotado; no se repite el intento'
+            }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'No hay registro del ejecutable' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|PHASE1EXETST FAILED|C22BUILDTST FAILED)') {
+              throw "El viaje tuvo errores, código $($process.ExitCode)"
+            }
+            $milestones = @(
+              "PHASE1EXETST BLANK OK pid=$($process.Id)", 'PHASE1EXETST MENU Build CLICK', 'PHASE1EXETST DESIGN OK parts=5',
+              'C22TENKMTST COMPLETE OK', 'C22ORBITTST COMPLETE OK', 'C22DRYONETST PREFLIGHT',
+              'C22DRYONETST BURN WINDOW OK', 'C22RETURNTST DEORBIT OK', 'C22RETURNTST ENTRY OK',
+              'C22SOFTRETURNTST CHUTE OK', 'C22SOFTRETURNTST DRY OK',
+              "PHASE1EXETST COMPLETE OK pid=$($process.Id) start=menu finish=Earth/Landed")
+            $previous = -1
+            foreach ($m in $milestones) {
+              $hits = [regex]::Matches($output, ("(?m)^" + [regex]::Escape($m) + "(?:\s|$)"))
+              if ($hits.Count -ne 1 -or $hits[0].Index -le $previous) { throw "Hito ausente, repetido o desordenado: $m" }
+              $previous = $hits[0].Index
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar registro del recorrido
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: phase1-exe-flight-logs
+          path: phase1-exe-logs/
+          retention-days: 7
