@@ -1,0 +1,30 @@
+name: ORBITAL - checkpoints P0 aislados
+on:
+  push:
+    branches: [feature/orbital-checkpoints-p0]
+    paths:
+      - .github/workflows/ci-orbital-checkpoints-p0.yml
+      - src/Ors.Core/Persistence/FlightCheckpointStore.cs
+      - tests/Ors.Checkpoint.Tests/**
+permissions:
+  contents: read
+concurrency:
+  group: orbital-checkpoints-p0
+  cancel-in-progress: true
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  checkpoint-tests:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Validar captura, recuperación aislada y economía del jugador
+        shell: pwsh
+        run: dotnet test tests/Ors.Checkpoint.Tests/Ors.Checkpoint.Tests.csproj --nologo

@@ -122,6 +122,15 @@ public partial class PauseMenu : CanvasLayer
     /// </summary>
     public Control PanelColumn => _column;
 
+    /// <summary>La acción se instala sólo en la pausa del vuelo real.</summary>
+    internal void AddCheckpointAction(string text, System.Action action)
+    {
+        Button button = MakeButton(text, action);
+        button.Name = "OpenCheckpoints";
+        _column.AddChild(button);
+        _column.MoveChild(button, _info.GetIndex());
+    }
+
     public void Open(string? info = null)
     {
         _info.Text = info ?? string.Empty;
