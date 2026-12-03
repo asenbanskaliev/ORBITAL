@@ -161,7 +161,7 @@ public partial class Hud : CanvasLayer
             $"{AltitudeLine(Sim.Altitude)}\n" +
             TelemetryLine("hud.telemetry.speed", Sim.Speed, Sim.VerticalSpeed, Sim.HorizontalSpeed) + "\n" +
             descent +
-            $"{orbit}\n" +
+            orbit + LunarPracticeMapCueLine() + "\n" +
             TelemetryLine("hud.telemetry.fuel", Vessel.FuelMass, Vessel.TotalMass, Vessel.DeltaV) + "\n" +
             // El empuje va en toneladas-fuerza (tf) y no en toneladas (t), que en
             // el resto de la linea y del HUD es masa. Los dos numeros hablan del

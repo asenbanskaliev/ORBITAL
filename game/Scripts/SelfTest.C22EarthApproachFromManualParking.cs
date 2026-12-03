@@ -35,6 +35,7 @@ public partial class Main
             && parked.Periapsis > moon.Radius + 8_000 && parked.Apoapsis < moon.SphereOfInfluence
             && available >= 450 && double.IsFinite(available),
             "La salida no parte de la orbita manual lunar acreditada");
+        C22CheckLunarMapWithoutEncounter(flight);
         // Sólo se pasan estados hipoteticos al mismo predictor que dibuja el mapa.
         // No se aplican esos estados a la nave; las dos quemas usan el teclado.
         C22ReturnWindow? window = C22FindReturnWindow(parked, flight.Time, moon, earth, available);
@@ -68,6 +69,7 @@ public partial class Main
             $"La quema normal no dejo una salida hacia la Tierra en el mapa: {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"MOONRETURNTST MAP DEPARTURE OK next=Earth predictedPeri={mapEarth!.Orbit.Periapsis - earth.Radius:F3} fuel={fuelAfterDeparture:F3}"));
+        C22CheckLunarMapEarthForecast(flight, earth);
         // Ya se comprobo el trazo visible: se cierra durante la costa para no
         // lanzar miles de pronosticos redundantes de la misma trayectoria.
         C22TapFlightKey(Key.M);
@@ -125,6 +127,7 @@ public partial class Main
             $"No se fijo un periapsis seguro de aproximacion atmosferica (aun sin entrada): peri={actualPeri:F3}; {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts={expectedAttached} fuel={flight.Vessel.FuelMass:F3}"));
+        C22CheckEarthMapActualApproach(flight, earth);
         C22PracticeJourneyHint("EarthApproach", "Espacio: separa el módulo de reentrada.", "Space: separate the reentry module.");
         if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1")
             await C22ProbeEarthTouchdown(tree, flight, earth, crewStack);
