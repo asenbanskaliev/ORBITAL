@@ -49,6 +49,7 @@ public partial class Main
         C22RequireFlight(flight.Mode == FlightMode.Physics && flight.Throttle >= 0.63,
             "Enter/W no iniciaron un despegue manual");
         Key? steering = null;
+        Key? flare = null;
         double? anchor = null;
         double arc = 0;
         double peak = 0;
@@ -108,6 +109,29 @@ public partial class Main
                     deployed = flight.Vessel.DeployedParachuteArea > 0;
                     C22RequireFlight(deployed, "F no desplegó el paracaídas del jugador");
                 }
+                if (!unprotected && deployed && flight.Altitude <= 105)
+                {
+                    // Frenada manual W/S: el paracaídas solo dio 25 m/s, con
+                    // pérdida de la nave. Apuntar a 8.5 deja margen a ambos
+                    // lados del caso medido sin cambiar la lógica de impacto.
+                    var body = flight.RigidBody;
+                    double gravity = flight.ContactGravityMagnitudeAt(body.Position);
+                    double correction = Math.Clamp(1.25 * (-8.5 - flight.VerticalSpeed), -8, 14);
+                    double force = flight.Vessel.ActiveThrust * MathUtil.G0;
+                    C22RequireFlight(force > 0 && flight.Vessel.HasReachableFuel, "La frenada no dispone del motor del vuelo");
+                    double target = Math.Clamp(Math.Max(0, gravity + correction) * body.Mass / force, 0, 0.45);
+                    Key? nextFlare = flight.Throttle < target - 0.010 ? Key.W
+                        : flight.Throttle > target + 0.010 ? Key.S : null;
+                    if (nextFlare != flare)
+                    {
+                        if (flare is Key previous) C22Press(previous, false);
+                        if (nextFlare is Key next) C22Press(next, true);
+                        flare = nextFlare;
+                    }
+                    if (i % 60 == 0)
+                        GD.Print(FormattableString.Invariant(
+                            $"C22N9TST FLARE altitude={flight.Altitude:F3} vertical={flight.VerticalSpeed:F3} targetThrottle={target:F3} throttle={flight.Throttle:F3}"));
+                }
                 lastApproachDry = !_system.IsWaterAt(flight.CurrentBody, flight.RigidBody.Position.AngleRadians);
                 if (i % 600 == 0)
                     GD.Print(FormattableString.Invariant(
@@ -140,6 +164,7 @@ public partial class Main
         finally
         {
             if (steering is Key held) C22Press(held, false);
+            if (flare is Key throttle) C22Press(throttle, false);
             C22Press(Key.S, false);
         }
     }
