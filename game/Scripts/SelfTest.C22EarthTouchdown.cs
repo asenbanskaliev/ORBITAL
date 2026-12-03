@@ -14,6 +14,9 @@ public partial class Main
 {
     private async Task C22ProbeEarthTouchdown(SceneTree tree, FlightSimulator flight, CelestialBody earth, PartInstance[] crewStack)
     {
+        int expectedChutes = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1" ? 3 : 2;
+        int expectedCapsule = expectedChutes + 2;
+        double expectedArea = 6 * expectedChutes;
         Vessel ship = flight.Vessel;
         var discarded = crewStack.Where(part => part.StageIndex == 1).ToArray();
         var capsule = crewStack.Where(part => part.StageIndex == 2).ToArray();
@@ -68,8 +71,10 @@ public partial class Main
         }
 
         Guard(1, crewStack);
-        C22RequireFlight(capsule.Length == 4 && discarded.Length == 5 && chutes.Length == 2
-            && chutes.All(chute => chute.Rotation == 1 && !chute.ParachuteDeployed)
+        C22RequireFlight(capsule.Length == expectedCapsule && discarded.Length == 5 && chutes.Length == expectedChutes
+            && chutes.Count(chute => chute.Rotation == 1) == 2
+            && chutes.Count(chute => chute.Rotation == 0) == expectedChutes - 2
+            && chutes.All(chute => !chute.ParachuteDeployed)
             && flight.Mode == FlightMode.Physics && Warp.Index == 0 && flight.Throttle == 0
             && flight.AltitudeAboveSeaLevel > 150_000,
             "No se recibio una aproximacion limpia con la capsula original");
@@ -93,9 +98,9 @@ public partial class Main
                 && flight.Throttle == 0 && peri is >= 9_000 and < 26_000
                 && Math.Abs(C22Shadow(shield, shadow) - 1) < 1e-8 && C22Shadow(command, shadow) < 1e-8
                 && chutes.All(part => C22Shadow(part, shadow) < 1e-8),
-                "Espacio no dejo la capsula seca con las dos campanas geometricamente protegidas");
+                "Espacio no dejo la capsula seca con todas las campanas geometricamente protegidas");
             GD.Print(FormattableString.Invariant(
-                $"MOONROUNDTRIPTST CAPSULE SEPARATION OK sameFlight=True retained=4 detached=5 peri={peri:F3} fuel=0 shieldedChutes=2"));
+                $"MOONROUNDTRIPTST CAPSULE SEPARATION OK sameFlight=True retained={expectedCapsule} detached=5 peri={peri:F3} fuel=0 shieldedChutes={expectedChutes}"));
             await CoastHigh();
 
             int entries = 0;
@@ -137,13 +142,19 @@ public partial class Main
                     C22RequireFlight(entries > 0 && shieldSeen, "No se vio reentrada con el escudo al frente antes de F");
                     C22TapFlightKey(Key.F);
                     opened = chutes.All(part => part.ParachuteDeployed);
-                    C22RequireFlight(opened && C22Near(ship.DeployedParachuteArea, 12),
-                        "F no abrio las dos campanas reales");
+                    C22RequireFlight(opened && C22Near(ship.DeployedParachuteArea, expectedArea),
+                        "F no abrio las todas las campanas reales");
+                    string chuteMark = expectedChutes == 3 ? "THREE CHUTES OK" : "TWO CHUTES OK";
                     GD.Print(FormattableString.Invariant(
-                        $"MOONROUNDTRIPTST TWO CHUTES OK height={flight.Altitude:F3} airspeed={speed:F3} area={ship.DeployedParachuteArea:F1}"));
+                        $"MOONROUNDTRIPTST {chuteMark} height={flight.Altitude:F3} airspeed={speed:F3} area={ship.DeployedParachuteArea:F1}"));
                 }
-                fullChutes |= opened && ParachuteRules.PhaseOf(flight) == ParachutePhase.Full
-                    && C22Near(ParachuteRules.EffectiveDeployedArea(flight), 12);
+                if (!fullChutes && opened && ParachuteRules.PhaseOf(flight) == ParachutePhase.Full
+                    && C22Near(ParachuteRules.EffectiveDeployedArea(flight), expectedArea))
+                {
+                    fullChutes = true;
+                    GD.Print(FormattableString.Invariant(
+                        $"MOONROUNDTRIPTST FULL CHUTES OK count={expectedChutes} area={expectedArea:F1}"));
+                }
                 if (frames % 2400 == 0 || flight.Altitude < 35 && frames % 60 == 0)
                     GD.Print(FormattableString.Invariant(
                         $"MOONROUNDTRIPTST DESCENT pass={entries} h={height:F3} vs={flight.VerticalSpeed:F3} speed={speed:F3} tilt={tilt:F4} heat={flight.PeakTemperature:F1}"));
@@ -169,7 +180,7 @@ public partial class Main
             C22RequireFlight(entries > 0 && shieldSeen && thermalSafe && opened && fullChutes
                 && flight.Mode == (water ? FlightMode.Splashed : FlightMode.Landed)
                 && surfaceError < 0.15 && impact is > 0 and <= 5.2,
-                $"No hubo contacto terrestre seguro con dos campanas: {C22RepeatState(flight)}");
+                $"No hubo contacto terrestre seguro con todas las campanas: {C22RepeatState(flight)}");
             await C22Wait(tree, 2);
             string modeText = Localization.Get(water ? "hud.telemetry.mode.splashed" : "hud.telemetry.mode.landed");
             Guard(2, capsule);
@@ -178,7 +189,7 @@ public partial class Main
                     label.IsVisibleInTree() && label.Text.Contains(modeText, StringComparison.Ordinal)),
                 "El HUD no identificó el contacto terrestre real");
             GD.Print(FormattableString.Invariant(
-                $"MOONROUNDTRIPTST EARTH CONTACT OK body=Earth contact={(water ? "water" : "dry")} mode={flight.Mode} impact={impact:F3} parts=4 passes={entries} hud={modeText}"));
+                $"MOONROUNDTRIPTST EARTH CONTACT OK body=Earth contact={(water ? "water" : "dry")} mode={flight.Mode} impact={impact:F3} parts={expectedCapsule} passes={entries} hud={modeText}"));
         }
         finally
         {
