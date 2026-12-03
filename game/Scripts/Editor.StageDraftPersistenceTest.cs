@@ -199,7 +199,10 @@ public partial class Editor
                 CheckCornerTest(practice is not null && practice.Flight.Time > 0 &&
                     !System.Object.ReferenceEquals(practice.Flight.Vessel, source) &&
                     practice.Lamps.Count == 0, "la práctica no es una simulación aislada con los testigos apagados");
-                var advance = practice!.FindChild("PracticeVirtualStageNext", true, false) as Button;
+                var mode = practice!.FindChild("PracticeVirtualStageMode", true, false) as Label;
+                CheckCornerTest(mode is not null && mode.Text.Contains(assigned ? "manual" : "auto"),
+                    "la práctica no identifica el orden activo");
+                var advance = practice.FindChild("PracticeVirtualStageNext", true, false) as Button;
                 var close = practice.FindChild("PracticeVirtualStageExit", true, false) as Button;
                 CheckCornerTest(advance is not null && close is not null, "faltan controles de práctica");
                 Click(advance!.GetGlobalRect().GetCenter());
