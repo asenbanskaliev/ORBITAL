@@ -79,6 +79,16 @@ public partial class Main
         RequireCheckpoint(fleet.Vessels.Count == 2, "se acoplaron antes de usar los controles");
         Capture("objetivo");
 
+        C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+        await C22Wait(tree, 2);
+        RequireCheckpoint(ReferenceEquals(_sim, station) &&
+            _hud.TutorialText == string.Format(Localization.Get("flight.exampleDockSwitch"), KeyMap.Label(KeyAction.Fleet)),
+            "el objetivo no identificó el cambio real de mando a estación");
+        C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+        await C22Wait(tree, 2);
+        RequireCheckpoint(_sim.Vessel.Name == DockStationTemplate.ShuttleName &&
+            _hud.TutorialText == Localization.Get("flight.exampleDockHint"), "el mando no regresó a lanzadera");
+
         double starterFuel = _vessel.FuelMass;
         C22Press(Key.Shift, true);
         C22Press(Key.Up, true);
