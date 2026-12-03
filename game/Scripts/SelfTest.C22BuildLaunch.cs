@@ -141,7 +141,10 @@ public partial class Editor
             }
             else
             {
-                await flight.C22CheckPlayerFlightControls(tree);
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
+                    await flight.CheckFlightPartClick(tree);
+                else
+                    await flight.C22CheckPlayerFlightControls(tree);
             }
             tree.Quit(0);
         }
