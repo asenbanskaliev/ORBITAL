@@ -50,7 +50,7 @@ internal partial class PracticeManualControls : PanelContainer
         var label = new Label
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            AutowrapMode = TextServer.AutowrapMode.Off,
         };
         label.AddThemeColorOverride("font_color", new Color(0.72f, 0.87f, 1));
         label.AddThemeFontSizeOverride("font_size", 14);
@@ -95,8 +95,8 @@ internal partial class PracticeManualControls : PanelContainer
         ButtonFor(PracticeManualCommand.Right).Text = Text("Gira →", "Turn →");
         ButtonFor(PracticeManualCommand.More).Text = Text("＋ Empuje", "＋ Thrust");
         ButtonFor(PracticeManualCommand.Less).Text = Text("− Empuje", "− Thrust");
-        _note.Text = Text("Al soltar, el giro cesa y se conserva el nivel de empuje.",
-            "Release to stop turning or changing thrust. The thrust level stays set.");
+        _note.Text = Text("Al soltar, cesa el giro.\nEl nivel de empuje se mantiene.",
+            "Release to stop turning.\nThrust level stays set.");
     }
 
     internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];
