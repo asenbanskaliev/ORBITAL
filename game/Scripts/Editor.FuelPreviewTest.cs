@@ -28,8 +28,8 @@ public partial class Editor
             var tree = GetTree();
             const string liquid = "engine_kolibri";
             const string solid = "booster_solid_1x2";
-            _career.Unlock(liquid);
-            _career.Unlock(solid);
+            // Fixture-only allowance; palette clicks remain real and do not spend funds.
+            _career.UnlockedParts.Add(solid);
             // Empty is a real flight save, not a feature of a blueprint.
             Vessel spent = Stock(true, false);
             spent.Parts.Single(p => p.Definition.Id == "tank_1x2").Fuel = 0;
