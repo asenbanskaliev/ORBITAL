@@ -75,13 +75,15 @@ public partial class Main
                 double score = 0;
                 for (int i = 0; i <= 16; i++)
                 {
-                    double offset = 0.08 + i * 0.055;
-                    double sample = entry + direction * offset;
+                    // La aproximacion medida en Godot avanza 0,866 rad desde
+                    // el cruce balistico. Buscar terreno tambien a ambos lados.
+                    double offset = 0.58 + i * 0.038;
+                    double sample = MathUtil.PositiveAngle(entry + direction * offset);
                     if (!_system.IsWaterAt(earth, sample))
-                        score += 1 + (offset is >= 0.24 and <= 0.66 ? 3 : 0);
+                        score += 1 + (offset is >= 0.78 and <= 0.98 ? 7 : 0);
                 }
                 // A igualdad de terreno, evita una espera innecesaria.
-                score -= delay * 0.0001 + System.Math.Abs(wantedHeight - 14_000) * 0.00002;
+                score -= delay * 0.0001 + System.Math.Abs(wantedHeight) * 0.0003;
                 if (score > chosenScore)
                 {
                     chosenScore = score;
@@ -91,7 +93,7 @@ public partial class Main
                 }
             }
         }
-        C22RequireFlight(double.IsFinite(chosenTime) && chosenScore >= 1.0,
+        C22RequireFlight(double.IsFinite(chosenTime) && chosenScore >= 10.0,
             $"No se encontro una franja seca razonable desde esta orbita: {chosenScore:F2}");
         GD.Print(FormattableString.Invariant(
             $"C22DRYTST PLAN delay={chosenTime - now:F1} entryForecast={entryAngle:F6} score={chosenScore:F2} periTarget={chosenPeriapsis:F0}"));
