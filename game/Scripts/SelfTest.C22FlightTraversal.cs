@@ -260,7 +260,7 @@ public partial class Main
         File.WriteAllText(challengePath, new ChallengeProgress().ToJson());
         string priorHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(challengePath)));
         // El handle permite lecturas pero niega escritura y reemplazo en Windows.
-        using (File.Open(challengePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (File.Open(challengePath, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read))
         {
             C22TapFlightKey(Key.F5);
             C22RequireFlight(_hud.MessageText.StartsWith("La partida se guardo, pero no el progreso de desafios:",
