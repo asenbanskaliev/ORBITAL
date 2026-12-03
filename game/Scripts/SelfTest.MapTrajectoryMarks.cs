@@ -490,6 +490,8 @@ public partial class Main
                                 GD.Print($"POINTHEADINGTST OK {prefix} mouseTurn=True sameFlight=True zoom=True pixelDirection=True thrustZero=True");
                                 if (System.Environment.GetEnvironmentVariable("ORS_CI_HEADING_TRIAL") == "1")
                                     await TryWithArrow();
+                                if (System.Environment.GetEnvironmentVariable("ORS_CI_TURN_READOUT") == "1")
+                                    await VerifyTurnReadout();
 
                                 async Task TryWithArrow()
                                 {
@@ -571,6 +573,87 @@ public partial class Main
                                     string end = approach.Approach.Text.Replace('\n', '|');
                                     await Capture(prefix + "-heading-trial-after");
                                     GD.Print($"HEADINGTRIALTST OK {prefix} mouseOnly=True sameFlight=True stable={stable} trials={trials} inBand={reached} stop={reason} before={start} after={end}");
+                                }
+
+                                async Task VerifyTurnReadout()
+                                {
+                                    var indicator = browser.EarthApproach;
+                                    string active = es ? "Mando de giro activo." : "Turn input held.";
+                                    string residual = es ? "giro residual" : "still turning";
+                                    string steady = es ? "Mando suelto · nave estable." : "Input released · steady.";
+                                    string initial = indicator.Approach.Text.Replace('\n', '|');
+                                    await Press(PracticeManualCommand.Left, 24);
+                                    NeedMapUi(panel.TurnReadout == active, $"no mostró el mando activo: {panel.TurnReadout}");
+                                    await Capture(prefix + "-heading-readout-active");
+                                    await Release();
+                                    if (!panel.TurnReadout.Contains(residual, StringComparison.Ordinal))
+                                    {
+                                        await Press(PracticeManualCommand.Left, 24);
+                                        await Release();
+                                    }
+                                    NeedMapUi(panel.TurnReadout.Contains(residual, StringComparison.Ordinal),
+                                        $"soltar no se distinguió de estabilizar: {panel.TurnReadout}");
+                                    await Capture(prefix + "-heading-readout-released");
+
+                                    int taps = 0;
+                                    for (; taps < 56 && panel.TurnReadout != steady; taps++)
+                                    {
+                                        // Cada gesto aplica sólo un toque al
+                                        // botón que indica el rótulo visible.
+                                        // No se lee velocidad, ángulo ni ejes.
+                                        if (!panel.TurnReadout.Contains(residual, StringComparison.Ordinal))
+                                            break;
+                                        bool right = panel.TurnReadout.EndsWith("→", StringComparison.Ordinal);
+                                        NeedMapUi(right || panel.TurnReadout.EndsWith("←", StringComparison.Ordinal),
+                                            "el giro residual no tiene una indicación de botón");
+                                        await Press(right ? PracticeManualCommand.Right : PracticeManualCommand.Left, 1);
+                                        await Release();
+                                    }
+
+                                    bool settled = panel.TurnReadout == steady;
+                                    bool acted = false;
+                                    if (settled)
+                                    {
+                                        Vector2 before = ReadArrow();
+                                        await MapUiFrames(tree, 18);
+                                        NeedMapUi(panel.TurnReadout == steady && before.Dot(ReadArrow()) >= 0.997f,
+                                            "la etiqueta estable contradice la flecha");
+                                        // Un pulso de prueba sin tocar el rumbo.
+                                        await HoldForReading(PracticeManualCommand.More, 45);
+                                        await HoldForReading(PracticeManualCommand.Less, 0);
+                                        acted = indicator.Flow.Text.Contains(es ? "Ajuste:" : "Adjustment:", StringComparison.Ordinal);
+                                        NeedMapUi(acted, "no hubo comparación visible al actuar desde estado estable");
+                                    }
+
+                                    NeedMapUi(ReferenceEquals(startFlight, scene._sim)
+                                        && panel.ThrustReadout.Contains($"{thrust} 0%", StringComparison.Ordinal),
+                                        "cambió la nave o quedó empuje tras la prueba");
+                                    await Capture(prefix + "-heading-readout-result");
+                                    GD.Print($"TURNREADOUTTST OK {prefix} active=True releasedResidual=True stable={settled} sameFlight=True acted={acted} taps={taps} before={initial} after={indicator.Approach.Text.Replace('\n', '|')} feedback={indicator.Flow.Text}");
+
+                                    async Task Press(PracticeManualCommand direction, int frames)
+                                    {
+                                        Button button = panel.ButtonFor(direction);
+                                        Vector2 at = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                                        Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+                                        Input.FlushBufferedEvents();
+                                        await MapUiFrames(tree, 1);
+                                        MapUiMouse(at, true);
+                                        heldAt = at;
+                                        Input.FlushBufferedEvents();
+                                        await MapUiFrames(tree, frames);
+                                    }
+
+                                    async Task Release()
+                                    {
+                                        if (heldAt is Vector2 at)
+                                        {
+                                            MapUiMouse(at, false);
+                                            heldAt = null;
+                                            Input.FlushBufferedEvents();
+                                        }
+                                        await MapUiFrames(tree, 3);
+                                    }
                                 }
 
                                 Vector2 ReadArrow()

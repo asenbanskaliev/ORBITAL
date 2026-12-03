@@ -100,6 +100,11 @@ public partial class MapBrowser : CanvasLayer
             Visible = false,
             Allowed = CanPracticeManual,
             ReadThrust = () => ReadState().Sim.Throttle,
+            ReadTurn = () =>
+            {
+                FlightSimulator flight = ReadState().Sim;
+                return (flight.TurnAxis, flight.RigidBody.AngularVelocity);
+            },
         };
         column.AddChild(ManualControls);
         Parachutes = new PracticeParachuteControls
