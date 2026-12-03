@@ -70,6 +70,7 @@ public partial class Main
     {
         var tree = (SceneTree)Engine.GetMainLoop();
         string scenario = ParseFpsArg("--fps-escenario=", "vuelo").ToLowerInvariant();
+        bool proveWarp = scenario == "warp" && SelfTest.HasFlag("--fps-warp-witness");
         double windowSeconds = ParseFpsDoubleArg("--fps-ventana-s=", FpsDefaultWindowSeconds);
 
         if (!IsSupportedFpsScenario(scenario))
@@ -95,6 +96,7 @@ public partial class Main
         string? tempDataDir = null;
         Main? flightScene = null;
         string fleetParts = "";
+        FpsWarpProbe? warpProbe = null;
 
         try
         {
@@ -137,7 +139,11 @@ public partial class Main
                     return;
                 }
 
-                ConfigureMainScenario(mainScene, scenario);
+                bool teleported = ConfigureMainScenario(mainScene, scenario);
+                if (proveWarp)
+                {
+                    warpProbe = new FpsWarpProbe(mainScene, teleported);
+                }
                 flightScene = mainScene;
                 if (scenario == "flota")
                 {
@@ -159,8 +165,11 @@ public partial class Main
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
 
                 ulong now = Time.GetTicksUsec();
-                counter.Add((now - previous) / 1_000_000.0);
+                double interval = (now - previous) / 1_000_000.0;
+                double windowBefore = counter.WindowSeconds;
+                counter.Add(interval);
                 previous = now;
+                warpProbe?.Sample(interval, counter.WindowSeconds > windowBefore);
             }
 
             FrameStats stats = counter.Report(FpsPercentile, FpsMinimumWindowSeconds);
@@ -196,13 +205,24 @@ public partial class Main
                 return;
             }
 
+            string warpProof = "";
+            if (warpProbe is not null)
+            {
+                if (!warpProbe.TryReport(stats.Frames, stats.WindowSeconds, out warpProof))
+                {
+                    GD.Print($"{FpsTag} NO_MEDIDO escenario=warp motivo=\"warp no acreditado\"{warpProof}");
+                    SelfTest.Quit(2);
+                    return;
+                }
+            }
+
             GD.Print($"{FpsTag} escenario={scenario} fps_medios={G(stats.MeanFps)} fps_minimo={G(stats.MinFps)} " +
                      $"fps_p99={G(stats.PercentileFps)} percentil={G(stats.Percentile, "0")} " +
                      $"ventana_s={G(stats.WindowSeconds)} cuadros={stats.Frames} " +
                      $"ventana_objetivo_s={G(windowSeconds)} calentamiento_s={G(FpsWarmupSeconds)} " +
                      $"pantalla={screen.X}x{screen.Y} vsync_antes={Mode(before)} " +
                      $"vsync_solicitado=disabled vsync_consultado={Mode(effective)} " +
-                     $"vsync_consultado_fin={Mode(effectiveEnd)}{fleetParts} ok=True");
+                     $"vsync_consultado_fin={Mode(effectiveEnd)}{fleetParts}{warpProof} ok=True");
             SelfTest.Quit(0);
         }
         catch (System.Exception error)
@@ -241,29 +261,29 @@ public partial class Main
     private static bool IsSupportedFpsScenario(string scenario)
         => scenario is "vuelo" or "lanzamiento" or "mapa" or "warp" or "flota" or "menu" or "editor";
 
-    private static void ConfigureMainScenario(Main scene, string scenario)
+    private static bool ConfigureMainScenario(Main scene, string scenario)
     {
         switch (scenario)
         {
             case "vuelo":
-                return;
+                return true;
 
             case "lanzamiento":
                 scene._vessel.SetEngines(true);
                 scene._throttle = 1.0;
                 scene._sim.Throttle = 1.0;
-                return;
+                return true;
 
             case "mapa":
                 scene._renderer.SystemView = false;
                 scene._renderer.MapMode = true;
-                return;
+                return true;
 
             case "warp":
-                scene.TeleportToOrbit();
+                bool teleported = scene.TeleportToOrbit();
                 scene.Warp.SetIndex(System.Math.Min(2, scene.Warp.MaxIndex));
                 scene._renderer.MapMode = true;
-                return;
+                return teleported;
 
             case "flota":
                 if (scene._fleet is null)
@@ -289,7 +309,76 @@ public partial class Main
                 scene.ApplySettings();
                 scene._renderer.SystemView = false;
                 scene._renderer.MapMode = true;
+                return true;
+        }
+
+        return false;
+    }
+
+    // Only the explicit warp witness uses this. Not present in Main._Process or
+    // ordinary play; within the benchmark it samples the state without per-frame
+    // allocations or I/O. Measurements belong to this instrumented build.
+    private sealed class FpsWarpProbe
+    {
+        private readonly Main _scene;
+        private readonly FlightSimulator _sim;
+        private readonly CelestialBody _body;
+        private readonly bool _teleported;
+        private readonly bool _started;
+        private readonly int _index;
+        private readonly double _factor;
+        private readonly double _altitudeStart;
+        private readonly double _floor;
+        private double _previousSimTime;
+        private bool _windowStarted;
+        private FpsWarpWindowEvidence _evidence;
+
+        public FpsWarpProbe(Main scene, bool teleported)
+        {
+            _scene = scene;
+            _sim = scene._sim;
+            _body = _sim.CurrentBody;
+            _teleported = teleported;
+            _index = System.Math.Min(2, scene.Warp.MaxIndex);
+            _factor = scene.Warp.SpeedAt(_index);
+            _altitudeStart = _sim.AltitudeAboveSeaLevel;
+            _floor = _body.Radius + (_body.Atmosphere?.Height ?? 0.0);
+            _started = teleported && _factor > 1.0 && _sim.InOrbit;
+            _previousSimTime = _sim.Time;
+        }
+
+        public void Sample(double interval, bool inWindow)
+        {
+            if (!inWindow)
+            {
+                _previousSimTime = _sim.Time;
                 return;
+            }
+
+            if (!_windowStarted)
+            {
+                _evidence = new FpsWarpWindowEvidence(_started, _previousSimTime);
+                _windowStarted = true;
+            }
+
+            var effective = _sim.Warp;
+            bool expectedState = System.Object.ReferenceEquals(_sim, _scene._sim) &&
+                System.Object.ReferenceEquals(_body, _sim.CurrentBody) &&
+                !_scene._paused && _scene._renderer.MapMode && !_scene._renderer.SystemView &&
+                _scene.Warp.Index == _index && effective.Index == _index && effective.Speed == _factor &&
+                FpsWarpWindowEvidence.ClosedOrbitAbove(_sim.RigidBody.Position, _sim.RigidBody.Velocity, _body.Mass, _floor);
+            _evidence.Observe(interval, _sim.Time, expectedState);
+        }
+
+        public bool TryReport(int frames, double seconds, out string proof)
+        {
+            proof = $" warp_version=1 warp_teleportado={_teleported} warp_cuerpo={_body.CodeName}" +
+                    $" warp_indice_solicitado={_index} warp_factor_solicitado={G(_factor)}" +
+                    $" warp_indice_efectivo={_sim.Warp.Index} warp_factor_efectivo={G(_sim.Warp.Speed)}" +
+                    $" warp_muestras={_evidence.Samples} warp_validas={_evidence.ValidSamples}" +
+                    $" warp_s={G(_evidence.WindowSeconds)} warp_tsim_s={G(_evidence.SimulatedSeconds)}" +
+                    $" warp_alt_inicio_m={G(_altitudeStart)} warp_alt_fin_m={G(_sim.AltitudeAboveSeaLevel)}";
+            return _evidence.Sustained(frames, seconds, _sim.InOrbit);
         }
     }
 
