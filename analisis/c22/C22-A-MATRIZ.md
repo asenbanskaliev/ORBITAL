@@ -5,7 +5,8 @@
 ## Qué significa cada estado
 
 - **Completo**: hay evidencia del criterio funcional de la fila, en el camino y alcance indicados. No certifica el escritorio físico, replay audiovisual ni un escenario más amplio.
-- **Parcial**: hay evidencia relevante, pero falta una variante que importa para el criterio.
+- **Parcial**: hay evidencia relevante, pero falta una variante o una decisión para el alcance literal.
+- **No conforme al guion**: una ejecución completa contradice el criterio escrito, sin decidir si corregir código o especificación.
 - **Sin medir**: no hay una ejecución pertinente. No se usa «no aplica» para tapar carencias.
 
 El paquete C22 exige escena inicial, configuración, seed, entradas, reloj, checkpoints, estados esperados, criterio de éxito y timeout, más secuencia o replay y registros. Aquí se conserva ese contrato. Los grupos comparten **Windows, Godot Mono 4.7.2 y SDK 11.0.100**; perfiles temporales explícitos por grupo (sólo se comparten entre fases que requieren reapertura), entrada de teclado/ratón por el despacho del juego, `--fixed-fps 60` y límites explícitos por transición y proceso. **Headless no equivale a teclado físico ni captura de escritorio.**
@@ -20,9 +21,12 @@ El paquete C22 exige escena inicial, configuración, seed, entradas, reloj, chec
 | X | [#32 / N7][X], mismo SHA | `ci-c22-crash-challenge.yml`, dos perfiles y procesos de editor independientes, 90 s por caso. |
 | O | [#32 / N10][O], mismo SHA | `ci-c22-challenge-order.yml`, hasta 150 s por fase; comienza en Editor, guarda y continúa desde nuevo Menu. |
 | R | [#38 / contactos emparejados][R], `364d35b28a68df6b7b2b5385ddb099d3188e3ce1` | `ci-c22-n9-hard-contact.yml`, hasta 180 s por fase. Órbita de juego guardada con F5, tres copias byte a byte de ese perfil; cada nueva carrera de vuelo sigue Menu→Construir→Enter. [Registros][Rlog]. |
-| N | [Evidencia dirigida de esta PR][N] | `ci-c22-n1-evidence.yml` llama sólo al tramo inicial de B; 90 s, mismo Editor y semilla de la ruta base. |
+| N | [#39 / N1][N], `c7382fecd667e53fc2e6820a7fc5513f8801f1a7` | `ci-c22-n1-evidence.yml` llama sólo al tramo inicial de B; 90 s, mismo Editor y semilla de la ruta base. |
 
-B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R. R **no** volvió a ejecutar todas las familias. N ejecuta sólo el recorrido inicial de esta revisión. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
+| Q | [#40 / segundo despegue cualificado][Q], `4e8407ef72da367ef42479772dcd967089becd91` | `ci-c22-n5-qualified.yml`: reutiliza la ruta Editor→Main; dos contactos sin F5/F9, sin reposicionar ni cambiar de nave, dentro de un proceso limitado a 90 s. |
+| F | [#41 / variante frágil][F], `fd491538ecebd7f23c394b2be22fefcdf68f153e` | `ci-c22-n9-fragility.yml`: dos perfiles gemelos de órbita previa, compra F7 y montaje diferencial en editor; 180 s por fase. |
+
+B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **no** volvió a ejecutar todas las familias. N ejecuta sólo el recorrido inicial de esta revisión. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
 
 ## Matriz por caso
 
@@ -47,11 +51,11 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R. R **no** volvi
 | N2 | Editor: desconexión y luego piezas puestas sobre la misma celda: Enter | B `DISCONNECTED / OVERLAP OK`: en los dos casos el montaje inválido existe, se recibe Enter, se lee el motivo, no hay vuelo/escritura. No es una mera prevención al colocar. | Completo |
 | N3 | Menu→Editor con plano válido en disco pero motor Hawk no adquirido | B `LOCKED OK`: fixture de otro perfil; el lector normal abre el plano, Enter se recibe, nombre de pieza bloqueada y rechazo sin escritura. | Completo |
 | N4 | Main: despegue real y toma por debajo de 1.000 m | B `SHORT LANDING OK`: pico 209,321 m, impacto 10,972 m/s, sin cobro, misión ni aviso. | Completo |
-| N5 | Main: primer vuelo cobrado y segundo despegue/contacto sin recarga/reinicio | B `FIRST / REPEAT OK sameFlight=True`: 1.608,954 m primero; segundo pico 27,595 m y 4,551 m/s, mismo saldo/misión. **Falta repetir un vuelo que vuelva a cruzar el umbral de 1.000 m** para separar la regla de no recobro del filtro de altura. | Parcial |
+| N5 | Main: dos despegues/contactos en la misma nave sin recarga ni reinicio | B: segundo salto de 27,595 m no paga. Q: dos picos de 1.698,448/1.536,052 m y dos contactos secos a 3,322/3,350 m/s; ambos pagan +198 y +1 (disco 833/1 → 1.031/2, primer pago en respaldo). Se arma otra misión al superar el umbral y se borra la marca anterior. **Conflicto entre guion y regla de economía; no es la repetición de un aterrizaje por F9**. | No conforme al guion |
 | N6 | Main: contacto inicial, sin mando de despegue | B `INITIAL CONTACT OK`: se observa la plataforma sin pago, cambios en saldo o misión, ni aviso. | Completo |
 | N7 | Main: choque con 10 km activo; repetir con 10 km ya completado | X `OUTCOME OK`: impactos 89,957/407,569 m/s; fracasa el activo, se conserva el completado anterior y no hay cobro. | Completo |
 | N8 | Main: trayectoria orbital→deórbita→entrada→amerizaje | B `ARC / DEORBIT / ENTRY / SPLASH OK`: 2,556 m/s en agua tras arco, +198 ordinarios, sin pasos terrestres. | Completo |
-| N9 | Main: contactos en seco después del despegue y arco de Regreso | R `case=hard`: 7,730 m/s, 3 pasos y suave pendiente. `case=unprotected`: 174,297 m/s, destrucción, 2 pasos y reto fallido sin pago. **No compara un casco específicamente más frágil**, usa el mismo diseño sin F. | Parcial |
+| N9 | Main: contactos en seco después del despegue y arco de Regreso | R: 7,730 m/s, 3 pasos y suave pendiente; sin paracaídas 174,297 m/s destruye. F: nominal (umbral catastrófico 22) sobrevive a 11,059; dos RCS pasivos (umbral 10) destruyen a 10,986 m/s, pasos 2 y sin pago. **Fragilidad mecánica acreditada**; el catálogo no permite cambiar sólo el material del casco. | Parcial |
 | N10 | Menu→Partida rápida con órbita previa guardada y Regreso pendiente | O `BLOCKED OK`: contacto seco 2,748 m/s verifica predicados tardíos, pero primer paso sigue pendiente y progreso 0. | Completo |
 | N11 | Menu→Main: archivo con versión no soportada y caso con salto, más control válido | B `INVALIDTST START OK`: rechazo por ambos motivos, progreso vacío, aviso HUD; control válido no muestra aviso y conserva pasos. | Completo |
 | N12 | Main: F5 en aire, primer cobro, F9 y contacto; repetir por Menu→Continuar | B `AIR SAVE / REPLAY OK`: 1.366,465 m, contacto repetido 10,529 m/s, saldo 1.398 y una misión tanto en F9 como en proceso nuevo. **Formato moderno**; v5 histórico sin foto queda en decisión aparte, no se acredita. | Parcial |
@@ -67,10 +71,10 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R. R **no** volvi
 
 ## Balance y reservas
 
-**33 completos funcionales, 3 parciales (N5, N9, N12), 0 sin medir**; el conteo enumera las 36 filas de arriba, no equivale a 36 sesiones distintas ni a aceptación integral. P1–P9 del guion se cruzan con las pantallas/checkpoints; no se cuentan aparte.
+**33 completos funcionales, 2 parciales en su alcance literal (N9/N12), 1 no conforme al guion (N5), 0 sin medir**; el conteo enumera las 36 filas de arriba, no equivale a 36 sesiones distintas ni a aceptación integral. P1–P9 del guion se cruzan con las pantallas/checkpoints; no se cuentan aparte.
 
 1. **Regreso orbital continuo y seco ≤5 m/s:** no medido de extremo a extremo. B prueba la ruta continua hasta el amerizaje, R prueba los cuatro pasos y el umbral en vuelo nuevo, y [#30][orbital] conserva el ensayo seco que acabó en agua. No se componen los dos caminos para afirmar continuidad.
-2. **N5/N9/N12:** repetir salida que vuelva a calificar en la misma nave; comparación con casco específicamente frágil; decisión histórica v5 sin foto. Mantener la evidencia y criterios actuales mientras estén abiertos.
+2. **N5/N9/N12:** decidir la regla de una segunda misión cualificada, si la fragilidad por componentes cubre la expresión «casco frágil», y qué hacer con partidas históricas v5 sin foto. No cerrar por inferencia. El dossier [Decisiones y validación](../ORBITAL-DECISIONES-Y-VALIDACION.md) reúne alternativas y reservas.
 3. **Aceptación C22:** faltan las verificaciones humanas, grabación/telemetría y semilla cuando el escenario requiera probarlas, y la validación independiente formal del paquete (incluidas mutaciones/controles desechables o equivalentes). No se atribuye un PASS integral ni se amplía por inferencia la puerta de C23/FPS/hardware.
 4. La [sonda de N12 histórica](C22-N12-REPRODUCCION.md) y la [revisión previa](C22-R-REVISION.md) siguen siendo antecedentes; el caso moderno acreditado arriba usa las entradas reales del juego, no una llamada a `ApplySaveKey` desde el arnés histórico.
 
@@ -81,5 +85,7 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R. R **no** volvi
 [O]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913382198
 [R]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013067546/job/143935581725
 [Rlog]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013067546/artifacts/15675937245
-[N]: https://github.com/asenbanskaliev/ORBITAL/pull/39/checks
+[N]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013816501/job/143938145032
+[Q]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47014270861/job/143939678377
+[F]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47014747571/job/143941303623
 [orbital]: https://github.com/asenbanskaliev/ORBITAL/pull/30
