@@ -58,8 +58,8 @@ public sealed class FlightIncome
     /// vuelo (<see cref="FlightSimulator.LandingPaid"/>), que viaja con la
     /// partida: una partida guardada antes de aterrizar vuelve a dejar la nave
     /// en el aire con la economía ya actualizada, y el aterrizaje repetido no se
-    /// cobra dos veces (item 712). El despegue siguiente borra la marca porque
-    /// arma una misión nueva.
+    /// cobra dos veces (item 712). La salida física siguiente desde tierra o
+    /// agua borra la marca; alcanzar la altura en un replay no la borra.
     /// </summary>
     /// <exception cref="System.ArgumentNullException">El vuelo es nulo.</exception>
     public double Observe(FlightSimulator flight)
@@ -80,12 +80,21 @@ public sealed class FlightIncome
             _wasLanded = landed;
             _airborne = !landed && tookOff;
         }
-        else if (!_airborne && tookOff)
+        else
         {
-            // El despegue arma la mision siguiente: el aterrizaje que venga se
-            // cobra aunque este vuelo ya haya cobrado el anterior.
-            _airborne = true;
-            flight.LandingPaid = false;
+            // Una nueva salida observada desde tierra/agua no es el vuelo que
+            // se cobró antes. En cambio, al cargar una nave YA en el aire,
+            // alcanzar el umbral no borra el pago marcado por la carga: la
+            // partida puede haberse guardado en pleno ascenso, debajo de 1 km.
+            if (_wasLanded && flight.Mode is (FlightMode.Physics or FlightMode.OnRails))
+            {
+                flight.LandingPaid = false;
+            }
+
+            if (!_airborne && tookOff)
+            {
+                _airborne = true;
+            }
         }
 
         double reward = 0.0;
