@@ -803,6 +803,27 @@ public static partial class SelfTest
                                && hud.Guidance is null && hud.Burn is null && hud.TransferPilot is null
                                && !current.Piloting;
 
+            // Explicit opt-in is the only change to the stock C contract.
+            FlightSimulator fourth = Main.CycleFleetToNext(fleet, next);
+            current.HandleFleetOutcome(fourth, string.Empty);
+            Main.ApplyTransferKey(Key.G, again, again.Vessel, moon, plan,
+                out TransferAutopilot? delegated, out string delegatedMessage);
+            current.HandleTransferOutcome(delegated, delegatedMessage);
+            current.ToggleTransferDelegation();
+            current.HandleFleetOutcome(Main.CycleFleetToNext(fleet, again), string.Empty);
+            next.Throttle = 0.41;
+            next.TurnAxis = -0.5;
+            current.TickBackgroundTransfer(1.0 / 60.0);
+            bool isolated = !current.Piloting && hud.TransferPilot is null &&
+                current.HasDelegatedTransferFor(again) && next.Throttle == 0.41 &&
+                next.TurnAxis == -0.5 && fleet.Warp.Index == 0;
+            current.ToggleTransferDelegation();
+            bool cancelled = !current.HasDelegatedTransferFor(again) &&
+                again.Throttle == 0.0 && again.TurnAxis == 0.0 &&
+                next.Throttle == 0.41 && next.TurnAxis == -0.5;
+            GD.Print($"FLEETTEST P8 fixture: isolation={isolated} cancel={cancelled}");
+            priorQuiet &= isolated && cancelled;
+
             switchedTwice = ReferenceEquals(back, next) && ReferenceEquals(third, next);
         }
         finally

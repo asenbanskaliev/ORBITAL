@@ -343,6 +343,7 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.EditorRequested += OpenEditorFromFlight;
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
         InstallCheckpointPanel();
+        InstallBackgroundTransferControls();
         InstallLossRecovery();
 
         // La pantalla de trucos es hermana del menu de pausa y escribe el estado
@@ -1054,7 +1055,9 @@ public partial class Main : Node2D, IFixedKeySink
             ApplyManualAxes(_sim, evaActive, ref _throttle, ref _turn, ref _drive, ref _translate);
         }
 
+        TickBackgroundTransfer(delta);
         _fleet?.Advance(delta);
+        UpdateBackgroundTransferControls();
         UpdateLossRecovery(delta);
 
         // El motivo de la traccion lo produce el paso que acaba de correr: la
@@ -1701,6 +1704,8 @@ public partial class Main : Node2D, IFixedKeySink
         _hud.Guidance = null;
         _hud.Burn = null;
 
+        CancelBackgroundTransferFor(_sim);
+        _delegateCurrentTransfer = false;
         _transferPilot = pilot;
         _hud.TransferPilot = pilot;
         _hud.ShowMessage(message);
@@ -3974,7 +3979,18 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (next is not null)
         {
-            ActivateFlight(next);
+            if (!ReferenceEquals(next, _sim))
+            {
+                DelegateTransferOnSwitch(next);
+                ForgetManualAxes(ref _throttle, ref _turn, ref _drive, ref _translate);
+                _mapBrowser?.ManualControls.Cancel();
+                ActivateFlight(next);
+                ResumeDelegatedTransferIfActive();
+            }
+            else
+            {
+                ActivateFlight(next);
+            }
         }
 
         _hud.ShowMessage(message);
@@ -4025,6 +4041,7 @@ public partial class Main : Node2D, IFixedKeySink
         _guidance = null;
         _burnPilot = null;
         _transferPilot = null;
+        _delegateCurrentTransfer = false;
 
         _hud.Guidance = null;
         _hud.Burn = null;
@@ -4209,6 +4226,7 @@ public partial class Main : Node2D, IFixedKeySink
                 continue;
             }
 
+            CancelBackgroundTransferFor(other);
             _fleet.Remove(other);
             _sim.RefreshMass();
             _renderer.Fleet = _fleet.Vessels;
@@ -4235,6 +4253,7 @@ public partial class Main : Node2D, IFixedKeySink
         bool arrived = pilot.Phase == TransferPhase.Done;
 
         _transferPilot = null;
+        _delegateCurrentTransfer = false;
         _hud.TransferPilot = null;
 
         if (arrived)
@@ -4400,6 +4419,7 @@ public partial class Main : Node2D, IFixedKeySink
         // naves salen de la escena, pero el invariante es el mismo que en el
         // cambio de nave: ninguna nave suelta sigue acelerando sola, y los ejes
         // del jugador no pasan al vuelo restaurado.
+        CancelBackgroundTransfer();
         ReleaseFlightControl(_fleet, _sim, ref _throttle, ref _turn, ref _drive, ref _translate);
 
         if (_fleet is not null)
@@ -4696,6 +4716,9 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (ok && loaded is null)
         {
+            if (_backgroundTransfer is not null)
+                _hud.ShowMessage(message + " " + DelegationText("El vuelo delegado no se reanudará al cargar.",
+                    "The delegated flight will not resume on load."));
             SaveChallengeProgress();
         }
     }
@@ -4769,6 +4792,7 @@ public partial class Main : Node2D, IFixedKeySink
         // es el unico punto que cambia de mando. Dejarlos vivos hacia que el
         // piloto quemara en el lugar equivocado, o que reventara al ver el reloj
         // retrocedido.
+        CancelBackgroundTransfer();
         ActivateFlight(loaded.ActiveVessel);
 
         // El simulador nuevo nace con los valores de fabrica: hay que
