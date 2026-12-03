@@ -158,6 +158,12 @@ public partial class Menu : Control
         _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
         AddChild(_status);
 
+        if (SelfTest.HasFlag("--c21-future-backup-ui"))
+        {
+            RunC21739Ui();
+            return;
+        }
+
         if (SelfTest.HasFlag("--c22-challenge-reopen"))
         {
             RunC22ChallengeReopen();
