@@ -17,6 +17,8 @@ internal static class FleetRestartProbe
     internal const string Second = "ORS segunda activa";
     internal static bool BackupCase =>
         System.Environment.GetEnvironmentVariable("ORS_CI_RESTART_BACKUP_CASE") == "1";
+    internal static bool AbsentCase =>
+        System.Environment.GetEnvironmentVariable("ORS_CI_RESTART_LIVE_ABSENT") == "1";
 
     internal static bool CheckProfile(SceneTree tree, bool write)
     {
@@ -45,7 +47,9 @@ internal static class FleetRestartProbe
                     break;
             }
 
-            Check(write ? !File.Exists(path) && !File.Exists(path + PlayerFile.BackupSuffix) : File.Exists(path),
+            bool live = File.Exists(path);
+            bool backup = File.Exists(path + PlayerFile.BackupSuffix);
+            Check(write ? !live && !backup : AbsentCase ? !live && backup : live,
                 "El perfil no tiene el estado esperado para la fase.");
             return true;
         }
@@ -188,6 +192,17 @@ public partial class Menu
                 });
             Input.FlushBufferedEvents();
             GD.Print($"FLEETRESTART MENU CLICK {key}");
+
+            if (!write && FleetRestartProbe.AbsentCase)
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                FleetRestartProbe.Check(ReferenceEquals(tree.CurrentScene, this) && _statusKey == "menu.noSave"
+                    && !GameFlow.StartFromSave && !File.Exists(GameFlow.SavePath),
+                    "Continuar no debe abrir o recrear una partida cuyo vivo no existe.");
+                GD.Print($"FLEETRESTART ABSENT OK pid={System.Environment.ProcessId} no_live=1");
+                tree.Quit(0);
+                return;
+            }
 
             for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
