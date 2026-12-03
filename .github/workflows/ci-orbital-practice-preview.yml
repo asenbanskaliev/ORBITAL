@@ -69,7 +69,7 @@ jobs:
             if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
             $output = Get-Content -LiteralPath $log -Raw
             Write-Host $output
-            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=18' -or
+            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=22' -or
                 $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
             foreach ($size in @('720p','1080p')) {
               if ($output -notmatch "(?m)^PRACTICENODETST LATE $size sameFlight=True noBurn=True late=True clear=True" -or
