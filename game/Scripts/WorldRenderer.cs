@@ -334,6 +334,8 @@ public partial class WorldRenderer : Node2D
             water[samples + 1] = ToScreen(Vec2d.FromAngle(shipAngle - span, closure), ship, center, scale, shipAngle);
         }
 
+        bool chart = TryDrawDistantHorizon(body, shipAngle, surface);
+
         // El orden importa y vive en SurfaceOrder: el mar va primero, como un
         // sector de disco hasta la cota del agua, y el terreno se pinta despues,
         // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
@@ -347,12 +349,15 @@ public partial class WorldRenderer : Node2D
                     DrawColoredPolygon(water, WaterColor);
                     break;
                 case SurfaceLayer.Ground:
-                    DrawColoredPolygon(polygon, GroundColor);
+                    DrawColoredPolygon(polygon, chart ? ChartGroundColor(body) : GroundColor);
                     break;
             }
         }
 
-        DrawPolyline(surface, SurfaceColor, 2.0f, true);
+        if (chart)
+            DrawHorizonFinish(body, shipAngle, surface, water);
+        else
+            DrawPolyline(surface, SurfaceColor, 2.0f, true);
     }
 
     // -----------------------------------------------------------------------
