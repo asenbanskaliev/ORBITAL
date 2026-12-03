@@ -258,16 +258,22 @@ public partial class Main
                     heldAt = point;
                     Input.FlushBufferedEvents();
                     string expected = $"{thrust} {percent}%";
-                    for (int frames = 0; frames < 110 && !panel.ThrustReadout.Contains(expected, StringComparison.Ordinal); frames++)
+                    for (int frames = 0; frames < 110 && !ReadoutReached(); frames++)
                         await MapUiFrames(tree, 1);
-                    NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
-                        $"el ratón no llegó a {expected}: {panel.ThrustReadout}");
+                    NeedMapUi(ReadoutReached(), $"el ratón no llegó a {expected}: {panel.ThrustReadout}");
                     MapUiMouse(point, false);
                     heldAt = null;
                     Input.FlushBufferedEvents();
                     await DrawFrames();
-                    NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
-                        "soltar cambió el nivel que el panel mostraba");
+                    NeedMapUi(ReadoutReached(), "soltar cambió el nivel que el panel mostraba");
+
+                    bool ReadoutReached()
+                    {
+                        var match = System.Text.RegularExpressions.Regex.Match(panel.ThrustReadout,
+                            System.Text.RegularExpressions.Regex.Escape(thrust) + @" (\d+)%");
+                        return match.Success && int.TryParse(match.Groups[1].Value, out int seen)
+                            && (action == PracticeManualCommand.More ? seen >= percent : seen <= percent);
+                    }
                 }
 
                 async Task ChooseProtectedStart()
@@ -394,6 +400,58 @@ public partial class Main
                             await Near(false);
                             NeedMapUi(approach.Flow.Text == result, "cerrar/reabrir el mapa perdió la última comparación");
                             GD.Print($"LUNARADJUSTTST OK {prefix} mouseOnly=True sameFlight=True before={path} after={after} feedback={result}");
+                            if (System.Environment.GetEnvironmentVariable("ORS_CI_MANUAL_TRIM_BAND") == "1")
+                            {
+                                // Guion de ensayo a mano: pulsa en la orientación
+                                // actual con tres intensidades prefijadas según la
+                                // banda que muestra la tarjeta, y para si se aleja.
+                                // Nunca lee el estado para elegir un giro, fuerza o rumbo.
+                                string closer = es ? "más cerca" : "closer";
+                                string inside = es ? "dentro de la atmósfera" : "within the atmosphere";
+                                int pulses = 0;
+                                bool inBand = false;
+                                string stop = "limit";
+                                for (; pulses < 18; pulses++)
+                                {
+                                    var numbers = VisibleBand(approach.Approach.Text);
+                                    if (numbers is not { } pair)
+                                    {
+                                        stop = "unavailable";
+                                        break;
+                                    }
+                                    if (pair.Peri > 0 && pair.Peri < pair.Band)
+                                    {
+                                        inBand = approach.Approach.Text.Contains(inside, StringComparison.Ordinal);
+                                        stop = inBand ? "inside" : "noLabel";
+                                        break;
+                                    }
+                                    if (pair.Peri <= 0 || !approach.Flow.Text.Contains(closer, StringComparison.Ordinal))
+                                    {
+                                        stop = "belowOrNotCloser";
+                                        break;
+                                    }
+                                    int press = pair.Peri > 10 * pair.Band ? 100 : pair.Peri > 3 * pair.Band ? 40 : 15;
+                                    await HoldForReading(PracticeManualCommand.More, press);
+                                    await HoldForReading(PracticeManualCommand.Less, 0);
+                                    GD.Print($"LUNARBANDTST STEP {prefix} {pulses + 1} {approach.Approach.Text.Replace('\n', '|')} / {approach.Flow.Text}");
+                                }
+
+                                NeedMapUi(ReferenceEquals(startFlight, scene._sim), "cambió la nave durante el ajuste");
+                                await Capture(prefix + "-lunar-next-band");
+                                string stage = approach.Approach.Text.Replace('\n', '|');
+                                GD.Print($"LUNARBANDTST OK {prefix} mouseOnly=True sameFlight=True inBand={inBand} pulses={pulses} stop={stop} visible={stage}");
+
+                                (double Peri, double Band)? VisibleBand(string text)
+                                {
+                                    var match = System.Text.RegularExpressions.Regex.Match(text,
+                                        @"Periapsis (-?\d+(?:[.,]\d+)?) km / atm\. (\d+(?:[.,]\d+)?) km");
+                                    var culture = System.Globalization.CultureInfo.InvariantCulture;
+                                    return match.Success
+                                        && double.TryParse(match.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Float, culture, out double peri)
+                                        && double.TryParse(match.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Float, culture, out double band)
+                                        && band > 0 ? (peri, band) : null;
+                                }
+                            }
                         }
                     }
 
