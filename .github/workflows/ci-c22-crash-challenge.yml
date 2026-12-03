@@ -1,0 +1,87 @@
+name: C22 - destrucción y estado de desafíos
+
+on:
+  pull_request:
+    branches: [main, ci/c22-tutorial-vuelo]
+    paths:
+      - '.github/workflows/ci-c22-crash-challenge.yml'
+      - 'game/**'
+      - 'src/**'
+      - 'global.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c22-crash-challenge-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  editor-launch:
+    name: C22 - destrucción (Windows headless)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Compilar e importar sin ventana
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Compilacion fallo: $LASTEXITCODE" }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
+          "C22_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Probar destrucción con desafío activo y completado
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-crash-logs'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          foreach ($case in @('active', 'completed')) {
+            $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $scratch | Out-Null
+            $env:APPDATA = $scratch
+            $env:ORS_CI_C22_PROFILE = $scratch
+            $env:ORS_CI_C22_CRASH_CASE = $case
+            if ($case -eq 'completed') { $env:ORS_CI_C22_TEN_KILOMETRES = '1' }
+            $out = Join-Path $logs "$case-stdout.txt"
+            $err = Join-Path $logs "$case-stderr.txt"
+            try {
+              $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+                -RedirectStandardOutput $out -RedirectStandardError $err `
+                -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
+              if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado en $case" }
+              $process.Refresh()
+              $output = Get-Content -LiteralPath $out -Raw
+              $errors = Get-Content -LiteralPath $err -Raw
+              Write-Host $output
+              Write-Host $errors
+              if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)' -or
+                  $output -notmatch "(?m)^C22CRASHTST OUTCOME OK case=$case ") { throw "N7 fallo en $case" }
+            } finally {
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
+          }
+      - name: Conservar la evidencia
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c22-crash-logs
+          path: c22-crash-logs/
