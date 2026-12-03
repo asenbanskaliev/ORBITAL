@@ -147,6 +147,7 @@ public partial class MapBrowser : CanvasLayer
     {
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
+        ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         if (!allowed)
             return;
 
