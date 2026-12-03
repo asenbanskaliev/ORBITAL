@@ -150,13 +150,25 @@ public partial class Main
                     Vec2d direction = kind == MapTrajectoryMarks.Kind.Escape
                         ? Vec2d.FromAngle((i % 36 - 8) * Math.PI / 18)
                         : moonRelative.Normalized;
-                    Vec2d position = kind == MapTrajectoryMarks.Kind.Escape
-                        ? direction * ((i < 36 ? 0.78 : 0.60) * moon.SphereOfInfluence)
-                        : moonRelative + direction * ((i < 36 ? 1.24 : 1.60) * moon.SphereOfInfluence);
-                    Vec2d velocity = kind == MapTrajectoryMarks.Kind.Escape
-                        ? direction * 125 + direction.Perpendicular * 22
-                        : moonVelocity - direction * 180 + direction.Perpendicular * 22;
-                    var state = new OrbitalState(time, position, velocity);
+                    OrbitalState state;
+                    if (kind == MapTrajectoryMarks.Kind.Escape)
+                    {
+                        state = new OrbitalState(time, direction * ((i < 36 ? 0.78 : 0.60) * moon.SphereOfInfluence),
+                            direction * 125 + direction.Perpendicular * 22);
+                    }
+                    else
+                    {
+                        // La aproximación de pruebas del predictor entra desde
+                        // el marco de Tierra con velocidad relativa hacia Luna.
+                        // Muestrea la misma cónica antes del cruce para verificar
+                        // que el glifo no se confunde con el icono de la nave.
+                        Vec2d axis = i < 36 ? new Vec2d(1, 0) : direction;
+                        var near = new OrbitalState(time, moonRelative + axis * (1.05 * moon.SphereOfInfluence),
+                            moonVelocity - axis * 2_000);
+                        var inbound = ConicOrbit.TryCreate(near, earth.Mass);
+                        if (inbound is null) continue;
+                        state = inbound.StateAt(time - (i < 36 ? 850 : 1_500));
+                    }
                     var path = TrajectoryPredictor.Predict(scene._system, from, state);
                     if (path.Count < 2 || path[0].NextBody != to || path[1].Body != to)
                         continue;
@@ -166,7 +178,7 @@ public partial class Main
                     scene.UpdatePrediction();
                     renderer.Zoom = 1.0;
                     var point = to.SolarSystemPosition(path[1].StartTime) + path[1].Orbit.PositionAt(path[1].StartTime)
-                        - from.SolarSystemPosition(time);
+                        - from.SolarSystemPosition(state.Time);
                     Vector2 flat = renderer.MapPointFor(size, point) - renderer.MapDiscFor(size).Center;
                     if (!(flat.X > 0) || Math.Abs(flat.Y / flat.X) > 0.88)
                         continue;
