@@ -70,5 +70,7 @@ public partial class Main
             C22SaveOrderPrerequisites(flight);
         if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_RETURN") == "1")
             await C22CheckReturnDescent(tree, flight, income, profile, initialFiles);
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_FIRST_MOON_LEG") == "1")
+            await C22ProbeFirstMoonLeg(tree, flight);
     }
 }
