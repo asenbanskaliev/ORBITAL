@@ -158,5 +158,7 @@ public partial class Main
             "El regreso pago algo distinto del aterrizaje normal o guardo el desafio por su cuenta");
         GD.Print(FormattableString.Invariant(
             $"C22SOFTRETURNTST {(C22DryReturnCandidateEnabled ? "DRY" : "SPLASH")} OK impact={flight.LastImpactSpeed:F3} landingReward={normalLandingReward:F0} challengeReward=0 funds={disk.Funds:F0} missions={disk.CompletedMissions}"));
+        if (SelfTest.HasFlag(Menu.Phase1ExportRouteFlag) && C22DryReturnCandidateEnabled)
+            GD.Print($"PHASE1EXETST COMPLETE OK pid={System.Environment.ProcessId} start=menu finish=Earth/Landed");
     }
 }
