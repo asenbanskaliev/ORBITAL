@@ -2414,7 +2414,7 @@ public partial class Editor : Node2D
                 _buildTutorial.Current!.Hint);
 
         string state = Localization.Get(report.IsValid ? "editor.state.valid" : "editor.state.invalid");
-        string details = report.IsValid
+        string details = StageDraftActive ? Localization.Get("editor.stageDraft.launchPaused") : report.IsValid
             ? _launchSaveRefused ? Localization.Get("editor.launch.saveRequired") : LaunchNotice()
             : string.Join("\n", report.Errors);
         string symmetry = Localization.Get(_symmetry ? "editor.symmetry.on" : "editor.symmetry.off");
@@ -2463,7 +2463,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             (_cornerJoins.Count == 0 ? string.Empty :
                 string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
-            Localization.Get("editor.keys.strip");
+            Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
 
         if (report.IsValid && !_launchSaveRefused)
         {

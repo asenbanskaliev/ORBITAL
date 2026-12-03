@@ -63,6 +63,8 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(es ? "No se guarda ni se aplica en vuelo" : "Not saved or applied in flight"),
                             "el ensayo no se distingue del orden aplicado");
+                        CheckCornerTest(_status.Text.Contains(es ? "Sal del ensayo para lanzar" : "Exit rehearsal to launch") &&
+                            _status.Text.Contains(es ? "Esc cancela" : "Esc cancels"), "la ayuda ofrece un lanzamiento bloqueado");
                         Click(ToScreen(0.5, 0.5)); // Select the real lower engine in the canvas.
                         await Wait();
                         string draftPrefix = es ? "Ensayo: " : "Draft: ";
