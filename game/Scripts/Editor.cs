@@ -151,6 +151,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(StageDraftTestFlag))
+        {
+            RunStageDraftTest();
+            return;
+        }
+
         if (OS.GetCmdlineUserArgs().Contains(UndoConstructionTestFlag))
         {
             RunUndoConstructionTest();
