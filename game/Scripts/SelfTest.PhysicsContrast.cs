@@ -132,11 +132,18 @@ public partial class Main
             string path = Directory.CreateDirectory(Path.Combine(profile, subfolder)).FullName;
             GameFlow.UseUserDataDir(path);
             var sample = ChuteDrop(earth, angle, 0.75, 1.50);
+            // Igual entrada respecto de cada superficie. Una velocidad
+            // puramente radial en el marco inercial no cumple ese control.
+            sample.RigidBody.Velocity += CoRotation.VelocityAt(earth, sample.RigidBody.Position);
             Publish(sample);
             for (int step = 0; step < 100 && sample.Mode == FlightMode.Physics; step++)
                 sample.AdvancePhysics(0.02);
             double impact = sample.LastImpactSpeed;
-            C22RequireFlight(sample.Mode == mode && impact > 0 && impact <= 5 && sample.Vessel.Parts.All(p => p.Attached)
+            AnnounceFlightEvents();
+            bool distinctMotion = mode == FlightMode.Landed
+                ? sample.RigidBody.Velocity == Vec2d.Zero
+                : (sample.RigidBody.Velocity - CoRotation.VelocityAt(earth, sample.RigidBody.Position)).Magnitude > 0;
+            C22RequireFlight(distinctMotion && sample.Mode == mode && impact > 0 && impact <= 5 && sample.Vessel.Parts.All(p => p.Attached)
                 && _hud.MeasureTelemetry().Text.Contains(Localization.Get(modeKey), StringComparison.Ordinal),
                 $"Contacto {subfolder} inesperado: {sample.Mode}, impacto={impact:F3}.");
             C22RequireFlight(!File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath)
@@ -145,7 +152,7 @@ public partial class Main
             C22TapFlightKey(Key.F5);
             await C22Wait(tree, 1);
             C22RequireFlight(File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath),
-                $"F5 no persistió F5 de {subfolder} o tocó la carrera.");
+                $"F5 no persistió el contacto de {subfolder} o tocó la carrera.");
             var saved = FleetSaveService.LoadFile(GameFlow.SavePath, _system, out bool backup, out _).Single();
             C22RequireFlight(!backup && saved.Mode == mode && !saved.LandingPaid
                 && saved.Vessel.Parts.Count(p => p.Attached) == sample.Vessel.Parts.Count(p => p.Attached),
