@@ -144,10 +144,155 @@ public partial class Main
                 await VerifyParachutes(prefix);
                 await VerifyMouseClock(prefix, quiet);
                 await VerifyStageControls(prefix, quiet);
+                await VerifyEarthApproach(prefix);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyEarthApproach(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var panel = browser.EarthApproach;
+                var previous = scene._sim;
+                bool english = prefix == "1080p";
+                var witness = new MapUiPointerWitness();
+                scene.AddChild(witness);
+                try
+                {
+                    var r1 = earth.Radius + earth.AtmosphereHeight * 0.4;
+                    var r2 = earth.Radius + earth.AtmosphereHeight * 2.5;
+                    var orbit = ConicOrbit.FromElements((r1 + r2) * 0.5, (r2 - r1) / (r2 + r1), 0, -2.7, earth.Mass, 17);
+                    var flight = PutApproach(earth, orbit.Origin, 0);
+                    await Near(false);
+                    NeedMapUi(!panel.IsVisibleInTree(), "lectura de aproximación visible sin práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(english ? Language.English : Language.Spanish);
+                    await DrawFrames();
+                    CheckPanel();
+                    double periapsis = flight.CurrentOrbit!.Periapsis - earth.Radius;
+                    string number = C22PeriapsisExpectation(periapsis, earth.AtmosphereHeight);
+                    NeedMapUi(flight.AltitudeAboveSeaLevel > earth.AtmosphereHeight && flight.VerticalSpeed < 0
+                        && panel.Heading.Text.Contains(english ? "CURRENT APPROACH" : "APROXIMACIÓN ACTUAL")
+                        && panel.Approach.Text.Contains(number) && panel.Approach.Text.Contains(english ? "within the atmosphere" : "dentro de la atmósfera")
+                        && panel.Flow.Text.Contains(english ? "unavailable" : "sin lectura")
+                        && panel.Shield.Text.Contains(english ? "exposure unavailable" : "exposición sin dato"),
+                        $"aproximación no coincide con los datos actuales: {panel.Approach.Text}");
+                    await Capture(prefix + "-approach-orbit");
+
+                    await Near(true);
+                    NeedMapUi(!panel.IsVisibleInTree() && scene._hud.MeasureTelemetry().Text.Contains(number),
+                        "mapa y vista de vuelo no coincidieron para el mismo periapsis");
+                    await Near(false);
+                    var bodyPosition = flight.RigidBody.Position;
+                    var bodyVelocity = flight.RigidBody.Velocity;
+                    double angle = flight.RigidBody.Angle;
+                    double time = flight.Time;
+                    int multiplier = scene.Warp.Index;
+                    int input = witness.Unhandled;
+                    bool stage = flight.Vessel.Parts.All(part => part.Attached);
+                    await MapUiClick(tree, panel.GetGlobalRect().GetCenter());
+                    NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.RigidBody.Position.Equals(bodyPosition)
+                        && flight.RigidBody.Velocity.Equals(bodyVelocity) && flight.RigidBody.Angle == angle
+                        && flight.Time == time && scene.Warp.Index == multiplier && flight.Vessel.Parts.All(part => part.Attached) == stage
+                        && scene._target is null && witness.Unhandled == input,
+                        "leer la aproximación mutó el vuelo o propagó un clic");
+
+                    // Mismo banco de cápsula y aire que prueba el mando F,
+                    // congelado aquí para auditar sólo el indicador visible.
+                    var position = new Vec2d(earth.Radius + 500, 0);
+                    var air = CoRotation.VelocityAt(earth, position) - new Vec2d(70, 0);
+                    var inAir = PutApproach(earth, new OrbitalState(17, position, air), -Math.PI / 2);
+                    await DrawFrames();
+                    CheckPanel();
+                    var tail = ReadShield(inAir);
+                    NeedMapUi(panel.Heading.Text.Contains(english ? "IN ATMOSPHERE" : "EN ATMÓSFERA")
+                        && panel.Flow.Text.Contains(english ? "tail" : "popa") && tail >= 90,
+                        $"falta la lectura del escudo al aire: {panel.Flow.Text} / {panel.Shield.Text}");
+                    await Capture(prefix + "-approach-shield");
+
+                    inAir.RigidBody.Angle = Math.PI / 2;
+                    await MapUiFrames(tree, 24);
+                    var nose = ReadShield(inAir);
+                    NeedMapUi(panel.Flow.Text.Contains(english ? "nose" : "proa") && nose < tail,
+                        $"la lectura conservó un escudo anterior al girar: antes={tail} después={nose}");
+
+                    var noData = PutApproach(earth, new OrbitalState(17, position, new Vec2d(-70, 0)), 0, shield: false);
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(noData.CurrentOrbit is null && panel.Approach.Text.Contains(english ? "unavailable" : "sin dato")
+                        && panel.Shield.Text.Contains(english ? "No shield attached" : "No hay escudo unido"),
+                        $"datos no disponibles ocultos por lecturas antiguas: {panel.Approach.Text} / {panel.Shield.Text}");
+                    await Capture(prefix + "-approach-unavailable");
+
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    NeedMapUi(scene._paused && !panel.IsVisibleInTree(), "se mostró aproximación bajo pausa");
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    PutApproach(moon, new OrbitalState(17, new Vec2d(moon.Radius + 500, 0), new Vec2d(-70, 0)), 0);
+                    await DrawFrames();
+                    NeedMapUi(!panel.IsVisibleInTree(), "el cuerpo nuevo conservó la aproximación terrestre");
+                    PutApproach(earth, new OrbitalState(17, position, new Vec2d(70, 0)), 0);
+                    await DrawFrames();
+                    NeedMapUi(!panel.IsVisibleInTree(), "se mostró aproximación mientras la nave subía");
+                    GD.Print($"EARTHAPPROACHTST OK {prefix} actual=True sameMap=True bands=True airflow=True shieldReadOnly=True unknown=True context=True");
+                }
+                finally
+                {
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { previous },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                    witness.QueueFree();
+                }
+
+                void CheckPanel()
+                {
+                    var bounds = panel.GetGlobalRect();
+                    NeedMapUi(panel.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bounds)
+                        && new[] { panel.Heading, panel.Approach, panel.Flow, panel.Shield }.All(label => bounds.Encloses(label.GetGlobalRect()))
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !bounds.Intersects(hud))
+                        && (!browser.ManualControls.IsVisibleInTree() || !bounds.Intersects(browser.ManualControls.GetGlobalRect()))
+                        && (!browser.Parachutes.IsVisibleInTree() || !bounds.Intersects(browser.Parachutes.GetGlobalRect())),
+                        $"aproximación fuera de margen o sobre controles: {bounds}");
+                }
+
+                int ReadShield(FlightSimulator flight)
+                {
+                    var r = flight.RigidBody;
+                    var local = CoRotation.AirRelativeVelocity(flight.CurrentBody, r.Position, r.Velocity).Normalized.Rotate(-r.Angle);
+                    int i = Enumerable.Range(0, flight.Vessel.Parts.Count)
+                        .Single(index => flight.Vessel.Parts[index].Definition.Id == "heat_shield_2x1");
+                    var result = (int)Math.Round(ThermalModel.ExposureFractions(flight.Vessel, local)[i] * 100);
+                    NeedMapUi(panel.Shield.Text.Contains(english ? $"{result}%" : $"{result} %"),
+                        $"la etiqueta no coincide con la exposición de la pieza: {panel.Shield.Text}");
+                    return result;
+                }
+
+                FlightSimulator PutApproach(CelestialBody body, OrbitalState state, double orientation, bool shield = true)
+                {
+                    var vessel = MakePracticeCapsule(shield);
+                    var flight = new FlightSimulator(scene._system, vessel, body, state);
+                    flight.RigidBody.Angle = orientation;
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { flight },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    return flight;
+                }
+            }
+
+            Vessel MakePracticeCapsule(bool shield = true)
+            {
+                var vessel = new Vessel("Cápsula de práctica");
+                if (shield)
+                    vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), -1, 13);
+                vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 14);
+                vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 16);
+                vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 17, 1);
+                vessel.AddPart(PartCatalog.Require("parachute_2x1"), 0, 17, 1);
+                return vessel;
+            }
 
             async Task VerifyStageControls(string prefix, OrbitalState quiet)
             {
@@ -536,12 +681,7 @@ public partial class Main
                 {
                     // Banco de interfaz: las cinco piezas normales que retiene la
                     // práctica, en un estado de vuelo fijo. No acredita otro viaje.
-                    var vessel = new Vessel("Cápsula de práctica");
-                    vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), -1, 13);
-                    vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 14);
-                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 16);
-                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 17, 1);
-                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), 0, 17, 1);
+                    var vessel = MakePracticeCapsule();
                     var pos = new Vec2d(body.Radius + 500, 0);
                     var vel = CoRotation.VelocityAt(body, pos) - new Vec2d(gameSpeed, 0);
                     var flight = new FlightSimulator(scene._system, vessel, body, new OrbitalState(17, pos, vel));
@@ -1102,6 +1242,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-approach-", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.EarthApproach.GetGlobalRect().Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de aproximación");
+                }
                 if (name.Contains("-stage-", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.StageControls.GetGlobalRect().Grow(4);

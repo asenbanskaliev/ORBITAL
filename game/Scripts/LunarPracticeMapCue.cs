@@ -46,26 +46,46 @@ internal static class LunarPracticeMapCue
             return lead + PeriapsisLine(earth.Orbit.Periapsis - earth.Body.Radius, earth.Body.AtmosphereHeight);
         }
 
-        if (body.CodeName == "Earth" && flight.VerticalSpeed < 0 && flight.AltitudeAboveSeaLevel > body.AtmosphereHeight
-            && flight.CurrentOrbit is ConicOrbit orbit)
+        if (EarthApproachFor(flight) is { } approach && !approach.InAtmosphere
+            && flight.AltitudeAboveSeaLevel > approach.Atmosphere && approach.Periapsis is double periapsis)
             return "\n" + Text("Tierra: aproximación actual.", "Earth: current approach.")
-                + PeriapsisLine(orbit.Periapsis - body.Radius, body.AtmosphereHeight);
+                + PeriapsisLine(periapsis, approach.Atmosphere);
         return string.Empty;
+    }
+
+    internal readonly record struct EarthApproach(double Atmosphere, double? Periapsis, bool InAtmosphere);
+
+    internal static EarthApproach? EarthApproachFor(FlightSimulator flight)
+    {
+        if (flight.Mode is not (FlightMode.Physics or FlightMode.OnRails)
+            || flight.CurrentBody.CodeName != "Earth" || !(flight.VerticalSpeed < 0))
+            return null;
+        var body = flight.CurrentBody;
+        if (!double.IsFinite(body.AtmosphereHeight) || body.AtmosphereHeight <= 0)
+            return null;
+        double? periapsis = flight.CurrentOrbit?.Periapsis - body.Radius;
+        return new EarthApproach(body.AtmosphereHeight,
+            periapsis is double value && double.IsFinite(value) ? value : null,
+            body.IsInsideAtmosphere(flight.RigidBody.Position));
+    }
+
+    internal static string PeriapsisNumbers(double altitude, double atmosphere)
+    {
+        var culture = Localization.Current == Language.English ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo("es-ES");
+        string peri = (altitude / 1_000.0).ToString("F1", culture);
+        string air = (atmosphere / 1_000.0).ToString("F1", culture);
+        return $"Periapsis {peri} km / atm. {air} km";
     }
 
     private static string PeriapsisLine(double altitude, double atmosphere)
     {
         if (!double.IsFinite(altitude) || !double.IsFinite(atmosphere) || atmosphere <= 0)
             return "\n" + Text("Sin periapsis terrestre válido.", "No valid Earth periapsis.");
-        var culture = Localization.Current == Language.English ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo("es-ES");
-        string peri = (altitude / 1_000.0).ToString("F1", culture);
-        string air = (atmosphere / 1_000.0).ToString("F1", culture);
         string action = altitude <= 0
             ? Text("bajo suelo: eleva", "below ground: raise")
             : altitude >= atmosphere
                 ? Text("fuera: baja", "outside: lower")
                 : Text("entra: R, tiempo real", "entry: R, real time");
-        return "\n" + Text($"Periapsis {peri} km / atm. {air} km · {action}.",
-            $"Periapsis {peri} km / atm. {air} km · {action}.");
+        return "\n" + PeriapsisNumbers(altitude, atmosphere) + $" · {action}.";
     }
 }

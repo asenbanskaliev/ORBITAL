@@ -1,0 +1,128 @@
+using System;
+using Godot;
+using Ors.Core.Numerics;
+using Ors.Core.Physics;
+
+namespace Ors.Game;
+
+// Sólo presenta estado del simulador activo; no toca su predicción ni control.
+internal partial class PracticeEarthApproachPanel : PanelContainer
+{
+    internal Label Heading { get; private set; } = null!;
+    internal Label Approach { get; private set; } = null!;
+    internal Label Flow { get; private set; } = null!;
+    internal Label Shield { get; private set; } = null!;
+    private FlightSimulator? _sampleFlight;
+    private double _sampleAge;
+    private int? _shieldExposure;
+    private static string Text(string es, string en) => LunarPracticeGuide.Text(es, en);
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        MouseForcePassScrollEvents = false;
+        AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        {
+            BgColor = new Color(0.06f, 0.10f, 0.15f),
+            BorderColor = new Color(0.31f, 0.52f, 0.67f),
+            BorderWidthLeft = 2,
+            ContentMarginLeft = 9,
+            ContentMarginRight = 9,
+            ContentMarginTop = 6,
+            ContentMarginBottom = 7,
+        });
+        var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        col.AddThemeConstantOverride("separation", 3);
+        AddChild(col);
+        Heading = Line(col);
+        Approach = Line(col);
+        Flow = Line(col);
+        Shield = Line(col);
+    }
+
+    private static Label Line(Container parent)
+    {
+        var label = new Label { MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeColorOverride("font_color", new Color(0.72f, 0.87f, 1));
+        label.AddThemeFontSizeOverride("font_size", 14);
+        parent.AddChild(label);
+        return label;
+    }
+
+    internal void Refresh(FlightSimulator? flight, double delta)
+    {
+        var data = flight is null ? null : LunarPracticeMapCue.EarthApproachFor(flight);
+        Visible = data is not null;
+        if (flight is null || data is not { } approach)
+        {
+            ClearSample();
+            return;
+        }
+
+        Heading.Text = approach.InAtmosphere ? Text("TIERRA · EN ATMÓSFERA", "EARTH · IN ATMOSPHERE")
+            : Text("TIERRA · APROXIMACIÓN ACTUAL", "EARTH · CURRENT APPROACH");
+        Approach.Text = approach.Periapsis is double periapsis
+            ? LunarPracticeMapCue.PeriapsisNumbers(periapsis, approach.Atmosphere)
+                + "\n" + (periapsis <= 0 ? Text("Por debajo del nivel de referencia.", "Below reference level.")
+                    : periapsis >= approach.Atmosphere ? Text("Periapsis fuera de la atmósfera.", "Periapsis outside the atmosphere.")
+                    : Text("Periapsis dentro de la atmósfera.", "Periapsis within the atmosphere."))
+            : Text("Periapsis actual: sin dato.", "Current periapsis unavailable.");
+
+        var parts = flight.Vessel.Parts;
+        int shieldIndex = -1;
+        for (int i = 0; i < parts.Count; i++)
+            if (parts[i].Attached && parts[i].Definition.Id.StartsWith("heat_shield_", StringComparison.Ordinal))
+            {
+                shieldIndex = i;
+                break;
+            }
+
+        var rigid = flight.RigidBody;
+        var air = approach.InAtmosphere && flight.AirDensity > 0
+            ? CoRotation.AirRelativeVelocity(flight.CurrentBody, rigid.Position, rigid.Velocity)
+            : Vec2d.Zero;
+        if (!double.IsFinite(air.SqrMagnitude) || air.SqrMagnitude <= 1e-12 || !double.IsFinite(rigid.Angle))
+        {
+            ClearSample();
+            Flow.Text = Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
+            Shield.Text = shieldIndex >= 0 ? Text("Escudo unido; exposición sin dato.", "Shield attached; exposure unavailable.")
+                : Text("No hay escudo unido.", "No shield attached.");
+            return;
+        }
+
+        var local = air.Normalized.Rotate(-rigid.Angle);
+        string face = Math.Abs(local.Y) >= Math.Abs(local.X)
+            ? local.Y >= 0 ? Text("proa", "nose") : Text("popa", "tail")
+            : local.X >= 0 ? Text("lado derecho", "right side") : Text("lado izquierdo", "left side");
+        Flow.Text = Text($"Flujo relativo: {face}.", $"Relative airflow: {face}.");
+        if (shieldIndex < 0)
+        {
+            ClearSample();
+            Shield.Text = Text("No hay escudo unido.", "No shield attached.");
+            return;
+        }
+
+        _sampleAge += delta;
+        var shield = parts[shieldIndex];
+        if (!ReferenceEquals(flight, _sampleFlight) || !ReferenceEquals(shield, _sampleShield) || _sampleAge >= 0.25)
+        {
+            _sampleFlight = flight;
+            _sampleShield = shield;
+            _sampleAge = 0;
+            double fraction = ThermalModel.ExposureFractions(flight.Vessel, local)[shieldIndex];
+            _shieldExposure = double.IsFinite(fraction) ? (int)Math.Round(fraction * 100) : null;
+        }
+        Shield.Text = _shieldExposure is int percent ? Text($"Exposición del escudo: {percent} %.", $"Shield exposure: {percent}%.")
+            : Text("Exposición del escudo: sin dato.", "Shield exposure unavailable.");
+    }
+
+    private Ors.Core.Parts.PartInstance? _sampleShield;
+
+    private void ClearSample()
+    {
+        _sampleFlight = null;
+        _sampleShield = null;
+        _shieldExposure = null;
+        _sampleAge = 0;
+    }
+}

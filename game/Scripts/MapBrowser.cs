@@ -19,6 +19,7 @@ public partial class MapBrowser : CanvasLayer
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
     internal Func<PracticeStageOffer?> ReadPracticeStage { get; set; } = null!;
     internal Action<PracticeStageOffer> PracticeSeparate { get; set; } = null!;
+    internal PracticeEarthApproachPanel EarthApproach { get; private set; } = null!;
     internal PracticeStageControls StageControls { get; private set; } = null!;
     internal Func<FlightSimulator?> ReadPracticeParachutes { get; set; } = null!;
     internal Action<FlightSimulator> PracticeDeployParachutes { get; set; } = null!;
@@ -103,6 +104,8 @@ public partial class MapBrowser : CanvasLayer
         column.AddChild(Parachutes);
         StageControls = new PracticeStageControls { Visible = false, ReadOffer = ReadPracticeStage, Separate = PracticeSeparate };
         column.AddChild(StageControls);
+        EarthApproach = new PracticeEarthApproachPanel { Visible = false };
+        column.AddChild(EarthApproach);
         _panel = new PanelContainer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
@@ -164,15 +167,16 @@ public partial class MapBrowser : CanvasLayer
         Refresh();
     }
 
-    public override void _Process(double delta) => Refresh();
+    public override void _Process(double delta) => Refresh(delta);
 
-    private void Refresh()
+    private void Refresh(double delta = 0)
     {
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
         StageControls.Refresh();
+        EarthApproach.Refresh(allowed && !mapOpen && LunarPracticeGuide.Enabled ? sim : null, delta);
         if (!allowed || !mapOpen)
             PracticeCard.CancelAdvancePress();
         if (!allowed)
