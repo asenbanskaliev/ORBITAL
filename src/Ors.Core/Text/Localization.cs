@@ -258,7 +258,7 @@ public static class Localization
         ["hud.controls.pause"] = "pausa",
         ["hud.controls.eva"] = "EVA",
         ["hud.controls.evaHint"] = "EVA afuera: W/S empujar   A/D girar; la nave no responde",
-        ["hud.telemetry.altitude"] = "Altura {0}",
+        ["hud.telemetry.altitude"] = "Altura sobre superficie {0}",
         ["hud.telemetry.speed"] = "Velocidad {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
         ["hud.telemetry.orbit"] = "apoapsis {0}   periapsis {1}",
         ["hud.telemetry.orbit.none"] = "sin orbita",
@@ -271,7 +271,7 @@ public static class Localization
                                    "viaje {4:0.0} h   {5}",
         ["hud.telemetry.target.noPlan"] = "Destino {0}: sin plan",
         ["hud.telemetry.target.noPlanReason"] = "Destino {0}: sin plan ({1})",
-        ["hud.telemetry.mission"] = "Mision: altura max {0}   velocidad max {1:0} m/s   " +
+        ["hud.telemetry.mission"] = "Mision: altura max (radio base) {0}   velocidad max {1:0} m/s   " +
                                     "calor max {2:0}°   combustible {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propelente {1:0}/{2:0}   rumbo {3:+0;-0;0}°",
         ["hud.telemetry.fuel"] = "Combustible {0:0.00} t   masa {1:0.00} t   delta-v {2:0} m/s",
@@ -399,6 +399,7 @@ public static class Localization
         ["hud.log.empty"] = "sin muestras",
         ["hud.log.trimmed"] = "se descartan las muestras viejas",
         ["hud.log.row"] = "t {0} s   altura {1}   vel {2} m/s   comb {3:0.00} t",
+        ["hud.log.reference"] = "Altura registrada: sobre el radio base",
         ["hud.telemetry.crew"] = "\nTripulacion {0}/{1} a bordo",
         ["hud.telemetry.crew.outside"] = "   {0} afuera, oxigeno {1:0} s",
         ["hud.telemetry.crew.name"] = "Tripulante {0}",
@@ -799,7 +800,7 @@ public static class Localization
         ["hud.controls.pause"] = "pause",
         ["hud.controls.eva"] = "EVA",
         ["hud.controls.evaHint"] = "EVA outside: W/S push   A/D turn; the ship does not respond",
-        ["hud.telemetry.altitude"] = "Altitude {0}",
+        ["hud.telemetry.altitude"] = "Height above surface {0}",
         ["hud.telemetry.speed"] = "Speed {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
         ["hud.telemetry.orbit"] = "apoapsis {0}   periapsis {1}",
         ["hud.telemetry.orbit.none"] = "no orbit",
@@ -812,7 +813,7 @@ public static class Localization
                                    "trip {4:0.0} h   {5}",
         ["hud.telemetry.target.noPlan"] = "Target {0}: no plan",
         ["hud.telemetry.target.noPlanReason"] = "Target {0}: no plan ({1})",
-        ["hud.telemetry.mission"] = "Mission: peak altitude {0}   peak speed {1:0} m/s   " +
+        ["hud.telemetry.mission"] = "Mission: peak altitude (base radius) {0}   peak speed {1:0} m/s   " +
                                     "peak heat {2:0}°   fuel {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propellant {1:0}/{2:0}   heading {3:+0;-0;0}°",
         ["hud.telemetry.fuel"] = "Fuel {0:0.00} t   mass {1:0.00} t   delta-v {2:0} m/s",
@@ -940,6 +941,7 @@ public static class Localization
         ["hud.log.empty"] = "no samples",
         ["hud.log.trimmed"] = "old samples are dropped",
         ["hud.log.row"] = "t {0} s   altitude {1}   speed {2} m/s   fuel {3:0.00} t",
+        ["hud.log.reference"] = "Logged altitude: above the base radius",
         ["hud.telemetry.crew"] = "\nCrew {0}/{1} aboard",
         ["hud.telemetry.crew.outside"] = "   {0} outside, oxygen {1:0} s",
         ["hud.telemetry.crew.name"] = "Crew member {0}",
