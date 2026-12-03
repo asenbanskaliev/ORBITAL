@@ -21,6 +21,10 @@ public partial class Main
             var tree = (SceneTree)Engine.GetMainLoop();
             await MapUiFrames(tree, 4);
             var scene = tree.CurrentScene as Main ?? throw new InvalidOperationException("falta Main");
+            // Banco de interfaz: fija el estado de vuelo para comparar dibujo,
+            // clic y dos viewports; UpdatePrediction sigue usando el predictor
+            // y el estado reales de la escena. El juego normal no se congela.
+            scene.SetProcess(false);
             var renderer = scene._renderer;
             var marks = scene._mapTrajectoryMarks;
             var earth = scene._system.Require("Earth");
@@ -43,6 +47,7 @@ public partial class Main
                 var quiet = ConicOrbit.Circular(earth.Radius + 90_000, earth.Mass, 0, 0.3).Origin;
                 Install(earth, quiet);
                 await MapUiClick(tree, scene._mapBrowser.ToggleButton.GetGlobalRect().GetCenter());
+                scene.UpdatePrediction();
                 await DrawFrames();
                 NeedMapUi(renderer.MapMode && marks.LastDrawn.Count == 0, "una órbita cerrada sin transición produjo marcas");
                 await Capture(prefix + "-no-forecast");
@@ -72,10 +77,11 @@ public partial class Main
 
                 var encounter = await ShowFixture(MapTrajectoryMarks.Kind.Encounter);
                 await Capture(prefix + "-encounter");
+                double zoomBefore = renderer.Zoom;
                 C22TapFlightKey(Key.Minus);
                 C22TapFlightKey(Key.Minus);
                 await DrawFrames();
-                NeedMapUi(renderer.Zoom < 0.9 && marks.LastDrawn.Any(mark => mark.Type == MapTrajectoryMarks.Kind.Encounter),
+                NeedMapUi(renderer.Zoom < zoomBefore * 0.65 && marks.LastDrawn.Any(mark => mark.Type == MapTrajectoryMarks.Kind.Encounter),
                     "el zoom alejado dejó la traza visible pero perdió su marca");
                 var far = Verify(MapTrajectoryMarks.Kind.Encounter);
                 await Capture(prefix + "-wide");
@@ -100,6 +106,7 @@ public partial class Main
                 var moonOrbit = ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin;
                 Install(moon, moonOrbit);
                 NeedMapUi(scene._sim != oldFlight && marks.Hit(edgePoint) is null, "la marca sobrevivió a otro cuerpo");
+                scene.UpdatePrediction();
                 await DrawFrames();
                 NeedMapUi(marks.LastDrawn.Count == 0, "la predicción vieja reapareció en el cuerpo nuevo");
                 await Near(false);
@@ -137,8 +144,7 @@ public partial class Main
                 int found = 0;
                 for (int i = 0; i < 72; i++)
                 {
-                    double time = kind == MapTrajectoryMarks.Kind.Escape ? 0
-                        : (moon.Orbit?.Period ?? 100_000) * (i % 36) / 36;
+                    double time = (moon.Orbit?.Period ?? 100_000) * (i % 36) / 36;
                     Vec2d moonRelative = moon.SolarSystemPosition(time) - earth.SolarSystemPosition(time);
                     Vec2d moonVelocity = moon.SolarSystemVelocity(time) - earth.SolarSystemVelocity(time);
                     Vec2d direction = kind == MapTrajectoryMarks.Kind.Escape
@@ -157,6 +163,16 @@ public partial class Main
                     found++;
                     Install(from, state);
                     await Near(true);
+                    scene.UpdatePrediction();
+                    renderer.Zoom = 1.0;
+                    var point = to.SolarSystemPosition(path[1].StartTime) + path[1].Orbit.PositionAt(path[1].StartTime)
+                        - from.SolarSystemPosition(time);
+                    Vector2 flat = renderer.MapPointFor(size, point) - renderer.MapDiscFor(size).Center;
+                    if (!(flat.X > 0) || Math.Abs(flat.Y / flat.X) > 0.88)
+                        continue;
+                    // Encadre explícito del banco, igual proyección y escala
+                    // del mapa. La reducción posterior sí se hace por teclas.
+                    renderer.Zoom = Math.Clamp(size.X * 0.18 / flat.X, 0.04, 2.0);
                     await DrawFrames();
                     var actual = marks.LastDrawn.FirstOrDefault(mark => mark.Type == kind && mark.Label.HasArea());
                     // El zoom posterior mueve el ancla hacia el centro. Este
