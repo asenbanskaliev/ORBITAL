@@ -82,12 +82,14 @@ func decode_scene(raw):
 		p += 4
 	var count = data.decode_u32(p)
 	p += 4
+	var strings = []
 	if count > 4096:
 		return {}
 	for i in range(count):
 		var item = text_at(data, p)
 		if item.is_empty():
 			return {}
+		strings.append(item.text)
 		p = item.next
 	if p + 4 > data.size():
 		return {}
@@ -123,7 +125,39 @@ func decode_scene(raw):
 	for offset in offsets:
 		if offset < p or offset >= data.size() - 4:
 			return {}
-	return {"body": data, "format": unpacked.format, "uid_fields": fields}
+	# This specific layout has a single internal resource, the root PackedScene.
+	# Follow its table offset and validate the stored _bundled Dictionary property.
+	if offsets.size() != 1:
+		return {}
+	var packed = text_at(data, offsets[0])
+	if packed.is_empty() or packed.text != "PackedScene" or packed.next + 16 > data.size() - 4:
+		return {}
+	p = packed.next
+	var properties = data.decode_u32(p)
+	var property_name = data.decode_u32(p + 4)
+	if properties != 1 or property_name >= strings.size() or strings[property_name] != "_bundled":
+		return {}
+	if data.decode_u32(p + 8) != 26 or data.decode_u32(p + 12) < 1:
+		return {}
+
+	# Locate the unique typed STRING "node_ids" key in that property, followed
+	# by one PACKED_INT32_ARRAY element. Offsets are of the decoded payload.
+	var node_fields = []
+	for at in range(p + 16, data.size() - 4 - 28):
+		if data.decode_u32(at) != 5 or data.decode_u32(at + 4) != 9:
+			continue
+		if data.slice(at + 8, at + 16).get_string_from_ascii() != "node_ids" or data[at + 16] != 0:
+			continue
+		if data.decode_u32(at + 17) != 32 or data.decode_u32(at + 21) != 1:
+			return {}
+		var value_at = at + 25
+		var node_id = data.decode_s32(value_at)
+		if node_id <= 0:
+			return {}
+		node_fields.append({"at": value_at, "length": 4, "value": node_id})
+	if node_fields.size() != 1:
+		return {}
+	return {"body": data, "format": unpacked.format, "uid_fields": fields, "node_ids": node_fields[0]}
 
 
 func entry_bytes(file, entry):
@@ -176,9 +210,16 @@ func _initialize():
 		var root = 0
 		var external = 0
 		var other = 0
+		var node_id_diffs = 0
+		var differing_offsets = []
+		comparable = comparable and da.node_ids.at == db.node_ids.at
 		if comparable:
 			for i in range(da.body.size()):
 				if da.body[i] == db.body[i]:
+					continue
+				differing_offsets.append(i)
+				if i >= da.node_ids.at and i < da.node_ids.at + da.node_ids.length:
+					node_id_diffs += 1
 					continue
 				match uid_slots.get(i, ""):
 					"scene-root-uid": root += 1
@@ -187,7 +228,10 @@ func _initialize():
 		var result = {"path": key, "format_a": da.format, "format_b": db.format,
 			"raw_a": ea.sha256, "raw_b": eb.sha256, "decoded_a": sha256(da.body), "decoded_b": sha256(db.body),
 			"comparable": comparable, "root_uid_byte_diffs": root, "external_uid_byte_diffs": external,
-			"other_byte_diffs": other if comparable else null, "uid_a": da.uid_fields, "uid_b": db.uid_fields}
+			"other_byte_diffs": other if comparable else null, "uid_a": da.uid_fields, "uid_b": db.uid_fields,
+			"node_id_byte_diffs": node_id_diffs if comparable else null, "node_id_a": da.node_ids, "node_id_b": db.node_ids,
+			"differing_offsets": differing_offsets,
+			"only_node_id_differs": comparable and node_id_diffs > 0 and root == 0 and external == 0 and other == 0}
 		print("C24 SCN ", JSON.stringify(result))
 		results.append(result)
 	if results.size() != 4:
