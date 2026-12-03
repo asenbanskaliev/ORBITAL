@@ -149,6 +149,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(CornerContactTestFlag))
+        {
+            RunCornerContactTest();
+            return;
+        }
+
         // Verificacion sin ventana del editor: coloca una nave con el mismo
         // camino que usan los clics y comprueba que la estructura sea valida.
         if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-test") >= 0
