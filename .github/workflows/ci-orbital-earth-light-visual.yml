@@ -1,0 +1,102 @@
+name: ORBITAL - luz terrestre de superficie a órbita
+on:
+  push:
+    branches: [visual/luz-terrestre-superficie-orbita]
+concurrency:
+  group: orbital-earth-light-visual-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/visual/luz-terrestre-superficie-orbita'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Comparar antes y después · mismo banco y entorno
+        shell: pwsh
+        run: |
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          $artifacts = Join-Path $env:GITHUB_WORKSPACE 'earth-light-visual-evidence'
+          $runtime = @('game/Scripts/WorldRenderer.cs','game/Scripts/WorldRenderer.HorizonArtwork.cs')
+          foreach ($variant in @('before','after')) {
+            $source = if ($variant -eq 'before') { 'fbd1c12642dd6e57d0526c140f8629c7c494c6ec' } else { $env:GITHUB_SHA }
+            git restore --source=$source -- $runtime
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo restaurar $variant" }
+            $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-earthlight-$variant")).FullName
+            $dest = (New-Item -ItemType Directory -Path (Join-Path $artifacts $variant) -Force).FullName
+            $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+            dotnet build Ors.slnx --configuration Release --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+            & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Falló exportación $variant" }
+            $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+            "HORIZONVISUAL LAUNCHER $variant source=$source sha256=$binaryHash"
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              $relative = [IO.Path]::GetRelativePath($export, $_.FullName)
+              $digest = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+              "$digest  $relative"
+            } | Set-Content -LiteralPath (Join-Path $dest 'export-sha256.txt') -Encoding utf8
+            foreach ($size in @('720p','1080p')) {
+              $profile = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $profile | Out-Null
+              $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
+              $info.WorkingDirectory = Split-Path -Parent $exe
+              $info.UseShellExecute = $false
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_CI_C22_PROFILE'] = $profile
+              $info.Environment['ORS_CI_HORIZON_VISUAL'] = '1'
+              $info.Environment['ORS_CI_EARTH_LIGHT_VISUAL'] = '1'
+              $info.Environment['ORS_CI_HORIZON_VISUAL_VARIANT'] = $variant
+              $info.Environment['ORS_CI_HORIZON_VISUAL_SIZE'] = $size
+              $info.Environment['ORS_CI_HORIZON_VISUAL_OUTPUT'] = $dest
+              $log = Join-Path $dest "$size.log"
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,
+                '--','--c22-purchase-test','--c22-build-launch-test')) { $info.ArgumentList.Add($arg) }
+              try {
+                $proc = [System.Diagnostics.Process]::Start($info)
+                try {
+                  if (!$proc.WaitForExit(150000)) { $proc.Kill($true); $proc.WaitForExit(); throw "Agotado $size" }
+                  if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro de $size" }
+                  $output = Get-Content -LiteralPath $log -Raw
+                  Write-Host $output
+                  if ($proc.ExitCode -ne 0 -or $output -notmatch '(?m)^HORIZONVISUAL OK captures=3 gray=3\r?$' -or
+                      $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw "Sin capturas en $size" }
+                  foreach ($name in @('earth','earth-orbit','moon-orbit','earth-gris','earth-orbit-gris','moon-orbit-gris')) {
+                    if (!(Test-Path -LiteralPath (Join-Path $dest "$size-$name.png") -PathType Leaf)) { throw "Falta $size-$name" }
+                  }
+                } finally { $proc.Dispose() }
+              } finally { Remove-Item -LiteralPath $profile -Recurse -Force }
+            }
+            foreach ($image in Get-ChildItem -LiteralPath $dest -Filter '*-preview.jpg') {
+              "HORIZONVISUALPREVIEW $variant $($image.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($image.FullName)))"
+            }
+          }
+      - name: Conservar sólo las capturas propias
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-earthlight-evidence
+          path: earth-light-visual-evidence/
+          if-no-files-found: warn
+          retention-days: 7

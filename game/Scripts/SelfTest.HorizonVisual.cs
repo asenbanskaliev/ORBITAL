@@ -16,6 +16,7 @@ namespace Ors.Game;
 internal static class HorizonVisualAudit
 {
     internal static bool Enabled => Environment.GetEnvironmentVariable("ORS_CI_HORIZON_VISUAL") == "1";
+    internal static bool LightStudy => Environment.GetEnvironmentVariable("ORS_CI_EARTH_LIGHT_VISUAL") == "1";
 
     private static Vector2I Size => Environment.GetEnvironmentVariable("ORS_CI_HORIZON_VISUAL_SIZE") switch
     {
@@ -49,6 +50,7 @@ internal static class HorizonVisualAudit
         Require(colors.Count >= 6, $"Framebuffer casi vacío: {name}, {colors.Count} colores.");
         bool after = Environment.GetEnvironmentVariable("ORS_CI_HORIZON_VISUAL_VARIANT") == "after";
         bool moon = name == "moon";
+        bool orbital = name.EndsWith("-orbit", StringComparison.Ordinal);
         Color first = new(moon ? "#747b85" : "#405d73");
         Color second = new(moon ? "#252a32" : "#36576a");
         int a = 0, b = 0;
@@ -56,10 +58,20 @@ internal static class HorizonVisualAudit
         for (int x = Size.X * 3 / 5; x < Size.X * 9 / 10; x += 2)
         {
             Color pixel = image!.GetPixel(x, y);
-            if (Near(pixel, first)) a++;
-            if (Near(pixel, second)) b++;
+            if (LightStudy && orbital)
+            {
+                if (Near(pixel, new Color("#285875")) || Near(pixel, new Color("#365969"))) a++;
+                if (pixel.R is > 0.30f and < 0.50f && pixel.G is > 0.46f and < 0.66f
+                    && pixel.B is > 0.55f and < 0.75f) b++;
+            }
+            else
+            {
+                if (Near(pixel, first)) a++;
+                if (Near(pixel, second)) b++;
+            }
         }
-        Require(after ? a >= 24 && b >= 24 : a == 0 && b == 0,
+        bool shouldShow = LightStudy ? !orbital || name == "earth-orbit" && after : after;
+        Require(shouldShow ? a >= 24 && b >= 24 : a == 0 && b == 0,
             $"Capas del horizonte inesperadas: after={after} {name} samples={a}/{b}.");
         GD.Print($"HORIZONVISUAL PALETTE {name} after={after} samples={a}/{b}");
         static bool Near(Color c, Color reference) =>
@@ -116,13 +128,22 @@ public partial class Main
         double dry = Enumerable.Range(0, 360).Select(i => i * Math.Tau / 360)
             .First(angle => !_system.IsWaterAt(earth, angle)
                 && !_system.IsWaterAt(earth, angle - 0.002) && !_system.IsWaterAt(earth, angle + 0.002));
-        await Frame(earth, dry, "earth");
-        await Frame(moon, 1.0, "moon");
-        GD.Print("HORIZONVISUAL OK captures=2 gray=2");
-
-        async Task Frame(CelestialBody body, double angle, string name)
+        await Frame(earth, dry, "earth", height, 1);
+        if (HorizonVisualAudit.LightStudy)
         {
-            var position = Vec2d.FromAngle(angle, _system.SurfaceRadiusAt(body, angle) + height);
+            await Frame(earth, dry, "earth-orbit", 90_000, 0.65);
+            await Frame(moon, dry, "moon-orbit", 30_000, 0.65);
+            GD.Print("HORIZONVISUAL OK captures=3 gray=3");
+        }
+        else
+        {
+            await Frame(moon, 1.0, "moon", height, 1);
+            GD.Print("HORIZONVISUAL OK captures=2 gray=2");
+        }
+
+        async Task Frame(CelestialBody body, double angle, string name, double frameHeight, double zoom)
+        {
+            var position = Vec2d.FromAngle(angle, _system.SurfaceRadiusAt(body, angle) + frameHeight);
             var fixture = new FlightSimulator(_system, original.Vessel.Clone("Encuadre visual"), body,
                 new OrbitalState(0, position, CoRotation.VelocityAt(body, position)));
             fixture.RigidBody.Angle = angle - Math.PI / 2;
@@ -130,11 +151,12 @@ public partial class Main
                 null, 0, GameFlow.Tutorials));
             HorizonVisualAudit.Require(ReferenceEquals(_sim, fixture) && !_renderer.MapMode && !_renderer.SystemView,
                 "No se instaló un encuadre de vuelo válido.");
-            HorizonVisualAudit.Require(Math.Abs(fixture.Altitude - height) < 1e-6,
+            HorizonVisualAudit.Require(Math.Abs(fixture.Altitude - frameHeight) < 1e-6,
                 "La altura del encuadre no coincide entre cuerpos.");
+            _renderer.Zoom = zoom;
             _renderer.QueueRedraw();
             await HorizonVisualAudit.Capture(tree, name,
-                FormattableString.Invariant($"fixture body={body.CodeName} altitude={fixture.Altitude:F3} angle={angle:F6}"));
+                FormattableString.Invariant($"fixture body={body.CodeName} altitude={fixture.Altitude:F3} angle={angle:F6} zoom={zoom:F2}"));
         }
     }
 }
