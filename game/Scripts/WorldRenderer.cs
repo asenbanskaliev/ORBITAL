@@ -589,10 +589,10 @@ public partial class WorldRenderer : Node2D
         Vector2[] arrowhead = [wing - across * (5 * unit), tip, wing + across * (5 * unit)];
         Color ink = new("#0b1821");
         Color light = new("#eff6db");
-        DrawLine(start, tip, ink, 5 * unit, true);
-        DrawPolyline(arrowhead, ink, 5 * unit, true);
-        DrawLine(start, tip, light, 2 * unit, true);
-        DrawPolyline(arrowhead, light, 2 * unit, true);
+        DrawLine(start, tip, ink, 5.75f * unit, true);
+        DrawPolyline(arrowhead, ink, 5.75f * unit, true);
+        DrawLine(start, tip, light, 2.75f * unit, true);
+        DrawPolyline(arrowhead, light, 2.75f * unit, true);
     }
 
     /// <summary>
