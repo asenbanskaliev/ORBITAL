@@ -8,6 +8,21 @@ internal readonly record struct PracticeStageOffer(FlightSimulator Flight, Vesse
 
 public partial class Main
 {
+    private void SeparateStageFromKey()
+    {
+        if (!LunarPracticeGuide.Enabled || ReadPracticeStage() is not null)
+        {
+            SeparateCurrentStage();
+            return;
+        }
+
+        if (CanUsePracticeManual && _sim.Mode == FlightMode.Physics)
+        {
+            _hud.ShowMessage(LunarPracticeGuide.Text(
+                "No hay otra etapa que separar.", "No further stage can be separated."));
+        }
+    }
+
     private PracticeStageOffer? ReadPracticeStage()
     {
         if (!CanUsePracticeManual || _sim.Mode != FlightMode.Physics)
@@ -20,8 +35,8 @@ public partial class Main
         var current = stages[index];
         var next = stages[index + 1];
 
-        // La tecla histórica no se restringe. Este botón sólo ofrece una
-        // separación reconocible del editor y nunca suelta la última etapa.
+        // En práctica tanto el botón como la tecla exigen una separación
+        // reconocible del editor y nunca sueltan la última etapa.
         if (current.Jettisoned || next.Jettisoned
             || !current.Parts.Any(part => part.Attached && part.Definition.IsDecoupler)
             || !next.Parts.Any(part => part.Attached))
