@@ -219,7 +219,9 @@ public partial class Main
 
                     // Banco de la limitación: probar el avance real del juego
                     // dentro de una atmósfera, no fabricar un estado de rechazo.
-                    var inside = ConicOrbit.Circular(earth.Radius + 500, earth.Mass, 0, 0.3).Origin;
+                    var insidePosition = new Vec2d(earth.Radius + 2_000, 0);
+                    var inside = new OrbitalState(17, insidePosition,
+                        CoRotation.VelocityAt(earth, insidePosition) - new Vec2d(70, 0));
                     Install(earth, inside);
                     scene.Warp.SetIndex(Math.Max(scene.Warp.MaxPhysicsIndex, scene._sim.Warp.MaxPhysicsIndex));
                     await DrawFrames();
