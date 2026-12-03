@@ -135,7 +135,7 @@ public static partial class SelfTest
                 HubFunds.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 System.StringComparison.Ordinal));
             bool missionsShown = texts.Any(text => text.Contains(
-                $"Misiones completadas: {HubMissions}",
+                string.Format(Localization.Get("hub.header.missions"), HubMissions),
                 System.StringComparison.Ordinal));
             bool fundsOk = fileHasFunds && fundsShown && missionsShown;
 
