@@ -239,10 +239,30 @@ public partial class Main : Node2D, IFixedKeySink
         WorldSettings factoryWorld = FactoryWorld(wantsSave, GameFlow.Settings.Difficulty);
 
         string? systemError = null;
-        _world = WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
-        _system = LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
+        string? loadError = null;
+        string? backupNotice = null;
+        LoadedSave? resumed = null;
 
-        TutorialProgress startingTutorials = GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave);
+        if (built is null && wantsSave)
+        {
+            try
+            {
+                resumed = LoadValidatedSave(GameFlow.SavePath, GameFlow.SystemPath, currentSystem: null,
+                    out bool fromBackup, out systemError);
+                backupNotice = BackupNoticeFor(fromBackup, GameFlow.SavePath);
+            }
+            catch (System.Exception error) when (
+                error is SaveGameException or FleetSaveException or System.IO.IOException
+                or System.UnauthorizedAccessException)
+            {
+                loadError = error.Message;
+            }
+        }
+
+        _world = resumed?.World ?? factoryWorld;
+        _system = resumed?.SolarSystem ?? LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
+
+        TutorialProgress startingTutorials = resumed?.Tutorials ?? new TutorialProgress();
         // Enter desde el editor conserva solo la guia que se acaba de jugar.
         // Inicio rapido y naves de ejemplo siguen empezando sin progreso.
         if (!wantsSave && editorBuildTutorial)
@@ -251,28 +271,9 @@ public partial class Main : Node2D, IFixedKeySink
         }
         GameFlow.BeginTutorials(startingTutorials);
 
-        List<FlightSimulator> loadedVessels = new();
-        int activeVesselIndex = 0;
-        string? loadError = null;
-        string? backupNotice = null;
-        int? careerMissionsAtSave = null;
-
-        if (built is null && wantsSave)
-        {
-            try
-            {
-                loadedVessels = LoadStartVessels(
-                    GameFlow.SavePath, _system, out bool fromBackup, out careerMissionsAtSave, out activeVesselIndex);
-                backupNotice = BackupNoticeFor(fromBackup, GameFlow.SavePath);
-            }
-            catch (System.Exception error) when (
-                error is SaveGameException or FleetSaveException or System.IO.IOException)
-            {
-                loadError = error.Message;
-            }
-        }
-
-        FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[activeVesselIndex] : null;
+        List<FlightSimulator> loadedVessels = resumed?.Vessels ?? new();
+        FlightSimulator? loaded = resumed?.ActiveVessel;
+        int? careerMissionsAtSave = resumed?.CareerMissions;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
         _sim = loaded ?? new FlightSimulator(_system, _vessel, _system.Require("Earth"), SpawnState(_vessel));
@@ -2304,7 +2305,8 @@ public partial class Main : Node2D, IFixedKeySink
             SolarSystem solarSystem,
             WorldSettings world,
             int? careerMissions,
-            int activeVesselIndex = 0)
+            int activeVesselIndex = 0,
+            TutorialProgress? tutorials = null)
         {
             System.ArgumentNullException.ThrowIfNull(vessels);
             System.ArgumentNullException.ThrowIfNull(solarSystem);
@@ -2315,6 +2317,7 @@ public partial class Main : Node2D, IFixedKeySink
             World = world;
             CareerMissions = careerMissions;
             ActiveVesselIndex = activeVesselIndex;
+            Tutorials = tutorials ?? new TutorialProgress();
         }
 
         /// <summary>Naves del archivo, ya construidas en <see cref="SolarSystem"/>.</summary>
@@ -2323,6 +2326,8 @@ public partial class Main : Node2D, IFixedKeySink
         public int ActiveVesselIndex { get; }
 
         public FlightSimulator ActiveVessel => Vessels[ActiveVesselIndex];
+
+        public TutorialProgress Tutorials { get; }
 
         /// <summary>Sistema solar del mundo del archivo.</summary>
         public SolarSystem SolarSystem { get; }
@@ -2439,37 +2444,16 @@ public partial class Main : Node2D, IFixedKeySink
 
                 try
                 {
-                    // El mundo del archivo manda tambien por esta puerta: es el
-                    // mismo lector que usa el arranque al continuar, asi que las
-                    // dos formas del archivo (partida individual y sobre de
-                    // flota) se aceptan igual y un archivo ilegible cae en el
-                    // mundo de la sesion, que es lo que hacia antes.
-                    WorldSettings fileWorld = WorldForStart(path, wantsSave: true, system.Settings);
-                    bool worldChanged = fileWorld != system.Settings;
-
-                    SolarSystem loadSystem = system;
-                    string? systemNotice = null;
-
-                    if (worldChanged)
-                    {
-                        loadSystem = LoadSolarSystem(systemPath, fileWorld, out systemNotice);
-                    }
-
-                    List<FlightSimulator> vessels = FleetSaveService.LoadFile(
-                        path, loadSystem, out _, out int? missionsAtSave, out int activeVesselIndex);
-
-                    if (vessels.Count == 0)
-                    {
-                        message = "La partida no tiene ninguna nave.";
-                        return true;
-                    }
-
-                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave, activeVesselIndex);
+                    loaded = LoadValidatedSave(path, systemPath, system, out bool fromBackup, out string? systemNotice);
                     ok = true;
-                    message = LoadMessage(worldChanged, systemNotice);
+                    message = LoadMessage(loaded.World != system.Settings, systemNotice);
+                    string? backupNotice = BackupNoticeFor(fromBackup, path);
+                    if (backupNotice is not null)
+                        message = backupNotice + "\n" + message;
                 }
                 catch (System.Exception error) when (
-                    error is SaveGameException or FleetSaveException or System.IO.IOException)
+                    error is SaveGameException or FleetSaveException or System.IO.IOException
+                    or System.UnauthorizedAccessException)
                 {
                     message = $"No se pudo cargar: {error.Message}";
                 }
@@ -2479,6 +2463,44 @@ public partial class Main : Node2D, IFixedKeySink
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Valida y restaura un candidato completo antes de adoptar sus metadatos:
+    /// al recuperar el respaldo, todas las naves, el mundo y los tutoriales
+    /// provienen del mismo texto. PlayerFile conserva la política de respaldo.
+    /// </summary>
+    private static LoadedSave LoadValidatedSave(
+        string path, string systemPath, SolarSystem? currentSystem, out bool fromBackup, out string? systemNotice)
+    {
+        var result = PlayerFile.Read(path, text =>
+        {
+            FleetSaveFile file = FleetSaveService.FromJson(text);
+            // La forma normalizada mueve el mundo de flotas antiguas al sobre.
+            string normalized = FleetSaveService.ToJson(file);
+            WorldSettings world = SaveGameService.ReadWorld(normalized);
+            string? notice = null;
+            SolarSystem selectedSystem = currentSystem is not null && currentSystem.Settings == world
+                ? currentSystem
+                : LoadSolarSystem(systemPath, world, out notice);
+            List<FlightSimulator> vessels = FleetSaveService.Restore(file, selectedSystem);
+            int index = file.ActiveVesselIndex ?? 0;
+            TutorialProgress tutorials;
+            try
+            {
+                tutorials = SaveGameService.ReadTutorials(normalized);
+            }
+            catch (SaveGameException)
+            {
+                // Un tutorial desconocido no impide jugar. Se descarta el
+                // progreso opcional sin leerlo de otro candidato.
+                tutorials = new TutorialProgress();
+            }
+            return (save: new LoadedSave(vessels, selectedSystem, selectedSystem.Settings,
+                file.Vessels[index].CareerMissions, index, tutorials), notice);
+        }, out fromBackup);
+        systemNotice = result.notice;
+        return result.save;
     }
 
     /// <summary>
@@ -4645,7 +4667,7 @@ public partial class Main : Node2D, IFixedKeySink
 
             // La partida que se acaba de cargar trae su propio progreso de
             // tutoriales: la memoria tenia el de la partida anterior.
-            GameFlow.ReloadTutorials();
+            GameFlow.BeginTutorials(loaded.Tutorials);
         }
 
         _hud.ShowMessage(message);
