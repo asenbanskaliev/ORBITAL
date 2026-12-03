@@ -18,7 +18,8 @@ public partial class Menu
         try
         {
             if ((System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
-                    || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1")
+                    || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1"
+                    || System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
                 && SelfTest.HasFlag("--c22-build-launch-test"))
             {
                 // A release executable cannot override project.godot's startup

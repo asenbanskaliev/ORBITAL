@@ -187,6 +187,7 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         Vector2 size = GetViewportRect().Size;
+        BeginBodyMarkerFrame(size);
         DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
@@ -760,6 +761,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawCircle(point, radius, Color(body.MapColor));
+            RecordBodyMarker(body, point, radius);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -1242,6 +1244,7 @@ public partial class WorldRenderer : Node2D
 
         // Cuerpo central.
         DrawCircle(center, disc.Radius, Color(body.MapColor));
+        RecordBodyMarker(body, center, disc.Radius);
 
         if (body.HasAtmosphere)
         {
@@ -1478,6 +1481,7 @@ public partial class WorldRenderer : Node2D
 
         Vector2 point = ToScreen(relative, Vec2d.Zero, center, mapScale, 0.0);
         DrawCircle(point, 4.5f, TargetColor);
+        RecordBodyMarker(target, point, 4.5f);
     }
 
     private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime)

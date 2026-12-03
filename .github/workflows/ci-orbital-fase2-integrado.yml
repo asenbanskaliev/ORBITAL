@@ -1,0 +1,116 @@
+name: ORBITAL - candidato integrado de fase 2
+
+on:
+  pull_request:
+    branches: [ci/orbital-fase1-interno]
+    paths:
+      - '.github/workflows/ci-orbital-fase2-integrado.yml'
+      - 'game/**'
+      - 'src/**'
+      - 'tests/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbital-fase2-integrado-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: '4.7.2'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  candidato:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar una vez y ejecutar núcleo y almacén de puntos
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion' }
+          dotnet test tests/Ors.Core.Tests --configuration Release --no-build --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo el nucleo' }
+          dotnet test tests/Ors.Checkpoint.Tests --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo el almacen de puntos' }
+      - name: Exportar una vez y ejecutar escenarios independientes en ese binario
+        shell: pwsh
+        run: |
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "No se encontro Godot: $godot" }
+          $outDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'orbital-fase2-export')
+          $exe = Join-Path $outDir.FullName 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la importacion' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Fallo la exportacion' }
+
+          $cases = @(
+            @{ Name = 'map-browser'; Flags = @('--map-browser-test'); Marks = @('^MAPBROWSER OK ') },
+            @{ Name = 'map-markers'; Flags = @('--map-marker-test'); Marks = @('^MAPMARKER OK ') },
+            @{ Name = 'pause'; Flags = @('--pause-test'); Marks = @('^PAUSATEST OK\r?$') },
+            @{ Name = 'checkpoint'; Flags = @('--checkpoint-pause-flow-test'); Marks = @(
+              '^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
+              '^CHECKPOINTPAUSE cancel unchanged=True',
+              '^CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 .*files_unchanged=True',
+              '^CHECKPOINTPAUSE corrupt unchanged=True', '^CHECKPOINTPAUSE replay paid_again=False', '^CHECKPOINTPAUSE OK\r?$'
+            ) },
+            @{ Name = 'part-click'; Flags = @('--c22-purchase-test','--c22-build-launch-test'); Marks = @(
+              '^FLIGHTPARTCLICKTST DOWN DRAG WHEEL DOUBLE ORPHAN OK\r?$',
+              '^FLIGHTPARTCLICKTST MAP PAUSE OK\r?$',
+              '^FLIGHTPARTCLICKTST CHECKPOINT MODAL OK\r?$',
+              '^FLIGHTPARTCLICKTST GUI DOWN UP OK\r?$',
+              '^FLIGHTPARTCLICKTST COMPLETE OK engine=on modifiers=none\r?$'
+            ) }
+          )
+
+          foreach ($case in $cases) {
+            $profile = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $profile | Out-Null
+            $log = Join-Path $profile 'test.log'
+            $info = [System.Diagnostics.ProcessStartInfo]::new($exe)
+            $info.WorkingDirectory = $outDir.FullName
+            $info.UseShellExecute = $false
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            if ($case.Name -eq 'part-click') {
+              $info.Environment['ORS_CI_C22_PROFILE'] = $profile
+              $info.Environment['ORS_CI_FLIGHT_PART_CLICK'] = '1'
+              $info.Environment['ORS_CI_FASE2_INTEGRATED'] = '1'
+            }
+            foreach ($arg in @('--headless','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--') + $case.Flags) {
+              $info.ArgumentList.Add($arg)
+            }
+            Write-Host "=== $($case.Name) ==="
+            try {
+              $process = [System.Diagnostics.Process]::Start($info)
+              try {
+                if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado: $($case.Name)" }
+                if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "Sin registro: $($case.Name)" }
+                $output = Get-Content -LiteralPath $log -Raw
+                Write-Host $output
+                if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+                  throw "Fallo $($case.Name) exit=$($process.ExitCode)"
+                }
+                foreach ($mark in $case.Marks) {
+                  if ($output -notmatch ('(?m)' + $mark)) { throw "Falta el testigo $mark de $($case.Name)" }
+                }
+              } finally { $process.Dispose() }
+            } finally { Remove-Item -LiteralPath $profile -Recurse -Force }
+          }

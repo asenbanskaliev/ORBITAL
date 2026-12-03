@@ -68,6 +68,26 @@ public static partial class SelfTest
             return false;
         }
 
+        if (HasFlag("--map-marker-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+
+            Main.StartMapMarkerSelfTest();
+            return false;
+        }
+
+        if (HasFlag("--map-browser-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+            {
+                return true;
+            }
+
+            Main.StartMapBrowserSelfTest();
+            return false;
+        }
+
         if (HasFlag("--autotest"))
         {
             Quit(RunFlightTest());
@@ -308,6 +328,17 @@ public static partial class SelfTest
             }
 
             Main.StartCareerMissionRuleSelfTest();
+            return false;
+        }
+
+        if (HasFlag("--checkpoint-pause-flow-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+            {
+                return true;
+            }
+
+            Main.StartCheckpointPauseSelfTest();
             return false;
         }
 

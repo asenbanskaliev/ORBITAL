@@ -215,7 +215,7 @@ suelo. No hay una altura mínima para desplegar. El despliegue tiene dos fases:
 media apertura primero (el 10 % del área, 25/250) y apertura total por debajo
 del 20 % de la altura máxima de despliegue, es decir, por debajo de 500 m de
 referencia escalados por el factor de paracaídas del cuerpo. También se puede
-desplegar una pieza concreta con `Alt + clic` sobre ella.
+desplegar una pieza concreta con `clic izquierdo` sobre ella.
 
 ### 1.8 Qué te dice el HUD
 
@@ -245,7 +245,7 @@ telemetría.
 | `[dano: Capsula pequena 72%]` | Marca al final de la línea de Modo: la pieza unida más dañada y la integridad que le queda, en porcentaje. El nombre va sin acentos. | Cuando alguna pieza unida baja del 90 % de integridad. |
 | `Temperatura 620° / tolerancia 400°   SOBRECALENTANDO` | Temperatura de la pieza más caliente, en grados sobre el ambiente, y tolerancia de la pieza más frágil que sigue unida. La advertencia final aparece por encima del 70 % de esa tolerancia. | Cuando alguna pieza supera 1°. |
 | `Booster solido 21.4/30.0 s (71 %)   encendido, no se apaga` | Quema que le queda al booster y el total de la nave, con el porcentaje. El estado dice si sigue ardiendo (`encendido, no se apaga`), si ya se agotó (`encendido, agotado`) o si todavía no encendió (`sin encender`). | Si la nave lleva un booster sólido unido. |
-| `Globo: sustentacion 74 s   sustentando` | Tiempo de sustentación que le queda al globo. El estado dice si sustenta, si tiene reserva pero no hay atmósfera (`sin sustentacion (hace falta atmosfera)`), si la bolsa está purgada con `Alt + clic` y conserva la reserva (`sin sustentacion (bolsa purgada)`) o si se le acabó el gas (`desinflado`). | Si la nave lleva un globo. |
+| `Globo: sustentacion 74 s   sustentando` | Tiempo de sustentación que le queda al globo. El estado dice si sustenta, si tiene reserva pero no hay atmósfera (`sin sustentacion (hace falta atmosfera)`), si la bolsa está purgada con `clic izquierdo` y conserva la reserva (`sin sustentacion (bolsa purgada)`) o si se le acabó el gas (`desinflado`). | Si la nave lleva un globo. |
 | `Energia: 96/120 unidades   generacion 1.00 unidades/s` | Carga eléctrica almacenada sobre la capacidad total, en unidades, y lo que la nave genera por segundo. La batería es energía guardada, no un caudal. | Si la nave lleva una batería unida. |
 | `Ruedas: traccion 40.00 tf   traccionando` | Tracción que las ruedas ofrecen en toneladas-fuerza y estado. La tracción no es un número fijo: es la fricción de cada rueda por el peso que le toca, así que crece con la masa de la nave y cambia con la gravedad del cuerpo. La batería que las mueve no se repite acá: va en la línea de energía. | Si la nave lleva ruedas. |
 | `Aletas: 12.25 kNm   alabeando izq` | Par total que las aletas unidas aportan, en kN·m y siempre en valor absoluto: el sentido del giro lo dice el estado. Crece con la densidad del aire y con el cuadrado de la velocidad. Los estados son `sin aire` si la densidad no supera 1×10⁻⁵, `neutras` si hay aire pero no hay par que mostrar (eje en cero, nave sin mando o en reposo) y `alabeando izq` o `alabeando der` según el sentido pedido. | Si la nave lleva una aleta unida. |
@@ -376,7 +376,7 @@ guardado, así que la tabla cambia con la reasignación.
 | `Y` | Soltar una sonda a 25 m (crea otra nave con sonda, puerto y tanque) |
 | `U` | Trasvasar combustible desde una nave atracada |
 | `O` | Pasar a la etapa de arriba el combustible que quede en la etapa activa, sólo si el tanque de arriba tiene hueco (trasvase dentro de la propia nave) |
-| `Alt + clic` | Activar la pieza señalada |
+| Clic izquierdo completo | Activar la pieza señalada al soltar, sin arrastrar |
 | `E` | Ir al editor |
 | `F4` | Revertir al lanzamiento (una sola foto: no hay retroceso de 30 s) |
 | `F1` | Abrir o cerrar la bitácora de vuelo (las últimas ocho muestras del historial) |
@@ -388,7 +388,7 @@ guardado, así que la tabla cambia con la reasignación.
 | `H` | Salir o volver de la EVA |
 | `Esc` | Pausa |
 
-`Alt + clic` ejecuta la acción disponible de la pieza: desplegar un
+Un clic izquierdo en la vista de vuelo ejecuta la acción disponible al soltar sobre la misma pieza, sin arrastrar. Por ejemplo, permite desplegar un
 paracaídas, encender un motor, separar un carenado, hacer girar un anillo de
 gravedad, inflar o desinflar un globo, anclar o soltar la base, y reabastecer o
 reparar a una nave vecina.
@@ -471,12 +471,12 @@ dificultad Normal: la dificultad elegida los escala al colocar la pieza.
 | Booster sólido 1×2 | Motor | 2,00 | 60 tf / 225 s | 8,00 t de grano que se queman en 30 s. Ignición única, empuje fijo y no se apaga. |
 | Estructura 1×1 | Estructura | 0,06 | — | Une piezas; aguanta 400 °C y 12,5 m/s. |
 | Estructura 1×4 | Estructura | 0,20 | — | Columna de 4 m para separar motores y etapas. |
-| Anillo de gravedad 4×2 | Estructura | 1,20 | — | Gravedad artificial por giro (9,8 m/s² a 2 m de radio) al activarlo con `Alt + clic`; consume 4 u/s y tarda 2 s en llegar a régimen; otro Alt + clic lo detiene. No es una pieza dla referencia medida. |
+| Anillo de gravedad 4×2 | Estructura | 1,20 | — | Gravedad artificial por giro (9,8 m/s² a 2 m de radio) al activarlo con `clic izquierdo`; consume 4 u/s y tarda 2 s en llegar a régimen; otro clic izquierdo lo detiene. No es una pieza dla referencia medida. |
 | Tubería de combustible 1×1 | Estructura | 0,10 | — | Hoy solo cambia el orden en que se drenan los tanques; no agrega alcance (ver 4.7). |
 | Rueda 1×1 | Estructura | 0,50 | — | Tracciona solo con contacto, control y batería. La tracción es su propio peso como fricción: 0,5 tf si solo se carga a sí misma a 1 g —en otro cuerpo escala con la gravedad local— y el peso de la nave repartido entre las ruedas si la lleva. Gasta 1 u/s y no pasa de 20 m/s. |
 | Torre de escape 1×2 | Estructura | 1,50 | — | Aborto con `Retroceso`: entrega 20 t·m/s de impulso y se gasta en un solo uso. |
 | Separador 2×1 | Separador | 0,18 | — | Corta la pila y separa con un impulso de 2,5 m/s. |
-| Carenado 2×2 | Aerodinámica | 0,15 | — | Tapa lo que tiene debajo: una pieza tapada no enciende. Se separa en fragmentos con `Alt + clic` con 2 m/s de separación base. |
+| Carenado 2×2 | Aerodinámica | 0,15 | — | Tapa lo que tiene debajo: una pieza tapada no enciende. Se separa en fragmentos con `clic izquierdo` con 2 m/s de separación base. |
 | Cono aerodinámico 2×2 | Aerodinámica | 0,10 | — | Remata la punta. El área frontal la fija la pieza más ancha de la nave, así que un cono del mismo ancho no cambia el arrastre. |
 | Aleta pequeña | Aerodinámica | 0,07 | — | Superficie de control: solo genera par con aire y aguanta 900 °C. |
 | Paracaídas 2×1 | Utilidad | 0,12 | — | Campana de 6 m². Se despliega con `F` con aire, entre 3 y 250 m/s de velocidad relativa al aire. La apertura total ocurre por debajo de 500 m. |
@@ -484,7 +484,7 @@ dificultad Normal: la dificultad elegida los escala al colocar la pieza.
 | Escudo térmico 2×1 | Utilidad | 0,35 | — | Tolera 6000 °C y 12,5 m/s: es lo que hace sobrevivible un reingreso. |
 | Pata de aterrizaje | Utilidad | 0,10 | — | Tolera 12,5 m/s, o 18,75 m/s con la mejora «Aterrizaje de precisión». No tiene muelle ni amortiguación propia; solo aporta su tolerancia. |
 | Batería 1×1 | Utilidad | 0,08 | — | Almacena 120 unidades de energía. No genera. |
-| Módulo de base 2×2 | Utilidad | 1,80 | — | Es la pieza que convierte una nave apoyada en base. Con `Alt + clic` la nave se ancla («Anclar base») y, si no hay ninguna visita atendible en el vuelo, el mismo toque ofrece «Soltar base». Anclada y con una visita atendible —apoyada a 5 m o menos en el mismo cuerpo—, el mismo toque ofrece el servicio: «Reparar desde base» si esa nave tiene piezas dañadas, hasta 0,2 de integridad por toque pagados con la batería de la base, o «Reabastecer desde base» si está sana, que pasa combustible de la base a un tanque de la visitante por toque. Tapa la pieza que tiene debajo: encima de un motor lo deja sin encender. |
+| Módulo de base 2×2 | Utilidad | 1,80 | — | Es la pieza que convierte una nave apoyada en base. Con `clic izquierdo` la nave se ancla («Anclar base») y, si no hay ninguna visita atendible en el vuelo, el mismo toque ofrece «Soltar base». Anclada y con una visita atendible —apoyada a 5 m o menos en el mismo cuerpo—, el mismo toque ofrece el servicio: «Reparar desde base» si esa nave tiene piezas dañadas, hasta 0,2 de integridad por toque pagados con la batería de la base, o «Reabastecer desde base» si está sana, que pasa combustible de la base a un tanque de la visitante por toque. Tapa la pieza que tiene debajo: encima de un motor lo deja sin encender. |
 | Puerto de atraque 1×1 | Atraque | 0,10 | — | Atraca cuando los puertos quedan a 2 m o menos, la velocidad relativa es de 2 m/s o menos y el error de ángulo es de 10° o menos. |
 
 ### 3.1 El módulo de base ofrece una acción por vez
@@ -521,7 +521,7 @@ quema y no alimenta a los motores líquidos ni recibe combustible de ellos.
 La ignición se rechaza si la pieza no está unida, si ya encendió, si no le
 queda carga o si está tapada por otra pieza. No hay una tecla de ignición
 aparte: `Enter` enciende los motores de la etapa activa, incluido su booster, y
-`Alt + clic` sobre la pieza enciende esa pieza concreta, sea de la etapa que
+`clic izquierdo` sobre la pieza enciende esa pieza concreta, sea de la etapa que
 sea. El HUD muestra el tiempo de quema restante y el estado: "sin encender",
 "encendido, no se apaga" o "encendido, agotado".
 

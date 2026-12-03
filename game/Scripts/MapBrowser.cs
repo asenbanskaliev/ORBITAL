@@ -1,0 +1,231 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using Ors.Core.Physics;
+using Ors.Core.Text;
+using Ors.Core.World;
+
+namespace Ors.Game;
+
+/// <summary>Lista accesible del mapa local; seleccionar una fila sólo inspecciona el cuerpo.</summary>
+public partial class MapBrowser : CanvasLayer
+{
+    internal Func<(FlightSimulator Sim, bool MapOpen, bool SystemView, bool Allowed, CelestialBody? Target)> ReadState { get; set; } = null!;
+    internal Action ToggleMap { get; set; } = null!;
+    internal Action ToggleSystemView { get; set; } = null!;
+    internal Action<CelestialBody?> SetTarget { get; set; } = null!;
+
+    private Control _root = null!;
+    private PanelContainer _panel = null!;
+    private VBoxContainer _rows = null!;
+    private Label _header = null!;
+    private Label _details = null!;
+    private Label _target = null!;
+    private Label _reason = null!;
+    private CelestialBody? _inspected;
+    private CelestialBody? _current;
+    private CelestialBody? _shownTarget;
+    private Language? _language;
+    private bool _systemView;
+    private bool _visibleMap;
+    private readonly Dictionary<CelestialBody, Button> _buttons = new();
+
+    internal Button ToggleButton { get; private set; } = null!;
+    internal Button SystemButton { get; private set; } = null!;
+    internal Button SetButton { get; private set; } = null!;
+    internal Button ClearButton { get; private set; } = null!;
+    internal Control Surface => _panel;
+    internal CelestialBody? Inspected => _inspected;
+    internal string ReasonText => _reason.Text;
+    internal Button BodyButton(CelestialBody body) => _buttons[body];
+
+    internal bool ContainsControlsAt(Vector2 point)
+        => (ToggleButton.IsVisibleInTree() && ToggleButton.GetGlobalRect().HasPoint(point))
+        || (_panel.IsVisibleInTree() && _panel.GetGlobalRect().HasPoint(point));
+
+    internal void TryInspect(CelestialBody body)
+    {
+        var state = ReadState();
+        if (!state.Allowed || !state.MapOpen || !_buttons.ContainsKey(body))
+            return;
+
+        _inspected = body;
+        UpdateText(state.Target);
+    }
+
+    public override void _Ready()
+    {
+        Layer = 4;
+        _root = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        AddChild(_root);
+        _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+
+        var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _root.AddChild(column);
+        column.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
+        column.OffsetLeft = -312;
+        column.OffsetRight = -12;
+        column.OffsetTop = 12;
+
+        ToggleButton = ButtonFor(ToggleMap);
+        column.AddChild(ToggleButton);
+        _panel = new PanelContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+        };
+        column.AddChild(_panel);
+        var margin = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        margin.AddThemeConstantOverride("margin_left", 9);
+        margin.AddThemeConstantOverride("margin_right", 9);
+        margin.AddThemeConstantOverride("margin_top", 6);
+        margin.AddThemeConstantOverride("margin_bottom", 8);
+        _panel.AddChild(margin);
+        var content = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        margin.AddChild(content);
+
+        _header = Readout(content);
+        SystemButton = ButtonFor(ToggleSystemView);
+        content.AddChild(SystemButton);
+        var scroller = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            CustomMinimumSize = new Vector2(0, 108),
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+        };
+        content.AddChild(scroller);
+        _rows = new VBoxContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        scroller.AddChild(_rows);
+        _details = Readout(content);
+        _target = Readout(content);
+        _reason = Readout(content);
+
+        SetButton = ButtonFor(() =>
+        {
+            if (_inspected is CelestialBody body)
+                SetTarget(body);
+        });
+        ClearButton = ButtonFor(() => SetTarget(null));
+        content.AddChild(SetButton);
+        content.AddChild(ClearButton);
+        Refresh();
+    }
+
+    public override void _Process(double delta) => Refresh();
+
+    private void Refresh()
+    {
+        var (sim, mapOpen, systemView, allowed, target) = ReadState();
+        _root.Visible = allowed;
+        if (!allowed)
+            return;
+
+        _panel.Visible = mapOpen;
+        bool languageChanged = _language != Localization.Current;
+        if (languageChanged || _visibleMap != mapOpen)
+        {
+            ToggleButton.Text = Text(mapOpen ? "close" : "open");
+            _visibleMap = mapOpen;
+        }
+        if (!mapOpen)
+            return;
+
+        if (languageChanged || systemView != _systemView)
+        {
+            _systemView = systemView;
+            SystemButton.Text = Text(systemView ? "orbit" : "system");
+        }
+
+        bool bodyChanged = !ReferenceEquals(_current, sim.CurrentBody);
+        if (bodyChanged || languageChanged)
+        {
+            _current = sim.CurrentBody;
+            _language = Localization.Current;
+            if (bodyChanged)
+                _inspected = null;
+            FillBodies(sim);
+            UpdateText(target);
+        }
+        else if (!ReferenceEquals(target, _shownTarget))
+            UpdateText(target);
+    }
+
+    private void FillBodies(FlightSimulator sim)
+    {
+        foreach (Node child in _rows.GetChildren())
+        {
+            _rows.RemoveChild(child);
+            child.QueueFree();
+        }
+        _buttons.Clear();
+        AddBody(sim.CurrentBody, Format("rowCurrent", sim.CurrentBody.DisplayName));
+        foreach (CelestialBody body in Main.MapTransferDestinations(sim))
+            AddBody(body, body.DisplayName);
+    }
+
+    private void AddBody(CelestialBody body, string label)
+    {
+        Button button = ButtonFor(() => TryInspect(body));
+        button.ToggleMode = true;
+        button.Text = label;
+        _buttons.Add(body, button);
+        _rows.AddChild(button);
+    }
+
+    private void UpdateText(CelestialBody? target)
+    {
+        _shownTarget = target;
+        foreach ((CelestialBody body, Button button) in _buttons)
+            button.SetPressedNoSignal(ReferenceEquals(body, _inspected));
+
+        _header.Text = Text("title") + "\n" + Format("current", _current!.DisplayName);
+        _details.Text = _inspected is null
+            ? Text("pick")
+            : Format("info", _inspected.DisplayName, _inspected.Radius / 1000.0);
+        _target.Text = target is null ? Text("none") : Format("target", target.DisplayName);
+        bool inList = _inspected is not null && !ReferenceEquals(_current, _inspected) && _buttons.ContainsKey(_inspected);
+        bool alreadyTarget = inList && ReferenceEquals(_inspected, target);
+        SetButton.Text = Text("set");
+        SetButton.Disabled = !inList || alreadyTarget;
+        ClearButton.Text = Text("clear");
+        ClearButton.Disabled = target is null;
+        _reason.Text = _inspected is null ? string.Empty
+            : !inList ? Text("outside")
+            : alreadyTarget ? Text("same") : string.Empty;
+        _reason.Visible = _reason.Text.Length > 0;
+    }
+
+    private static Label Readout(VBoxContainer parent)
+    {
+        var label = new Label
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        };
+        parent.AddChild(label);
+        return label;
+    }
+
+    private static Button ButtonFor(Action action)
+    {
+        var button = new Button
+        {
+            CustomMinimumSize = new Vector2(0, 28),
+            // Tab ya elige destino en vuelo: un clic no entrega el foco a
+            // un botón que capture después ese atajo de la escena.
+            FocusMode = Control.FocusModeEnum.None,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+        };
+        button.Pressed += action;
+        return button;
+    }
+
+    private static string Text(string key) => Localization.Get("map.browser." + key);
+    private static string Format(string key, params object[] values) => string.Format(Text(key), values);
+}
