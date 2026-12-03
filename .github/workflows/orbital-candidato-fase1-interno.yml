@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [ci/orbital-tres-correcciones]
     paths:
-      - '.github/workflows/ci-orbital-candidato-fase1-interno.yml'
+      - '.github/workflows/orbital-candidato-fase1-interno.yml'
 concurrency:
   group: orbital-candidato-fase1-${{ github.ref }}
   cancel-in-progress: true
