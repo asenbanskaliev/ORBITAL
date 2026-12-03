@@ -49,11 +49,12 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         return label;
     }
 
-    internal void Refresh(FlightSimulator? flight, double delta)
+    internal void Refresh(FlightSimulator? flight, double delta, bool show = true)
     {
         var data = flight is null ? null : LunarPracticeMapCue.EarthApproachFor(flight);
-        Visible = data is not null;
-        if (flight is null || data is not { } approach)
+        ObserveAdjustment(flight, data);
+        Visible = show && data is not null;
+        if (!Visible || flight is null || data is not { } approach)
         {
             ClearSample();
             return;
@@ -85,8 +86,8 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         {
             ClearSample();
             Flow.Text = !approach.InAtmosphere && approach.Periapsis is double value && value >= approach.Atmosphere
-                ? Text("×1: ajusta y vuelve a comprobar.", "×1: adjust, then check again.")
-                : Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
+                ? AdjustmentText() ?? Text("×1: ajusta y vuelve a comprobar.", "×1: adjust, then check again.")
+                : AdjustmentText() ?? Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
             Shield.Text = shieldIndex >= 0 ? Text("Escudo unido; exposición sin dato.", "Shield attached; exposure unavailable.")
                 : Text("No hay escudo unido.", "No shield attached.");
             return;
@@ -116,6 +117,66 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         }
         Shield.Text = _shieldExposure is int percent ? Text($"Exposición del escudo: {percent} %.", $"Shield exposure: {percent}%.")
             : Text("Exposición del escudo: sin dato.", "Shield exposure unavailable.");
+    }
+
+    private FlightSimulator? _adjustFlight;
+    private double? _lastBandDistance;
+    private double? _adjustStartedAt;
+    private BandChange? _bandChange;
+
+    private enum BandChange { Closer, Farther, NoChange }
+
+    // Compara sólo la marca actual del juego antes/después de un tramo con
+    // empuje aplicado a ×1. No infiere rumbo, éxito futuro ni una maniobra.
+    private void ObserveAdjustment(FlightSimulator? flight, LunarPracticeMapCue.EarthApproach? read)
+    {
+        if (!ReferenceEquals(flight, _adjustFlight))
+        {
+            _adjustFlight = flight;
+            _lastBandDistance = null;
+            _adjustStartedAt = null;
+            _bandChange = null;
+        }
+
+        if (flight is null || read is not { InAtmosphere: false, Periapsis: double peri } present
+            || flight.Warp.Speed != 1)
+        {
+            _lastBandDistance = null;
+            _adjustStartedAt = null;
+            _bandChange = null;
+            return;
+        }
+
+        double distance = Math.Max(0, Math.Max(-peri, peri - present.Atmosphere));
+        bool thrust = flight.Throttle > 0 && flight.Vessel.ActiveThrust > 0;
+        if (thrust && _adjustStartedAt is null)
+        {
+            _bandChange = null;
+            _adjustStartedAt = _lastBandDistance ?? distance;
+        }
+        else if (!thrust && _adjustStartedAt is double initial)
+        {
+            const double tolerance = 100; // resolución visible de PeriapsisNumbers
+            double change = distance - initial;
+            _bandChange = change < -tolerance ? BandChange.Closer
+                : change > tolerance ? BandChange.Farther : BandChange.NoChange;
+            _adjustStartedAt = null;
+        }
+
+        _lastBandDistance = distance;
+    }
+
+    private string? AdjustmentText()
+    {
+        if (_adjustStartedAt is not null)
+            return Text("Ajuste en curso.", "Adjustment in progress.");
+        return _bandChange switch
+        {
+            BandChange.Closer => Text("Ajuste: más cerca de la banda.", "Adjustment: closer to the band."),
+            BandChange.Farther => Text("Ajuste: más lejos de la banda.", "Adjustment: farther from the band."),
+            BandChange.NoChange => Text("Ajuste: sin cambio visible.", "Adjustment: no visible change."),
+            _ => null
+        };
     }
 
     private Ors.Core.Parts.PartInstance? _sampleShield;

@@ -376,6 +376,25 @@ public partial class Main
                             NeedMapUi(approach.Flow.Text.Contains("×1", StringComparison.Ordinal),
                                 "no se explica el siguiente paso de esta aproximación");
                         GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
+                        if (System.Environment.GetEnvironmentVariable("ORS_CI_APPROACH_ADJUSTMENT") == "1")
+                        {
+                            NeedMapUi(outside, "el banco no recibió una aproximación fuera de banda para comparar");
+                            await HoldForReading(PracticeManualCommand.More, 100);
+                            string during = approach.Flow.Text;
+                            NeedMapUi(during.Contains(es ? "Ajuste en curso" : "Adjustment in progress", StringComparison.Ordinal), during);
+                            await HoldForReading(PracticeManualCommand.Less, 0);
+                            string result = approach.Flow.Text;
+                            string after = approach.Approach.Text.Replace('\n', '|');
+                            NeedMapUi(ReferenceEquals(startFlight, scene._sim)
+                                && (result.Contains(es ? "más cerca" : "closer", StringComparison.Ordinal)
+                                    || result.Contains(es ? "más lejos" : "farther", StringComparison.Ordinal))
+                                && after != path, $"sin cambio visible del ajuste: {path} → {after} / {result}");
+                            await Capture(prefix + "-lunar-next-adjustment");
+                            await Near(true);
+                            await Near(false);
+                            NeedMapUi(approach.Flow.Text == result, "cerrar/reabrir el mapa perdió la última comparación");
+                            GD.Print($"LUNARADJUSTTST OK {prefix} mouseOnly=True sameFlight=True before={path} after={after} feedback={result}");
+                        }
                     }
 
                     string ReadMapHeading()
