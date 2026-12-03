@@ -1,0 +1,106 @@
+name: Coherencia de partida y respaldo tras reinicio
+on:
+  pull_request:
+    branches: [ci/partida-respaldo-coherentes-menu]
+    paths:
+      - '.github/workflows/ci-partida-respaldo-coherentes.yml'
+concurrency:
+  group: nave-activa-reinicio-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.head_ref == 'fix/partida-y-respaldo-coherentes'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-restart-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          "ORS_RESTART_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Guardar y continuar desde el menú en dos procesos
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-restart-fleet-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_RESTART_FLEET_PROFILE = $scratch
+          $env:ORS_CI_RESTART_BACKUP_CASE = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'fleet-restart-evidence'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          function Run-Phase([string]$phase, [string]$marker, [string]$menu) {
+            $log = Join-Path $logs "$phase.log"
+            $arguments = @('--headless', '--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $log))
+            $arguments += @('--', "--fleet-restart-$phase")
+            $process = Start-Process -FilePath $env:ORS_RESTART_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_RESTART_EXE) -PassThru -ArgumentList $arguments
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado: $phase" }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro de $phase" }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|FLEETRESTART FAILED)') {
+              throw "Proceso $phase falló (exit=$($process.ExitCode))"
+            }
+            $required = [regex]::Escape("FLEETRESTART $marker OK pid=$($process.Id) first=0 active=1")
+            if ([regex]::Matches($output, "(?m)^$required\r?$").Count -ne 1) { throw "Falta marca de $phase y su PID" }
+            $click = [regex]::Escape("FLEETRESTART MENU CLICK $menu")
+            if ($output -notmatch "(?m)^$click\r?$") {
+              throw "No se registró el clic de $menu"
+            }
+            return $process.Id
+          }
+          try {
+            $writer = Run-Phase 'write' 'WRITE' 'menu.quick'
+            $save = @(Get-ChildItem -LiteralPath $scratch -Filter partida.json -File -Recurse)
+            if ($save.Count -ne 1) { throw 'No hay una única partida del escritor' }
+            $before = (Get-FileHash -LiteralPath $save[0].FullName -Algorithm SHA256).Hash
+            $backup = $save[0].FullName + '.bak'
+            $backupBefore = (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash
+            try {
+              $reader = Run-Phase 'continue' 'CONTINUE' 'menu.continue'
+            } finally {
+              $after = (Get-FileHash -LiteralPath $save[0].FullName -Algorithm SHA256).Hash
+              $backupAfter = (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash
+              if ($before -cne $after -or $backupBefore -cne $backupAfter) { throw 'El lector modificó vivo o respaldo ordinario' }
+              Write-Host "Vivo intacto $after; respaldo intacto $backupAfter"
+            }
+            if ($writer -eq $reader -or $before -cne $after) { throw 'Los procesos no fueron distintos o la lectura alteró el guardado' }
+            "FLEETRESTART CROSS-PROCESS OK writer=$writer reader=$reader sha256=$after" |
+              Tee-Object -FilePath (Join-Path $logs 'summary.log')
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar registros del recorrido
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: fleet-restart-evidence
+          path: fleet-restart-evidence/
+          retention-days: 7

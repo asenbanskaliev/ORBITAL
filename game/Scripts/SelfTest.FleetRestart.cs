@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Ors.Core.Orbital;
+using Ors.Core.Tutorials;
+using Ors.Core.Career;
 using Ors.Core.Parts;
 using Ors.Core.Persistence;
 using Ors.Core.Physics;
@@ -13,6 +15,8 @@ internal static class FleetRestartProbe
 {
     internal const string First = "ORS primera";
     internal const string Second = "ORS segunda activa";
+    internal static bool BackupCase =>
+        System.Environment.GetEnvironmentVariable("ORS_CI_RESTART_BACKUP_CASE") == "1";
 
     internal static bool CheckProfile(SceneTree tree, bool write)
     {
@@ -96,6 +100,8 @@ public partial class Main
             string json = File.ReadAllText(GameFlow.SavePath);
             FleetSaveFile save = FleetSaveService.FromJson(json);
             FleetRestartProbe.Check(save.Vessels.Count == 2 && save.ActiveVesselIndex == 1, "F5 no escribió la segunda selección.");
+            if (FleetRestartProbe.BackupCase)
+                WriteInconsistentLiveFixture(save);
             GD.Print($"FLEETRESTART WRITE OK pid={System.Environment.ProcessId} first=0 active=1");
             tree.Quit(0);
         }
@@ -103,6 +109,19 @@ public partial class Main
         {
             FleetRestartProbe.Fail(tree, error);
         }
+    }
+
+    private static void WriteInconsistentLiveFixture(FleetSaveFile saved)
+    {
+        saved.World = new WorldSave { Difficulty = nameof(Difficulty.Hard), TerrainSeed = 4242 };
+        saved.Tutorials = new TutorialSave { CompletedTutorials = new() { FlightTutorial.TutorialId } };
+        File.WriteAllText(GameFlow.SavePath + PlayerFile.BackupSuffix, FleetSaveService.ToJson(saved));
+
+        saved.ActiveVesselIndex = 2;
+        saved.World = new WorldSave { Difficulty = nameof(Difficulty.Easy), TerrainSeed = 77 };
+        saved.Tutorials = new TutorialSave { CompletedTutorials = new() { BuildTutorial.TutorialId } };
+        File.WriteAllText(GameFlow.SavePath, FleetSaveService.ToJson(saved));
+        GD.Print("FLEETRESTART FIXTURE Invalid live selector Easy/77/Build; valid backup Hard/4242/Flight");
     }
 
     private static void TapFleetRestartKey(Key key)
@@ -113,6 +132,31 @@ public partial class Main
     }
 
     internal void CheckFleetRestartAfterContinue()
+    {
+        CheckFleetRestartSelection();
+        if (!FleetRestartProbe.BackupCase)
+            return;
+
+        bool continued = CheckFleetBackupMetadata("Continue", _startupNoticeOnHud);
+        TapFleetRestartKey(Key.F9);
+        CheckFleetRestartSelection();
+        bool f9 = CheckFleetBackupMetadata("F9", _hud.MessageText);
+        FleetRestartProbe.Check(continued && f9, "El mundo, tutorial o aviso no procede del respaldo elegido.");
+    }
+
+    private bool CheckFleetBackupMetadata(string action, string? notice)
+    {
+        bool build = GameFlow.Tutorials.IsCompleted(BuildTutorial.TutorialId);
+        bool flight = GameFlow.Tutorials.IsCompleted(FlightTutorial.TutorialId);
+        string backupNotice = BackupNoticeFor(true, GameFlow.SavePath) ?? "";
+        bool announced = backupNotice.Length > 0 && (notice?.Contains(backupNotice, StringComparison.Ordinal) ?? false);
+        bool ok = _world.Difficulty == Difficulty.Hard && _world.TerrainSeed == 4242
+            && _system.Settings == _world && !build && flight && announced;
+        GD.Print($"FLEETRESTART BACKUP {action} world={_world.Difficulty}/{_world.TerrainSeed} build={build} flight={flight} notice={announced} ok={ok}");
+        return ok;
+    }
+
+    private void CheckFleetRestartSelection()
     {
         VesselFleet fleet = _fleet ?? throw new InvalidOperationException("No se restauró la flota.");
         FleetRestartProbe.Check(fleet.Vessels.Count == 2 && fleet.Vessels[0].Vessel.Name == FleetRestartProbe.First
