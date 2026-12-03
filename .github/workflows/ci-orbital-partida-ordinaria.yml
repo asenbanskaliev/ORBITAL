@@ -1,0 +1,119 @@
+name: ORBITAL - partida ordinaria entre procesos
+on:
+  push:
+    branches: [test/orbital-partida-ordinaria-reabre]
+    paths:
+      - .github/workflows/ci-orbital-partida-ordinaria.yml
+      - game/Scripts/Menu.cs
+      - game/Scripts/CheckpointPanel.cs
+      - game/Scripts/Main.Checkpoint.cs
+      - game/Scripts/Main.cs
+      - game/Scripts/PauseMenu.cs
+      - game/Scripts/SelfTest*.cs
+      - src/Ors.Core/Persistence/FlightCheckpointStore.cs
+permissions:
+  contents: read
+concurrency:
+  group: orbital-partida-ordinaria
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  exported-checkpoint-pause:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Guardar y continuar en dos procesos del ejecutable Windows
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'checkpoint-pause-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export') -Force).FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $binary
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Falló la exportación.' }
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            $persistent = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+            try {
+              $launchPids = @()
+              foreach ($phase in @('create','continue','free-flight')) {
+                $log = Join-Path $out "$phase.log"
+                $profileForRun = if ($phase -eq 'free-flight') {
+                  (New-Item -ItemType Directory -Path (Join-Path $profile 'ors-ci-editor-persist-ordinary-control')).FullName
+                } else { $persistent }
+                $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                $info.UseShellExecute = $false
+                $info.WorkingDirectory = $export
+                $info.Environment['APPDATA'] = $profileForRun
+                $info.Environment['LOCALAPPDATA'] = $profileForRun
+                $flag = if ($phase -eq 'free-flight') {
+                  $info.Environment['ORS_EDITOR_PERSIST_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_EDITOR_CHECK_FREE_FLIGHT'] = '1'
+                  '--editor-persist-stage-draft-test'
+                } else {
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_ORDINARY_RECOVERY_PHASE'] = $phase
+                  '--ordinary-recovery-test'
+                }
+                $view = if ($phase -eq 'free-flight') { @('--headless') } else { @('--rendering-method','gl_compatibility') }
+                foreach ($arg in (@($view) + @('--audio-driver','Dummy','--log-file',$log,'--',$flag))) { $info.ArgumentList.Add($arg) }
+                $proc = [Diagnostics.Process]::Start($info)
+                try {
+                  if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $phase." }
+                  if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+                  if ($proc.ExitCode -ne 0) { throw "$phase salió con $($proc.ExitCode)." }
+                  $logText = Get-Content -LiteralPath $log -Raw
+                  if ($logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ORDINARYRECOVERY FAILED)') { throw "$phase produjo errores." }
+                  if ($phase -eq 'free-flight') {
+                    if ([regex]::Matches($logText,'(?m)^EDITORFREEFLIGHT OK ').Count -ne 8) { throw 'Faltó recorrido de vuelo libre.' }
+                    continue
+                  }
+                  $menu = [regex]::Match($logText, "(?m)^ORDINARYRECOVERY menu=$phase pid=(\d+)")
+                  if (!$menu.Success -or [int]$menu.Groups[1].Value -ne $proc.Id) { throw "No se verificó el menú/pid de $phase." }
+                  $launchPids += $proc.Id
+                  $required = if ($phase -eq 'create') {
+                    '(?m)^ORDINARYRECOVERY saved=True vessels=2 active=2 progress=True checkpoint=True missions=1 '
+                  } else {
+                    '(?m)^ORDINARYRECOVERY reopened=True vessels=2 active=2 progress=True ordinary_replay_paid=False checkpoint_replay_paid=False files_unchanged=True '
+                  }
+                  if ($logText -notmatch $required) { throw "Falta evidencia $phase." }
+                } finally {
+                  try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                  finally { $proc.Dispose() }
+                }
+              }
+              if (($launchPids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos separados.' }
+              "ORDINARYRECOVERY PIDS $($launchPids -join ',')"
+            } finally { Remove-Item -LiteralPath $persistent -Recurse -Force }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo las trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-partida-ordinaria
+          path: checkpoint-pause-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7

@@ -199,6 +199,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--ordinary-recovery-test"))
+        {
+            RunOrdinaryRecovery();
+            return;
+        }
+
         if (SelfTest.HasFlag("--c22-landing-replay-resume"))
         {
             RunC22LandingReplayResume();
