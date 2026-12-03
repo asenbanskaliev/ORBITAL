@@ -2708,8 +2708,9 @@ public partial class Editor : Node2D
             return;
         }
 
-        // Lanzar guarda el disenio: si el vuelo sale mal, el cohete sigue ahi.
-        SaveDesign();
+        // No deja el editor si no pudo conservar el cohete para reintentar.
+        if (!SaveDesign())
+            return;
 
         GameFlow.PrepareEditorLaunch(_vessel);
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
@@ -2729,13 +2730,15 @@ public partial class Editor : Node2D
             ? string.Empty
             : rejection;
 
-    /// <summary>Guarda el cohete actual como plano reutilizable.</summary>
-    private void SaveDesign()
+    /// <summary>Guarda el cohete actual como plano reutilizable y devuelve si se guardó.</summary>
+    private bool SaveDesign()
     {
+        bool saved = false;
         try
         {
             VesselDesignStore.Save(_vessel, _designPath);
             _notice = string.Format(Localization.Get("editor.notice.designSaved"), _vessel.Parts.Count);
+            saved = true;
         }
         catch (System.Exception error)
         {
@@ -2743,6 +2746,7 @@ public partial class Editor : Node2D
         }
 
         UpdateStatus();
+        return saved;
     }
 
     /// <summary>Carga el ultimo disenio guardado, si existe.</summary>
