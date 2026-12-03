@@ -1,0 +1,180 @@
+name: ORBITAL - tres correcciones integradas
+on:
+  pull_request:
+    branches: [fix/partida-y-respaldo-coherentes]
+    paths:
+      - '.github/workflows/ci-orbital-tres-correcciones.yml'
+concurrency:
+  group: orbital-tres-correcciones-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.head_ref == 'ci/orbital-tres-correcciones'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-restart-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Plano bloqueado, aviso y reintento de lanzamiento
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'integrated-orbital-evidence/editor'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $log = Join-Path $logs 'editor-launch-refusal.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Se agoto el tiempo de la sonda' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro del ejecutable; exit=$($process.ExitCode)" }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "El ejecutable no paso el recorrido: exit=$($process.ExitCode)"
+            }
+            if ($output -notmatch '(?m)^C21EDITORLAUNCHTST REFUSED OK scene=Editor design=unchanged\r?$' -or
+                $output -notmatch '(?m)^C21EDITORLAUNCHTST RETRY OK design=4 previousBackup=preserved\r?$') {
+              throw 'Faltan evidencia de rechazo y reintento'
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: F4 conserva las dos naves y reabre el nuevo guardado
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-restart-fleet-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_RESTART_FLEET_PROFILE = $scratch
+          $env:ORS_CI_F4_SAFETY_PROBE = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'integrated-orbital-evidence/f4'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          function Run-Phase([string]$phase, [string]$marker, [string]$menu, [string]$name) {
+            $log = Join-Path $logs "$name.log"
+            $arguments = @('--headless', '--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $log))
+            $arguments += @('--', "--fleet-restart-$phase")
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru -ArgumentList $arguments
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw "Tiempo agotado: $phase" }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro de $phase" }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|FLEETRESTART FAILED)') {
+              throw "Proceso $phase falló (exit=$($process.ExitCode))"
+            }
+            $required = [regex]::Escape("FLEETRESTART $marker OK pid=$($process.Id) first=0 active=1")
+            if ([regex]::Matches($output, "(?m)^$required\r?$").Count -ne 1) { throw "Falta marca de $phase y su PID" }
+            $expected = switch ($name) {
+              'write' { @('F4FLEETTST GENUINE OK', 'F4FLEETTST SINGLE F9 NO SNAPSHOT OK') }
+              'continue-f4' { @('F4FLEETTST Continue vessels=2 preserved=True disk=True notice=True',
+                'F4FLEETTST F9 vessels=2 preserved=True disk=True notice=True', 'F4FLEETTST RESAVED OK') }
+              'reopen' { @('F4FLEETTST RESAVED REOPEN OK') }
+            }
+            foreach ($m in $expected) {
+              $guard = [regex]::Escape($m)
+              if ($output -notmatch "(?m)^$guard\r?$") { throw "Falta el control F4: $m" }
+            }
+            $click = [regex]::Escape("FLEETRESTART MENU CLICK $menu")
+            if ($output -notmatch "(?m)^$click\r?$") {
+              throw "No se registró el clic de $menu"
+            }
+            return $process.Id
+          }
+          try {
+            $writer = Run-Phase 'write' 'WRITE' 'menu.quick' 'write'
+            $save = @(Get-ChildItem -LiteralPath $scratch -Filter partida.json -File -Recurse)
+            if ($save.Count -ne 1) { throw 'No hay una única partida del escritor' }
+            $originalHash = (Get-FileHash -LiteralPath $save[0].FullName -Algorithm SHA256).Hash
+            $reader = Run-Phase 'continue' 'CONTINUE' 'menu.continue' 'continue-f4'
+            $resavedHash = (Get-FileHash -LiteralPath $save[0].FullName -Algorithm SHA256).Hash
+            $backup = $save[0].FullName + '.bak'
+            if (!(Test-Path -LiteralPath $backup) -or (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -cne $originalHash) {
+              throw 'F5 no dejó el guardado original como respaldo intacto'
+            }
+            $env:ORS_CI_F4_FINAL_REOPEN = '1'
+            $reopen = Run-Phase 'continue' 'CONTINUE' 'menu.continue' 'reopen'
+            $finalHash = (Get-FileHash -LiteralPath $save[0].FullName -Algorithm SHA256).Hash
+            if ($writer -eq $reader -or $reopen -in @($writer, $reader) -or $finalHash -cne $resavedHash) {
+              throw 'Los procesos no fueron distintos o la reapertura alteró el guardado'
+            }
+            "F4FLEETTST CROSS-PROCESS OK writer=$writer reader=$reader reopened=$reopen sha256=$finalHash" |
+              Tee-Object -FilePath (Join-Path $logs 'summary.log')
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Aviso de premio con carrera bloqueada y escribible
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-career-integration-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:LOCALAPPDATA = $scratch
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'integrated-orbital-evidence/reward'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $log = Join-Path $logs 'career-save-notice.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $log), '--', '--career-save-notice-test')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Se agotó el aviso de carrera' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Falta el registro de carrera' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)' -or
+                $output -notmatch '(?m)^CAREERSAVEHUD locked landed=True memory=True .*warning=True normal=False fits=True .*oldLive=True oldBackup=True durableOld=True durableNew=False noRepeat=True tempClean=True ok=True' -or
+                $output -notmatch '(?m)^CAREERSAVEHUD writable landed=True memory=True .*warning=False normal=True fits=True .*durableNew=True noRepeat=True tempClean=True ok=True' -or
+                $output -notmatch '(?m)^CAREERSAVEHUD OK\s*$') { throw 'El candidato no acreditó los dos casos de carrera.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Puerta completa Windows, pruebas y escenas
+        shell: pwsh
+        run: |
+          pwsh -File tools/verify.ps1 -RutaGodot "$env:ORS_COMBINED_GODOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Conservar sólo las trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-tres-correcciones-evidence
+          path: integrated-orbital-evidence/
+          if-no-files-found: warn
+          retention-days: 7
