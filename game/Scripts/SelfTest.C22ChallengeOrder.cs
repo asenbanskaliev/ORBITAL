@@ -23,7 +23,7 @@ public partial class Menu
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             string? contactCase = System.Environment.GetEnvironmentVariable("ORS_CI_C22_N9_CASE");
-            if (contactCase is "hard" or "unprotected" or "soft")
+            if (contactCase is "hard" or "unprotected" or "soft" or "nominal" or "fragile")
             {
                 byte[] progressBefore = File.ReadAllBytes(GameFlow.ChallengePath);
                 byte[] slotBefore = File.ReadAllBytes(GameFlow.SavePath);
@@ -32,11 +32,11 @@ public partial class Menu
                     await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor real");
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                ((Editor)tree.CurrentScene!).C22LaunchSavedN9Design();
+                await ((Editor)tree.CurrentScene!).C22LaunchSavedN9Design(tree, contactCase);
                 for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
                     await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 C22RequireReopen(tree.CurrentScene is Main, "Enter no abrió el vuelo nuevo");
-                await ((Main)tree.CurrentScene!).C22CheckHardContact(tree, unprotected: contactCase == "unprotected", softControl: contactCase == "soft");
+                await ((Main)tree.CurrentScene!).C22CheckHardContact(tree, contactCase);
                 C22RequireReopen(progressBefore.SequenceEqual(File.ReadAllBytes(GameFlow.ChallengePath))
                     && slotBefore.SequenceEqual(File.ReadAllBytes(GameFlow.SavePath)),
                     "El contacto cambió el guardado de desafío/partida sin F5");
