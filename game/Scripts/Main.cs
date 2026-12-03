@@ -1295,14 +1295,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        bool capturesLaunch = _sim.Mode == FlightMode.Landed && KeyMap.ActionFor(key.Keycode) == KeyAction.Launch;
-        if (ApplyLaunchKey(key.Keycode, _sim, _vessel, _revert))
+        if (KeyMap.ActionFor(key.Keycode) == KeyAction.Launch)
         {
-            if (capturesLaunch)
-            {
-                _launchRevertOwner = _fleet is { Vessels.Count: > 1 } ? null : _sim;
-                _launchRevertWasGenuine = _launchRevertOwner is not null;
-            }
+            LaunchCurrentFlight();
             return;
         }
 
@@ -2935,6 +2930,12 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        ApplyLaunch(sim, vessel, revert);
+        return true;
+    }
+
+    private static void ApplyLaunch(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
@@ -2942,7 +2943,19 @@ public partial class Main : Node2D, IFixedKeySink
 
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
+    }
+
+    // Una sola puerta para el jugador: la tecla y el botón deben conservar
+    // incluso la política de reversión del vuelo (no sólo encender motores).
+    private void LaunchCurrentFlight()
+    {
+        bool capturesLaunch = _sim.Mode == FlightMode.Landed;
+        ApplyLaunch(_sim, _vessel, _revert);
+        if (capturesLaunch)
+        {
+            _launchRevertOwner = _fleet is { Vessels.Count: > 1 } ? null : _sim;
+            _launchRevertWasGenuine = _launchRevertOwner is not null;
+        }
     }
 
     /// <summary>
