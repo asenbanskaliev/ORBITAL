@@ -233,7 +233,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         Vessel? built = GameFlow.TakeVessel(out bool editorBuildTutorial);
         bool wantsSave = GameFlow.TakeStartFromSave();
-        bool baseExample = BaseVisitorTemplate.TakeRequest() && built is null && !wantsSave;
+        _baseVisitorPractice = BaseVisitorTemplate.TakeRequest() && built is null && !wantsSave;
+        _dockStationPractice = DockStationTemplate.TakeRequest() && built is null && !wantsSave;
 
         // El mundo y el progreso de tutoriales que dicta la partida solo se leen
         // al continuar. Una partida nueva arranca con los ajustes vigentes y el
@@ -273,8 +274,9 @@ public partial class Main : Node2D, IFixedKeySink
         }
         GameFlow.BeginTutorials(startingTutorials);
 
-        List<FlightSimulator> loadedVessels = resumed?.Vessels ?? (baseExample ? BaseVisitorTemplate.Start(_system) : new());
-        FlightSimulator? loaded = resumed?.ActiveVessel ?? (baseExample ? loadedVessels[0] : null);
+        List<FlightSimulator> loadedVessels = resumed?.Vessels ?? (_baseVisitorPractice ? BaseVisitorTemplate.Start(_system)
+            : _dockStationPractice ? DockStationTemplate.Start(_system) : new());
+        FlightSimulator? loaded = resumed?.ActiveVessel ?? (loadedVessels.Count > 0 ? loadedVessels[0] : null);
         int? careerMissionsAtSave = resumed?.CareerMissions;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
@@ -299,6 +301,7 @@ public partial class Main : Node2D, IFixedKeySink
         {
             Sim = _sim,
             HasNewFlightLaunchSite = loaded is null,
+            Zoom = _dockStationPractice ? 8500.0 : 1.0,
         };
         AddChild(_renderer);
 
@@ -385,7 +388,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         InstallMapBrowser();
 
-        if (baseExample && noticeText.Length == 0)
+        if (_baseVisitorPractice && noticeText.Length == 0)
             _hud.ShowMessage(Localization.Get("flight.exampleBaseHint"));
 
         if (SelfTest.HasFlag(FleetRestartWriteFlag))
@@ -2001,6 +2004,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void AdvanceFlightTutorial()
     {
+        if (ShowScenarioObjective())
+            return;
         // Una partida que ya trae el tutorial de vuelo completado no lo vuelve a
         // mostrar: el progreso viaja en el archivo y se releyó al arrancar.
         if (_flightTutorialRecorded || GameFlow.Tutorials.IsCompleted(FlightTutorial.TutorialId))

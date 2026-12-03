@@ -80,6 +80,9 @@ public partial class Main
         }
 
         RequireCheckpoint(!_vessel.IsAnchored && C22Near(visitor.Vessel.FuelMass, 0.5), "estado inicial de ejercicio incorrecto");
+        RequireCheckpoint(_hud.TutorialText == Localization.Get("flight.exampleBaseObjective"),
+            "la práctica de base no tiene un objetivo propio y visible");
+
         ClickModule();
         RequireCheckpoint(_vessel.IsAnchored && _hud.MessageText.Contains("Anclar base"),
             "el clic real no ancló el módulo visible");
