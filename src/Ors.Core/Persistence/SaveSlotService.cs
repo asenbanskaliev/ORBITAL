@@ -47,7 +47,7 @@ public static class SaveSlotService
 
         if (WritesFleetEnvelope(fleet))
         {
-            FleetSaveService.Save(fleet!, path, tutorials, careerMissions);
+            FleetSaveService.Save(fleet!, path, tutorials, careerMissions, activeVessel: simulator);
             return;
         }
 

@@ -56,6 +56,10 @@ public sealed class FleetSaveFile
     /// <summary>Naves guardadas, en el orden en que estaban en la flota.</summary>
     public List<SaveGame> Vessels { get; set; } = new();
 
+    /// <summary>Índice del mando en Vessels. Ausente significa la primera nave.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ActiveVesselIndex { get; set; }
+
     /// <summary>
     /// Progreso de tutoriales de la flota guardada, con el mismo bloque que una
     /// partida individual.
@@ -123,7 +127,8 @@ public static class FleetSaveService
     public static FleetSaveFile Capture(
         VesselFleet fleet,
         TutorialProgress? tutorials = null,
-        int? careerMissions = null)
+        int? careerMissions = null,
+        FlightSimulator? activeVessel = null)
     {
         ArgumentNullException.ThrowIfNull(fleet);
 
@@ -132,14 +137,26 @@ public static class FleetSaveService
             Tutorials = SaveGameService.CaptureTutorials(tutorials),
         };
 
+        bool foundActive = activeVessel is null;
         foreach (var simulator in fleet.Vessels)
         {
+            if (ReferenceEquals(simulator, activeVessel))
+            {
+                foundActive = true;
+                file.ActiveVesselIndex = file.Vessels.Count == 0 ? null : file.Vessels.Count;
+            }
+
             SaveGame save = SaveGameService.Capture(simulator, null, careerMissions);
 
             file.World ??= save.World;
             save.World = null;
 
             file.Vessels.Add(save);
+        }
+
+        if (!foundActive)
+        {
+            throw new FleetSaveException("La nave activa no pertenece a la flota.");
         }
 
         return file;
@@ -226,6 +243,8 @@ public static class FleetSaveService
 
         var simulators = new List<FlightSimulator>(file.Vessels.Count);
 
+        ValidateActiveSelection(file);
+
         foreach (SaveGame? save in file.Vessels)
         {
             if (save is null)
@@ -251,11 +270,12 @@ public static class FleetSaveService
         VesselFleet fleet,
         string path,
         TutorialProgress? tutorials = null,
-        int? careerMissions = null)
+        int? careerMissions = null,
+        FlightSimulator? activeVessel = null)
     {
         ArgumentNullException.ThrowIfNull(fleet);
 
-        PlayerFile.Write(path, ToJson(Capture(fleet, tutorials, careerMissions)));
+        PlayerFile.Write(path, ToJson(Capture(fleet, tutorials, careerMissions, activeVessel)));
     }
 
     /// <summary>
@@ -290,20 +310,33 @@ public static class FleetSaveService
         SolarSystem system,
         out bool fromBackup,
         out int? careerMissions)
+        => LoadFile(path, system, out fromBackup, out careerMissions, out _);
+
+    /// <summary>Lee el índice del mando sin cambiar el orden de las naves.</summary>
+    public static List<FlightSimulator> LoadFile(
+        string path,
+        SolarSystem system,
+        out bool fromBackup,
+        out int? careerMissions,
+        out int activeVesselIndex)
     {
         int? missions = null;
+        int selection = 0;
 
         List<FlightSimulator> vessels = PlayerFile.Read(
             path,
             json =>
             {
                 FleetSaveFile file = FromJson(json);
-                missions = file.Vessels.Count > 0 ? file.Vessels[0].CareerMissions : null;
-                return Restore(file, system);
+                List<FlightSimulator> restored = Restore(file, system);
+                selection = file.ActiveVesselIndex ?? 0;
+                missions = file.Vessels.Count > 0 ? file.Vessels[selection].CareerMissions : null;
+                return restored;
             },
             out fromBackup);
 
         careerMissions = missions;
+        activeVesselIndex = selection;
         return vessels;
     }
 
@@ -356,9 +389,18 @@ public static class FleetSaveService
             }
         }
 
+        ValidateActiveSelection(file);
         MigrateWorldToEnvelope(file);
 
         return file;
+    }
+
+    private static void ValidateActiveSelection(FleetSaveFile file)
+    {
+        if (file.ActiveVesselIndex is int index && (index < 0 || index >= file.Vessels.Count))
+        {
+            throw new FleetSaveException("El índice de la nave activa no pertenece a la flota guardada.");
+        }
     }
 
     /// <summary>

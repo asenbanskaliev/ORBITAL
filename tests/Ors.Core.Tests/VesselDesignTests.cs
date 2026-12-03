@@ -11,6 +11,44 @@ namespace Ors.Core.Tests;
 public class VesselDesignTests
 {
     [Fact]
+    public void PlanoEnDisco_ConservaOrdenDerivadoDeEncendidoYSeparacion()
+    {
+        Vessel sample = TestVessels.TwoStage();
+        var design = new Vessel("Prueba de etapas");
+        foreach (PartInstance part in sample.Parts.OrderByDescending(p => p.GridY))
+        {
+            design.AddPart(part.Definition, part.GridX, part.GridY, part.Rotation);
+        }
+
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"ors-etapas-{Guid.NewGuid():N}");
+        System.IO.Directory.CreateDirectory(root);
+        try
+        {
+            string path = System.IO.Path.Combine(root, "diseno.json");
+            VesselDesignStore.Save(design, path);
+            Vessel loaded = VesselDesignStore.LoadFile(path);
+
+            Assert.Equal(2, loaded.Stages.Count);
+            Assert.Equal(0, loaded.ActiveStageIndex);
+            PartInstance lower = Assert.Single(loaded.Parts, p => p.Definition.Id == "engine_hawk");
+            PartInstance upper = Assert.Single(loaded.Parts, p => p.Definition.Id == "engine_kolibri");
+            Assert.Equal(0, lower.StageIndex);
+            Assert.Equal(1, upper.StageIndex);
+            loaded.SetEngines(true);
+            Assert.True(lower.EngineOn);
+            Assert.False(upper.EngineOn);
+            loaded.SeparateStage();
+            Assert.Equal(1, loaded.ActiveStageIndex);
+            Assert.False(lower.Attached);
+            Assert.True(upper.Attached && upper.EngineOn);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void GuardarYCargar_ConservaTodasLasPiezas()
     {
         var original = TestVessels.TwoStage();

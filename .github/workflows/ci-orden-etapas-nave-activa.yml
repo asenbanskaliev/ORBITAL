@@ -1,0 +1,35 @@
+name: Orden de etapas y nave activa
+on:
+  pull_request:
+    branches: [fix/c21-739-archivar-version-futura]
+    paths:
+      - '.github/workflows/ci-orden-etapas-nave-activa.yml'
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.head_ref == 'fix/orden-etapas-nave-activa'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Puerta Windows de compilación, pruebas y escenas
+        shell: pwsh
+        run: |
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          pwsh -File tools/verify.ps1 -RutaGodot "$godot"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
