@@ -2075,8 +2075,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (reward > 0.0 && _income is not null)
         {
-            SaveCareer();
-            _hud.ShowMessage(Hud.LandedPaidNotice(reward, _income.Career.Funds));
+            bool saved = SaveCareer();
+            _hud.ShowMessage(saved
+                ? Hud.LandedPaidNotice(reward, _income.Career.Funds)
+                : "No se pudo guardar la carrera. El premio solo queda en esta sesión.");
         }
     }
 
@@ -4585,20 +4587,21 @@ public partial class Main : Node2D, IFixedKeySink
     /// Escribe la carrera en su archivo. Un fallo no tira el vuelo: el premio ya
     /// esta acreditado en memoria y el aviso dice que no se guardo.
     /// </summary>
-    private void SaveCareer()
+    private bool SaveCareer()
     {
         if (_income is null)
         {
-            return;
+            return false;
         }
 
         try
         {
             _income.Career.SaveFile(GameFlow.CareerPath);
+            return true;
         }
         catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException)
         {
-            _hud.ShowMessage($"El premio se acredito, pero no se pudo guardar la carrera: {error.Message}");
+            return false;
         }
     }
 
