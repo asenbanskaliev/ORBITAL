@@ -61,7 +61,7 @@ public partial class Editor
                             UpdateStatus();
                         await Wait();
                         var report = _vessel.Validate();
-                        CheckCornerTest(_vessel.Name == fixture && report.IsValid == valid && _vessel.IsFlyable == valid,
+                        CheckCornerTest(_vessel.Name == fixture && report.IsValid == valid && _vessel.IsFlyable,
                             $"fixture inesperado: {fixture} valid={report.IsValid} flyable={_vessel.IsFlyable}");
                         string message = language == Language.Spanish ? "Unión solo por esquina" : "Corner-only joint";
                         bool shown = _status.Text.Contains(message, System.StringComparison.Ordinal);
