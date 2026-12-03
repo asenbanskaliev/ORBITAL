@@ -65,7 +65,7 @@ jobs:
       - name: Intento jugable de llegada delegada (sin cambiar el simulador)
         shell: pwsh
         run: |
-          $scratch = Join-Path $env:RUNNER_TEMP ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $scratch | Out-Null
           $env:APPDATA=$scratch
           $env:LOCALAPPDATA=$scratch
