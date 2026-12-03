@@ -77,7 +77,9 @@ public partial class Editor
         C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
             "La nave activa no coincide con lo construido por el jugador");
-        if (tenKilometres)
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1")
+            await flight.C22MeasureTwoQualifiedLandings(tree);
+        else if (tenKilometres)
             await flight.C22CheckTenKilometreChallenge(tree);
         else
             await flight.C22CheckRepeatLanding(tree);
