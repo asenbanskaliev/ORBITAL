@@ -1,0 +1,19 @@
+name: C22 - N9 componentes frágiles
+
+on:
+  pull_request:
+    branches: [ci/c22-n5-dos-vuelos-cualificados]
+    paths:
+      - '.github/workflows/ci-c22-n9-fragility.yml'
+      - '.github/workflows/ci-c22-n9-hard-contact.yml'
+      - 'game/Scripts/SelfTest.C22HardContact.cs'
+      - 'game/Scripts/SelfTest.C22ChallengeOrder.cs'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    uses: ./.github/workflows/ci-c22-n9-hard-contact.yml
+    with:
+      compare_fragility: true
