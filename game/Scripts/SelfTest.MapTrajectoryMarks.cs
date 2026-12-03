@@ -148,6 +148,8 @@ public partial class Main
                 var oldLanguage = Localization.Current;
                 var browser = scene._mapBrowser;
                 var card = browser.PracticeCard;
+                var catcher = new MapUiPointerWitness();
+                scene.AddChild(catcher);
                 try
                 {
                     Install(earth, quiet);
@@ -203,32 +205,32 @@ public partial class Main
                     var beforePilot = scene._transferPilot;
                     bool beforePaused = scene._paused, beforeMap = renderer.MapMode, beforeSystem = renderer.SystemView;
                     double beforeTime = scene._sim.Time, beforeZoom = renderer.Zoom;
-                    Vector2 point = card.RealTime.GetGlobalRect().GetCenter();
+                    var priorUnhandled = catcher.Unhandled;
+                    Vector2 point = tree.Root.GetFinalTransform() * card.RealTime.GetGlobalRect().GetCenter();
                     Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
                     await DrawFrames();
                     NeedMapUi(scene.Warp.Index != 0, "pasar sobre Tiempo real redujo el reloj");
-                    Input.ParseInputEvent(new InputEventMouseButton
-                    {
-                        ButtonIndex = MouseButton.Left, Pressed = true, Position = point, GlobalPosition = point,
-                    });
+                    MapUiMouse(point, true);
+                    Input.FlushBufferedEvents();
                     await DrawFrames();
                     NeedMapUi(scene.Warp.Index != 0, "la pulsación sin soltar redujo el reloj");
-                    Input.ParseInputEvent(new InputEventMouseButton
-                    {
-                        ButtonIndex = MouseButton.Left, Pressed = false, Position = point, GlobalPosition = point,
-                    });
+                    MapUiMouse(point, false);
+                    Input.FlushBufferedEvents();
                     await DrawFrames();
                     NeedMapUi(scene.Warp.Index == 0 && scene._target == beforeTarget && scene._plan == beforePlan
                         && scene._sim == beforeSim && scene._sim.Time == beforeTime && scene._paused == beforePaused
                         && renderer.MapMode == beforeMap && renderer.SystemView == beforeSystem && renderer.Zoom == beforeZoom
                         && browser.Inspected == beforeInspected && scene._transferPilot == beforePilot
-                        && scene._hud.MessageText == beforeMessage && tree.Root.GuiGetFocusOwner() == beforeFocus,
+                        && scene._hud.MessageText == beforeMessage && tree.Root.GuiGetFocusOwner() == beforeFocus
+                        && catcher.Unhandled == priorUnhandled,
                         $"Tiempo real o propagación: warp={scene.Warp.Index} target={scene._target == beforeTarget}"
                         + $" plan={scene._plan == beforePlan} sim={scene._sim == beforeSim} time={scene._sim.Time == beforeTime}"
                         + $" pause={scene._paused == beforePaused} map={renderer.MapMode == beforeMap}"
                         + $" system={renderer.SystemView == beforeSystem} zoom={renderer.Zoom == beforeZoom}"
                         + $" inspected={browser.Inspected == beforeInspected} pilot={scene._transferPilot == beforePilot}"
-                        + $" message={scene._hud.MessageText == beforeMessage} focus={tree.Root.GuiGetFocusOwner() == beforeFocus}");
+                        + $" message={scene._hud.MessageText == beforeMessage} focus={tree.Root.GuiGetFocusOwner() == beforeFocus}"
+                        + $" unhandled={catcher.Unhandled - priorUnhandled}");
                     NeedMapUi(marks.Hit(escape.Glyph.GetCenter()) is not null, "el botón invalidó una marca vecina");
 
                     await MapUiClick(tree, browser.SystemButton.GetGlobalRect().GetCenter());
@@ -245,6 +247,7 @@ public partial class Main
                 }
                 finally
                 {
+                    catcher.QueueFree();
                     Localization.SetLanguage(oldLanguage);
                     LunarPracticeGuide.SetEnabled(false);
                 }
