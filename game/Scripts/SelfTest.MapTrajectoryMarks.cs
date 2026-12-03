@@ -6,6 +6,7 @@ using Godot;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Persistence;
+using Ors.Core.Parts;
 using Ors.Core.Physics;
 using Ors.Core.World;
 using Ors.Core.Text;
@@ -140,10 +141,138 @@ public partial class Main
                 await VerifyPractice(prefix, quiet);
                 await VerifyLiftoff(prefix);
                 await VerifyManual(prefix, quiet);
+                await VerifyParachutes(prefix);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyParachutes(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var panel = browser.Parachutes;
+                var button = panel.DeployButton;
+                var previous = scene._sim;
+                var witness = new MapUiPointerWitness();
+                scene.AddChild(witness);
+                try
+                {
+                    var vacuum = InstallShielded(moon, 70);
+                    await Near(false);
+                    NeedMapUi(!panel.IsVisibleInTree(), "paracaídas apareció sin activar la práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(prefix == "720p" ? Language.Spanish : Language.English);
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(button.Disabled && panel.Status.Text.Contains(prefix == "720p" ? "sin atmósfera" : "no atmosphere")
+                        && !ParachuteRules.CanDeploy(vacuum).CanDeploy, "falta un rechazo real y visible sin atmósfera");
+                    await Capture(prefix + "-chutes-airless");
+                    int before = witness.Unhandled;
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    NeedMapUi(Packed(vacuum) && witness.Unhandled == before,
+                        "el botón deshabilitado dejó pasar entrada o mutó la nave");
+                    C22TapFlightKey(Key.F);
+                    await DrawFrames();
+                    NeedMapUi(Packed(vacuum) && scene._hud.MessageText.Contains("no tiene atmósfera"),
+                        "F cambió su rechazo nativo sin atmósfera");
+
+                    var fast = InstallShielded(earth, 310);
+                    await DrawFrames();
+                    NeedMapUi(button.Disabled
+                        && panel.Status.Text.Contains(prefix == "720p" ? "demasiada velocidad" : "too fast")
+                        && !ParachuteRules.CanDeploy(fast).CanDeploy, "se ofreció despliegue bajo un rechazo existente");
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    NeedMapUi(Packed(fast), "se desplegó al hacer clic en un estado inválido");
+
+                    var landing = InstallShielded(earth, 70);
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(!button.Disabled && ParachuteRules.CanDeploy(landing).CanDeploy && Packed(landing),
+                        "el banco no obtuvo una cápsula con escudo y tres campanas aptas");
+                    await Capture(prefix + "-chutes-ready");
+
+                    var chute = landing.Vessel.Parts.First(part => part.Definition.HasParachute);
+                    var overlap = scene.ScreenForTestPart(chute);
+                    var parent = (Control)panel.GetParent();
+                    var oldPosition = parent.Position;
+                    parent.Position += overlap - button.GetGlobalRect().GetCenter();
+                    await DrawFrames();
+                    NeedMapUi(button.GetGlobalRect().HasPoint(overlap) && ReferenceEquals(scene.PickPartAtClick(overlap), chute),
+                        "el banco no superpuso el botón sobre una pieza activable");
+                    var focus = tree.Root.GuiGetFocusOwner();
+                    Vector2 point = tree.Root.GetFinalTransform() * overlap;
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(Packed(landing), "al pasar el puntero se desplegó una campana");
+                    before = witness.Unhandled;
+                    MapUiMouse(point, true);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(Packed(landing), "una pulsación sin soltar desplegó una campana");
+                    MapUiMouse(point, false);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    parent.Position = oldPosition;
+                    NeedMapUi(ReferenceEquals(scene._sim, landing) && Open(landing) && button.Disabled
+                        && witness.Unhandled == before && tree.Root.GuiGetFocusOwner() == focus
+                        && landing.Vessel.Parts.Any(part => part.Attached && part.Definition.Id == "heat_shield_2x1")
+                        && scene._hud.MessageText == "Paracaidas desplegados.",
+                        "el clic superpuesto no desplegó las tres campanas limpiamente por la misma vía");
+
+                    var byKey = InstallShielded(earth, 70);
+                    await DrawFrames();
+                    C22TapFlightKey(Key.F);
+                    await DrawFrames();
+                    NeedMapUi(Open(byKey) && button.Disabled && byKey.Vessel.DeployedParachuteArea == landing.Vessel.DeployedParachuteArea,
+                        "F dejó de desplegar la misma cápsula");
+                    await Near(true);
+                    NeedMapUi(!panel.IsVisibleInTree(), "el despliegue siguió ofrecido en mapa");
+                    await Near(false);
+                    GD.Print($"LUNARCHUTETST OK {prefix} optIn=True airless=True tooFast=True hoverAndDownSafe=True threeChutes=True shield=True overlapNoPass=True nativeF=True");
+                }
+                finally
+                {
+                    witness.QueueFree();
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { previous },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                }
+
+                void CheckPanel()
+                {
+                    var rect = panel.GetGlobalRect();
+                    NeedMapUi(panel.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(rect)
+                        && rect.Encloses(button.GetGlobalRect())
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
+                        $"panel de paracaídas fuera de margen o sobre HUD: {rect}");
+                }
+
+                FlightSimulator InstallShielded(CelestialBody body, double gameSpeed)
+                {
+                    // Banco de interfaz: las cinco piezas normales que retiene la
+                    // práctica, en un estado de vuelo fijo. No acredita otro viaje.
+                    var vessel = new Vessel("Cápsula de práctica");
+                    vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), -1, 13);
+                    vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 14);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 16);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 17, 1);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), 0, 17, 1);
+                    var pos = new Vec2d(body.Radius + 500, 0);
+                    var vel = CoRotation.VelocityAt(body, pos) - new Vec2d(gameSpeed, 0);
+                    var flight = new FlightSimulator(scene._system, vessel, body, new OrbitalState(17, pos, vel));
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { flight },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    return flight;
+                }
+
+                static bool Packed(FlightSimulator flight) => flight.Vessel.Parts.Count(part =>
+                    part.Attached && part.Definition.HasParachute && !part.ParachuteDeployed) == 3;
+                static bool Open(FlightSimulator flight) => flight.Vessel.Parts.Count(part =>
+                    part.Attached && part.Definition.HasParachute && part.ParachuteDeployed) == 3;
+            }
 
             async Task VerifyManual(string prefix, OrbitalState quiet)
             {
@@ -691,6 +820,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-chutes-", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.Parachutes.GetGlobalRect().Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de paracaídas");
+                }
                 if (name.EndsWith("-manual", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.ToggleButton.GetGlobalRect()

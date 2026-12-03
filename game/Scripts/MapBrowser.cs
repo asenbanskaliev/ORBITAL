@@ -15,6 +15,9 @@ public partial class MapBrowser : CanvasLayer
     internal Func<(TransferPlan? Plan, IReadOnlyList<PredictedSegment>? Forecast)> ReadPractice { get; set; } = null!;
     internal Action ResetTime { get; set; } = null!;
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
+    internal Func<FlightSimulator?> ReadPracticeParachutes { get; set; } = null!;
+    internal Action<FlightSimulator> PracticeDeployParachutes { get; set; } = null!;
+    internal PracticeParachuteControls Parachutes { get; private set; } = null!;
     internal Func<bool> CanPracticeManual { get; set; } = null!;
     internal PracticeManualControls ManualControls { get; private set; } = null!;
     internal Func<bool> CanPracticeLiftoff { get; set; } = null!;
@@ -86,6 +89,13 @@ public partial class MapBrowser : CanvasLayer
         column.AddChild(LiftoffButton);
         ManualControls = new PracticeManualControls { Visible = false, Allowed = CanPracticeManual };
         column.AddChild(ManualControls);
+        Parachutes = new PracticeParachuteControls
+        {
+            Visible = false,
+            ReadFlight = ReadPracticeParachutes,
+            Deploy = PracticeDeployParachutes,
+        };
+        column.AddChild(Parachutes);
         _panel = new PanelContainer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
@@ -148,6 +158,7 @@ public partial class MapBrowser : CanvasLayer
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
+        Parachutes.Refresh();
         if (!allowed)
             return;
 
