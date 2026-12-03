@@ -68,6 +68,15 @@ public static partial class SelfTest
             return false;
         }
 
+        if (HasFlag("--map-trajectory-marks-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+
+            Main.StartMapTrajectoryMarksSelfTest();
+            return false;
+        }
+
         if (HasFlag("--map-marker-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))

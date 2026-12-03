@@ -9,6 +9,7 @@ namespace Ors.Game;
 public partial class Main
 {
     private MapBrowser _mapBrowser = null!;
+    private MapTrajectoryMarks _mapTrajectoryMarks = null!;
 
     // Una sola selección elegible para Tab y para el panel. Inspeccionar no
     // llama a esta puerta y no cambia la cámara, la nave ni la transferencia.
@@ -41,6 +42,23 @@ public partial class Main
                 ? _renderer.HitBodyMarker(point) : null,
             Inspect = _mapBrowser.TryInspect,
         });
+        _mapTrajectoryMarks = new MapTrajectoryMarks
+        {
+            Renderer = () => _renderer,
+            Allowed = () => CanUseMapBrowser,
+            Occupied = MapTrajectoryUiBounds,
+            Inspect = mark => _hud.ShowMessage(MapTrajectoryMarks.InspectionText(mark, _sim.Time)),
+        };
+        AddChild(_mapTrajectoryMarks);
+    }
+
+    private System.Collections.Generic.IEnumerable<Rect2> MapTrajectoryUiBounds()
+    {
+        foreach (Rect2 rect in _hud.MapTrajectoryHudBounds())
+            yield return rect;
+        foreach (Control control in new Control[] { _mapBrowser.ToggleButton, _mapBrowser.SystemButton, _mapBrowser.Surface })
+            if (control.IsVisibleInTree())
+                yield return control.GetGlobalRect();
     }
 
     private void ChangeMapView(FixedKeyRole role)
