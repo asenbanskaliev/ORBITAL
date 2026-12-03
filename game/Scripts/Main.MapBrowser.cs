@@ -29,6 +29,7 @@ public partial class Main
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
             ReadPractice = () => (_plan, _renderer.Prediction),
             ResetTime = () => Warp.Reset(),
+            CanPracticeManual = () => CanUsePracticeManual,
             CanPracticeLiftoff = () => CanUsePracticeLiftoff,
             PracticeLiftoff = () =>
             {
