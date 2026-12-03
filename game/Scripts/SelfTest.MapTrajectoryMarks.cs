@@ -47,6 +47,8 @@ public partial class Main
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1")
                 {
                     await VerifyLunarNextStep(prefix);
+                    if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PREVIEW") == "1")
+                        await VerifyPreviewFixture(prefix);
                     continue;
                 }
 
@@ -382,6 +384,32 @@ public partial class Main
                             NeedMapUi(approach.Flow.Text.Contains("×1", StringComparison.Ordinal),
                                 "no se explica el siguiente paso de esta aproximación");
                         GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
+                        if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PREVIEW") == "1")
+                        {
+                            await Near(true);
+                            var live = scene._sim;
+                            await MapUiClick(tree, card.PreviewBegin.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            string late = es ? "después de este paso" : "after this pass";
+                            NeedMapUi(card.Forecast.Text.Contains(late, StringComparison.Ordinal)
+                                && card.Proposal.Text.Contains(es ? "ACTUAL" : "CURRENT", StringComparison.Ordinal)
+                                && card.Proposal.Text.Contains(es ? "PROPUESTA" : "PROPOSED", StringComparison.Ordinal),
+                                "no distingue la propuesta posterior: " + card.Forecast.Text);
+                            NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
+                                "la comparación no cabe en el mapa de práctica");
+                            await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            NeedMapUi(card.Forecast.Text.Contains(late, StringComparison.Ordinal)
+                                && scene._burnPilot is null && ReferenceEquals(live, scene._sim) && live.Throttle == 0,
+                                "editar la vista movió la nave, ejecutó o borró la advertencia tardía");
+                            await Capture(prefix + "-lunar-next-preview-late");
+                            await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            NeedMapUi(card.PreviewBegin.IsVisibleInTree() && renderer.Node is null,
+                                "Borrar no devolvió el mapa sin propuesta");
+                            await Capture(prefix + "-lunar-next-preview-clear");
+                            GD.Print($"PRACTICENODETST LATE {prefix} sameFlight=True noBurn=True late=True clear=True");
+                        }
                         if (System.Environment.GetEnvironmentVariable("ORS_CI_APPROACH_ADJUSTMENT") == "1")
                         {
                             NeedMapUi(outside, "el banco no recibió una aproximación fuera de banda para comparar");
@@ -710,6 +738,63 @@ public partial class Main
                 }
 
                 bool ShowsEscape() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
+            }
+
+            async Task VerifyPreviewFixture(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var card = browser.PracticeCard;
+                var original = scene._sim;
+                bool es = prefix == "720p";
+                try
+                {
+                    // Encuadre distinto: órbita terrestre de ensayo antes del
+                    // apoapsis. No continúa el vuelo lunar de la otra prueba.
+                    var orbit = ConicOrbit.Circular(earth.Radius + 110_000, earth.Mass, 0, 0.3).Origin;
+                    Install(earth, orbit.WithVelocity(orbit.Velocity + orbit.Position.Normalized * 20));
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(es ? Language.Spanish : Language.English);
+                    await Near(true);
+                    renderer.TraceMapStrokes = true;
+                    scene.UpdatePrediction();
+                    await DrawFrames();
+                    var body = scene._sim;
+                    var position = body.RigidBody.Position;
+                    var velocity = body.RigidBody.Velocity;
+                    double clock = body.Time;
+                    await MapUiClick(tree, card.PreviewBegin.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    string baseline = card.Forecast.Text;
+                    NeedMapUi(baseline.Contains(es ? "sin cambio visible" : "no visible difference", StringComparison.Ordinal),
+                        "el nodo neutro no dejó una comparación anterior al paso: " + baseline);
+                    await Capture(prefix + "-lunar-next-preview-before");
+                    await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    string candidate = card.Forecast.Text;
+                    NeedMapUi(candidate != baseline && candidate.Contains(es ? "más cerca" : "closer", StringComparison.Ordinal)
+                        && renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal)
+                        && renderer.LastMapStrokes.Contains(MapStrokeKind.Orbit),
+                        $"no distinguió trazo o mejora de la propuesta sin ejecutar: {candidate} / {string.Join(",", renderer.LastMapStrokes)}");
+                    NeedMapUi(body.RigidBody.Position == position && body.RigidBody.Velocity == velocity
+                        && body.Time == clock && body.Throttle == 0 && scene._burnPilot is null,
+                        "la previsualización ejecutó o alteró la nave de prueba");
+                    await Capture(prefix + "-lunar-next-preview-proposed");
+                    await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    NeedMapUi(renderer.Node is null && !renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal),
+                        "el trazo persistió después de borrar");
+                    GD.Print($"PRACTICENODETST DEMO {prefix} current=True proposed=True noBurn=True clear=True visible={candidate}");
+                }
+                finally
+                {
+                    renderer.TraceMapStrokes = false;
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { original },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                    await Near(false);
+                }
             }
 
             async Task VerifyMapPatterns(string prefix, OrbitalState quiet)

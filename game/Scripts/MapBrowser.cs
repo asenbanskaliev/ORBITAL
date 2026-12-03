@@ -4,6 +4,7 @@ using Godot;
 using Ors.Core.Physics;
 using Ors.Core.Orbital;
 using Ors.Core.Text;
+using Ors.Core.Settings;
 using Ors.Core.World;
 
 namespace Ors.Game;
@@ -16,6 +17,8 @@ public partial class MapBrowser : CanvasLayer
     internal Func<TimeWarpController> ReadRequestedClock { get; set; } = null!;
     internal Action IncreaseTime { get; set; } = null!;
     internal Action ResetTime { get; set; } = null!;
+    internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
+    internal Action<KeyAction> EditPreview { get; set; } = null!;
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
     internal Func<PracticeStageOffer?> ReadPracticeStage { get; set; } = null!;
     internal Action<PracticeStageOffer> PracticeSeparate { get; set; } = null!;
@@ -172,6 +175,8 @@ public partial class MapBrowser : CanvasLayer
             return state.Allowed && state.MapOpen && LunarPracticeGuide.Enabled ? state.Sim : null;
         };
         PracticeCard.IncreaseTime = IncreaseTime;
+        PracticeCard.ReadPreviewNode = ReadPreviewNode;
+        PracticeCard.EditPreview = EditPreview;
         PracticeCard.RealTime.Pressed += () =>
         {
             var state = ReadState();

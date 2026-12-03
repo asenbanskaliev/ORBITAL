@@ -1,7 +1,9 @@
 using System.Linq;
 using Godot;
 using Ors.Core.Physics;
+using Ors.Core.Orbital;
 using Ors.Core.Text;
+using Ors.Core.Settings;
 using Ors.Core.World;
 
 namespace Ors.Game;
@@ -10,6 +12,9 @@ public partial class Main
 {
     private MapBrowser _mapBrowser = null!;
     private MapTrajectoryMarks _mapTrajectoryMarks = null!;
+    private FlightSimulator? _previewNodeFlight;
+    private CelestialBody? _previewNodeBody;
+    private ConicOrbit? _previewNodeOrbit;
 
     // Una sola selección elegible para Tab y para el panel. Inspeccionar no
     // llama a esta puerta y no cambia la cámara, la nave ni la transferencia.
@@ -35,6 +40,9 @@ public partial class Main
             ReadRequestedClock = () => Warp,
             IncreaseTime = () => Warp.Increase(),
             ResetTime = () => Warp.Reset(),
+            ReadPreviewNode = () => ReferenceEquals(_sim, _previewNodeFlight)
+                && ReferenceEquals(_sim.CurrentBody, _previewNodeBody) ? _node : null,
+            EditPreview = EditPracticePreview,
             ReadPracticeStage = ReadPracticeStage,
             PracticeSeparate = offer =>
             {
@@ -81,6 +89,33 @@ public partial class Main
             Inspect = mark => _hud.ShowMessage(MapTrajectoryMarks.InspectionText(mark, _sim.Time)),
         };
         AddChild(_mapTrajectoryMarks);
+    }
+
+    private void EditPracticePreview(KeyAction action)
+    {
+        if (!LunarPracticeGuide.Enabled || !CanUseMapBrowser || _burnPilot is not null
+            || !LunarPracticeMapCard.CanPreview(_sim, _renderer.MapMode && !_renderer.SystemView)
+            || action is not (KeyAction.NodeCreate or KeyAction.NodeClear or KeyAction.NodeProgradeDown or KeyAction.NodeProgradeUp))
+            return;
+
+        bool current = ReferenceEquals(_sim, _previewNodeFlight) && ReferenceEquals(_sim.CurrentBody, _previewNodeBody);
+        if (!current && action != KeyAction.NodeCreate)
+            return;
+
+        Key binding = KeyMap.KeyFor(action);
+        if (ApplyNodeKey(binding, _sim, new NodePlan(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial),
+            out NodePlan plan, out bool cancelled, out string message))
+            HandleNodeOutcome(plan, cancelled, message);
+    }
+
+    private void TrackPracticePreviewSource(ManoeuvreNode? node)
+    {
+        if (node is null || !ReferenceEquals(_previewNodeOrbit, node.ReferenceOrbit))
+        {
+            _previewNodeOrbit = node?.ReferenceOrbit;
+            _previewNodeFlight = node is null ? null : _sim;
+            _previewNodeBody = node is null ? null : _sim.CurrentBody;
+        }
     }
 
     private System.Collections.Generic.IEnumerable<Rect2> MapTrajectoryUiBounds()

@@ -4264,6 +4264,7 @@ public partial class Main : Node2D, IFixedKeySink
     private void ApplyNode(ManoeuvreNode? node)
     {
         _node = node;
+        TrackPracticePreviewSource(node);
         _renderer.Node = node;
         _hud.Node = node;
 
