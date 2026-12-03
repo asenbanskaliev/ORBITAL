@@ -58,6 +58,7 @@ public partial class Editor : Node2D
     private ScrollContainer _paletteScroll = null!;
 
     private string _notice = string.Empty;
+    private bool _launchSaveRefused;
     private bool _palettePurchaseSavePending;
 
     /// <summary>
@@ -2375,7 +2376,9 @@ public partial class Editor : Node2D
                 _buildTutorial.Current!.Hint);
 
         string state = Localization.Get(report.IsValid ? "editor.state.valid" : "editor.state.invalid");
-        string details = report.IsValid ? LaunchNotice() : string.Join("\n", report.Errors);
+        string details = report.IsValid
+            ? _launchSaveRefused ? Localization.Get("editor.launch.saveRequired") : LaunchNotice()
+            : string.Join("\n", report.Errors);
         string symmetry = Localization.Get(_symmetry ? "editor.symmetry.on" : "editor.symmetry.off");
         bool _isUnlocked = CareerRules.IsUnlocked(_career, _selected.Id);
         CareerUpgrade? gate = _isUnlocked ? null : UpgradeTree.UpgradeForPart(_selected.Id);
@@ -2397,7 +2400,9 @@ public partial class Editor : Node2D
         // El aviso se separa de la ficha con un salto de linea de C#, no con la
         // secuencia de otro lenguaje: escrito de la otra forma, el separador se
         // imprime en pantalla entre el aviso y la primera linea de estado.
-        _status.Text = (_notice.Length > 0 ? _notice + "\n" : string.Empty) +
+        // Una reselección de paleta puede limpiar _notice al soltar Enter.
+        string notice = _launchSaveRefused ? Localization.Get("editor.notice.launchSaveRetry") : _notice;
+        _status.Text = (notice.Length > 0 ? notice + "\n" : string.Empty) +
             string.Format(
                 Localization.Get("editor.status.part"),
                 _selected.DisplayName,
@@ -2419,7 +2424,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             Localization.Get("editor.keys.strip");
 
-        if (report.IsValid)
+        if (report.IsValid && !_launchSaveRefused)
         {
             _status.Modulate = new Color(0.7f, 1.0f, 0.7f);
         }
@@ -2689,6 +2694,7 @@ public partial class Editor : Node2D
 
     private void Launch()
     {
+        _launchSaveRefused = false;
         StructureReport report = _vessel.Validate();
         if (!report.IsValid)
         {
@@ -2708,8 +2714,9 @@ public partial class Editor : Node2D
             return;
         }
 
-        // Lanzar guarda el disenio: si el vuelo sale mal, el cohete sigue ahi.
-        SaveDesign();
+        // No deja el editor si no pudo conservar el cohete para reintentar.
+        if (!SaveDesign(forLaunch: true))
+            return;
 
         GameFlow.PrepareEditorLaunch(_vessel);
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
@@ -2729,20 +2736,25 @@ public partial class Editor : Node2D
             ? string.Empty
             : rejection;
 
-    /// <summary>Guarda el cohete actual como plano reutilizable.</summary>
-    private void SaveDesign()
+    /// <summary>Guarda el cohete actual como plano reutilizable y devuelve si se guardó.</summary>
+    private bool SaveDesign(bool forLaunch = false)
     {
+        bool saved = false;
         try
         {
             VesselDesignStore.Save(_vessel, _designPath);
             _notice = string.Format(Localization.Get("editor.notice.designSaved"), _vessel.Parts.Count);
+            saved = true;
+            _launchSaveRefused = false;
         }
         catch (System.Exception error)
         {
             _notice = string.Format(Localization.Get("editor.notice.designSaveFailed"), error.Message);
+            _launchSaveRefused |= forLaunch;
         }
 
         UpdateStatus();
+        return saved;
     }
 
     /// <summary>Carga el ultimo disenio guardado, si existe.</summary>

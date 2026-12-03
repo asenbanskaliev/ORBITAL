@@ -17,6 +17,21 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
+                && SelfTest.HasFlag("--c22-build-launch-test"))
+            {
+                // A release executable cannot override project.godot's startup
+                // scene from CLI. Use the actual menu button; Editor owns the test.
+                Editor.C22ValidateProfile(fresh: true);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "El menú exportado no abrió el editor.");
+                return;
+            }
+
             Editor.C22ValidateProfile(fresh: false);
             string? mode = System.Environment.GetEnvironmentVariable(Editor.C22PurchaseMode);
             C22RequireReopen(mode is "buy" or "check", "Modo de compra invalido");
