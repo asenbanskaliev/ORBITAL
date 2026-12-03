@@ -209,6 +209,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--local-workshop-window-test"))
+        {
+            RunWorkshopMenuProbe();
+            return;
+        }
+
         if (SelfTest.HasFlag("--dock-station-window-test"))
         {
             RunDockStationWindow();
