@@ -1,5 +1,6 @@
-param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence', [switch]$InspectMetadata, [switch]$PathMapExperiment)
+param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence', [switch]$InspectMetadata, [switch]$PathMapExperiment, [switch]$SceneUidProbe)
 $ErrorActionPreference = 'Stop'
+if ($SceneUidProbe -and !$InspectMetadata) { throw 'El análisis de escenas requiere inventarios de metadatos' }
 $Godot = (Resolve-Path -LiteralPath $Godot).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $evidenceDir = (New-Item -ItemType Directory -Path $Evidence -Force).FullName
@@ -206,6 +207,22 @@ try {
         )
         [ordered]@{ pack=$packEvidence; managed=$peEvidence } |
             ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $evidenceDir 'atribucion.json')
+    }
+    if ($SceneUidProbe) {
+        $probeProject = (New-Item -ItemType Directory -Path (Join-Path $root 'scene-probe')).FullName
+        $probeName = 'c24-scene-uid-probe.gd'
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $probeName) -Destination $probeProject
+        Set-Content -LiteralPath (Join-Path $probeProject 'project.godot') -Value 'config_version=5'
+        $packA = Join-Path $root 'A/export/OrbitalRocketSimulator.pck'
+        $packB = Join-Path $root 'B/export/OrbitalRocketSimulator.pck'
+        $metaA = Join-Path $evidenceDir 'A-metadata.json'
+        $metaB = Join-Path $evidenceDir 'B-metadata.json'
+        $sceneReport = Join-Path $evidenceDir 'escenas-comparadas.json'
+        & $Godot --headless --path $probeProject --script ("res://" + $probeName) -- $packA $packB $metaA $metaB $sceneReport |
+            Tee-Object -FilePath (Join-Path $evidenceDir 'escenas-comparadas.log')
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $sceneReport)) {
+            throw 'El lector no validó el formato oficial de las cuatro escenas; no se atribuyen los bytes'
+        }
     }
     if (!$sameInputs) { throw 'Cambió el inventario de paquetes restaurados: comparación controlada no válida' }
 } finally {
