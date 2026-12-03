@@ -136,6 +136,7 @@ public partial class Editor : Node2D
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
         BuildStatus();
+        BuildConstructionUndo();
         BuildStagePreview();
         BuildShop();
 
@@ -147,6 +148,12 @@ public partial class Editor : Node2D
         if (c22BuildLaunch)
         {
             RunC22BuildLaunch();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(UndoConstructionTestFlag))
+        {
+            RunUndoConstructionTest();
             return;
         }
 
@@ -2367,6 +2374,7 @@ public partial class Editor : Node2D
         // tabla con cada cambio de la nave: si el idioma cambia, no queda una
         // palabra en el idioma anterior.
         RefreshTexts();
+        RefreshConstructionUndo();
 
         StructureReport report = _vessel.Validate();
         UpdateCornerJoins(report);
@@ -2541,6 +2549,7 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Delete:
+                    if (_vessel.Parts.Count > 0) RememberConstructionEdit();
                     _vessel = new Vessel("Nave");
                     _buildTutorial = BuildTutorial.Create();
                     UpdateStatus();
@@ -2630,6 +2639,7 @@ public partial class Editor : Node2D
             return;
         }
 
+        RememberConstructionEdit();
         if (_symmetry)
         {
             _vessel.AddMirrored(Scaled(_selected), x, y, _rotation, axisX: 0.0);
@@ -2649,6 +2659,7 @@ public partial class Editor : Node2D
 
         if (target is not null)
         {
+            RememberConstructionEdit();
             _vessel.RemovePart(target.Id);
             UpdateStatus();
             QueueRedraw();
@@ -2707,6 +2718,7 @@ public partial class Editor : Node2D
             return;
         }
 
+        RememberConstructionEdit();
         target.CustomColor = PartColorPalette.Next(target.CustomColor);
 
         _notice = target.CustomColor is PartColor color
@@ -2800,6 +2812,7 @@ public partial class Editor : Node2D
         {
             Vessel loaded = VesselDesignStore.LoadFile(_designPath);
             _vessel = loaded;
+            _constructionUndo = null;
             _notice = announce
                 ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Parts.Count)
                 : string.Empty;

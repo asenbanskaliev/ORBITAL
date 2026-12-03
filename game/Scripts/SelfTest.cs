@@ -43,7 +43,7 @@ public static partial class SelfTest
         {
             return false;
         }
-        if (HasFlag("--editor-test") || HasFlag("--editor-corner-test") || HasFlag("--editor-fuel-preview-test") || HasFlag("--editor-stage-preview-test"))
+        if (HasFlag("--editor-test") || HasFlag("--editor-corner-test") || HasFlag("--editor-fuel-preview-test") || HasFlag("--editor-stage-preview-test") || HasFlag("--editor-undo-test"))
         {
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
         }
