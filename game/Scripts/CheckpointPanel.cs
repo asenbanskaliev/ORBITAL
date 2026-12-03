@@ -20,6 +20,7 @@ public partial class CheckpointPanel : CanvasLayer
     private Button _save = null!;
     private Button _restore = null!;
     private HBoxContainer _actions = null!;
+    private Button _cancel = null!;
     private string? _armed;
 
     internal bool IsOpen => _root.Visible;
@@ -76,7 +77,8 @@ public partial class CheckpointPanel : CanvasLayer
         _actions = new HBoxContainer();
         column.AddChild(_actions);
         _actions.AddChild(ButtonFor("CheckpointConfirm", Text("Sí, restaurar", "Yes, restore"), ConfirmRestore));
-        _actions.AddChild(ButtonFor("CheckpointCancel", Text("Cancelar", "Cancel"), ResetConfirmation));
+        _cancel = ButtonFor("CheckpointCancel", Text("Cancelar", "Cancel"), ResetConfirmation);
+        _actions.AddChild(_cancel);
         _status = new Label
         {
             Name = "CheckpointStatus", AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -141,6 +143,8 @@ public partial class CheckpointPanel : CanvasLayer
         _confirmText.Show();
         _actions.Show();
         RefreshButtons();
+        // Enter acepta el botón enfocado; por defecto debe cancelar, no cargar.
+        _cancel.GrabFocus();
     }
 
     private void ConfirmRestore()

@@ -113,13 +113,26 @@ public partial class Main
         entries.EmitSignal(ItemList.SignalName.ItemSelected, 0);
         PressCheckpointButton(panel, "CheckpointRequestRestore");
         RequireCheckpoint(ReferenceEquals(scene._sim, live), "la solicitud restauró sin confirmar");
+        var cancel = FindCheckpointControl<Button>(panel, "CheckpointCancel");
+        var confirm = FindCheckpointControl<Button>(panel, "CheckpointConfirm");
+        RequireCheckpoint(ReferenceEquals(panel.GetViewport().GuiGetFocusOwner(), cancel), "el foco inicial no es Cancelar");
+        C22Press(Key.Enter, pressed: true);
+        C22Press(Key.Enter, pressed: false);
+        RequireCheckpoint(!cancel.IsVisibleInTree() && ReferenceEquals(scene._sim, live) &&
+            File.ReadAllText(history) == savedHistory, "Enter sin mover el foco no canceló");
+        GD.Print("CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True");
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
         PressCheckpointButton(panel, "CheckpointCancel");
         RequireCheckpoint(ReferenceEquals(scene._sim, live) && File.ReadAllText(history) == savedHistory,
             "cancelar cambió vuelo o historia");
         GD.Print("CHECKPOINTPAUSE cancel unchanged=True");
 
         PressCheckpointButton(panel, "CheckpointRequestRestore");
-        PressCheckpointButton(panel, "CheckpointConfirm");
+        confirm.GrabFocus();
+        RequireCheckpoint(ReferenceEquals(panel.GetViewport().GuiGetFocusOwner(), confirm), "no se eligió el botón Sí");
+        C22Press(Key.Enter, pressed: true);
+        C22Press(Key.Enter, pressed: false);
+        GD.Print("CHECKPOINTPAUSE keyboard explicit=Yes enter_confirm=True");
         var restored = scene._sim;
         RequireCheckpoint(!ReferenceEquals(restored, active) && !ReferenceEquals(restored, live) &&
             scene._fleet!.Vessels.Count == 2 && ReferenceEquals(scene._fleet.Active, restored) &&
