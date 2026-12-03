@@ -1,0 +1,51 @@
+name: C21 - conservar respaldos de versión futura
+
+on:
+  pull_request:
+    branches: [ci/c21-740-f5-segundo-archivo]
+    paths:
+      - '.github/workflows/ci-c21-future-backup.yml'
+      - 'tests/C21IntegrityProbe/**'
+      - 'src/Ors.Core/Persistence/**'
+      - 'src/Ors.Core/Career/CareerState.cs'
+      - 'src/Ors.Core/Settings/GameSettingsStore.cs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c21-future-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  future-backup:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - name: Compilar juego y ejecutar la sonda de dos instancias
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion' }
+          $lines = dotnet run --project tests/C21IntegrityProbe --configuration Release --disable-build-server -- future-test
+          $lines | Write-Host
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la sonda 739' }
+          $result = $lines -join "`n"
+          foreach ($file in @('ajustes.json', 'carrera-futura.json')) {
+            if ($result -notmatch ('(?m)^C21739TST TWO_PROCESS DEDUPE OK file=' + [regex]::Escape($file) + ' ') -or
+                $result -notmatch ('(?m)^C21739TST CONTROLS FAIL_CLOSED OK file=' + [regex]::Escape($file) + '$')) {
+              throw "Falta evidencia para $file"
+            }
+          }
+          if ($result -notmatch '(?m)^C21739TST RACE OK a=\d+ b=\d+$') { throw 'Falta la carrera de procesos' }
+      - name: Regresiones focalizadas de persistencia y carrera
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests --no-build --nologo --filter "FullyQualifiedName~PlayerFile|FullyQualifiedName~Career|FullyQualifiedName~GameSettings"
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron regresiones focalizadas' }
