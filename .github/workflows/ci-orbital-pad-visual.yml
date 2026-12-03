@@ -50,7 +50,12 @@ jobs:
             & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Falló exportación $variant" }
             $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-            "PADVISUAL EXE $variant source=$source sha256=$binaryHash"
+            "PADVISUAL LAUNCHER $variant source=$source sha256=$binaryHash"
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              $relative = [IO.Path]::GetRelativePath($export, $_.FullName)
+              $digest = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+              "$digest  $relative"
+            } | Set-Content -LiteralPath (Join-Path $dest 'export-sha256.txt') -Encoding utf8
             foreach ($size in @('720p','1080p')) {
               $profile = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
               New-Item -ItemType Directory -Path $profile | Out-Null

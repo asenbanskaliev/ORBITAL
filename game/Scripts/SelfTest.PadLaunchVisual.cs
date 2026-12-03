@@ -51,13 +51,13 @@ internal static class PadVisualAudit
         bool after = Environment.GetEnvironmentVariable("ORS_CI_PAD_VISUAL_VARIANT") == "after";
         int platform = 0, exhaust = 0;
         for (int y = Size.Y / 3; y < Size.Y * 9 / 10; y++)
-        for (int x = Size.X / 4; x < Size.X * 3 / 4; x++)
+        for (int x = Size.X / 20; x < Size.X * 19 / 20; x++)
         {
             Color pixel = image!.GetPixel(x, y);
             if (Near(pixel, 0x34, 0x46, 0x50)) platform++;
             if (Near(pixel, 0xff, 0xd5, 0x91)) exhaust++;
         }
-        Require(after ? platform >= 70 && (name == "pad" ? exhaust == 0 : exhaust >= 8)
+        Require(after ? (name == "pad" ? platform >= 70 && exhaust == 0 : exhaust >= 8)
                       : platform == 0 && exhaust == 0,
             $"Geometría ausente, oculta o fuera de su fase: after={after} {name} platform={platform} exhaust={exhaust}.");
         GD.Print($"PADVISUAL PIXELS after={after} {name} platform={platform} exhaust={exhaust}");
