@@ -9,6 +9,7 @@ on:
       - game/Scripts/Main.cs
       - game/Scripts/PauseMenu.cs
       - game/Scripts/SelfTest*.cs
+      - src/Ors.Core/Persistence/FlightCheckpointStore.cs
 permissions:
   contents: read
 concurrency:
@@ -71,7 +72,8 @@ jobs:
               }
               $logText = Get-Content -LiteralPath $log -Raw
               $patterns = if ($case -eq 'pause-test') { @('(?m)^PAUSATEST OK\s*$') } else {
-                @('(?m)^CHECKPOINTPAUSE cancel unchanged=True',
+                @('(?m)^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
+                  '(?m)^CHECKPOINTPAUSE cancel unchanged=True',
                   '(?m)^CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 .*files_unchanged=True',
                   '(?m)^CHECKPOINTPAUSE corrupt unchanged=True',
                   '(?m)^CHECKPOINTPAUSE replay paid_again=False',

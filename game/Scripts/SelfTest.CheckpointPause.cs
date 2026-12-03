@@ -65,7 +65,10 @@ public partial class Main
         active.Vessel.Name = "Nave activa de prueba";
         scene.ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { first, active },
             system, expectedWorld, 0, 1));
-        scene._fleet!.SetActive(1);
+        // La carga normal apunta el mando al segundo simulador, pero la flota
+        // recién adoptada todavía puede anunciar el primero como Active.
+        RequireCheckpoint(ReferenceEquals(scene._fleet!.Active, first) && ReferenceEquals(scene._sim, active),
+            "el ensayo no reprodujo la selección dispar del cargador normal");
         scene._fleet.Warp.SetIndex(2);
         var tutorial = new TutorialProgress();
         tutorial.Complete(BuildTutorial.TutorialId);
@@ -86,6 +89,9 @@ public partial class Main
         var entries = FindCheckpointControl<ItemList>(panel, "CheckpointList");
         RequireCheckpoint(entries.ItemCount == 1 && entries.GetItemText(0) == point && File.Exists(history),
             "la captura no aparece en la lista");
+        RequireCheckpoint(ReferenceEquals(scene._fleet.Active, first) && ReferenceEquals(scene._sim, active),
+            "capturar cambió la selección viva");
+        GD.Print("CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1");
         string savedHistory = File.ReadAllText(history);
 
         // Una misión real desde este tramo acredita y persiste mientras el

@@ -56,7 +56,7 @@ public partial class Main
         try
         {
             var store = new FlightCheckpointStore(GameFlow.UserDataDir);
-            store.Capture(name, _fleet, GameFlow.Tutorials, _income.Career.CompletedMissions);
+            store.Capture(name, _fleet, GameFlow.Tutorials, _income.Career.CompletedMissions, _sim);
             panel.ListNames(store.ListNames());
             panel.Report(CheckpointPanel.Text("Punto de vuelo creado. La partida normal no cambió.",
                 "Checkpoint created. Your regular save is unchanged."));
