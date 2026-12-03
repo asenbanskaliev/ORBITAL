@@ -99,8 +99,16 @@ public class SaveSlotTests
         System.IO.File.WriteAllText(path, legacy);
         FleetSaveService.LoadFile(path, World, out _, out _, out int legacyActive);
         Assert.Equal(0, legacyActive);
-        Assert.Throws<FleetSaveException>(() => FleetSaveService.FromJson(
-            json.Replace("\"ActiveVesselIndex\": 1", "\"ActiveVesselIndex\": 2")));
+        string broken = json.Replace("\"ActiveVesselIndex\": 1", "\"ActiveVesselIndex\": 2");
+        Assert.Throws<FleetSaveException>(() => FleetSaveService.FromJson(broken));
+
+        string backupPath = path + PlayerFile.BackupSuffix;
+        System.IO.File.WriteAllText(backupPath, json);
+        System.IO.File.WriteAllText(path, broken);
+        FleetSaveService.LoadFile(path, World, out bool recovered, out _, out int recoveredActive);
+        Assert.True(recovered);
+        Assert.Equal(1, recoveredActive);
+        Assert.Equal(broken, System.IO.File.ReadAllText(path));
     }
 
     [Fact]

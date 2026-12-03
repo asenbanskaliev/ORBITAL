@@ -395,6 +395,14 @@ public static class FleetSaveService
         return file;
     }
 
+    private static void ValidateActiveSelection(FleetSaveFile file)
+    {
+        if (file.ActiveVesselIndex is int index && (index < 0 || index >= file.Vessels.Count))
+        {
+            throw new FleetSaveException("El índice de la nave activa no pertenece a la flota guardada.");
+        }
+    }
+
     /// <summary>
     /// Mueve al sobre el mundo que una flota vieja guardaba por nave.
     ///
@@ -405,14 +413,6 @@ public static class FleetSaveService
     /// de fabrica. No se valida la dificultad aca: eso lo hace quien construye
     /// el sistema con <see cref="SaveGameService.ReadWorld"/>.
     /// </summary>
-    private static void ValidateActiveSelection(FleetSaveFile file)
-    {
-        if (file.ActiveVesselIndex is int index && (index < 0 || index >= file.Vessels.Count))
-        {
-            throw new FleetSaveException("El índice de la nave activa no pertenece a la flota guardada.");
-        }
-    }
-
     private static void MigrateWorldToEnvelope(FleetSaveFile file)
     {
         foreach (SaveGame save in file.Vessels)
