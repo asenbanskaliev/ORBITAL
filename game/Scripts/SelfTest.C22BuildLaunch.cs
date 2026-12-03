@@ -147,7 +147,9 @@ public partial class Editor
             }
             else
             {
-                if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
+                if (HorizonVisualAudit.Enabled)
+                    await flight.CheckHorizonVisuals(tree);
+                else if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
                     await flight.CheckFlightPartClick(tree);
                 else
                     await flight.C22CheckPlayerFlightControls(tree);
