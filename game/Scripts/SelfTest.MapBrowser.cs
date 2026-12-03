@@ -25,8 +25,14 @@ public partial class Main
             NeedMapUi(candidates.Count >= 2 && scene._target is null, "perfil de prueba no limpio");
             NeedMapUi(!scene._renderer.MapMode && !ui.Surface.Visible, "el mapa debería empezar cerrado");
 
-            await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
-            NeedMapUi(scene._renderer.MapMode && ui.Surface.Visible, "el botón no abre el mapa");
+            Rect2 toggleRect = ui.ToggleButton.GetGlobalRect();
+            NeedMapUi(toggleRect.HasArea() && ui.ToggleButton.IsVisibleInTree() && !ui.ToggleButton.Disabled,
+                $"el botón no está listo: {toggleRect}");
+            int togglePresses = 0;
+            ui.ToggleButton.Pressed += () => togglePresses++;
+            await MapUiClick(tree, toggleRect.GetCenter());
+            NeedMapUi(scene._renderer.MapMode && ui.Surface.Visible,
+                $"el botón no abre el mapa: rect={toggleRect}, viewport={tree.Root.GetVisibleRect()}, pressed={togglePresses}");
             var catcher = new MapUiPointerWitness();
             scene.AddChild(catcher);
 
@@ -41,28 +47,33 @@ public partial class Main
             var padding = ui.Surface.GetGlobalRect().Position + new Vector2(4, 4);
             var prior = catcher.Unhandled;
             await MapUiClick(tree, padding);
+            Vector2 wheel = tree.Root.GetFinalTransform() * padding;
             Input.ParseInputEvent(new InputEventMouseButton
             {
                 ButtonIndex = MouseButton.WheelDown,
                 Pressed = true,
-                Position = padding,
-                GlobalPosition = padding,
+                Position = wheel,
+                GlobalPosition = wheel,
             });
+            Input.FlushBufferedEvents();
             await MapUiFrames(tree, 2);
             NeedMapUi(catcher.Unhandled == prior, "el panel dejó pasar clic o rueda");
 
             var name = ui.BodyButton(candidates[0]).GetGlobalRect().GetCenter();
-            var outside = new Vector2(18, 12);
-            MapUiMouse(name, true);
+            Transform2D pointer = tree.Root.GetFinalTransform();
+            var outside = pointer * new Vector2(18, 12);
+            MapUiMouse(pointer * name, true);
+            Input.FlushBufferedEvents();
             await MapUiFrames(tree, 1);
             Input.ParseInputEvent(new InputEventMouseMotion
             {
                 ButtonMask = MouseButtonMask.Left,
                 Position = outside,
                 GlobalPosition = outside,
-                Relative = outside - name,
+                Relative = outside - pointer * name,
             });
             MapUiMouse(outside, false);
+            Input.FlushBufferedEvents();
             await MapUiFrames(tree, 2);
             NeedMapUi(ReferenceEquals(ui.Inspected, body) && scene._target is null, "un arrastre se interpretó como clic");
 
@@ -121,11 +132,10 @@ public partial class Main
 
     private static async Task MapUiClick(SceneTree tree, Vector2 point)
     {
-        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
-        await MapUiFrames(tree, 1);
-        MapUiMouse(point, true);
-        await MapUiFrames(tree, 1);
-        MapUiMouse(point, false);
+        Vector2 input = tree.Root.GetFinalTransform() * point;
+        MapUiMouse(input, true);
+        MapUiMouse(input, false);
+        Input.FlushBufferedEvents();
         await MapUiFrames(tree, 3);
     }
 }
