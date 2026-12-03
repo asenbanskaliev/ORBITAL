@@ -77,6 +77,7 @@ public partial class Main
             SetTarget = SelectMapBrowserTarget,
         };
         AddChild(_mapBrowser);
+        _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
         AddChild(new MapBodyClickInput
         {
             Pick = point => CanUseMapBrowser && !_mapBrowser.ContainsControlsAt(point)
@@ -113,6 +114,18 @@ public partial class Main
             HandleNodeOutcome(plan, cancelled, message);
             _previewOnly = _node is not null;
         }
+    }
+
+    private void EditPracticePreviewFine(bool increase)
+    {
+        if (!CanEditPracticePreview || !_previewOnly || !ReferenceEquals(_sim, _previewNodeFlight)
+            || !ReferenceEquals(_sim.CurrentBody, _previewNodeBody) || _nodeOrbit is null)
+            return;
+
+        const double fineStep = 2.0; // paso del dial virtual, no un mando de vuelo
+        TryAdjustNodePlan(_sim, new NodePlan(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial),
+            increase ? fineStep : -fineStep, 0, out NodePlan plan, out string message);
+        HandleNodeOutcome(plan, false, message);
     }
 
     private void PlacePracticePreviewNearby()

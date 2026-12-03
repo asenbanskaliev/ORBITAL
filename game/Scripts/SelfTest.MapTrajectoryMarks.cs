@@ -450,6 +450,37 @@ public partial class Main
                                 await Capture(prefix + "-lunar-next-preview-flight");
                                 GD.Print($"PRACTICEHANDOFFTST OK {prefix} sameFlight=True noBurn=True clicks={clicks} proposalInBand={found} below={below} proposal={preview} actual={browser.EarthApproach.Approach.Text.Replace('\n', '|')}");
                                 await Near(true);
+                                if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_FINE_PREVIEW") == "1")
+                                {
+                                    NeedMapUi(below && card.Forecast.Text.Contains(es ? "pasa por debajo" : "passes below reference", StringComparison.Ordinal),
+                                        "la propuesta baja no tiene aviso propio");
+                                    await MapUiClick(tree, card.PreviewMore.GetGlobalRect().GetCenter());
+                                    await DrawFrames();
+                                    NeedMapUi(card.Proposal.Text.Contains(outsideProposal, StringComparison.Ordinal),
+                                        "deshacer un clic grueso no devolvió el punto fuera");
+                                    await MapUiClick(tree, card.PreviewFine.GetGlobalRect().GetCenter());
+                                    await DrawFrames();
+                                    NeedMapUi(card.PreviewFine.ButtonPressed && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
+                                        "modo fino no seleccionable o tapa el panel");
+                                    int fine = 0;
+                                    while (fine < 36 && card.Proposal.Text.Contains(outsideProposal, StringComparison.Ordinal)
+                                        && card.Forecast.Text.Contains(closer, StringComparison.Ordinal))
+                                    {
+                                        await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
+                                        await DrawFrames();
+                                        fine++;
+                                    }
+                                    string inside = card.Proposal.Text.Replace('\n', '|');
+                                    NeedMapUi(inside.Contains(insideProposal, StringComparison.Ordinal)
+                                        && scene._burnPilot is null && ReferenceEquals(live, scene._sim) && live.Throttle == 0,
+                                        $"no se obtuvo propuesta dentro sin ejecutar: {inside} / {card.Forecast.Text}");
+                                    await Capture(prefix + "-lunar-next-preview-fine");
+                                    await MapUiClick(tree, card.PreviewFine.GetGlobalRect().GetCenter());
+                                    await DrawFrames();
+                                    NeedMapUi(!card.PreviewFine.ButtonPressed && card.Proposal.Text.Replace('\n', '|') == inside,
+                                        "quitar el modo fino alteró la propuesta");
+                                    GD.Print($"PRACTICEFINEPREVIEW OK {prefix} sameFlight=True noBurn=True warningBelow=True fineInBand=True toggleSafe=True clicks={fine} visible={inside}");
+                                }
                             }
                             await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
                             await DrawFrames();
