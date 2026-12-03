@@ -20,6 +20,7 @@ public partial class CheckpointPanel : CanvasLayer
     private Button _save = null!;
     private Button _restore = null!;
     private HBoxContainer _actions = null!;
+    private Button _cancel = null!;
     private string? _armed;
 
     internal bool IsOpen => _root.Visible;
@@ -46,6 +47,15 @@ public partial class CheckpointPanel : CanvasLayer
         var title = new Label { Text = Text("Puntos de vuelo", "Flight checkpoints") };
         title.AddThemeFontSizeOverride("font_size", 23);
         column.AddChild(title);
+        var scope = new Label
+        {
+            Name = "CheckpointScope",
+            Text = Text("Puntos de esta partida. El vuelo libre no guarda puntos.",
+                "Checkpoints for this game. Free flight does not save checkpoints."),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(420, 32),
+        };
+        column.AddChild(scope);
         _name = new LineEdit
         {
             Name = "CheckpointName", MaxLength = 48,
@@ -75,8 +85,9 @@ public partial class CheckpointPanel : CanvasLayer
         column.AddChild(_confirmText);
         _actions = new HBoxContainer();
         column.AddChild(_actions);
+        _cancel = ButtonFor("CheckpointCancel", Text("Cancelar", "Cancel"), ResetConfirmation);
+        _actions.AddChild(_cancel);
         _actions.AddChild(ButtonFor("CheckpointConfirm", Text("Sí, restaurar", "Yes, restore"), ConfirmRestore));
-        _actions.AddChild(ButtonFor("CheckpointCancel", Text("Cancelar", "Cancel"), ResetConfirmation));
         _status = new Label
         {
             Name = "CheckpointStatus", AutowrapMode = TextServer.AutowrapMode.WordSmart,
@@ -141,6 +152,8 @@ public partial class CheckpointPanel : CanvasLayer
         _confirmText.Show();
         _actions.Show();
         RefreshButtons();
+        // Enter acepta el botón enfocado; por defecto debe cancelar, no cargar.
+        _cancel.GrabFocus();
     }
 
     private void ConfirmRestore()

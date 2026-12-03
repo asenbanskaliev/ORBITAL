@@ -14,7 +14,9 @@ public partial class Main
 {
     internal static async void StartCheckpointPauseSelfTest()
     {
-        string profile = Path.Combine(Path.GetTempPath(), $"ors-checkpoint-pause-{Guid.NewGuid():N}");
+        string? lifecycle = System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_LIFECYCLE");
+        string profile = lifecycle is null ? Path.Combine(Path.GetTempPath(), $"ors-checkpoint-pause-{Guid.NewGuid():N}")
+            : System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_PROFILE") ?? "";
         try
         {
             var tree = (SceneTree)Engine.GetMainLoop();
@@ -24,9 +26,17 @@ public partial class Main
                 throw new InvalidOperationException("sin Main");
             }
 
+            if (lifecycle is not null)
+                RequireCheckpoint(lifecycle is "create" or "reopen" && Path.IsPathFullyQualified(profile) &&
+                    Path.GetFileName(profile).StartsWith("ors-ci-recovery-", StringComparison.Ordinal) &&
+                    profile == System.Environment.GetEnvironmentVariable("APPDATA") && Directory.Exists(profile),
+                    "el perfil de ciclo de vida no está aislado");
             Directory.CreateDirectory(profile);
             GameFlow.UseUserDataDir(profile);
-            RunCheckpointPauseFlow(scene, profile);
+            if (lifecycle == "reopen")
+                RunReopenedCheckpoint(scene, profile);
+            else
+                await RunCheckpointPauseFlow(scene, profile, lifecycle == "create");
             GD.Print("CHECKPOINTPAUSE OK");
             SelfTest.Quit(0);
         }
@@ -38,14 +48,14 @@ public partial class Main
         finally
         {
             GameFlow.ResetUserDataDir();
-            if (Directory.Exists(profile))
+            if (lifecycle is null && Directory.Exists(profile))
             {
                 Directory.Delete(profile, recursive: true);
             }
         }
     }
 
-    private static void RunCheckpointPauseFlow(Main scene, string profile)
+    private static async System.Threading.Tasks.Task RunCheckpointPauseFlow(Main scene, string profile, bool retainFixture)
     {
         const string point = "Antes del descenso";
         string normalPath = GameFlow.SavePath;
@@ -113,13 +123,37 @@ public partial class Main
         entries.EmitSignal(ItemList.SignalName.ItemSelected, 0);
         PressCheckpointButton(panel, "CheckpointRequestRestore");
         RequireCheckpoint(ReferenceEquals(scene._sim, live), "la solicitud restauró sin confirmar");
+        var cancel = FindCheckpointControl<Button>(panel, "CheckpointCancel");
+        var confirm = FindCheckpointControl<Button>(panel, "CheckpointConfirm");
+        RequireCheckpoint(ReferenceEquals(panel.GetViewport().GuiGetFocusOwner(), cancel), "el foco inicial no es Cancelar");
+        var scope = FindCheckpointControl<Label>(panel, "CheckpointScope");
+        RequireCheckpoint(scope.IsVisibleInTree() && scope.Text.Length > 20, "la UI no separa puntos de partida y vuelo libre");
+        if (retainFixture && System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_CAPTURE") is { } output)
+        {
+            for (int i = 0; i < 4; i++) await scene.ToSignal(scene.GetTree(), SceneTree.SignalName.ProcessFrame);
+            RequireCheckpoint(cancel.GetGlobalRect().Position.X < confirm.GetGlobalRect().Position.X,
+                "Cancelar no aparece primero en la fila");
+            var frame = panel.GetViewport().GetTexture().GetImage();
+            RequireCheckpoint(frame is not null && frame.SavePng(Path.Combine(output, "confirmar-cancelar.png")) == Error.Ok,
+                "no se guardó evidencia de foco visible");
+        }
+        C22Press(Key.Enter, pressed: true);
+        C22Press(Key.Enter, pressed: false);
+        RequireCheckpoint(!cancel.IsVisibleInTree() && ReferenceEquals(scene._sim, live) &&
+            File.ReadAllText(history) == savedHistory, "Enter sin mover el foco no canceló");
+        GD.Print("CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True");
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
         PressCheckpointButton(panel, "CheckpointCancel");
         RequireCheckpoint(ReferenceEquals(scene._sim, live) && File.ReadAllText(history) == savedHistory,
             "cancelar cambió vuelo o historia");
         GD.Print("CHECKPOINTPAUSE cancel unchanged=True");
 
         PressCheckpointButton(panel, "CheckpointRequestRestore");
-        PressCheckpointButton(panel, "CheckpointConfirm");
+        confirm.GrabFocus();
+        RequireCheckpoint(ReferenceEquals(panel.GetViewport().GuiGetFocusOwner(), confirm), "no se eligió el botón Sí");
+        C22Press(Key.Enter, pressed: true);
+        C22Press(Key.Enter, pressed: false);
+        GD.Print("CHECKPOINTPAUSE keyboard explicit=Yes enter_confirm=True");
         var restored = scene._sim;
         RequireCheckpoint(!ReferenceEquals(restored, active) && !ReferenceEquals(restored, live) &&
             scene._fleet!.Vessels.Count == 2 && ReferenceEquals(scene._fleet.Active, restored) &&
@@ -156,6 +190,55 @@ public partial class Main
         RequireCheckpoint(career.CompletedMissions == 1 && C22Near(career.Funds, paid) &&
             File.ReadAllText(careerPath) == savedCareer, "la recuperación volvió a pagar");
         GD.Print("CHECKPOINTPAUSE replay paid_again=False");
+
+        // Test-only repair restores the original synthetic fixture after the corruption probe.
+        // Closing the panel and starting a second process must both read persisted history.
+        if (retainFixture)
+        {
+            File.WriteAllText(history, savedHistory);
+            PressCheckpointButton(scene._pause, "OpenCheckpoints");
+            RequireCheckpoint(panel.IsOpen && entries.ItemCount == 1 && entries.GetItemText(0) == point &&
+                File.ReadAllText(careerPath) == savedCareer && File.ReadAllText(normalPath) == "slot normal de control",
+                "cerrar/reabrir no recuperó exactamente la fila existente");
+            PressCheckpointButton(panel, "CheckpointBack");
+            GD.Print("CHECKPOINTPAUSE panel_reopened=True has_checkpoint=True");
+        }
+    }
+
+    private static void RunReopenedCheckpoint(Main scene, string profile)
+    {
+        const string point = "Antes del descenso";
+        string normalPath = GameFlow.SavePath;
+        string careerPath = GameFlow.CareerPath;
+        string history = Path.Combine(profile, FlightCheckpointStore.HistoryFileName);
+        string previousHistory = File.ReadAllText(history);
+        string previousCareer = File.ReadAllText(careerPath);
+        var career = CareerState.FromJson(previousCareer);
+        RequireCheckpoint(career.CompletedMissions == 1, "el proceso nuevo no leyó la carrera ya premiada");
+        scene._income = new FlightIncome(career);
+        scene.PauseGame();
+        PressCheckpointButton(scene._pause, "OpenCheckpoints");
+        var panel = scene._checkpointPanel ?? throw new InvalidOperationException("sin panel al reabrir");
+        var entries = FindCheckpointControl<ItemList>(panel, "CheckpointList");
+        RequireCheckpoint(entries.ItemCount == 1 && entries.GetItemText(0) == point, "no se reabrió el punto en una instancia nueva");
+        entries.Select(0);
+        entries.EmitSignal(ItemList.SignalName.ItemSelected, 0);
+        var priorFlight = scene._sim;
+        PressCheckpointButton(panel, "CheckpointRequestRestore");
+        PressCheckpointButton(panel, "CheckpointConfirm");
+        var restored = scene._sim;
+        RequireCheckpoint(!ReferenceEquals(priorFlight, restored) && scene._paused &&
+            scene._fleet!.Vessels.Count == 2 && scene._world.TerrainSeed == 4242, "falló la restauración entre procesos");
+        PressCheckpointButton(panel, "CheckpointBack");
+        double initialFunds = career.Funds;
+        scene.AnnounceFlightEvents();
+        C22BrakeToContact(restored, 0.02);
+        RequireCheckpoint(restored.Mode == FlightMode.Landed, "falló el aterrizaje tras reabrir");
+        scene.AnnounceFlightEvents();
+        RequireCheckpoint(career.CompletedMissions == 1 && C22Near(career.Funds, initialFunds) &&
+            File.ReadAllText(careerPath) == previousCareer && File.ReadAllText(history) == previousHistory &&
+            File.ReadAllText(normalPath) == "slot normal de control", "el proceso nuevo pagó o escribió al recuperar");
+        GD.Print("CHECKPOINTPAUSE restarted restored=True paid_again=False files_unchanged=True");
     }
 
     private static T FindCheckpointControl<T>(Node root, string name) where T : Node
