@@ -404,6 +404,8 @@ public partial class Main
                         "Space dejó de utilizar la misma separación histórica");
                     C22TapFlightKey(Key.Space);
                     int finalAttached = byKey.Vessel.Parts.Count(part => part.Attached);
+                    string guardNotice = english ? "No further stage can be separated." : "No hay otra etapa que separar.";
+                    bool finalNotice = scene._hud.MessageText == guardNotice;
                     bool finalPreserved = byKey.Vessel.ActiveStageIndex == 2 && byKey.Debris.Count == 6
                         && finalAttached == 3 && byKey.Vessel.Parts.Any(part => part.Attached && part.Definition.Id == "capsule_small");
 
@@ -420,7 +422,14 @@ public partial class Main
                     GD.Print($"STAGEKEYTST BOUNDARY {prefix} last={finalPreserved} attached={finalAttached} debris={byKey.Debris.Count} single={soloPreserved} singleAttached={soloAttached} singleDebris={solo.Debris.Count}");
                     NeedMapUi(finalPreserved && soloPreserved,
                         "STAGEKEYTST RED Espacio descartó la cápsula final o la etapa sin separador.");
-                    GD.Print($"STAGEKEYTST OK {prefix}");
+                    NeedMapUi(finalNotice && scene._hud.MessageText == guardNotice,
+                        "El bloqueo de Espacio no muestra el motivo en el HUD.");
+                    LunarPracticeGuide.SetEnabled(false);
+                    var normalByKey = NewStages();
+                    C22TapFlightKey(Key.Space);
+                    NeedMapUi(normalByKey.Vessel.ActiveStageIndex == 1 && normalByKey.Debris.Count == 3,
+                        "Cambió la separación válida con Espacio en vuelo normal.");
+                    GD.Print($"STAGEKEYTST OK {prefix} notice=True echoIgnored=True outsidePracticeValid=True");
 
                     GD.Print($"LUNARSTAGETST OK {prefix} builderStages=3 activeLabel=True releaseOnly=True dragCancel=True doubleIgnored=True staleCancel=True mapPauseGround=True noPass=True capsule=True nativeSpace=True");
                 }
