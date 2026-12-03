@@ -1,11 +1,11 @@
 name: Coherencia de partida y respaldo tras reinicio
 on:
   pull_request:
-    branches: [ci/partida-respaldo-coherentes-menu]
+    branches: [ci/nave-activa-reinicio-menu]
     paths:
       - '.github/workflows/ci-partida-respaldo-coherentes.yml'
 concurrency:
-  group: nave-activa-reinicio-${{ github.ref }}
+  group: partida-respaldo-coherentes-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
