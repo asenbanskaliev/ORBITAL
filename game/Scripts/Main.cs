@@ -982,10 +982,10 @@ public partial class Main : Node2D, IFixedKeySink
             // vertical y el lateral se pide con Shift, que estaba libre. Las dos
             // entran al mismo eje local: el nucleo gira el pedido con la nave.
             _translate = ManualTranslation(
-                forward: Input.IsKeyPressed(Key.Up),
-                backward: Input.IsKeyPressed(Key.Down),
-                left: shiftHeld && Input.IsKeyPressed(Key.Left),
-                right: shiftHeld && Input.IsKeyPressed(Key.Right));
+                forward: PilotKeyDown(Key.Up),
+                backward: PilotKeyDown(Key.Down),
+                left: shiftHeld && PilotKeyDown(Key.Left),
+                right: shiftHeld && PilotKeyDown(Key.Right));
         }
 
         // Traccion de ruedas: solo actua con la nave apoyada y con ruedas
@@ -993,8 +993,8 @@ public partial class Main : Node2D, IFixedKeySink
         // pasan al RCS lateral: la misma pulsacion no puede pedir las dos cosas.
         _drive = ManualDrive(
             shiftHeld,
-            left: Input.IsKeyPressed(Key.Left),
-            right: Input.IsKeyPressed(Key.Right));
+            left: PilotKeyDown(Key.Left),
+            right: PilotKeyDown(Key.Right));
 
         // Con un piloto al mando la nave no acepta ordenes de traslado: el eje se
         // limpia para que la ultima flecha que apreto el jugador no siga
@@ -1235,13 +1235,7 @@ public partial class Main : Node2D, IFixedKeySink
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
+        if (HandlePlayerWindowKey(key.Keycode, key.ShiftPressed, _plan, out string windowMessage))
         {
             _hud.ShowMessage(windowMessage);
             return;
@@ -1758,12 +1752,12 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         double thrust = 0.0;
-        if (Input.IsKeyPressed(Key.W))
+        if (PilotKeyDown(Key.W))
         {
             thrust += 1.0;
         }
 
-        if (Input.IsKeyPressed(Key.S))
+        if (PilotKeyDown(Key.S))
         {
             thrust -= 1.0;
         }
@@ -1782,12 +1776,12 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         double torque = 0.0;
-        if (Input.IsKeyPressed(Key.A))
+        if (PilotKeyDown(Key.A))
         {
             torque += 1.0;
         }
 
-        if (Input.IsKeyPressed(Key.D))
+        if (PilotKeyDown(Key.D))
         {
             torque -= 1.0;
         }
@@ -3983,9 +3977,11 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 DelegateTransferOnSwitch(next);
                 ForgetManualAxes(ref _throttle, ref _turn, ref _drive, ref _translate);
+                RememberHeldKeysAtHandoff();
                 _mapBrowser?.ManualControls.Cancel();
                 ActivateFlight(next);
                 ResumeDelegatedTransferIfActive();
+                UpdateBackgroundTransferControls();
             }
             else
             {

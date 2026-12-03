@@ -44,9 +44,10 @@ public static partial class SelfTest
             Node? root = tree.CurrentScene;
 
             bool coreOk = RunFleetTest(root);
+            bool guardOk = root is not null && await FleetDelegationInputGuards(tree, root);
             bool mapOk = await RunMapFleetDrawTest();
             bool systemOk = await RunSystemFleetDrawTest();
-            bool ok = coreOk && mapOk && systemOk;
+            bool ok = coreOk && guardOk && mapOk && systemOk;
 
             GD.Print(ok ? "FLEETTEST OK" : "FLEETTEST FALLIDO");
             Quit(ok ? 0 : 1);

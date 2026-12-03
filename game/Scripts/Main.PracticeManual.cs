@@ -16,15 +16,15 @@ public partial class Main
         // El ratón aporta una orden a los mismos cuatro mandos que las teclas.
         // Soltar mantiene el ajuste de empuje, pero nunca deja un giro latente.
         var pointer = _mapBrowser?.ManualControls.ReadHeld();
-        if (Input.IsKeyPressed(Key.W) || pointer == PracticeManualCommand.More)
+        if (PilotKeyDown(Key.W) || pointer == PracticeManualCommand.More)
             _throttle = System.Math.Min(1.0, _throttle + delta * 0.8);
-        if (Input.IsKeyPressed(Key.S) || pointer == PracticeManualCommand.Less)
+        if (PilotKeyDown(Key.S) || pointer == PracticeManualCommand.Less)
             _throttle = System.Math.Max(0.0, _throttle - delta * 0.8);
 
         _turn = 0;
-        if (Input.IsKeyPressed(Key.A) || pointer == PracticeManualCommand.Left)
+        if (PilotKeyDown(Key.A) || pointer == PracticeManualCommand.Left)
             _turn += 1;
-        if (Input.IsKeyPressed(Key.D) || pointer == PracticeManualCommand.Right)
+        if (PilotKeyDown(Key.D) || pointer == PracticeManualCommand.Right)
             _turn -= 1;
     }
 }

@@ -1,7 +1,10 @@
+using System.Collections.Generic;
 using System.Linq;
+using Ors.Core.Orbital;
 using Godot;
 using Ors.Core.Physics;
 using Ors.Core.Text;
+using Ors.Core.Settings;
 
 namespace Ors.Game;
 
@@ -12,21 +15,56 @@ public partial class Main
     private BackgroundTransfer? _backgroundTransfer;
     private bool _delegateCurrentTransfer;
     private Button? _backgroundTransferButton;
+    private readonly HashSet<Key> _heldAtHandoff = new();
+    private static readonly Key[] HandoffKeys =
+        { Key.W, Key.S, Key.A, Key.D, Key.Up, Key.Down, Key.Left, Key.Right };
+
+    private void RememberHeldKeysAtHandoff()
+    {
+        _heldAtHandoff.Clear();
+        foreach (Key key in HandoffKeys)
+            if (Input.IsKeyPressed(key)) _heldAtHandoff.Add(key);
+    }
+
+    internal bool PilotKeyDown(Key key)
+    {
+        bool held = Input.IsKeyPressed(key);
+        if (!held) _heldAtHandoff.Remove(key);
+        return held && !_heldAtHandoff.Contains(key);
+    }
+
+    internal bool HandlePlayerWindowKey(Key key, bool shifted, TransferPlan? plan, out string message)
+    {
+        if (shifted && KeyMap.ActionFor(key) == KeyAction.Transfer &&
+            _backgroundTransfer is { } job && !ReferenceEquals(job.Owner, _sim))
+        {
+            message = DelegationText("Salto no disponible mientras otra nave tiene un vuelo delegado.",
+                "Window jump unavailable while another vessel has a delegated flight.");
+            return true;
+        }
+
+        return ApplyWindowKey(key, shifted, _sim, plan, out _, out message);
+    }
 
     private static string DelegationText(string es, string en)
         => Localization.Current == Language.Spanish ? es : en;
 
-    private void InstallBackgroundTransferControls()
+    internal void InstallBackgroundTransferControls()
     {
         var button = new Button
         {
-            AnchorLeft = 0.5f, AnchorRight = 0.5f,
+            Name = "BackgroundTransferControl", AnchorLeft = 0.5f, AnchorRight = 0.5f,
             OffsetLeft = -200, OffsetRight = 200, OffsetTop = 42, OffsetBottom = 76,
             FocusMode = Control.FocusModeEnum.None, Visible = false
         };
         _hud.AddChild(button);
         _backgroundTransferButton = button;
-        button.Pressed += ToggleTransferDelegation;
+        button.Pressed += () =>
+        {
+            if (!_paused && !_renderer.MapMode && !_renderer.SystemView)
+                ToggleTransferDelegation();
+        };
+        UpdateBackgroundTransferControls();
     }
 
     private void UpdateBackgroundTransferControls()

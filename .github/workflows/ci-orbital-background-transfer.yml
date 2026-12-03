@@ -61,4 +61,4 @@ jobs:
           $p.Refresh()
           $output=Get-Content -LiteralPath $log -Raw
           Write-Host $output
-          if ($p.ExitCode -ne 0 -or $output -notmatch 'FLEETTEST P8 fixture: isolation=True cancel=True' -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Fallo de aislamiento o cancelación de flota' }
+          if ($p.ExitCode -ne 0 -or $output -notmatch 'FLEETTEST P8 fixture: isolation=True cancel=True' -or $output -notmatch 'FLEETTEST P8 input: held=True repressed=True jumpBlocked=True clicks=2 isolated=True cancel=True' -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Fallo de aislamiento o cancelación de flota' }
