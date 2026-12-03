@@ -1,6 +1,7 @@
 name: C22 - destrucción y estado de desafíos
 
 on:
+  workflow_call:
   pull_request:
     branches: [main, ci/c22-tutorial-vuelo]
     paths:

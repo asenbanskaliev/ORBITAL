@@ -1,6 +1,7 @@
 name: C22 - tutorial de construcción
 
 on:
+  workflow_call:
   pull_request:
     branches: [main, ci/c22-regreso-contacto-suave]
     paths:
