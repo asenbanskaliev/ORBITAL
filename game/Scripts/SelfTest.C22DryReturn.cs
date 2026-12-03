@@ -98,16 +98,16 @@ public partial class Main
 
         // El jugador puede avanzar la costa con T; se usan solo los pasos
         // de fisica y R vuelve a tiempo real antes de usar los motores.
-        for (int i = 0; i < System.Math.Min(3, flight.Warp.MaxPhysicsIndex); i++)
+        for (int i = 0; i < System.Math.Min(3, Warp.MaxPhysicsIndex); i++)
             C22TapFlightKey(Key.T);
-        C22RequireFlight(flight.Warp.IsPhysicsMode && flight.Warp.Speed > 1,
+        C22RequireFlight(Warp.IsPhysicsMode && Warp.Speed > 1,
             "T no activo la aceleracion fisica prevista");
         for (int frames = 0; frames < 35_000 && flight.Mode == FlightMode.Physics
             && flight.Time < chosenTime; frames++)
             await C22Wait(tree, 1);
         C22TapFlightKey(Key.R);
         await C22Wait(tree, 1);
-        C22RequireFlight(flight.Mode == FlightMode.Physics && flight.Warp.Index == 0
+        C22RequireFlight(flight.Mode == FlightMode.Physics && Warp.Index == 0
             && flight.Time >= chosenTime && flight.Time - chosenTime < 1.0
             && flight.AltitudeAboveSeaLevel > 35_000 && flight.CurrentOrbit is { IsClosed: true },
             "El paso elegido no se alcanzo en orbita real y a tiempo normal");
