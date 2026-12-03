@@ -85,6 +85,46 @@ jobs:
               } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
             }
             if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas.' }
+            $workshopOut = (New-Item -ItemType Directory -Path (Join-Path $out 'taller')).FullName
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $pids = @()
+                foreach ($phase in @('create','reopen')) {
+                  $log = Join-Path $workshopOut "$height-$phase.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $profileForRun
+                  $info.Environment['LOCALAPPDATA'] = $profileForRun
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_WORKSHOP_PHASE'] = $phase
+                  $info.Environment['ORS_WORKSHOP_HEIGHT'] = $height
+                  $info.Environment['ORS_WORKSHOP_EVIDENCE'] = $workshopOut
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--local-workshop-window-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $height $phase" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $required = if ($phase -eq 'create') {
+                      "(?m)^WORKSHOPTEST created=True invalid_rejected=True missing_rejected=True flight=True stock_unchanged=True height=$height"
+                    } else {
+                      "(?m)^WORKSHOPTEST reopened=True original_restored=True flight=True stock_unchanged=True height=$height"
+                    }
+                    if ($proc.ExitCode -ne 0 -or $logText -notmatch $required -or
+                        $logText -notmatch "WORKSHOPTEST menu=$phase pid=$($proc.Id) height=$height" -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|WORKSHOPTEST FAILED)') { throw "Faltó evidencia $height $phase" }
+                    $pids += $proc.Id
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+                if (($pids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos.' }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $workshopOut -Filter '*.png').Count -ne 6) { throw 'Faltan capturas de la escena.' }
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
