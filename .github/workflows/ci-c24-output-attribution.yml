@@ -1,0 +1,53 @@
+name: C24 - atribución del delta binario
+
+on:
+  pull_request:
+    branches: [ci/c24-doble-export-limpio]
+    paths:
+      - '.github/workflows/ci-c24-output-attribution.yml'
+      - 'tools/c24-compare-clean-windows.ps1'
+      - 'tools/c24-export-probe.cs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [control, pathmap]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Comparar dos exportaciones limpias del mismo SHA
+        shell: pwsh
+        run: |
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          ./tools/c24-compare-clean-windows.ps1 -Godot $godot -InspectMetadata -PathMapExperiment:('${{ matrix.mode }}' -eq 'pathmap')
+      - name: Conservar inventarios y registros (sin binarios)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c24-atribucion-${{ matrix.mode }}
+          path: c24-evidence/
+          retention-days: 14
