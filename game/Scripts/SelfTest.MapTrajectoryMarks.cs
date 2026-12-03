@@ -167,8 +167,8 @@ public partial class Main
                 var card = browser.PracticeCard;
                 var checkpoints = scene._checkpointPanel ?? throw new InvalidOperationException("sin puntos de vuelo");
                 bool es = prefix == "720p";
-                string safe = es ? "Práctica: escudo y tres paracaídas" : "Practice: shield and three chutes";
-                string bare = es ? "Práctica: sin escudo" : "Practice: no shield";
+                string safe = es ? "Practica - escudo y tres paracaidas" : "Practice - shield and three chutes";
+                string bare = es ? "Practica - sin escudo" : "Practice - no shield";
                 string file = System.IO.Path.Combine(GameFlow.UserDataDir, FlightCheckpointStore.HistoryFileName);
                 try
                 {
@@ -197,7 +197,7 @@ public partial class Main
                     NeedMapUi(status.Contains(es ? "Punto restaurado" : "Checkpoint restored", StringComparison.Ordinal),
                         $"el punto protegido no se restauró desde la pantalla: {status}");
                     await ClickCheckpoint("CheckpointBack");
-                    await ClickPauseButton("Reanudar", "Resume");
+                    await ClickPauseButton("Continuar", "Resume");
                     await DrawFrames();
                     NeedMapUi(atmosphere.IsVisibleInTree() && atmosphere.Shield.Text.Contains(es ? "Escudo unido" : "Shield attached",
                         StringComparison.Ordinal), $"sin indicación de protección: {atmosphere.Shield.Text}");
