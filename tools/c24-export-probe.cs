@@ -1,3 +1,6 @@
+#:property PublishAot=false
+#:property PublishTrimmed=false
+#:property JsonSerializerIsReflectionEnabledByDefault=true
 // Diagnostic only; uses SDK System.Reflection.Metadata and Godot's unencrypted PCK index.
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
