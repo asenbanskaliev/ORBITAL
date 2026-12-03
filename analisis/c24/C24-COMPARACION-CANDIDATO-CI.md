@@ -1,0 +1,9 @@
+# C24: comparación del candidato actual
+
+[La puerta integral #32](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379) verificó una exportación Windows x64 con el menú, guardado, .NET 11 y avisos, pero no dos compilaciones independientes del mismo candidato. [C24-B](C24-B-ENTORNO-LIMPIO.md) repitió la exportación del mismo árbol y perfil (SDK 10.0.301; 191 archivos). No equivale a reconstruir desde dos árboles limpios del candidato de hoy.
+
+El flujo **C24 - dos exportaciones Windows limpias** recompila el mismo SHA exacto en dos worktrees temporales, sin bin/obj/.godot previos, con cachés NuGet, perfil, ruta de compilación y carpeta de salida separadas. Verifica SDK 11.0.100, Godot Mono 4.7.2 con build `ed1daf0bf`, SHA-512 de la plantilla release x64 contra el registro C24-B y hashes de todos los paquetes restaurados en ambas cachés. No autentica por separado el archivo TPZ histórico ni pretende ser una compilación sin red.
+
+Cada salida se valida además de su código de salida: PE x64, PCK, ensamblados, dependencias y .NET 11.0.0 integrado; arranque `MENUTEST OK` en perfiles separados. Se compara cada ruta/tamaño/SHA-256. El artefacto sólo guarda inventarios, registros y comparación, no los binarios. Los cambios se clasifican por capa y por presencia/tamaño/hash; la capa no prueba su causa. Una ejecución verde acredita dos salidas válidas con inventarios comparados, **no implica que sean idénticas**: consultar `same_inventory` y `differences`. Una coincidencia observada no garantiza reproducciones futuras.
+
+La comparación es del export **crudo** actual. La prueba de avisos y staging se conserva como otro alcance en #32, sin repetir dos veces ese empaquetado. El inventario histórico de C24-A no existe; sus 16.240 bytes sin atribuir siguen sin resolver. No se cierra TODO 730, no se adopta una nueva línea base, no se firma y no se publica ningún release.
