@@ -18,7 +18,7 @@ public partial class Menu
         try
         {
             string? stageMode = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT");
-            if ((stageMode is "earn" or "fly"
+            if ((PadVisualAudit.Enabled || stageMode is "earn" or "fly"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1"
@@ -36,6 +36,8 @@ public partial class Menu
                 }
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                if (PadVisualAudit.Enabled)
+                    await PadVisualAudit.Prepare(tree);
                 if (C22PracticeJourneyEnabled)
                     await C22PracticeJourneyEnterFromHub(tree, stageMode ?? throw new InvalidOperationException("Falta fase de práctica"));
                 else
