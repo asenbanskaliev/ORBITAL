@@ -108,11 +108,16 @@ public partial class Main
         string? visible = _hud.FindChildren("*", "Label", true, false).OfType<Label>()
             .Where(item => item.IsVisibleInTree())
             .SelectMany(item => item.Text.Split('\n'))
-            .FirstOrDefault(line => line.StartsWith(objective, StringComparison.Ordinal));
+            .FirstOrDefault(line => StockFold(line).StartsWith(StockFold(objective), StringComparison.Ordinal));
         C22RequireFlight(visible is not null,
             $"el objetivo no apareció en el HUD real: {objective}; telemetría={_hud.MeasureTelemetry().Text.Replace('\n', '|')}");
         GD.Print($"STOCKCAREERTST HUD {(firstMilestone ? "first" : "rotated")} text={visible}");
     }
+
+    private static string StockFold(string value)
+        => string.Concat(value.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(character => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character)
+                != System.Globalization.UnicodeCategory.NonSpacingMark));
 
     private async Task SaveStockCareerChallengeFromPause(SceneTree tree, FlightSimulator flight, double funds, int missions)
     {
