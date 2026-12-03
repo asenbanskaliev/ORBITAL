@@ -209,6 +209,8 @@ public partial class Main
                     NeedMapUi(observed && ShowsEscape(),
                         $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
                     GD.Print($"LUNARNEXTTST OK {prefix} mouseOnly=True thrustUp100=True thrustDown0=True uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
+                    if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_RETURN_UI") == "1")
+                        await FollowVisibleReturn();
                 }
                 finally
                 {
@@ -249,6 +251,59 @@ public partial class Main
                     await DrawFrames();
                     NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
                         "soltar cambió el nivel que el panel mostraba");
+                }
+
+                async Task FollowVisibleReturn()
+                {
+                    string selected = es ? "Ritmo elegido: ×2500" : "Selected rate: ×2500";
+                    string applied = es ? "Ritmo aplicado: ×2500" : "Applied rate: ×2500";
+                    // Escalón moderado dado el tiempo mostrado; no sube al
+                    // máximo. Termina la espera al cambiar el cuerpo visible.
+                    for (int click = 0; click < 13 && !ReadsEarth()
+                        && !card.Clock.Text.Contains(selected, StringComparison.Ordinal) && !card.AdvanceTime.Disabled; click++)
+                        await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
+
+                    bool warped = card.Clock.Text.Contains(applied, StringComparison.Ordinal);
+                    for (int frames = 0; frames < 1200 && !ReadsEarth(); frames++)
+                        await MapUiFrames(tree, 1);
+
+                    string heading = ReadMapHeading().Replace('\n', '|');
+                    bool earthSeen = ReadsEarth();
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    string restored = es ? "Ritmo aplicado: ×1" : "Applied rate: ×1";
+                    NeedMapUi(warped && earthSeen && card.Clock.Text.EndsWith(restored, StringComparison.Ordinal),
+                        $"No se pudo llegar y volver a tiempo real desde las lecturas: {heading} / {card.Clock.Text} / {card.Forecast.Text}");
+                    await Capture(prefix + "-lunar-next-earth-map");
+                    await Near(false);
+                    var approach = browser.EarthApproach;
+                    NeedMapUi(approach.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(approach.GetGlobalRect()),
+                        "Llegó Tierra, pero no se pudo leer la tarjeta de aproximación.");
+                    string area = approach.Heading.Text;
+                    string path = approach.Approach.Text.Replace('\n', '|');
+                    string shield = approach.Shield.Text;
+                    NeedMapUi(!string.IsNullOrEmpty(path) && !string.IsNullOrEmpty(shield),
+                        "La tarjeta de aproximación no expuso periapsis o escudo.");
+                    await Capture(prefix + "-lunar-next-earth-approach");
+                    // Observación interna posterior, nunca criterio de mando.
+                    NeedMapUi(scene._sim.CurrentBody.CodeName == "Earth", "La cabecera no coincidió con el cambio efectivo de cuerpo.");
+                    GD.Print($"LUNARRETURNUI OK {prefix} mouseOnly=True actualEarth=True timeRestored=True visible={area} / {path} / {shield}");
+
+                    string ReadMapHeading()
+                    {
+                        string start = es ? "Cuerpo actual:" : "Current body:";
+                        return browser.Surface.FindChildren("*", "Label", true, false).OfType<Label>()
+                            .Where(label => label.IsVisibleInTree())
+                            .Select(label => label.Text)
+                            .FirstOrDefault(text => text.Contains(start, StringComparison.Ordinal))
+                            ?? string.Empty;
+                    }
+
+                    bool ReadsEarth()
+                    {
+                        string body = ReadMapHeading();
+                        return body.Contains("Tierra", StringComparison.Ordinal)
+                            || body.Contains("Earth", StringComparison.Ordinal);
+                    }
                 }
 
                 bool ShowsEscape() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
