@@ -47,11 +47,24 @@ puede colocar si está desbloqueada. La partida arranca con 1200 créditos y el
 precio de una pieza es una base por categoría más 10 créditos por tonelada de
 masa seca. Las piezas bloqueadas se compran desde la paleta.
 
-Los créditos entran por un solo camino: una nave que llega a 1 km de altura y
-después vuelve a posarse, apoyada o amerizada, cobra el premio de misión. El
-premio sale del catálogo —es el precio promedio de las piezas que una carrera
-nueva todavía no tiene— y con los precios actuales son 196 créditos por
-aterrizaje.
+**Cuándo cobras una misión.** Alcanza al menos 1.000 m sobre el terreno con la
+nave y vuelve a aterrizar o amerizar sin destruirla. El primer contacto
+válido acredita una misión pagada. Quedarte apoyado, rebotar sin otro ascenso
+de 1.000 m o volver a cargar el mismo vuelo ya cobrado no concede otro premio.
+No necesitas una nave nueva: un nuevo despegue que vuelve a alcanzar esa altura
+y termina en otro contacto seguro permite volver a cobrar con la misma nave.
+
+El contador «Misiones cobradas» de Carrera cuenta esos pagos, no los desafíos
+de campaña. El premio se calcula a partir del precio medio del catálogo de
+piezas pagables que una carrera nueva aún no tiene; este candidato otorga
+198 créditos. Si no se puede escribir la carrera, el HUD avisa de que el
+premio queda en la sesión y todavía no está guardado.
+
+En guardados modernos, Continuar y F9 protegen el aterrizaje ya cobrado con
+la marca del vuelo y el contador de carrera guardado: si el contador de la
+carrera va por delante del de la partida cargada, el primer aterrizaje de esa
+reanudación no se vuelve a pagar. Los guardados históricos sin esos datos no
+tienen esta garantía. No cambia su compatibilidad.
 
 `F7` abre la tienda de mejoras. Son seis, en tres ramas —control, protección
 térmica y etapas— con una mejora de primer nivel y otra de segundo nivel en cada
