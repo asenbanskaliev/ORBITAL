@@ -137,6 +137,7 @@ public partial class Editor : Node2D
         BuildPalette();
         BuildStatus();
         BuildConstructionUndo();
+        BuildStageDraft();
         BuildStagePreview();
         BuildShop();
 
@@ -148,6 +149,12 @@ public partial class Editor : Node2D
         if (c22BuildLaunch)
         {
             RunC22BuildLaunch();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(StageDraftTestFlag))
+        {
+            RunStageDraftTest();
             return;
         }
 
@@ -2379,6 +2386,7 @@ public partial class Editor : Node2D
         StructureReport report = _vessel.Validate();
         UpdateCornerJoins(report);
         UpdateStagePreview(report);
+        UpdateStageDraft(report);
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2406,7 +2414,7 @@ public partial class Editor : Node2D
                 _buildTutorial.Current!.Hint);
 
         string state = Localization.Get(report.IsValid ? "editor.state.valid" : "editor.state.invalid");
-        string details = report.IsValid
+        string details = StageDraftActive ? Localization.Get("editor.stageDraft.launchPaused") : report.IsValid
             ? _launchSaveRefused ? Localization.Get("editor.launch.saveRequired") : LaunchNotice()
             : string.Join("\n", report.Errors);
         string symmetry = Localization.Get(_symmetry ? "editor.symmetry.on" : "editor.symmetry.off");
@@ -2455,7 +2463,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             (_cornerJoins.Count == 0 ? string.Empty :
                 string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
-            Localization.Get("editor.keys.strip");
+            Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
 
         if (report.IsValid && !_launchSaveRefused)
         {
@@ -2505,6 +2513,8 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (HandleStageDraftInput(@event)) return;
+
         if (@event is InputEventKey { Pressed: true } key)
         {
             // F7 abre y cierra la tienda de mejoras; es la unica tecla que
@@ -2934,6 +2944,7 @@ public partial class Editor : Node2D
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0, 0, 0, 0.55f), 1.0f);
             DrawStagePreviewOutline(corners, part.Id);
+            DrawStageDraftSelection(corners, part.Id);
         }
     }
 
