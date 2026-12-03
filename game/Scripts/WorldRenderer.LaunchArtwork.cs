@@ -9,14 +9,15 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     // Punto del nuevo vuelo, no una plataforma que siga a la nave ni a las partidas cargadas.
-    internal double? LaunchSiteAngle { get; init; }
+    internal bool HasNewFlightLaunchSite { get; init; }
+    private double? _launchSiteAngle;
 
     // La caja se deriva de las piezas enviadas realmente al dibujo, no de un
     // rectángulo de cámara estimado. Sólo se aplica al tramo visual de salida.
     internal bool TryGetLaunchSilhouette(out Rect2 bounds)
     {
         bounds = default;
-        if (!_hasFlightFrame || MapMode || SystemView || LaunchSiteAngle is null
+        if (!_hasFlightFrame || MapMode || SystemView || !HasNewFlightLaunchSite
             || Sim.CurrentBody.CodeName != "Earth" || Sim.Altitude > 64
             || Sim.Mode is not (FlightMode.Landed or FlightMode.Physics) || _partMarks.Count == 0)
             return false;
@@ -38,7 +39,14 @@ public partial class WorldRenderer
 
     private void DrawLaunchSite(CelestialBody body, Vec2d ship, Vector2 center, double scale)
     {
-        if (LaunchSiteAngle is not double angle || body.CodeName != "Earth" || Sim.Altitude > 64)
+        if (!HasNewFlightLaunchSite || body.CodeName != "Earth" || Sim.Altitude > 64)
+            return;
+
+        // El inicio tiene un breve asentamiento. Fija el hito en el primer
+        // apoyo real, y no lo vuelve a centrar mientras la nave se mueve.
+        if (_launchSiteAngle is null && Sim.Mode == FlightMode.Landed && Sim.Time < 10)
+            _launchSiteAngle = ship.AngleRadians;
+        if (_launchSiteAngle is not double angle)
             return;
 
         double radius = Sim.World.SurfaceRadiusAt(body, angle);

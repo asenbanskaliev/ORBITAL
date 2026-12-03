@@ -297,7 +297,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer = new WorldRenderer
         {
             Sim = _sim,
-            LaunchSiteAngle = loaded is null ? _sim.RigidBody.Position.AngleRadians : null,
+            HasNewFlightLaunchSite = loaded is null,
         };
         AddChild(_renderer);
 

@@ -53,17 +53,22 @@ internal static class PadVisualAudit
         Require(after ? !overlaps.Strip && !overlaps.Message : (name != "pad" || Size.Y != 720 || overlaps.Strip),
             $"Silueta tapada inesperadamente: after={after} {name} strip={overlaps.Strip} message={overlaps.Message}.");
         GD.Print($"PADVISUAL HUD after={after} {name} stripOverlap={overlaps.Strip} messageOverlap={overlaps.Message}");
-        int platform = 0, exhaust = 0;
+        int platform = 0, exhaust = 0, platformLeft = 0, platformRight = 0;
         for (int y = Size.Y / 3; y < Size.Y * 9 / 10; y++)
         for (int x = Size.X / 20; x < Size.X * 19 / 20; x++)
         {
             Color pixel = image!.GetPixel(x, y);
-            if (Near(pixel, 0x34, 0x46, 0x50)) platform++;
+            if (Near(pixel, 0x34, 0x46, 0x50))
+            {
+                platform++;
+                if (x >= Size.X / 2 - 200 && x <= Size.X / 2 - 35) platformLeft++;
+                if (x >= Size.X / 2 + 35 && x <= Size.X / 2 + 200) platformRight++;
+            }
             if (Near(pixel, 0xff, 0xd5, 0x91)) exhaust++;
         }
-        Require(after ? (name == "pad" ? platform >= 70 && exhaust == 0 : exhaust >= 8)
+        Require(after ? (name == "pad" ? platformLeft >= 70 && platformRight >= 70 && exhaust == 0 : exhaust >= 8)
                       : platform == 0 && exhaust == 0,
-            $"Geometría ausente, oculta o fuera de su fase: after={after} {name} platform={platform} exhaust={exhaust}.");
+            $"Geometría ausente, oculta o fuera de su fase: after={after} {name} platform={platform} sides={platformLeft}/{platformRight} exhaust={exhaust}.");
         GD.Print($"PADVISUAL PIXELS after={after} {name} platform={platform} exhaust={exhaust}");
         static bool Near(Color c, int r, int g, int b) =>
             Math.Abs(c.R * 255 - r) <= 1 && Math.Abs(c.G * 255 - g) <= 1 && Math.Abs(c.B * 255 - b) <= 1;
