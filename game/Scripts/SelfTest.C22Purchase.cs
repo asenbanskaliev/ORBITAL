@@ -22,6 +22,7 @@ public partial class Menu
                     || System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1"
+                    || VisualAudit.Enabled
                     || System.Environment.GetEnvironmentVariable("ORS_CI_FIRST_MOON_LEG") == "1")
                 && SelfTest.HasFlag("--c22-build-launch-test"))
             {
@@ -36,6 +37,8 @@ public partial class Menu
                 }
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                if (VisualAudit.Enabled)
+                    await VisualAudit.Prepare(tree);
                 if (C22PracticeJourneyEnabled)
                     await C22PracticeJourneyEnterFromHub(tree, stageMode ?? throw new InvalidOperationException("Falta fase de práctica"));
                 else

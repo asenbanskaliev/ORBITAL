@@ -120,6 +120,11 @@ public partial class Editor
             C22Assert(C22DesignSignature(_vessel).SequenceEqual(expected) && _vessel.Validate().IsValid,
                 "El diseno de cuatro piezas no coincide antes de Enter");
             C22Assert(!File.Exists(design), "El diseno se escribio antes de Enter");
+            if (VisualAudit.Enabled)
+            {
+                C22Assert(_selected.Id == "parachute_2x1", "La ficha de selección fue inesperada.");
+                await VisualAudit.Capture(tree, "editor", "input parts=4 selected=parachute_2x1");
+            }
             byte[]? protectedDesign = null;
             if (System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1")
                 protectedDesign = await C22ExpectLaunchSaveRefused(tree, design, expected);
@@ -147,7 +152,9 @@ public partial class Editor
             }
             else
             {
-                if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
+                if (VisualAudit.Enabled)
+                    await flight.CheckFiveVisualViews(tree);
+                else if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
                     await flight.CheckFlightPartClick(tree);
                 else
                     await flight.C22CheckPlayerFlightControls(tree);
