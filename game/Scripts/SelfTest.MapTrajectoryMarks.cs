@@ -10,6 +10,7 @@ using Ors.Core.Parts;
 using Ors.Core.Physics;
 using Ors.Core.World;
 using Ors.Core.Text;
+using Ors.Core.Settings;
 
 namespace Ors.Game;
 
@@ -397,12 +398,28 @@ public partial class Main
                                 "no distingue la propuesta posterior: " + card.Forecast.Text);
                             NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
                                 "la comparación no cabe en el mapa de práctica");
+                            await Capture(prefix + "-lunar-next-preview-late");
+                            NeedMapUi(card.PreviewNearby.IsVisibleInTree() && !card.PreviewLess.IsVisibleInTree(),
+                                "la vista tardía no ofreció una elección próxima distinta");
+                            await MapUiClick(tree, card.PreviewNearby.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            string neutral = card.Forecast.Text;
+                            NeedMapUi(!card.PreviewNearby.IsVisibleInTree() && card.PreviewLess.IsVisibleInTree()
+                                && neutral.Contains(es ? "sin cambio visible" : "no visible difference", StringComparison.Ordinal),
+                                "no comparó este paso tras elegir la vista próxima: " + neutral);
                             await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
                             await DrawFrames();
-                            NeedMapUi(card.Forecast.Text.Contains(late, StringComparison.Ordinal)
+                            string hypothetical = card.Forecast.Text;
+                            NeedMapUi(hypothetical != neutral
+                                && hypothetical.Contains(es ? "Vista previa" : "Preview", StringComparison.Ordinal),
+                                "el ajuste no produjo una comparación próxima: " + hypothetical);
+                            C22TapFlightKey(KeyMap.KeyFor(KeyAction.Manoeuvre));
+                            await DrawFrames();
+                            NeedMapUi(scene._hud.MessageText.Contains(es ? "sólo una vista previa" : "preview only", StringComparison.Ordinal)
                                 && scene._burnPilot is null && ReferenceEquals(live, scene._sim) && live.Throttle == 0,
-                                "editar la vista movió la nave, ejecutó o borró la advertencia tardía");
-                            await Capture(prefix + "-lunar-next-preview-late");
+                                "la tecla ejecutó una vista previa o no explicó el bloqueo");
+                            await Capture(prefix + "-lunar-next-preview-near");
+                            GD.Print($"PRACTICENODETST NEAR {prefix} sameFlight=True noBurn=True compared=True keyBlocked=True visible={hypothetical}");
                             await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
                             await DrawFrames();
                             NeedMapUi(card.PreviewBegin.IsVisibleInTree() && renderer.Node is null,

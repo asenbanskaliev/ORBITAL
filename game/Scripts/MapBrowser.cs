@@ -19,6 +19,7 @@ public partial class MapBrowser : CanvasLayer
     internal Action ResetTime { get; set; } = null!;
     internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
     internal Action<KeyAction> EditPreview { get; set; } = null!;
+    internal Action PreviewNear { get; set; } = null!;
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
     internal Func<PracticeStageOffer?> ReadPracticeStage { get; set; } = null!;
     internal Action<PracticeStageOffer> PracticeSeparate { get; set; } = null!;
@@ -177,6 +178,7 @@ public partial class MapBrowser : CanvasLayer
         PracticeCard.IncreaseTime = IncreaseTime;
         PracticeCard.ReadPreviewNode = ReadPreviewNode;
         PracticeCard.EditPreview = EditPreview;
+        PracticeCard.PreviewNear = PreviewNear;
         PracticeCard.RealTime.Pressed += () =>
         {
             var state = ReadState();

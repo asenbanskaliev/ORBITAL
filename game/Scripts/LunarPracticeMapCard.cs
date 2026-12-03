@@ -18,10 +18,12 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Label Forecast { get; private set; } = null!;
     internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
     internal Action<KeyAction> EditPreview { get; set; } = null!;
+    internal Action PreviewNear { get; set; } = null!;
     internal Button PreviewBegin { get; private set; } = null!;
     internal Button PreviewLess { get; private set; } = null!;
     internal Button PreviewMore { get; private set; } = null!;
     internal Button PreviewClear { get; private set; } = null!;
+    internal Button PreviewNearby { get; private set; } = null!
     private HBoxContainer _previewRow = null!;
     private FlightSimulator? _previewFlight;
     internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
@@ -76,13 +78,18 @@ internal partial class LunarPracticeMapCard : PanelContainer
         clockActions.AddChild(RealTime);
         _previewRow = new HBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         col.AddChild(_previewRow);
-        PreviewBegin = PreviewButton("PreviewBegin", KeyAction.NodeCreate);
-        PreviewLess = PreviewButton("PreviewLess", KeyAction.NodeProgradeDown);
-        PreviewMore = PreviewButton("PreviewMore", KeyAction.NodeProgradeUp);
-        PreviewClear = PreviewButton("PreviewClear", KeyAction.NodeClear);
+        PreviewBegin = PreviewButton("PreviewBegin", () => EditPreview(KeyAction.NodeCreate));
+        PreviewLess = PreviewButton("PreviewLess", () => EditPreview(KeyAction.NodeProgradeDown));
+        PreviewMore = PreviewButton("PreviewMore", () => EditPreview(KeyAction.NodeProgradeUp));
+        PreviewNearby = PreviewButton("PreviewNearby", () => PreviewNear());
+        PreviewClear = PreviewButton("PreviewClear", () =>
+        {
+            EditPreview(KeyAction.NodeClear);
+            _previewFlight = null;
+        });
     }
 
-    private Button PreviewButton(string name, KeyAction action)
+    private Button PreviewButton(string name, Action action)
     {
         Button button = ClockButton(name);
         FlightSimulator? pressed = null;
@@ -91,8 +98,8 @@ internal partial class LunarPracticeMapCard : PanelContainer
         {
             if (ReadFlight() is { } flight && ReferenceEquals(flight, pressed))
             {
-                EditPreview(action);
-                _previewFlight = action == KeyAction.NodeClear ? null : flight;
+                _previewFlight = flight;
+                action();
             }
             pressed = null;
         };
@@ -124,6 +131,8 @@ internal partial class LunarPracticeMapCard : PanelContainer
         }
         PreviewBegin.Visible = !editing;
         PreviewLess.Visible = PreviewMore.Visible = PreviewClear.Visible = editing;
+        PreviewNearby.Visible = false;
+        PreviewNearby.Text = Text("Vista previa próxima", "Near-term preview");
         PreviewBegin.Text = Text("Vista previa del nodo", "Preview manoeuvre");
         PreviewLess.Text = Text("− Ajuste", "− Adjust");
         PreviewMore.Text = Text("+ Ajuste", "+ Adjust");
@@ -141,11 +150,16 @@ internal partial class LunarPracticeMapCard : PanelContainer
             $"CURRENT · {actual}\nPROPOSED · {proposed}");
 
         double next = current.NextTimeAtTrueAnomaly(flight.Time, 0);
-        Forecast.Text = node.Time <= flight.Time
+        bool late = double.IsFinite(next) && node.Time >= next;
+        bool expired = node.Time <= flight.Time;
+        PreviewNearby.Visible = (late || expired) && flight.Time + Main.NodePreviewLead < next;
+        if (PreviewNearby.Visible)
+            PreviewLess.Visible = PreviewMore.Visible = false;
+        Forecast.Text = expired
             ? Text("Nodo vencido. Es sólo una vista previa.", "Node expired. Preview only.")
             : !double.IsFinite(next)
                 ? Text("Vista previa · momento del paso sin verificar.", "Preview · time of pass unverified.")
-                : node.Time >= next
+                : late
                     ? Text("Nodo después de este paso; no lo cambia.", "Node is after this pass; it won't change it.")
                     : node.ResultingOrbit is { } preview
                         ? Trend(current.Periapsis - radius, preview.Periapsis - radius, band)

@@ -196,6 +196,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private ConicOrbit? _nodeOrbit;
     private double _nodeTime;
+    internal const double NodePreviewLead = 60.0;
     private double _nodePrograde;
     private double _nodeRadial;
 
@@ -1212,6 +1213,12 @@ public partial class Main : Node2D, IFixedKeySink
                 out string nodeKeyMessage))
         {
             HandleNodeOutcome(nodePlan, nodeCancelled, nodeKeyMessage);
+            return;
+        }
+
+        if (_previewOnly && KeyMap.ActionFor(key.Keycode) == KeyAction.Manoeuvre)
+        {
+            _hud.ShowMessage(LunarPracticeGuide.Text("El nodo de práctica es sólo una vista previa.", "The practice node is preview only."));
             return;
         }
 
@@ -3185,11 +3192,11 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         double now = sim.Time;
-        double target = orbit.IsClosed ? orbit.NextTimeAtTrueAnomaly(now, System.Math.PI) : now + 60.0;
+        double target = orbit.IsClosed ? orbit.NextTimeAtTrueAnomaly(now, System.Math.PI) : now + NodePreviewLead;
 
         if (double.IsInfinity(target) || target <= now + 1.0)
         {
-            target = now + 60.0;
+            target = now + NodePreviewLead;
         }
 
         plan = new NodePlan(orbit, target, 0.0, 0.0);

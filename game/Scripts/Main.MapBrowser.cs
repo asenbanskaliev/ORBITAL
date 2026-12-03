@@ -15,6 +15,7 @@ public partial class Main
     private FlightSimulator? _previewNodeFlight;
     private CelestialBody? _previewNodeBody;
     private ConicOrbit? _previewNodeOrbit;
+    private bool _previewOnly;
 
     // Una sola selección elegible para Tab y para el panel. Inspeccionar no
     // llama a esta puerta y no cambia la cámara, la nave ni la transferencia.
@@ -43,6 +44,7 @@ public partial class Main
             ReadPreviewNode = () => ReferenceEquals(_sim, _previewNodeFlight)
                 && ReferenceEquals(_sim.CurrentBody, _previewNodeBody) ? _node : null,
             EditPreview = EditPracticePreview,
+            PreviewNear = PlacePracticePreviewNearby,
             ReadPracticeStage = ReadPracticeStage,
             PracticeSeparate = offer =>
             {
@@ -91,10 +93,12 @@ public partial class Main
         AddChild(_mapTrajectoryMarks);
     }
 
+    private bool CanEditPracticePreview => LunarPracticeGuide.Enabled && CanUseMapBrowser && _burnPilot is null
+        && LunarPracticeMapCard.CanPreview(_sim, _renderer.MapMode && !_renderer.SystemView);
+
     private void EditPracticePreview(KeyAction action)
     {
-        if (!LunarPracticeGuide.Enabled || !CanUseMapBrowser || _burnPilot is not null
-            || !LunarPracticeMapCard.CanPreview(_sim, _renderer.MapMode && !_renderer.SystemView)
+        if (!CanEditPracticePreview
             || action is not (KeyAction.NodeCreate or KeyAction.NodeClear or KeyAction.NodeProgradeDown or KeyAction.NodeProgradeUp))
             return;
 
@@ -105,13 +109,33 @@ public partial class Main
         Key binding = KeyMap.KeyFor(action);
         if (ApplyNodeKey(binding, _sim, new NodePlan(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial),
             out NodePlan plan, out bool cancelled, out string message))
+        {
             HandleNodeOutcome(plan, cancelled, message);
+            _previewOnly = _node is not null;
+        }
+    }
+
+    private void PlacePracticePreviewNearby()
+    {
+        if (!CanEditPracticePreview || _node is not { } previous || !_previewOnly
+            || !ReferenceEquals(_sim, _previewNodeFlight) || !ReferenceEquals(_sim.CurrentBody, _previewNodeBody)
+            || _sim.CurrentOrbit is not { } path)
+            return;
+
+        double time = _sim.Time + NodePreviewLead;
+        double pass = path.NextTimeAtTrueAnomaly(_sim.Time, 0);
+        if (!double.IsFinite(pass) || time >= pass || (previous.Time < pass && previous.Time > _sim.Time))
+            return;
+
+        HandleNodeOutcome(new NodePlan(path, time, 0, 0), false, string.Empty);
+        _previewOnly = _node is not null;
     }
 
     private void TrackPracticePreviewSource(ManoeuvreNode? node)
     {
         if (node is null || !ReferenceEquals(_previewNodeOrbit, node.ReferenceOrbit))
         {
+            _previewOnly = false;
             _previewNodeOrbit = node?.ReferenceOrbit;
             _previewNodeFlight = node is null ? null : _sim;
             _previewNodeBody = node is null ? null : _sim.CurrentBody;
