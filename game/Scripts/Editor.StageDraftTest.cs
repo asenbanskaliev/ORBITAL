@@ -61,7 +61,7 @@ public partial class Editor
                             "falta un control de ensayo manual en el editor real");
                         Click(toggle!.GetGlobalRect().GetCenter());
                         await Wait();
-                        CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(es ? "No se guarda ni se aplica en vuelo" : "Not saved or applied in flight"),
+                        CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(es ? "No se aplica en vuelo" : "Not applied in flight"),
                             "el ensayo no se distingue del orden aplicado");
                         CheckCornerTest(_status.Text.Contains(es ? "Sal del ensayo para lanzar" : "Exit rehearsal to launch") &&
                             _status.Text.Contains(es ? "Esc cancela" : "Esc cancels"), "la ayuda ofrece un lanzamiento bloqueado");

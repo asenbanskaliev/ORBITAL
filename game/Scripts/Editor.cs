@@ -152,6 +152,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(PersistStageDraftTestFlag))
+        {
+            RunPersistStageDraftTest();
+            return;
+        }
+
         if (OS.GetCmdlineUserArgs().Contains(StageDraftTestFlag))
         {
             RunStageDraftTest();
@@ -2789,7 +2795,15 @@ public partial class Editor : Node2D
         bool saved = false;
         try
         {
-            VesselDesignStore.Save(_vessel, _designPath);
+            if (_savedStageDraft is { } previous)
+            {
+                _savedStageDraft = VesselDesignStore.SaveStageDraft(_vessel, _designPath, previous.TargetByRuntimePart, previous);
+                // The commit allocates durable IDs; never restore a history entry
+                // whose earlier runtime ID counter could subsequently reuse one.
+                _constructionUndo = null;
+            }
+            else
+                VesselDesignStore.Save(_vessel, _designPath);
             _notice = string.Format(Localization.Get("editor.notice.designSaved"), _vessel.Parts.Count);
             saved = true;
             _launchSaveRefused = false;
@@ -2820,11 +2834,12 @@ public partial class Editor : Node2D
 
         try
         {
-            Vessel loaded = VesselDesignStore.LoadFile(_designPath);
-            _vessel = loaded;
+            EditorBlueprint loaded = VesselDesignStore.LoadEditorFile(_designPath);
+            _vessel = loaded.Model;
+            _savedStageDraft = loaded.StageDraft;
             _constructionUndo = null;
             _notice = announce
-                ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Parts.Count)
+                ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Model.Parts.Count)
                 : string.Empty;
         }
         catch (System.Exception error) when (error is DesignException or System.IO.IOException)
