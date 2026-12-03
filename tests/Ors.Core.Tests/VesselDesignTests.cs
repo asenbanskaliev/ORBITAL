@@ -30,8 +30,8 @@ public class VesselDesignTests
 
             Assert.Equal(2, loaded.Stages.Count);
             Assert.Equal(0, loaded.ActiveStageIndex);
-            PartInstance lower = Assert.Single(loaded.Parts.Where(p => p.Definition.Id == "engine_hawk"));
-            PartInstance upper = Assert.Single(loaded.Parts.Where(p => p.Definition.Id == "engine_kolibri"));
+            PartInstance lower = Assert.Single(loaded.Parts, p => p.Definition.Id == "engine_hawk");
+            PartInstance upper = Assert.Single(loaded.Parts, p => p.Definition.Id == "engine_kolibri");
             Assert.Equal(0, lower.StageIndex);
             Assert.Equal(1, upper.StageIndex);
             loaded.SetEngines(true);
