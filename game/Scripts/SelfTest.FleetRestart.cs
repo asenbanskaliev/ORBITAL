@@ -83,6 +83,8 @@ public partial class Main
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (F4SafetyProbeEnabled)
+                await F4VerifyGenuineLaunch(tree);
             VesselFleet fleet = _fleet ?? throw new InvalidOperationException("No se creó la flota.");
             FleetRestartProbe.Check(fleet.Vessels.Count == 1 && ReferenceEquals(_sim, fleet.Vessels[0]),
                 "El juego nuevo no tiene una única nave activa.");
@@ -138,6 +140,8 @@ public partial class Main
     internal void CheckFleetRestartAfterContinue()
     {
         CheckFleetRestartSelection();
+        if (F4SafetyProbeEnabled)
+            F4VerifyRestoredFleet();
         if (!FleetRestartProbe.BackupCase)
             return;
 
