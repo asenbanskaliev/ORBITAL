@@ -1,0 +1,59 @@
+name: C20 - export de laboratorio sin binarios públicos
+on:
+  push:
+    branches: [tools/orbital-fps-lab-export]
+    paths:
+      - .github/workflows/ci-c20-lab-export.yml
+      - tools/export-c20-fps-lab.ps1
+permissions:
+  contents: read
+concurrency:
+  group: c20-lab-export
+  cancel-in-progress: true
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+jobs:
+  export-rehearsal:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: procedure
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: bench-source
+          ref: 480ad0a28dc92dc3083f7b58134e646dd9d3fc93
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: bench-source/global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Validar export #53 de laboratorio y despacho seguro
+        shell: pwsh
+        run: |
+          $base = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$base/$($base)_console.exe"
+          $package = Join-Path $env:RUNNER_TEMP 'ORBITAL-FPS-WARP-LAB-ONLY'
+          try {
+            ./procedure/tools/export-c20-fps-lab.ps1 -SourceRoot ./bench-source -GodotConsole $godot -Package $package -Evidence ./lab-evidence
+          } finally {
+            if (Test-Path -LiteralPath $package) { Remove-Item -LiteralPath $package -Recurse -Force }
+          }
+      - name: Conservar sólo logs y manifiesto (sin ejecutables)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: orbital-fps-warp-lab-metadata-only
+          path: |
+            lab-evidence/*.log
+            lab-evidence/lab-export-manifest.json
+          if-no-files-found: warn
+          retention-days: 7
