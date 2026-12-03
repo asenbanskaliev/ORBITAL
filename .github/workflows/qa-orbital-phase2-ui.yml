@@ -1,0 +1,88 @@
+name: ORBITAL - evidencia UI 720p y 1080p
+on:
+  push:
+    branches: [qa/orbital-fase2-720-1080]
+    paths: ['tools/qa-phase2/**', '.github/workflows/qa-orbital-phase2-ui.yml']
+permissions:
+  contents: read
+jobs:
+  viewport:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar sonda efímera y medir los píxeles de los dos viewports
+        shell: pwsh
+        run: |
+          $base = '19ca25b636fc558263da187628236b8606ffe6c7'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'SHA inválido' }
+          if (git diff --name-only $base HEAD -- game src) { throw 'El borrador no debe modificar el producto' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          $tmp = Join-Path $env:RUNNER_TEMP 'ors-ui85'
+          $evidence = Join-Path $env:RUNNER_TEMP 'ors-ui85-evidence'
+          New-Item -ItemType Directory -Path $tmp,$evidence | Out-Null
+          $exe = Join-Path $tmp 'OrbitalRocketSimulator.exe'
+          Copy-Item tools/qa-phase2/UiPhase2Probe.cs game/Scripts/UiPhase2Probe.cs
+          @'
+          [gd_scene load_steps=2 format=3]
+
+          [ext_resource type="Script" path="res://Scripts/UiPhase2Probe.cs" id="1"]
+
+          [node name="UiPhase2Probe" type="Node"]
+          script = ExtResource("1")
+          '@ | Set-Content -Encoding utf8 game/Scenes/UiPhase2Probe.tscn
+          $project = Get-Content game/project.godot -Raw
+          $project.Replace('run/main_scene="res://Scenes/Menu.tscn"','run/main_scene="res://Scenes/UiPhase2Probe.tscn"') | Set-Content -Encoding utf8 game/project.godot
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló compilación' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación' }
+          "UI85 EXPORT SHA256=$((Get-FileHash $exe -Algorithm SHA256).Hash)"
+          $errors = @()
+          foreach ($height in 720,1080) {
+            $width = if ($height -eq 720) { 1280 } else { 1920 }
+            $profile = Join-Path $tmp $height
+            New-Item -ItemType Directory -Path $profile | Out-Null
+            $log = Join-Path $evidence "$height.log"
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $tmp
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($arg in @('--resolution','1024x640','--audio-driver','Dummy','--log-file',$log,'--',"$width","$height",$evidence,$profile)) { $info.ArgumentList.Add($arg) }
+            $p = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$p.WaitForExit(60000)) { $p.Kill($true); $errors += "timeout $height" }
+              if (!(Test-Path $log)) { $errors += "no log $height"; continue }
+              $output = Get-Content $log -Raw
+              Write-Host $output
+              if ($p.ExitCode -ne 0 -or $output -notmatch "(?m)^UI85 COMPLETE ${width}x${height}" -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { $errors += "sonda $height exit=$($p.ExitCode)" }
+              if (@(Get-ChildItem $evidence -Filter "$height-*.png").Count -ne 6) { $errors += "capturas $height" }
+            } finally { $p.Dispose() }
+          }
+          if ($errors.Count -gt 0) { throw ($errors -join '; ') }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orbital-ui85-viewport-720-1080
+          path: ${{ runner.temp }}/ors-ui85-evidence/
+          if-no-files-found: warn
+          retention-days: 7
