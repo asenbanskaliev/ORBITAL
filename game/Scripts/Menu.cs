@@ -151,6 +151,7 @@ public partial class Menu : Control
         if (dockExample.Disabled)
             dockExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
         examples.AddChild(dockExample);
+        examples.AddChild(MakeButton("menu.worldLab", OpenWorldLaboratory));
         AddChild(examples);
 
         // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
@@ -206,6 +207,12 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--c22-invalid-challenge-test"))
         {
             RunC22InvalidChallengeStartup();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--world-lab-window-test"))
+        {
+            RunWorldLabProbe();
             return;
         }
 
@@ -268,7 +275,7 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--menu-test"))
         {
             // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 3;
+            int shipButtons = examples.GetChildCount() - 4;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
@@ -415,6 +422,12 @@ public partial class Menu : Control
         {
             _status.Text = Localization.Get(_statusKey);
         }
+    }
+
+    private void OpenWorldLaboratory()
+    {
+        if (FindChild("WorldLaboratory", true, false) is null)
+            AddChild(new WorldLaboratory { Name = "WorldLaboratory" });
     }
 
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
