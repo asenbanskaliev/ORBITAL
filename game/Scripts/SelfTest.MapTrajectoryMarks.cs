@@ -508,10 +508,11 @@ public partial class Main
                                             }
 
                                             bool residual = panel.TurnReadout.Contains(es ? "giro residual" : "still turning", StringComparison.Ordinal);
-                                            bool right = residual
+                                            bool braking = aligned && residual;
+                                            bool right = braking
                                                 ? panel.TurnReadout.EndsWith("→", StringComparison.Ordinal)
                                                 : nose.Cross(target) < 0;
-                                            await PressTurn(right, residual ? 1 : aligned ? 1 : 8);
+                                            await PressTurn(right, braking ? 3 : nose.Dot(target) > 0.9f ? 3 : 10);
                                         }
                                         if (!bearing.IsVisibleInTree())
                                             reason = "proposalExpired";
