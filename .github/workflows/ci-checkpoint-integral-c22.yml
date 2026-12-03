@@ -1,0 +1,30 @@
+name: Checkpoint integral de ORBITAL
+
+on:
+  pull_request:
+    branches: [ci/c22-prerrequisitos-regreso]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  juego:
+    uses: ./.github/workflows/ci-godot.yml
+    with:
+      checkpoint: true
+
+  c22:
+    uses: ./.github/workflows/ci-c22-editor-launch.yml
+
+  tutorial-editor:
+    uses: ./.github/workflows/ci-c22-build-tutorial.yml
+
+  tutorial-vuelo:
+    uses: ./.github/workflows/ci-c22-flight-tutorial.yml
+
+  n7:
+    uses: ./.github/workflows/ci-c22-crash-challenge.yml
+
+  n10:
+    uses: ./.github/workflows/ci-c22-challenge-order.yml
