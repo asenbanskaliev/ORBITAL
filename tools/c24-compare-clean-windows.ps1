@@ -1,5 +1,8 @@
-param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence', [switch]$InspectMetadata, [switch]$PathMapExperiment, [switch]$SceneUidProbe)
+param([Parameter(Mandatory)][string]$Godot, [string]$Evidence = 'c24-evidence', [switch]$InspectMetadata, [switch]$PathMapExperiment, [switch]$SceneUidProbe, [switch]$DisposableFixture)
 $ErrorActionPreference = 'Stop'
+if ($DisposableFixture -and ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_HEAD_REF -cne 'ci/c24-fixture-combinada-desechable' -or !$InspectMetadata -or !$PathMapExperiment -or !$SceneUidProbe)) {
+    throw 'La combinación sólo se ejecuta en el job aislado de diagnóstico y requiere las tres verificaciones'
+}
 if ($SceneUidProbe -and !$InspectMetadata) { throw 'El análisis de escenas requiere inventarios de metadatos' }
 $Godot = (Resolve-Path -LiteralPath $Godot).Path
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -9,7 +12,7 @@ $expectedEngine = '4.7.2.stable.mono.official.ed1daf0bf'
 $templateVersion = '4.7.2.stable.mono'
 $templateFile = 'windows_release_x86_64.exe'
 $expectedTemplateSha = 'B6B6E9D3BCEB5B6C5A2E26C6676C32C76BD98CD0FA93AB244F84CF297F780E53205A63A960941B749BDB6FD6FB1C8CC4922425813D395118FFCB9174A6864A6F'
-$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO','UseSharedCompilation','MSBUILDDISABLENODEREUSE','DOTNET_CLI_USE_MSBUILD_SERVER','PathMap')
+$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO','UseSharedCompilation','MSBUILDDISABLENODEREUSE','DOTNET_CLI_USE_MSBUILD_SERVER','PathMap','EnableSourceLink','SourceLink')
 $previousEnv = @{}
 foreach ($key in $envNames) { $previousEnv[$key] = [Environment]::GetEnvironmentVariable($key) }
 $sourceTemplates = Join-Path $env:APPDATA "Godot/export_templates/$templateVersion"
@@ -50,6 +53,12 @@ try {
     }
 
     $runs = @{}
+    $fixtureSceneIds = [ordered]@{ Editor = 41001; Hub = 41002; Main = 41003; Menu = 41004 }
+    $fixtureHashes = @{}
+    $map = Join-Path $root 'sourcelink-identico.json'
+    if ($DisposableFixture) {
+        [IO.File]::WriteAllText($map, '{"documents":{"/_/ors/*":"https://example.invalid/ors/*"}}')
+    }
     foreach ($id in @('A','B')) {
         $work = Join-Path $root $id
         $source = Join-Path $work 'source'
@@ -60,6 +69,34 @@ try {
         $generated = @(Get-ChildItem -LiteralPath $source -Directory -Recurse -Force |
             Where-Object { $_.Name -in @('bin','obj','.godot') })
         if ($generated.Count) { throw "Árbol $id no limpio: $($generated.FullName -join ', ')" }
+
+        if ($DisposableFixture) {
+            $worktreeSha = (& git -C $source rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or $worktreeSha -cne $sha -or @(git -C $source status --porcelain).Count) {
+                throw "No se acreditó un checkout limpio del SHA $sha en $id"
+            }
+            $fixtureHashes[$id] = [ordered]@{}
+            $allowed = @(foreach ($scene in $fixtureSceneIds.Keys) {
+                $rel = "game/Scenes/$scene.tscn"
+                $file = Join-Path $source $rel
+                $text = [IO.File]::ReadAllText($file)
+                $pattern = '(?m)^(\[node [^\r\n]*)(\]\r?)$'
+                if ([regex]::Matches($text, $pattern).Count -ne 1 -or $text -match '(?m)^\[node .*unique_id=') {
+                    throw "Fuente de escena $scene no coincide con la forma de un nodo sin ID"
+                }
+                $uid = $fixtureSceneIds[$scene]
+                $patched = [regex]::Replace($text, $pattern, { param($match)
+                    $match.Groups[1].Value + " unique_id=$uid" + $match.Groups[2].Value
+                })
+                [IO.File]::WriteAllText($file, $patched)
+                $fixtureHashes[$id][$rel] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+                $rel
+            })
+            $changed = @(git -C $source diff --name-only)
+            if ($LASTEXITCODE -ne 0 -or (($changed | Sort-Object) -join ',') -cne (($allowed | Sort-Object) -join ',')) {
+                throw "Cambios inesperados en la copia desechable $id"
+            }
+        }
 
         $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $work 'appdata')).FullName
         $env:TEMP = (New-Item -ItemType Directory -Path (Join-Path $work 'temp')).FullName
@@ -73,6 +110,10 @@ try {
         $env:MSBUILDDISABLENODEREUSE = '1'
         $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
         if ($PathMapExperiment) { $env:PathMap = "$source=/_/ors" }
+        if ($DisposableFixture) {
+            $env:EnableSourceLink = 'false'
+            $env:SourceLink = $map
+        }
         $templates = (New-Item -ItemType Directory -Path (Join-Path $env:APPDATA "Godot/export_templates/$templateVersion") -Force).FullName
         Copy-Item -LiteralPath @($releaseTemplate,(Join-Path $sourceTemplates 'version.txt')) -Destination $templates
         if ((Get-FileHash -LiteralPath (Join-Path $templates $templateFile) -Algorithm SHA512).Hash -cne $expectedTemplateSha) {
@@ -154,6 +195,16 @@ try {
         Write-Host "C24 EXPORT $id sha=$sha files=$($files.Count) bytes=$($runs[$id].bytes) packages=$($restored.Count) MENUTEST OK"
     }
 
+    if ($DisposableFixture) {
+        if (($fixtureHashes.A | ConvertTo-Json -Compress) -cne ($fixtureHashes.B | ConvertTo-Json -Compress)) {
+            throw 'Las fuentes transformadas no tienen los mismos hashes'
+        }
+        $managedReport = Join-Path $evidenceDir 'sourcelink-cotejado.json'
+        & dotnet run --file (Join-Path $PSScriptRoot 'c24-pdb-input-probe.cs') -- (Join-Path $root 'A/export/data_Ors.Game_windows_x86_64') (Join-Path $root 'B/export/data_Ors.Game_windows_x86_64') $managedReport $map
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $managedReport)) { throw 'No se acreditó el Source Link del export real' }
+        [ordered]@{ original_checkout_sha=$sha; diagnostic_only=$true; root_ids=$fixtureSceneIds; transformed_scene_hashes=$fixtureHashes } |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir 'fixture-transformada.json')
+    }
     $a = $runs.A.files
     $b = $runs.B.files
     $names = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
@@ -222,6 +273,16 @@ try {
             Tee-Object -FilePath (Join-Path $evidenceDir 'escenas-comparadas.log')
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $sceneReport)) {
             throw 'El lector no validó el formato oficial de las cuatro escenas; no se atribuyen los bytes'
+        }
+        if ($DisposableFixture) {
+            $sceneData = @(Get-Content -LiteralPath $sceneReport -Raw | ConvertFrom-Json)
+            foreach ($scene in $fixtureSceneIds.Keys) {
+                $found = @($sceneData | Where-Object { $_.path -clike "*-$scene.scn" })
+                if ($found.Count -ne 1 -or !$found[0].comparable -or
+                    $found[0].node_id_a.value -ne $fixtureSceneIds[$scene] -or $found[0].node_id_b.value -ne $fixtureSceneIds[$scene]) {
+                    throw "El export no conserva el ID fixture de $scene"
+                }
+            }
         }
     }
     if (!$sameInputs) { throw 'Cambió el inventario de paquetes restaurados: comparación controlada no válida' }
