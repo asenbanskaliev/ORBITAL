@@ -161,6 +161,12 @@ public partial class Main
 
         await C22Hold(this, tree, Key.S, 80);
         C22RequireFlight(C22Near(_throttle, 0) && C22Near(flight.Throttle, 0), "S no corto el acelerador del ascenso");
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_CRASH_CASE") == "active")
+        {
+            await C22CheckCrashOutcome(tree, flight, income, profile, initialFiles, completedBefore: false);
+            return;
+        }
+
         for (int frames = 0; frames < 4800 && flight.Mode == FlightMode.Physics
             && !(flight.Altitude <= 2_000 && flight.VerticalSpeed <= -10
                 && ParachuteRules.CanDeploy(flight).CanDeploy); frames++)
