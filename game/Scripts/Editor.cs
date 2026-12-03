@@ -2425,6 +2425,7 @@ public partial class Editor : Node2D
                 unlock) +
             familyNote +
             $"{PartDeltaVText(_selected)}\n" +
+            SelectedFuelPreview(report) +
             string.Format(
                 Localization.Get("editor.status.funds"), _career.Funds, _career.CompletedMissions) + "\n" +
             string.Format(Localization.Get("editor.status.upgrades"), PurchasedUpgradesLine()) + "\n" +

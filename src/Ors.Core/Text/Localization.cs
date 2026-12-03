@@ -492,6 +492,11 @@ public static class Localization
         ["editor.structure.disconnected"] =
             "{0} pieza(s) no estan unidas al resto de la nave.",
         ["editor.structure.cornerAdvice"] = "Unión solo por esquina ({0}): alinea una cara si puedes.",
+        ["editor.fuelPreview.none"] = "Alimentación del motor: sin fuente líquida compatible en este plano.",
+        ["editor.fuelPreview.pool"] = "Alimentación del motor: combustible compartido entre etapas unidas.",
+        ["editor.fuelPreview.invalid"] = "Alimentación del motor: no se puede evaluar una estructura inválida.",
+        ["editor.fuelPreview.solid"] = "Alimentación del motor: el booster sólido usa su carga propia.",
+        ["editor.fuelPreview.unknown"] = "Alimentación del motor: no hay líquido disponible en el plano.",
         ["editor.launch.ready"] = "Listo para lanzar con Enter.",
         ["editor.launch.dry"] = "Listo para lanzar con Enter. Aviso: el motor liquido no tiene combustible.",
         ["editor.launch.missing"] = "No vuela: falta {0}. Se puede lanzar igual con Enter.",
@@ -990,6 +995,11 @@ public static class Localization
         ["editor.structure.disconnected"] =
             "{0} part(s) are not attached to the rest of the ship.",
         ["editor.structure.cornerAdvice"] = "Corner-only joint ({0}): align a face if you can.",
+        ["editor.fuelPreview.none"] = "Engine fuel: no compatible liquid source in this blueprint.",
+        ["editor.fuelPreview.pool"] = "Engine fuel: liquid fuel shared across attached stages.",
+        ["editor.fuelPreview.invalid"] = "Engine fuel: cannot assess an invalid structure.",
+        ["editor.fuelPreview.solid"] = "Engine fuel: the solid booster uses its own propellant.",
+        ["editor.fuelPreview.unknown"] = "Engine fuel: no liquid propellant is available in this blueprint.",
         ["editor.launch.ready"] = "Ready to launch with Enter.",
         ["editor.launch.dry"] = "Ready to launch with Enter. Note: the liquid engine has no fuel.",
         ["editor.launch.missing"] = "Will not fly: missing {0}. You can still launch with Enter.",
