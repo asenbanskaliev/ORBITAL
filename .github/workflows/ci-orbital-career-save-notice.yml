@@ -1,0 +1,99 @@
+name: ORBITAL - aviso de premio no persistido
+on:
+  push:
+    branches: [fix/orbital-aviso-premio-carrera]
+    paths:
+      - .github/workflows/ci-orbital-career-save-notice.yml
+      - game/Scripts/Main.cs
+      - game/Scripts/SelfTest.cs
+      - game/Scripts/SelfTest.CareerSaveNotice.cs
+permissions:
+  contents: read
+concurrency:
+  group: orbital-career-save-notice
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  verify-catch-order:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: false
+      - name: Aterrizar, bloquear carrera en Windows y contrastar el aviso
+        shell: pwsh
+        run: |
+          $base = '348f4a25ff64b74d3b7df3c756c743e5467cc89f'
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $baseline = git show ($base + ':game/Scripts/Main.cs')
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo leer Main.cs original.' }
+          $original = (Resolve-Path -LiteralPath 'game/Scripts/Main.cs').Path
+          $fixed = [IO.File]::ReadAllBytes($original)
+          $results = (New-Item -ItemType Directory -Path 'career-notice-evidence').FullName
+          $profiles = Join-Path $env:RUNNER_TEMP ('career-notice-' + [guid]::NewGuid().ToString('N'))
+          $oldAppData = $env:APPDATA
+          $oldLocalAppData = $env:LOCALAPPDATA
+          function Run-Probe([string]$name,[int]$expectedExit) {
+            $profile = New-Item -ItemType Directory -Path (Join-Path $profiles $name) -Force
+            $env:APPDATA = $profile.FullName
+            $env:LOCALAPPDATA = $profile.FullName
+            $log = Join-Path $results "$name.log"
+            & $godot --headless --path game --quit-after 6000 --log-file $log res://Scenes/Main.tscn -- --career-save-notice-test | Out-Host
+            $code = $LASTEXITCODE
+            $value = Get-Content -LiteralPath $log -Raw
+            if ($code -ne $expectedExit -or $value -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') {
+              throw "Resultado inesperado de '$name', código $code."
+            }
+            return $value
+          }
+          try {
+            [IO.File]::WriteAllText($original,($baseline -join [char]10) + [char]10,[Text.UTF8Encoding]::new($false))
+            dotnet build game/Ors.Game.csproj --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló el control.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'No se importó el control.' }
+            $red = Run-Probe 'control-original' 1
+            if ($red -notmatch '(?m)^CAREERSAVEHUD locked landed=True memory=True .*warning=False normal=True .*oldLive=True oldBackup=True durableOld=True durableNew=False noRepeat=True tempClean=True ok=False' -or
+                $red -notmatch '(?m)^CAREERSAVEHUD writable landed=True memory=True .*normal=True .*durableNew=True noRepeat=True tempClean=True ok=True') {
+              throw 'No se reprodujo el defecto exacto como control.'
+            }
+          } finally {
+            [IO.File]::WriteAllBytes($original,$fixed)
+            $env:APPDATA = $oldAppData
+            $env:LOCALAPPDATA = $oldLocalAppData
+            if (Test-Path -LiteralPath $profiles) { Remove-Item -LiteralPath $profiles -Recurse -Force }
+          }
+          try {
+            dotnet build game/Ors.Game.csproj --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló la reparación.' }
+            $green = Run-Probe 'candidato' 0
+            if ($green -notmatch '(?m)^CAREERSAVEHUD locked landed=True memory=True .*warning=True normal=False fits=True .*oldLive=True oldBackup=True durableOld=True durableNew=False noRepeat=True tempClean=True ok=True' -or
+                $green -notmatch '(?m)^CAREERSAVEHUD writable landed=True memory=True .*warning=False normal=True fits=True .*durableNew=True noRepeat=True tempClean=True ok=True' -or
+                $green -notmatch '(?m)^CAREERSAVEHUD OK\s*$') { throw 'La reparación no acreditó los dos casos.' }
+          } finally {
+            $env:APPDATA = $oldAppData
+            $env:LOCALAPPDATA = $oldLocalAppData
+            if (Test-Path -LiteralPath $profiles) { Remove-Item -LiteralPath $profiles -Recurse -Force }
+          }
+      - name: Conservar sólo las trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-career-hud-evidence
+          path: career-notice-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
