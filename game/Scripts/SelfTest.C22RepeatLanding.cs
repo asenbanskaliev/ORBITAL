@@ -26,7 +26,19 @@ public partial class Editor
             // Comprar y alinear en la paleta real: consumir combustible de un
             // tanque centrado no desplaza la masa hacia un lateral del motor.
             bool lunarReserve = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1";
-            if (lunarReserve)
+            bool lunarLanding = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_LANDING") == "1";
+            string[] purchased = lunarLanding ? new[] { "engine_frontier", "tank_4x8", "tank_2x4" }
+                : new[] { "engine_hawk", "tank_2x8" };
+            if (lunarLanding)
+            {
+                foreach (int x in new[] { -6, -4, -2, 0, 2, 4 })
+                    await C22PlaceByInput(tree, "engine_frontier", x, 0, ++count);
+                foreach (int x in new[] { -6, -2, 2 })
+                    await C22PlaceByInput(tree, "tank_4x8", x, 3, ++count);
+                foreach (int x in new[] { -3, 1 })
+                    await C22PlaceByInput(tree, "tank_2x4", x, 11, ++count);
+            }
+            else if (lunarReserve)
             {
                 // Piezas de la paleta compradas normalmente; dos pares
                 // simétricos dejan la cápsula centrada entre ambos tanques.
@@ -40,11 +52,10 @@ public partial class Editor
                 await C22PlaceByInput(tree, "engine_hawk", -1, 0, ++count);
                 await C22PlaceByInput(tree, "tank_2x8", -1, 2, ++count);
             }
-            await C22PlaceByInput(tree, "capsule_small", -1, 10, ++count);
-            await C22PlaceByInput(tree, "parachute_2x1", -1, 12, ++count);
-            double expectedFunds = 1200 - CareerRules.PriceOf("engine_hawk") - CareerRules.PriceOf("tank_2x8");
-            C22Assert(_career.Funds == expectedFunds
-                && CareerRules.IsUnlocked(_career, "engine_hawk") && CareerRules.IsUnlocked(_career, "tank_2x8"),
+            await C22PlaceByInput(tree, "capsule_small", -1, lunarLanding ? 11 : 10, ++count);
+            await C22PlaceByInput(tree, "parachute_2x1", -1, lunarLanding ? 13 : 12, ++count);
+            double expectedFunds = 1200 - purchased.Sum(CareerRules.PriceOf);
+            C22Assert(_career.Funds == expectedFunds && purchased.All(id => CareerRules.IsUnlocked(_career, id)),
                 "La nave de 10 km no se compro por la paleta con sus precios reales");
             if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1")
             {
@@ -90,7 +101,13 @@ public partial class Editor
         C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
             "La nave activa no coincide con lo construido por el jugador");
-        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_LANDING") == "1")
+        {
+            C22Assert(count == 13 && System.Math.Abs(flight.C22ActiveVessel.FuelMass - 252) < 0.001,
+                "Faltan piezas o combustible del nuevo montaje en la plataforma");
+            GD.Print(FormattableString.Invariant($"MOONLANDTST DESIGN OK parts={count} fuel={flight.C22ActiveVessel.FuelMass:F3}"));
+        }
+        else if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
             GD.Print($"MOONRESERVETST DESIGN OK parts={count} fuel={flight.C22ActiveVessel.FuelMass:F3}");
         if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1")
             await flight.C22MeasureTwoQualifiedLandings(tree);

@@ -26,15 +26,19 @@ public partial class Main
             && _challenge.CompletedStepCount == 0 && !income.HasArmedLanding,
             "El desafio debe comenzar sin pasos en la plataforma real");
         bool thermalSetup = System.Environment.GetEnvironmentVariable("ORS_CI_C22_SOFT_RETURN") == "1";
-        C22RequireFlight(initialFunds == (thermalSetup ? 315 : 635) && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
+        bool lunarLanding = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_LANDING") == "1";
+        C22RequireFlight(initialFunds == (lunarLanding ? 480 : thermalSetup ? 315 : 635) && initialMissions == 0 && File.Exists(GameFlow.CareerPath),
             "La carrera del ascenso no conserva las compras reales del editor");
-        await C22Hold(this, tree, Key.W, 50);
-        C22RequireFlight(flight.Throttle >= 0.63 && flight.Throttle <= 0.70,
+        await C22Hold(this, tree, Key.W, lunarLanding ? 57 : 50);
+        C22RequireFlight(lunarLanding ? flight.Throttle is >= 0.72 and <= 0.81
+            : flight.Throttle is >= 0.63 and <= 0.70,
             "W no ajusto el acelerador para dar margen al ascenso");
-        int expectedEngines = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1" ? 2 : 1;
+        int expectedEngines = lunarLanding ? 6
+            : System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1" ? 2 : 1;
+        string expectedEngine = lunarLanding ? "engine_frontier" : "engine_hawk";
         C22TapFlightKey(Key.Enter);
         C22RequireFlight(flight.Mode == FlightMode.Physics
-            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == "engine_hawk" && part.EngineOn) == expectedEngines,
+            && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == expectedEngine && part.EngineOn) == expectedEngines,
             "Enter no inicio el ascenso real con el motor centrado");
 
         Key? steer = null;

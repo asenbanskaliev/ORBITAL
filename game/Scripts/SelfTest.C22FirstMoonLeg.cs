@@ -27,7 +27,8 @@ public partial class Main
         var moon = _target!;
         TransferPlan plan = _plan!;
         double fuelStart = flight.Vessel.FuelMass;
-        var engine = flight.Vessel.Parts.First(part => part.Attached && part.Definition.Id == "engine_hawk");
+        bool lunarLanding = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_LANDING") == "1";
+        var engine = flight.Vessel.Parts.First(part => part.Attached && part.Definition.IsEngine);
         double nominalDry = flight.Vessel.TotalMass - fuelStart;
         double upperDeltaV = nominalDry > 0
             ? engine.Definition.Isp * MathUtil.G0 * Math.Log(flight.Vessel.TotalMass / nominalDry)
@@ -89,7 +90,13 @@ public partial class Main
         GD.Print(FormattableString.Invariant(
             $"MOONLEGTST OUTCOME encounter={moonEncounter} capture={captured} phase={pilot.Phase} body={flight.CurrentBody.CodeName} elapsed={flight.Time - start:F3} fuel={flight.Vessel.FuelMass:F3} warpIndex={maximumWarpIndex} hud={_hud.MessageText}"));
         C22RequireFlight(moonEncounter, "No se alcanzó la esfera lunar. El registro conserva la fase y la reserva reales.");
-        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
+        if (lunarLanding)
+        {
+            C22RequireFlight(captured && _hud.MessageText == $"Llegada a {moon.DisplayName} en orbita.",
+                "No se acredito captura y aviso lunar reales; no se ordeno descender.");
+            await C22ProbeLunarLanding(tree, flight, engine.Definition.Isp);
+        }
+        else if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
             C22RequireFlight(captured, "No se acreditó una captura lunar sostenida; ver fase, cuerpo y reserva del intento.");
     }
 }
