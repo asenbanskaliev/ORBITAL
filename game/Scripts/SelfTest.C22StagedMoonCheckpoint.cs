@@ -170,5 +170,7 @@ public partial class Main
         GD.Print("MOONSTAGETST SEPARATION OK sameFlight=True retained=9 detached=10 active=1 isolatedFuel=9");
         double isp = retained.Single(p => p.StageIndex == 1 && p.Definition.IsEngine && p.GridX == -1).Definition.Isp;
         await C22ProbeLunarLanding(tree, flight, isp, expectedAttached: 9, reserveMinimum: 1500, reserveAtTouchdown: 750);
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_MANUAL_PARKING") == "1")
+            await C22ProbeManualMoonParking(tree, flight, retained, isp);
     }
 }
