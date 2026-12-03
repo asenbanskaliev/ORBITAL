@@ -14,9 +14,9 @@ public partial class Main
 {
     internal static async void StartCheckpointPauseSelfTest()
     {
-        string? lifecycle = Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_LIFECYCLE");
+        string? lifecycle = System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_LIFECYCLE");
         string profile = lifecycle is null ? Path.Combine(Path.GetTempPath(), $"ors-checkpoint-pause-{Guid.NewGuid():N}")
-            : Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_PROFILE") ?? "";
+            : System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_PROFILE") ?? "";
         try
         {
             var tree = (SceneTree)Engine.GetMainLoop();
@@ -29,7 +29,7 @@ public partial class Main
             if (lifecycle is not null)
                 RequireCheckpoint(lifecycle is "create" or "reopen" && Path.IsPathFullyQualified(profile) &&
                     Path.GetFileName(profile).StartsWith("ors-ci-recovery-", StringComparison.Ordinal) &&
-                    profile == Environment.GetEnvironmentVariable("APPDATA") && Directory.Exists(profile),
+                    profile == System.Environment.GetEnvironmentVariable("APPDATA") && Directory.Exists(profile),
                     "el perfil de ciclo de vida no está aislado");
             Directory.CreateDirectory(profile);
             GameFlow.UseUserDataDir(profile);
@@ -128,7 +128,7 @@ public partial class Main
         RequireCheckpoint(ReferenceEquals(panel.GetViewport().GuiGetFocusOwner(), cancel), "el foco inicial no es Cancelar");
         var scope = FindCheckpointControl<Label>(panel, "CheckpointScope");
         RequireCheckpoint(scope.IsVisibleInTree() && scope.Text.Length > 20, "la UI no separa puntos de partida y vuelo libre");
-        if (retainFixture && Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_CAPTURE") is { } output)
+        if (retainFixture && System.Environment.GetEnvironmentVariable("ORS_CI_CHECKPOINT_CAPTURE") is { } output)
         {
             for (int i = 0; i < 4; i++) await scene.ToSignal(scene.GetTree(), SceneTree.SignalName.ProcessFrame);
             RequireCheckpoint(cancel.GetGlobalRect().Position.X < confirm.GetGlobalRect().Position.X,
