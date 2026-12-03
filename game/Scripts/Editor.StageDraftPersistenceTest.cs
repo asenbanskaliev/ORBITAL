@@ -66,11 +66,25 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(keep is not null && keep.IsVisibleInTree() && !keep.Disabled &&
                             automatic is not null, "no existe guardado voluntario de propuesta");
+                        var step = FindChild("StageDraftStep", true, false) as Button;
+                        var result = FindChild("StageDraftStepResult", true, false) as Label;
+                        CheckCornerTest(step is not null && result is not null, "falta un control de transición del ensayo");
+                        string engine = _vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").Definition.DisplayName;
                         string prefix = es ? "Ensayo: " : "Draft: ";
+                        Click(step!.GetGlobalRect().GetCenter());
+                        await Wait();
+                        CheckCornerTest(result!.IsVisibleInTree() && !result.Text.Contains(engine)
+                            && result.Text.StartsWith(es ? "Paso 1:" : "Step 1:"), "la propuesta todavía acciona el motor en el paso original");
+                        Click(step.GetGlobalRect().GetCenter());
+                        await Wait();
+                        CheckCornerTest(result.Text.Contains(engine) && result.Text.StartsWith(es ? "Paso 2:" : "Step 2:")
+                            && _vessel.Parts.All(p => p.Attached) && _vessel.ActiveStageIndex == 0
+                            && File.ReadAllBytes(_designPath).SequenceEqual(old), "el segundo paso no accionó el motor virtual o tocó la nave/plano");
                         CheckCornerTest(info!.Text.Contains(prefix + "2"), "propuesta no seleccionada");
                         if (capture && version == 1)
                         {
-                            CheckCornerTest(viewport.Encloses(keep!.GetGlobalRect()) && viewport.Encloses(info.GetGlobalRect()),
+                            CheckCornerTest(viewport.Encloses(keep!.GetGlobalRect()) && viewport.Encloses(info.GetGlobalRect())
+                                && viewport.Encloses(result.GetGlobalRect()),
                                 "modal de guardar fuera del viewport");
                             var im = tree.Root.GetTexture().GetImage();
                             CheckCornerTest(im is not null && im.GetSize() == size, "captura incompleta");
@@ -145,9 +159,15 @@ public partial class Editor
                         Click(ToScreen(0.5, 0.5));
                         await Wait();
                         CheckCornerTest(info.Text.Contains(prefix + "1"), "automático arrastró una propuesta antigua");
+                        Click(step.GetGlobalRect().GetCenter());
+                        await Wait();
+                        CheckCornerTest(result.IsVisibleInTree() && result.Text.Contains(engine)
+                            && result.Text.StartsWith(es ? "Paso 1:" : "Step 1:"), "volver a automático no restauró la acción original");
                         Press(Key.Escape);
                         await Wait();
-                        GD.Print($"EDITORPERSISTTST OK {size.X}x{size.Y} {language} v{version} v3 ids fallback automatic flight-unmodified");
+                        CheckCornerTest(!result.IsVisibleInTree() && _vessel.Parts.All(p => p.Attached) &&
+                            _vessel.ActiveStageIndex == 0, "cancelar dejó la acción visible o alteró la nave");
+                        GD.Print($"EDITORPERSISTTST OK {size.X}x{size.Y} {language} v{version} v3 ids fallback automatic effective-virtual-transition flight-unmodified");
                     }
                 }
             }
