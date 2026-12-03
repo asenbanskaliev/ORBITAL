@@ -30,6 +30,10 @@ public partial class Menu : Control
 
     public override void _Ready()
     {
+        bool fleetRestartRead = SelfTest.HasFlag(FleetRestartReadFlag);
+        if (fleetRestartRead && !FleetRestartProbe.CheckProfile(GetTree(), write: false))
+            return;
+
         if (SelfTest.TryRun())
         {
             return;
@@ -157,6 +161,12 @@ public partial class Menu : Control
         _status.AddThemeFontSizeOverride("font_size", 14);
         _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
         AddChild(_status);
+
+        if (fleetRestartRead)
+        {
+            ContinueFleetRestartProbe();
+            return;
+        }
 
         if (SelfTest.HasFlag("--c21-future-backup-ui"))
         {

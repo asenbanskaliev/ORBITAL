@@ -1,0 +1,157 @@
+using System;
+using System.IO;
+using System.Linq;
+using Godot;
+using Ors.Core.Orbital;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+using Ors.Core.Physics;
+
+namespace Ors.Game;
+
+internal static class FleetRestartProbe
+{
+    internal const string First = "ORS primera";
+    internal const string Second = "ORS segunda activa";
+
+    internal static bool CheckProfile(SceneTree tree, bool write)
+    {
+        try
+        {
+            const string prefix = "ors-ci-restart-fleet-";
+            string? configured = System.Environment.GetEnvironmentVariable("ORS_CI_RESTART_FLEET_PROFILE");
+            Check(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(configured ?? ""), "Falta perfil temporal Windows.");
+            string profile = Path.TrimEndingDirectorySeparator(Path.GetFullPath(configured!));
+            string temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+            string name = Path.GetFileName(profile);
+            Check(name.StartsWith(prefix, StringComparison.Ordinal)
+                && Guid.TryParseExact(name[prefix.Length..], "N", out _)
+                && string.Equals(Path.GetDirectoryName(profile), temp, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(System.Environment.GetEnvironmentVariable("APPDATA"), profile, StringComparison.OrdinalIgnoreCase)
+                && Directory.Exists(profile), "El perfil no es temporal y explícito.");
+            string path = Path.GetFullPath(GameFlow.SavePath);
+            string relative = Path.GetRelativePath(profile, path);
+            Check(!Path.IsPathRooted(relative) && relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal), "Ruta de partida no aislada.");
+            for (string? directory = Path.GetDirectoryName(path); directory is not null; directory = Path.GetDirectoryName(directory))
+            {
+                Check(!Directory.Exists(directory) || (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0,
+                    "Perfil o carpeta de datos redirigidos.");
+                if (string.Equals(directory, profile, StringComparison.OrdinalIgnoreCase))
+                    break;
+            }
+
+            Check(write ? !File.Exists(path) && !File.Exists(path + PlayerFile.BackupSuffix) : File.Exists(path),
+                "El perfil no tiene el estado esperado para la fase.");
+            return true;
+        }
+        catch (Exception error)
+        {
+            Fail(tree, error);
+            return false;
+        }
+    }
+
+    internal static void Check(bool success, string detail)
+    {
+        if (!success)
+            throw new InvalidOperationException(detail);
+    }
+
+    internal static void Fail(SceneTree tree, Exception error)
+    {
+        GD.PrintErr("FLEETRESTART FAILED: " + error.Message);
+        tree.Quit(1);
+    }
+}
+
+public partial class Main
+{
+    private const string FleetRestartWriteFlag = "--fleet-restart-write";
+
+    private async void WriteFleetRestartProbe()
+    {
+        SceneTree tree = GetTree();
+        try
+        {
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            FleetRestartProbe.Check(_fleet.Vessels.Count == 1 && ReferenceEquals(_sim, _fleet.Vessels[0]),
+                "El juego nuevo no tiene una única nave activa.");
+            FlightSimulator first = _sim;
+            first.Vessel.Name = FleetRestartProbe.First;
+            first.SetOrbit(120000);
+            Vessel fixture = SampleVessel.TwoStage();
+            fixture.Name = FleetRestartProbe.Second;
+            var second = new FlightSimulator(_system, fixture, first.CurrentBody,
+                new OrbitalState(first.Time, first.RigidBody.Position, first.RigidBody.Velocity));
+            second.SetOrbit(120000, 1e-6);
+            _fleet.Adopt(second);
+
+            TapFleetRestartKey(Key.C);
+            FleetRestartProbe.Check(ReferenceEquals(_sim, second) && ReferenceEquals(_fleet.Vessels[0], first),
+                "C no dejó la segunda nave bajo control en el orden original.");
+            TapFleetRestartKey(Key.F5);
+            FleetRestartProbe.Check(File.Exists(GameFlow.SavePath), "F5 no escribió la partida.");
+            string json = File.ReadAllText(GameFlow.SavePath);
+            FleetSaveFile save = FleetSaveService.FromJson(json);
+            FleetRestartProbe.Check(save.Vessels.Count == 2 && save.ActiveVesselIndex == 1, "F5 no escribió la segunda selección.");
+            GD.Print($"FLEETRESTART WRITE OK pid={System.Environment.ProcessId} first=0 active=1");
+            tree.Quit(0);
+        }
+        catch (Exception error)
+        {
+            FleetRestartProbe.Fail(tree, error);
+        }
+    }
+
+    private static void TapFleetRestartKey(Key key)
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = true });
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = false });
+        Input.FlushBufferedEvents();
+    }
+
+    internal void CheckFleetRestartAfterContinue()
+    {
+        FleetRestartProbe.Check(_fleet.Vessels.Count == 2 && _fleet.Vessels[0].Vessel.Name == FleetRestartProbe.First
+            && _fleet.Vessels[1].Vessel.Name == FleetRestartProbe.Second
+            && ReferenceEquals(_fleet.Vessels[1], _sim) && ReferenceEquals(_hud.Sim, _sim)
+            && ReferenceEquals(_renderer.Sim, _sim), "Continuar no restauró la segunda nave con la primera aún en índice 0.");
+    }
+}
+
+public partial class Menu
+{
+    private const string FleetRestartReadFlag = "--fleet-restart-continue";
+
+    private async void ContinueFleetRestartProbe()
+    {
+        SceneTree tree = GetTree();
+        try
+        {
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            Button button = (Button)_texts.Single(item => item.Key == "menu.continue").Control;
+            Rect2 rect = button.GetGlobalRect();
+            FleetRestartProbe.Check(rect.HasArea() && button.IsVisibleInTree() && !button.Disabled, "Continuar no está visible.");
+            Vector2 point = GetViewport().GetFinalTransform() * rect.GetCenter();
+            foreach (bool pressed in new[] { true, false })
+                Input.ParseInputEvent(new InputEventMouseButton
+                {
+                    Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = pressed,
+                });
+            Input.FlushBufferedEvents();
+            GD.Print("FLEETRESTART MENU CLICK Continuar");
+
+            for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            FleetRestartProbe.Check(tree.CurrentScene is Main, "El clic de Continuar no abrió la escena Main.");
+            ((Main)tree.CurrentScene!).CheckFleetRestartAfterContinue();
+            GD.Print($"FLEETRESTART CONTINUE OK pid={System.Environment.ProcessId} first=0 active=1");
+            tree.Quit(0);
+        }
+        catch (Exception error)
+        {
+            FleetRestartProbe.Fail(tree, error);
+        }
+    }
+}

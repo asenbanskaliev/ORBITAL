@@ -220,6 +220,9 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Ready()
     {
+        if (SelfTest.HasFlag(FleetRestartWriteFlag) && !FleetRestartProbe.CheckProfile(GetTree(), write: true))
+            return;
+
         if (SelfTest.TryRun())
         {
             return;
@@ -360,6 +363,9 @@ public partial class Main : Node2D, IFixedKeySink
             _hud.ShowMessage(noticeText);
             _startupNoticeOnHud = _hud.MessageText;
         }
+
+        if (SelfTest.HasFlag(FleetRestartWriteFlag))
+            WriteFleetRestartProbe();
     }
 
     /// <summary>
