@@ -163,7 +163,7 @@ public partial class Main
                     var bounds = panel.GetGlobalRect();
                     NeedMapUi(panel.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bounds)
                         && scene._hud.MapTrajectoryHudBounds().All(hud => !bounds.Intersects(hud)),
-                        $"mandos manuales fuera de margen o sobre HUD: {bounds}, visible={panel.IsVisibleInTree()}, pantalla={tree.Root.GetVisibleRect()}, hud={string.Join(\";\", scene._hud.MapTrajectoryHudBounds())}");
+                        $"mandos manuales fuera de margen o sobre HUD: {bounds}, visible={panel.IsVisibleInTree()}, pantalla={tree.Root.GetVisibleRect()}");
                     await Capture(prefix + "-manual");
 
                     await Compare(PracticeManualCommand.Left, Key.A, 1, 0.4);
