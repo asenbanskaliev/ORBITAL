@@ -201,7 +201,7 @@ public partial class Editor
         return before;
     }
 
-    private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count)
+    private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count, int expectedRotation = 0)
     {
         Button button = _paletteButtons.Single(b => b.Text == PartCatalog.Require(id).DisplayName);
         _paletteScroll.EnsureControlVisible(button);
@@ -213,7 +213,7 @@ public partial class Editor
         C22Assert(_selected.Id == id && _vessel.Parts.Count == before, "Seleccion de paleta incorrecta: " + id);
         Click(ToScreen(x + 0.5, y + 0.5));
         C22Assert(_vessel.Parts.Count == count
-            && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == 0),
+            && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == expectedRotation),
             "Colocacion incorrecta: " + id);
         GD.Print($"C22BUILDTST INPUT {id} ({x},{y}) count={count}");
     }

@@ -124,6 +124,8 @@ public partial class Main
             $"No se fijo un periapsis seguro de aproximacion atmosferica (aun sin entrada): peri={actualPeri:F3}; {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
             $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts=9 fuel={flight.Vessel.FuelMass:F3}"));
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1")
+            await C22ProbeEarthTouchdown(tree, flight, earth, crewStack);
     }
 
     private C22ReturnWindow? C22FindReturnWindow(

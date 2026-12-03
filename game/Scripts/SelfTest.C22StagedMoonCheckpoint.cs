@@ -80,8 +80,22 @@ public partial class Editor
         await C22PlaceByInput(tree, "decoupler_2x1", -1, 13, ++count);
         await C22PlaceByInput(tree, "heat_shield_2x1", -1, 14, ++count);
         await C22PlaceByInput(tree, "capsule_small", -1, 15, ++count);
-        foreach (int x in new[] { -2, 0 })
-            await C22PlaceByInput(tree, "parachute_2x1", x, 17, ++count);
+        bool protectedChutes = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1";
+        if (protectedChutes)
+        {
+            // R real en editor: las dos campanas de 2×1 pasan a 1×2 y se
+            // colocan dentro del ancho de 2 m del escudo ya comprado.
+            C22Key(Key.R);
+            C22Assert(_rotation == 1, "R no giro la pieza noventa grados");
+            foreach (int x in new[] { -1, 0 })
+                await C22PlaceByInput(tree, "parachute_2x1", x, 17, ++count, expectedRotation: 1);
+            GD.Print("MOONROUNDTRIPTST CHUTE GEOMETRY OK count=2 orientation=90 span=2");
+        }
+        else
+        {
+            foreach (int x in new[] { -2, 0 })
+                await C22PlaceByInput(tree, "parachute_2x1", x, 17, ++count);
+        }
         CareerState after = CareerState.FromJson(File.ReadAllText(GameFlow.CareerPath));
         CareerUpgrades.FromJson(File.ReadAllText(GameFlow.UpgradePath), after);
         C22Assert(count == 19 && _vessel.Validate().IsValid && _career.Funds == 78 && after.Funds == 78
