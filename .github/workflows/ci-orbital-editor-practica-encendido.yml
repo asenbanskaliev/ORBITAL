@@ -69,7 +69,14 @@ jobs:
             $mode = @(if ($capture) { '--rendering-method'; 'gl_compatibility' } else { '--headless' })
             try {
               $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru -ArgumentList ($mode + @('--audio-driver','Dummy','--log-file',('"{0}"' -f $log),'--','--editor-persist-stage-draft-test'))
-              if (!$process.WaitForExit(60000)) { $process.Kill($true); $process.WaitForExit(); throw "Agotado el banco $name" }
+              # The exported window uses software/ANGLE on some runners.
+              # Both complete matrices now run in one process, not the shorter legacy matrix.
+              if (!$process.WaitForExit(150000)) {
+                $process.Kill($true)
+                $process.WaitForExit()
+                if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 30 }
+                throw "Agotado el banco $name"
+              }
               $process.Refresh()
               if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "Falta el log $name" }
               $text = Get-Content -LiteralPath $log -Raw
