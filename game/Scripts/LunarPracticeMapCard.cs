@@ -23,7 +23,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Button PreviewLess { get; private set; } = null!;
     internal Button PreviewMore { get; private set; } = null!;
     internal Button PreviewClear { get; private set; } = null!;
-    internal Button PreviewNearby { get; private set; } = null!
+    internal Button PreviewNearby { get; private set; } = null!;
     private HBoxContainer _previewRow = null!;
     private FlightSimulator? _previewFlight;
     internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
