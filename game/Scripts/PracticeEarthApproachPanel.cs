@@ -84,7 +84,9 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         if (!double.IsFinite(air.SqrMagnitude) || air.SqrMagnitude <= 1e-12 || !double.IsFinite(rigid.Angle))
         {
             ClearSample();
-            Flow.Text = Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
+            Flow.Text = !approach.InAtmosphere && approach.Periapsis is double value && value >= approach.Atmosphere
+                ? Text("×1: ajusta y vuelve a comprobar.", "×1: adjust, then check again.")
+                : Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
             Shield.Text = shieldIndex >= 0 ? Text("Escudo unido; exposición sin dato.", "Shield attached; exposure unavailable.")
                 : Text("No hay escudo unido.", "No shield attached.");
             return;
