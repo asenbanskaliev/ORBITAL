@@ -330,6 +330,7 @@ public partial class Main
         private readonly double _altitudeStart;
         private readonly double _floor;
         private double _previousSimTime;
+        private bool _previousState;
         private bool _windowStarted;
         private FpsWarpWindowEvidence _evidence;
 
@@ -345,13 +346,16 @@ public partial class Main
             _floor = _body.Radius + (_body.Atmosphere?.Height ?? 0.0);
             _started = teleported && _factor > 1.0 && _sim.InOrbit;
             _previousSimTime = _sim.Time;
+            _previousState = HasExpectedState();
         }
 
         public void Sample(double interval, bool inWindow)
         {
+            bool expectedState = HasExpectedState();
             if (!inWindow)
             {
                 _previousSimTime = _sim.Time;
+                _previousState = expectedState;
                 return;
             }
 
@@ -361,13 +365,18 @@ public partial class Main
                 _windowStarted = true;
             }
 
+            _evidence.Observe(interval, _sim.Time, _previousState && expectedState);
+            _previousState = expectedState;
+        }
+
+        private bool HasExpectedState()
+        {
             var effective = _sim.Warp;
-            bool expectedState = System.Object.ReferenceEquals(_sim, _scene._sim) &&
+            return System.Object.ReferenceEquals(_sim, _scene._sim) &&
                 System.Object.ReferenceEquals(_body, _sim.CurrentBody) &&
                 !_scene._paused && _scene._renderer.MapMode && !_scene._renderer.SystemView &&
                 _scene.Warp.Index == _index && effective.Index == _index && effective.Speed == _factor &&
                 FpsWarpWindowEvidence.ClosedOrbitAbove(_sim.RigidBody.Position, _sim.RigidBody.Velocity, _body.Mass, _floor);
-            _evidence.Observe(interval, _sim.Time, expectedState);
         }
 
         public bool TryReport(int frames, double seconds, out string proof)
