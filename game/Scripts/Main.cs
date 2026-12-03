@@ -316,6 +316,12 @@ public partial class Main : Node2D, IFixedKeySink
         {
             _fleet.Adopt(_sim);
         }
+        else if (resumed is not null)
+        {
+            // Adopt selects the first vessel. Continuar must use the same
+            // saved active index for the fleet, main controls, renderer and HUD.
+            _fleet.SetActive(resumed.ActiveVesselIndex);
+        }
 
         _renderer.Fleet = _fleet.Vessels;
 
