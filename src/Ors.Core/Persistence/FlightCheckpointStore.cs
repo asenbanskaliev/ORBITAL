@@ -57,14 +57,25 @@ public sealed class FlightCheckpointStore
     /// Captura nueva sin reemplazar nombres ni expulsar entradas. Un error,
     /// límite o bloqueo deja intacta la última historia confirmada.
     /// </summary>
-    public void Capture(string name, VesselFleet fleet, TutorialProgress tutorials, int currentCareerMissions)
+    /// <remarks>
+    /// Optional player-controlled simulator. Some load paths select the seat
+    /// independently of VesselFleet.Active; capture can name it without changing
+    /// the live fleet's selection.
+    /// </remarks>
+    public void Capture(string name, VesselFleet fleet, TutorialProgress tutorials, int currentCareerMissions,
+        FlightSimulator? controlledVessel = null)
     {
         name = NormalizeName(name);
         ArgumentNullException.ThrowIfNull(fleet);
         ArgumentNullException.ThrowIfNull(tutorials);
         ArgumentOutOfRangeException.ThrowIfNegative(currentCareerMissions);
 
-        FlightSimulator active = fleet.Active ?? throw new FlightCheckpointException("La flota no tiene nave activa.");
+        FlightSimulator active = controlledVessel ?? fleet.Active
+            ?? throw new FlightCheckpointException("La flota no tiene nave activa.");
+        if (!fleet.Vessels.Any(sim => ReferenceEquals(sim, active)))
+        {
+            throw new FlightCheckpointException("La nave controlada no pertenece a la flota.");
+        }
         if (fleet.Vessels.Count is < 1 or > MaxVessels || fleet.Vessels.Sum(sim => (long)sim.Vessel.Parts.Count) > MaxParts ||
             fleet.Vessels.Any(sim => !ReferenceEquals(sim.World, active.World) || sim.Sandbox != fleet.Sandbox))
         {

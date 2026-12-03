@@ -311,6 +311,17 @@ public static partial class SelfTest
             return false;
         }
 
+        if (HasFlag("--checkpoint-pause-flow-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+            {
+                return true;
+            }
+
+            Main.StartCheckpointPauseSelfTest();
+            return false;
+        }
+
         if (HasFlag("--c22-reopen-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
