@@ -15,6 +15,7 @@ public partial class Main
         const double targetAltitude = 16_000;
         const double minimumPeriapsis = 8_000;
         const double minimumReserve = 450;
+        int expectedAttached = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1" ? 10 : 9;
         var moon = flight.CurrentBody;
         double launchFuel = flight.Vessel.FuelMass;
         Key? turn = null, throttle = null;
@@ -30,7 +31,7 @@ public partial class Main
         {
             C22RequireFlight(_sim == flight && _hud.Sim == flight && flight.CurrentBody == moon
                 && flight.Mode != FlightMode.Destroyed && !flight.Sandbox.Any && !Piloting
-                && flight.Vessel.ActiveStageIndex == 1 && crewStack.Length == 9
+                && flight.Vessel.ActiveStageIndex == 1 && crewStack.Length == expectedAttached
                 && flight.Vessel.Parts.Count(part => part.Attached) == crewStack.Length
                 && crewStack.All(part => part.Attached && part.Integrity > 0),
                 $"Cambió la nave, se desprendieron piezas o se perdio el mando: {C22RepeatState(flight)}");
@@ -153,7 +154,7 @@ public partial class Main
                 && flight.Time > priorTime && GoodOrbit(),
                 "La órbita no retuvo la reserva de salida solicitada");
             GD.Print(FormattableString.Invariant(
-                $"MOONMANUALTST PARKING OK body=Moon peri={orbit.Periapsis - moon.Radius:F3} apo={orbit.Apoapsis - moon.Radius:F3} fuel={fuel:F3} dv={reserve:F3} parts=9"));
+                $"MOONMANUALTST PARKING OK body=Moon peri={orbit.Periapsis - moon.Radius:F3} apo={orbit.Apoapsis - moon.Radius:F3} fuel={fuel:F3} dv={reserve:F3} parts={expectedAttached}"));
             if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_FROM_PARKING") == "1")
                 await C22ProbeEarthApproachFromManualParking(tree, flight, crewStack, orbit, reserve);
         }

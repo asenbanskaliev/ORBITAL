@@ -67,29 +67,37 @@ public partial class Editor
             C22Assert(!_shop.IsOpen, "No se cerro la tienda");
         }
 
+        bool thirdChute = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1";
+        int shift = thirdChute ? -1 : 0;
+        int targetCount = thirdChute ? 20 : 19;
+        int targetCapsule = thirdChute ? 5 : 4;
         int count = 0;
         foreach (int x in new[] { -6, -4, -2, 0, 2, 4 })
-            await C22PlaceByInput(tree, "engine_frontier", x, -2, ++count);
+            await C22PlaceByInput(tree, "engine_frontier", x, -2 + shift, ++count);
         foreach (int x in new[] { -6, -2, 2 })
-            await C22PlaceByInput(tree, "tank_4x8", x, 1, ++count);
-        await C22PlaceByInput(tree, "decoupler_2x1", -1, 9, ++count);
+            await C22PlaceByInput(tree, "tank_4x8", x, 1 + shift, ++count);
+        await C22PlaceByInput(tree, "decoupler_2x1", -1, 9 + shift, ++count);
         foreach (int x in new[] { -1, 0 })
-            await C22PlaceByInput(tree, "engine_kolibri", x, 10, ++count);
+            await C22PlaceByInput(tree, "engine_kolibri", x, 10 + shift, ++count);
         foreach (int x in new[] { -1, 0 })
-            await C22PlaceByInput(tree, "tank_1x2", x, 11, ++count);
-        await C22PlaceByInput(tree, "decoupler_2x1", -1, 13, ++count);
-        await C22PlaceByInput(tree, "heat_shield_2x1", -1, 14, ++count);
-        await C22PlaceByInput(tree, "capsule_small", -1, 15, ++count);
+            await C22PlaceByInput(tree, "tank_1x2", x, 11 + shift, ++count);
+        await C22PlaceByInput(tree, "decoupler_2x1", -1, 13 + shift, ++count);
+        await C22PlaceByInput(tree, "heat_shield_2x1", -1, 14 + shift, ++count);
+        await C22PlaceByInput(tree, "capsule_small", -1, 15 + shift, ++count);
         bool protectedChutes = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1";
         if (protectedChutes)
         {
             // R real en editor: las dos campanas de 2×1 pasan a 1×2 y se
             // colocan dentro del ancho de 2 m del escudo ya comprado.
+            if (thirdChute)
+                await C22PlaceByInput(tree, "parachute_2x1", -1, 16, ++count);
             C22Key(Key.R);
             C22Assert(_rotation == 1, "R no giro la pieza noventa grados");
             foreach (int x in new[] { -1, 0 })
                 await C22PlaceByInput(tree, "parachute_2x1", x, 17, ++count, expectedRotation: 1);
-            GD.Print("MOONROUNDTRIPTST CHUTE GEOMETRY OK count=2 orientation=90 span=2");
+            GD.Print(thirdChute
+                ? "MOONROUNDTRIPTST CHUTE GEOMETRY OK count=3 orientation=mixed span=2"
+                : "MOONROUNDTRIPTST CHUTE GEOMETRY OK count=2 orientation=90 span=2");
         }
         else
         {
@@ -98,10 +106,10 @@ public partial class Editor
         }
         CareerState after = CareerState.FromJson(File.ReadAllText(GameFlow.CareerPath));
         CareerUpgrades.FromJson(File.ReadAllText(GameFlow.UpgradePath), after);
-        C22Assert(count == 19 && _vessel.Validate().IsValid && _career.Funds == 78 && after.Funds == 78
+        C22Assert(count == targetCount && _vessel.Validate().IsValid && _career.Funds == 78 && after.Funds == 78
             && after.CompletedMissions == 1 && CareerUpgrades.IsPurchased(after, "upgrade_staging")
             && CareerUpgrades.IsPurchased(after, "upgrade_thermal")
-            && _vessel.Stages.Select(stage => stage.Parts.Count).SequenceEqual(new[] { 10, 5, 4 }),
+            && _vessel.Stages.Select(stage => stage.Parts.Count).SequenceEqual(new[] { 10, 5, targetCapsule }),
             "El montaje no conserva la compra real y las tres etapas");
         var expected = C22DesignSignature(_vessel);
         C22Key(Key.Enter);
@@ -112,7 +120,7 @@ public partial class Editor
         C22Assert(C22DesignSignature(scene.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
             "Los planos y la nave lanzada no coinciden con el editor");
-        GD.Print("MOONSTAGETST DESIGN OK parts=19 stages=10/5/4 funds=78");
+        GD.Print($"MOONSTAGETST DESIGN OK parts={targetCount} stages=10/5/{targetCapsule} funds=78");
         await scene.C22FlyStagedMoonCheckpoint(tree);
     }
 }
@@ -164,10 +172,11 @@ public partial class Main
     private async Task C22StageAfterLunarCapture(SceneTree tree, FlightSimulator flight)
     {
         Vessel ship = flight.Vessel;
+        int expectedAttached = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1" ? 10 : 9;
         var retained = ship.Parts.Where(p => p.StageIndex is 1 or 2 && p.Attached).ToArray();
         var booster = ship.Parts.Where(p => p.StageIndex == 0 && p.Attached).ToArray();
         C22RequireFlight(_sim == flight && flight.CurrentBody.CodeName == "Moon" && ship.ActiveStageIndex == 0
-            && retained.Length == 9 && booster.Length == 10 && C22Near(retained.Sum(p => p.Fuel), 9),
+            && retained.Length == expectedAttached && booster.Length == 10 && C22Near(retained.Sum(p => p.Fuel), 9),
             "La etapa superior no llego intacta y aislada a la orbita lunar");
         C22TapFlightKey(Key.R);
         await C22Wait(tree, 2);
@@ -178,12 +187,12 @@ public partial class Main
         C22RequireFlight(_sim == flight && ReferenceEquals(flight.Vessel, ship) && flight.CurrentBody.CodeName == "Moon"
             && flight.CurrentOrbit is { IsClosed: true } orbit && orbit.Periapsis > flight.CurrentBody.Radius
             && ship.ActiveStageIndex == 1 && booster.All(p => !p.Attached) && retained.All(p => p.Attached && p.Integrity > 0)
-            && ship.Parts.Count(p => p.Attached) == 9 && C22Near(ship.FuelMass, 9)
+            && ship.Parts.Count(p => p.Attached) == expectedAttached && C22Near(ship.FuelMass, 9)
             && retained.Count(p => p.StageIndex == 1 && p.EngineOn && p.Definition.Id == "engine_kolibri") == 2,
             "Espacio no activo la etapa superior conservando la misma nave y su reserva");
-        GD.Print("MOONSTAGETST SEPARATION OK sameFlight=True retained=9 detached=10 active=1 isolatedFuel=9");
+        GD.Print($"MOONSTAGETST SEPARATION OK sameFlight=True retained={expectedAttached} detached=10 active=1 isolatedFuel=9");
         double isp = retained.Single(p => p.StageIndex == 1 && p.Definition.IsEngine && p.GridX == -1).Definition.Isp;
-        await C22ProbeLunarLanding(tree, flight, isp, expectedAttached: 9, reserveMinimum: 1500, reserveAtTouchdown: 750);
+        await C22ProbeLunarLanding(tree, flight, isp, expectedAttached: expectedAttached, reserveMinimum: 1500, reserveAtTouchdown: 750);
         if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_MANUAL_PARKING") == "1")
             await C22ProbeManualMoonParking(tree, flight, retained, isp);
     }

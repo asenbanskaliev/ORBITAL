@@ -211,7 +211,14 @@ public partial class Editor
         int before = _vessel.Parts.Count;
         Click(center);
         C22Assert(_selected.Id == id && _vessel.Parts.Count == before, "Seleccion de paleta incorrecta: " + id);
-        Click(ToScreen(x + 0.5, y + 0.5));
+        Vector2 cell = ToScreen(x + 0.5, y + 0.5);
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1")
+        {
+            C22Assert(GetViewportRect().HasPoint(cell) && !_paletteScroll.GetGlobalRect().HasPoint(cell)
+                && (!_status.GetGlobalRect().HasPoint(cell) || _status.MouseFilter == Control.MouseFilterEnum.Ignore)
+                && !_shop.IsOpen, $"La celda real no está visible o un control tapa {id}: {cell}");
+        }
+        Click(cell);
         C22Assert(_vessel.Parts.Count == count
             && _vessel.Parts.Any(p => p.Definition.Id == id && p.GridX == x && p.GridY == y && p.Rotation == expectedRotation),
             "Colocacion incorrecta: " + id);

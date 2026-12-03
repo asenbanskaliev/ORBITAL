@@ -20,11 +20,12 @@ public partial class Main
         CelestialBody moon = flight.CurrentBody;
         CelestialBody earth = _system.Find("Earth") ?? throw new InvalidOperationException("No se encontro la Tierra");
         double startingFuel = flight.Vessel.FuelMass;
+        int expectedAttached = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_THIRD_CHUTE") == "1" ? 10 : 9;
         void RequireSameStack()
         {
             C22RequireFlight(_sim == flight && _hud.Sim == flight && !flight.Sandbox.Any
                 && flight.Mode != FlightMode.Destroyed && flight.Vessel.ActiveStageIndex == 1
-                && flight.Vessel.Parts.Count(part => part.Attached) == crewStack.Length && crewStack.Length == 9
+                && flight.Vessel.Parts.Count(part => part.Attached) == crewStack.Length && crewStack.Length == expectedAttached
                 && crewStack.All(part => part.Attached && part.Integrity > 0),
                 $"Cambió la nave, se desprendieron piezas o se perdio el mando: {C22RepeatState(flight)}");
         }
@@ -123,7 +124,7 @@ public partial class Main
             && flight.Vessel.FuelMass > 0 && flight.Vessel.FuelMass < startingFuel,
             $"No se fijo un periapsis seguro de aproximacion atmosferica (aun sin entrada): peri={actualPeri:F3}; {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
-            $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts=9 fuel={flight.Vessel.FuelMass:F3}"));
+            $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts={expectedAttached} fuel={flight.Vessel.FuelMass:F3}"));
         if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1")
             await C22ProbeEarthTouchdown(tree, flight, earth, crewStack);
     }
