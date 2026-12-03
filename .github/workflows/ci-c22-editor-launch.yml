@@ -3,6 +3,10 @@ name: C22 - recorrido editor a vuelo
 on:
   workflow_call:
     inputs:
+      n5_qualified_probe:
+        description: Medir dos contactos que superen el umbral en un vuelo real
+        type: boolean
+        default: false
       editor_core_only:
         description: Ejecutar solamente el recorrido inicial del editor al vuelo
         type: boolean
@@ -57,6 +61,8 @@ jobs:
           "C22_GODOT=$godot" >> $env:GITHUB_ENV
       - name: Recorrer editor, despegue, altitud y descenso
         shell: pwsh
+        env:
+          ORS_CI_C22_N5_QUALIFIED: ${{ inputs.n5_qualified_probe && '1' || '0' }}
         run: |
           $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $scratch | Out-Null
@@ -78,6 +84,15 @@ jobs:
             Write-Host $errors
             if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
               throw "El recorrido C22 salio con errores (exit=$($process.ExitCode))"
+            }
+            if ($env:ORS_CI_C22_N5_QUALIFIED -eq '1') {
+              foreach ($prefix in @('THRESHOLD sortie=1 ', 'THRESHOLD sortie=2 ',
+                  'CONTACT OK sortie=1 ', 'CONTACT OK sortie=2 ', 'CONTRACT secondReward=')) {
+                if ($output -notmatch ('(?m)^C22N5QUALTST ' + [regex]::Escape($prefix))) {
+                  throw "Falta observación exacta: $prefix"
+                }
+              }
+              return
             }
             if ($output -notmatch '(?m)^C22EDITGATETST NO COMMAND OK notice=.+\r?$') {
               throw 'Falta el aviso real de N1 (sin mando)'
