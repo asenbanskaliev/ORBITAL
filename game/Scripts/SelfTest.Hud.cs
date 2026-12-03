@@ -536,7 +536,8 @@ public static partial class SelfTest
     {
         try
         {
-            Quit(await RunHudTest());
+            Quit(await (System.Environment.GetEnvironmentVariable("ORS_HUD_REFERENCE_HEIGHT") is null
+                ? RunHudTest() : RunHudReferenceProbe()));
         }
         catch (System.Exception error)
         {
