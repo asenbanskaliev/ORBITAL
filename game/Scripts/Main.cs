@@ -1259,11 +1259,11 @@ public partial class Main : Node2D, IFixedKeySink
         // Espacio, Retroceso, Enter, C y O no pueden quedar sin llamador ni
         // cambiar de efecto sin que el autotest lo note.
 
-        // Espacio: separa la etapa activa. El sonido de la separacion se oye
-        // siempre, como antes, aunque no hubiera etapa que descartar.
+        // En práctica Espacio comparte la elegibilidad del botón. Fuera
+        // de práctica conserva el comportamiento histórico de la tecla.
         if (KeyMap.ActionFor(key.Keycode) == KeyAction.Separate)
         {
-            SeparateCurrentStage();
+            SeparateStageFromKey();
             return;
         }
 
