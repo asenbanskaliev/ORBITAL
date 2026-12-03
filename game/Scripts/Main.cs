@@ -294,7 +294,11 @@ public partial class Main : Node2D, IFixedKeySink
             _launchRevertOwner = _sim;
         }
 
-        _renderer = new WorldRenderer { Sim = _sim };
+        _renderer = new WorldRenderer
+        {
+            Sim = _sim,
+            LaunchSiteAngle = loaded is null ? _sim.RigidBody.Position.AngleRadians : null,
+        };
         AddChild(_renderer);
 
         // La flota adopta el simulador ya construido: reemplazarlo descartaria
