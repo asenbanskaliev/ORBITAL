@@ -133,7 +133,7 @@ public partial class Main
         GD.Print($"STOCKCAREERTST SAVE OK pauseClick=True completed=2 next=orbit funds={funds:0} missions=0 pid={System.Environment.ProcessId}");
     }
 
-    private async Task ObserveStockCareerContinued(SceneTree tree, string[] paths, byte[][] expected)
+    internal async Task ObserveStockCareerContinued(SceneTree tree, string[] paths, byte[][] expected)
     {
         await MapUiFrames(tree, 8);
         var resumed = _sim;
