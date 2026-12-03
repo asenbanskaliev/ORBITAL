@@ -1,0 +1,73 @@
+name: Mapa - inspección de marcas en el ejecutable
+on:
+  push:
+    branches: [feat/fase2-mapa-marcas]
+permissions:
+  contents: read
+concurrency:
+  group: mapa-marcas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mouse:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar Windows y comprobar los clics del mapa
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'El candidato no es el SHA exacto' }
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          $scratch = Join-Path $env:RUNNER_TEMP ("ors-map-marks-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $exe = Join-Path $scratch 'OrbitalRocketSimulator.exe'
+          try {
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw "Falló importación $LASTEXITCODE" }
+            & $godot --headless --path game --export-release 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+            "MAP EXPORT SHA256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)"
+            foreach ($test in @(@('--map-browser-test','MAPBROWSER'), @('--map-marker-test','MAPMARKER'))) {
+              $profile = Join-Path $scratch $test[1]
+              New-Item -ItemType Directory -Path $profile | Out-Null
+              $log = Join-Path $profile 'test.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $scratch
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              foreach ($arg in @('--headless','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--',$test[0])) {
+                $info.ArgumentList.Add($arg)
+              }
+              $process = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$process.WaitForExit(60000)) { $process.Kill($true); throw 'Se agotó el tiempo de la sonda' }
+                if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'La sonda no produjo registro' }
+                $output = Get-Content -LiteralPath $log -Raw
+                Write-Host $output
+                if ($process.ExitCode -ne 0 -or $output -notmatch "(?m)^$($test[1]) OK " -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') {
+                  throw "No pasó la prueba $($test[1])"
+                }
+              } finally { $process.Dispose() }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
