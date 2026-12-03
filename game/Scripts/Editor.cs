@@ -149,6 +149,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(FuelPreviewTestFlag))
+        {
+            RunFuelPreviewTest();
+            return;
+        }
+
         if (OS.GetCmdlineUserArgs().Contains(CornerContactTestFlag))
         {
             RunCornerContactTest();
