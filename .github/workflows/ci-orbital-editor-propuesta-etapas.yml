@@ -46,6 +46,11 @@ jobs:
           "INTEGRATION EXE SHA256=$binaryHash"
           "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
           "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Regresión de planos y cifras persistidas
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests --configuration Release --no-build --nologo --filter "FullyQualifiedName~VesselDesign|FullyQualifiedName~EscalaPersistida"
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron los controles de compatibilidad' }
       - name: Controles reales del editor y dos resoluciones con render
         shell: pwsh
         run: |

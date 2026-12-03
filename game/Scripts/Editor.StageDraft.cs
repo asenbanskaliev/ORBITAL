@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ors.Core.Parts;
+using Ors.Core.Persistence;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -19,6 +20,9 @@ public partial class Editor
     private Button _stageDraftEarlier = null!;
     private Button _stageDraftLater = null!;
     private Button _stageDraftUndo = null!;
+    private Button _stageDraftKeep = null!;
+    private Button _stageDraftAutomatic = null!;
+    private BlueprintStageDraft? _savedStageDraft;
     private bool StageDraftActive => _stageDraft is not null;
 
     private void BuildStageDraft()
@@ -45,12 +49,16 @@ public partial class Editor
         _stageDraftEarlier = DraftButton("StageDraftEarlier", () => MoveDraftStage(-1));
         _stageDraftLater = DraftButton("StageDraftLater", () => MoveDraftStage(1));
         _stageDraftUndo = DraftButton("StageDraftUndo", UndoDraftStage);
+        _stageDraftKeep = DraftButton("StageDraftKeep", KeepStageDraft);
+        _stageDraftAutomatic = DraftButton("StageDraftAutomatic", KeepAutomaticPlan);
         _stageDraftActions.AddChild(_stageDraftEarlier);
         _stageDraftActions.AddChild(_stageDraftLater);
         _stageDraftActions.AddChild(_stageDraftUndo);
         column.AddChild(_stageDraftToggle);
         column.AddChild(_stageDraftInfo);
         column.AddChild(_stageDraftActions);
+        column.AddChild(_stageDraftKeep);
+        column.AddChild(_stageDraftAutomatic);
         _stageDraftPanel.AddChild(column);
         AddChild(_stageDraftPanel);
     }
@@ -65,7 +73,7 @@ public partial class Editor
     private void LayoutStageDraft(Vector2 viewport)
     {
         float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 260f, 375f);
-        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 335f : 226f));
+        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 370f : _savedStageDraft is null ? 226f : 280f));
         _stageDraftPanel.Size = new Vector2(width, 0f);
     }
 
@@ -82,6 +90,19 @@ public partial class Editor
         _stageDraft = _vessel.Stages
             .SelectMany(stage => stage.Parts.Where(p => p.Attached).Select(p => (p.Id, stage.Index)))
             .ToDictionary(entry => entry.Id, entry => entry.Index);
+        if (_savedStageDraft is { } saved)
+        {
+            foreach (var (partId, target) in saved.TargetByRuntimePart)
+            {
+                if (!_stageDraft.ContainsKey(partId) || target >= _vessel.Stages.Count)
+                {
+                    _notice = Localization.Get("editor.stageDraft.stale");
+                    CancelStageDraft();
+                    return;
+                }
+                _stageDraft[partId] = target;
+            }
+        }
         UpdateStatus();
         QueueRedraw();
     }
@@ -123,11 +144,18 @@ public partial class Editor
     private void UpdateStageDraft(StructureReport report)
     {
         bool eligible = report.IsValid && _vessel.Stages.Count > 1;
-        _stageDraftPanel.Visible = eligible;
+        _stageDraftPanel.Visible = eligible || _savedStageDraft is not null;
         _constructionUndoButton.Visible = !StageDraftActive;
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
-        _stageDraftToggle.Text = Localization.Get(StageDraftActive ? "editor.stageDraft.cancel" : "editor.stageDraft.open");
+        _stageDraftToggle.Visible = eligible;
+        _stageDraftToggle.Text = Localization.Get(StageDraftActive ? "editor.stageDraft.cancel" :
+            _savedStageDraft is not null ? "editor.stageDraft.reopen" : "editor.stageDraft.open");
+        _stageDraftKeep.Text = Localization.Get("editor.stageDraft.keep");
+        _stageDraftKeep.Visible = _stageDraftInfo.Visible;
+        _stageDraftKeep.Disabled = DraftChanges().Count == 0;
+        _stageDraftAutomatic.Text = Localization.Get("editor.stageDraft.automatic");
+        _stageDraftAutomatic.Visible = !StageDraftActive && _savedStageDraft is not null;
         _stageDraftEarlier.Text = Localization.Get("editor.stageDraft.earlier");
         _stageDraftLater.Text = Localization.Get("editor.stageDraft.later");
         _stageDraftUndo.Text = Localization.Get("editor.stageDraft.undo");
@@ -147,6 +175,50 @@ public partial class Editor
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
         _stageDraftInfo.Text = Localization.Get("editor.stageDraft.scope") + "\n" + selected;
+    }
+
+    private Dictionary<int, int> DraftChanges()
+        => _stageDraft is { } assignments
+            ? _vessel.Parts.Where(p => p.Attached && assignments.TryGetValue(p.Id, out int target) && target != p.StageIndex)
+                .ToDictionary(p => p.Id, p => assignments[p.Id])
+            : new Dictionary<int, int>();
+
+    private void KeepStageDraft()
+    {
+        if (!StageDraftActive || _shop.IsOpen)
+            return;
+        try
+        {
+            _savedStageDraft = VesselDesignStore.SaveStageDraft(_vessel, _designPath, DraftChanges(), _savedStageDraft);
+            _constructionUndo = null;
+            _notice = Localization.Get("editor.stageDraft.kept");
+            CancelStageDraft();
+        }
+        catch (System.Exception error) when (error is DesignException or System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            _notice = string.Format(Localization.Get("editor.notice.designSaveFailed"), error.Message);
+            UpdateStatus();
+        }
+    }
+
+    private void KeepAutomaticPlan()
+    {
+        if (_savedStageDraft is null || StageDraftActive || _shop.IsOpen)
+            return;
+        try
+        {
+            // Explicitly write a standard v2 blueprint; PlayerFile retains the
+            // previous v3 generation if the player needs to recover the proposal.
+            VesselDesignStore.Save(_vessel, _designPath);
+            _savedStageDraft = null;
+            _constructionUndo = null;
+            _notice = Localization.Get("editor.stageDraft.automaticKept");
+        }
+        catch (System.Exception error) when (error is DesignException or System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            _notice = string.Format(Localization.Get("editor.notice.designSaveFailed"), error.Message);
+        }
+        UpdateStatus();
     }
 
     private bool HandleStageDraftInput(InputEvent input)

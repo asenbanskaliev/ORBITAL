@@ -105,6 +105,34 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(Read()["Parts"]!.AsArray().Select(p => p!["BlueprintPartId"]!.GetValue<int>()).SequenceEqual(ids),
                             "F5 perdió las identidades de la propuesta");
+                        // Removing and replacing an unrelated tank changes its ordinal
+                        // and runtime ID. The identities of surviving parts cannot drift.
+                        var orig = StableIds(Read());
+                        if (_symmetry) Press(Key.X);
+                        RightClick(ToScreen(0.5, 1.5));
+                        await Wait();
+                        Click(ToScreen(0.5, 1.5));
+                        await Wait();
+                        Press(Key.F5);
+                        await Wait();
+                        var edited = StableIds(Read());
+                        CheckCornerTest(edited["engine_kolibri"] == orig["engine_kolibri"] &&
+                            edited["decoupler_2x1"] == orig["decoupler_2x1"] &&
+                            edited["capsule_small"] == orig["capsule_small"] &&
+                            edited["tank_1x2"] > orig.Values.Max(), "ID de una pieza sobreviviente cambió o se recicló un ID anterior");
+
+                        // A now-orphaned proposal refuses normal save before rotating.
+                        byte[] liveBefore = File.ReadAllBytes(_designPath);
+                        byte[] backupBefore = File.ReadAllBytes(_designPath + ".bak");
+                        RightClick(ToScreen(0.5, 0.5));
+                        await Wait();
+                        Press(Key.F5);
+                        await Wait();
+                        CheckCornerTest(File.ReadAllBytes(_designPath).SequenceEqual(liveBefore) &&
+                            File.ReadAllBytes(_designPath + ".bak").SequenceEqual(backupBefore), "un guardado inválido tocó el vivo o su respaldo");
+                        Press(Key.F9);
+                        await Wait();
+
                         Click(automatic!.GetGlobalRect().GetCenter());
                         await Wait();
                         var back = Read();
@@ -125,6 +153,19 @@ public partial class Editor
             }
             tree.Quit();
             JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
+            static System.Collections.Generic.Dictionary<string,int> StableIds(JsonObject doc) =>
+                doc["Parts"]!.AsArray().ToDictionary(p => p!["DefinitionId"]!.GetValue<string>(), p => p!["BlueprintPartId"]!.GetValue<int>());
+            void RightClick(Vector2 canvas)
+            {
+                MoveMouse(canvas);
+                Vector2 pos = GetViewport().GetFinalTransform() * canvas;
+                foreach (bool pressed in new[] { true, false })
+                    Input.ParseInputEvent(new InputEventMouseButton
+                    {
+                        Position = pos, GlobalPosition = pos, ButtonIndex = MouseButton.Right, Pressed = pressed,
+                    });
+                Input.FlushBufferedEvents();
+            }
             static void Press(Key key)
             {
                 Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = true });

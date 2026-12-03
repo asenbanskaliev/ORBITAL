@@ -8,6 +8,9 @@ public sealed class DesignPart
 {
     public string DefinitionId { get; set; } = string.Empty;
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BlueprintPartId { get; set; }
+
     public double GridX { get; set; }
 
     public double GridY { get; set; }
@@ -81,6 +84,12 @@ public sealed class VesselDesign
     public string Name { get; set; } = "Nave";
 
     public List<DesignPart> Parts { get; set; } = new();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? NextBlueprintPartId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<BlueprintStageAssignment>? StageDraft { get; set; }
 }
 
 /// <summary>Causa por la que un disenio no se puede cargar.</summary>
