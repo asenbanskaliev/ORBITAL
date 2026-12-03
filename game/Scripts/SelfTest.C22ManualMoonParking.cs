@@ -154,6 +154,8 @@ public partial class Main
                 "La órbita no retuvo la reserva de salida solicitada");
             GD.Print(FormattableString.Invariant(
                 $"MOONMANUALTST PARKING OK body=Moon peri={orbit.Periapsis - moon.Radius:F3} apo={orbit.Apoapsis - moon.Radius:F3} fuel={fuel:F3} dv={reserve:F3} parts=9"));
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_FROM_PARKING") == "1")
+                await C22ProbeEarthApproachFromManualParking(tree, flight, crewStack, orbit, reserve);
         }
         finally
         {
