@@ -23,7 +23,7 @@ public partial class Editor
     private string? _workshopLibraryJson;
     private Control _workshopModal = null!;
     private ColorRect _workshopBackdrop = null!;
-    private CenterContainer _workshopCenter = null!;
+    private Panel _workshopCenter = null!;
     private Button _workshopOpen = null!;
     private Button _workshopSelect = null!;
     private Button _workshopExit = null!;
@@ -64,43 +64,42 @@ public partial class Editor
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         _workshopModal.AddChild(_workshopBackdrop);
-        _workshopCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Pass };
-        _workshopModal.AddChild(_workshopCenter);
-        var panel = new PanelContainer { Name = "WorkshopDialog", CustomMinimumSize = new Vector2(560, 0) };
-        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+        _workshopCenter = new Panel { Name = "WorkshopDialog", Size = new Vector2(570, 378),
+            MouseFilter = Control.MouseFilterEnum.Pass };
+        _workshopCenter.AddThemeStyleboxOverride("panel", new StyleBoxFlat
         {
             BgColor = new Color(0.09f, 0.12f, 0.19f),
             BorderColor = new Color(0.35f, 0.48f, 0.65f),
             BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
-            ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 10, ContentMarginBottom = 10,
         });
-        _workshopCenter.AddChild(panel);
-        var column = new VBoxContainer { CustomMinimumSize = new Vector2(540, 0) };
-        column.AddThemeConstantOverride("separation", 6);
-        panel.AddChild(column);
-        column.AddChild(new Label { Text = WorkshopText("Taller local · una pieza estructural", "Local workshop · one structural part") });
-        column.AddChild(new Label
+        _workshopModal.AddChild(_workshopCenter);
+        _workshopCenter.AddChild(new Label
+        {
+            Text = WorkshopText("Taller local · una pieza estructural", "Local workshop · one structural part"),
+            Position = new Vector2(14, 12), Size = new Vector2(542, 28),
+        });
+        _workshopCenter.AddChild(new Label
         {
             Text = WorkshopText("Pega un JSON con Version, Parts y una pieza Structural con ID local_. Solo vuelo libre; sin carrera.",
                 "Paste JSON with Version, Parts and one Structural part with a local_ ID. Free flight only; no career."),
+            Position = new Vector2(14, 43), Size = new Vector2(542, 58),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         });
         _workshopInput = new TextEdit
         {
-            Name = "WorkshopJson",
-            CustomMinimumSize = new Vector2(0, 170),
+            Name = "WorkshopJson", Position = new Vector2(14, 105), Size = new Vector2(542, 157),
             PlaceholderText = "{\"Version\":1,\"Parts\":[{\"Id\":\"local_mi_pieza\",\"DisplayName\":\"Mi pieza\",\"Category\":\"Structural\",\"Width\":1,\"Height\":1,\"DryMass\":0.2}]}",
         };
-        column.AddChild(_workshopInput);
+        _workshopCenter.AddChild(_workshopInput);
         _workshopMessage = new Label
         {
             Name = "WorkshopMessage",
+            Position = new Vector2(14, 269), Size = new Vector2(542, 61),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(0, 42),
         };
-        column.AddChild(_workshopMessage);
-        var buttons = new HBoxContainer();
-        column.AddChild(buttons);
+        _workshopCenter.AddChild(_workshopMessage);
+        var buttons = new HBoxContainer { Position = new Vector2(14, 336), Size = new Vector2(542, 31) };
+        _workshopCenter.AddChild(buttons);
         var accept = DraftButton("WorkshopImport", ImportLocalWorkshop);
         accept.Text = WorkshopText("Validar y abrir", "Validate and open");
         buttons.AddChild(accept);
@@ -123,7 +122,7 @@ public partial class Editor
         Vector2 size = GetViewportRect().Size;
         _workshopModal.Size = size;
         _workshopBackdrop.Size = size;
-        _workshopCenter.Size = size;
+        _workshopCenter.Position = (size - _workshopCenter.Size) * 0.5f;
     }
 
     private void RefreshLocalWorkshop()
