@@ -47,21 +47,28 @@ public partial class Main
         double surface = system.SurfaceRadiusAt(moon, angle);
         var vessel = new Vessel("Referencia HUD");
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
-        var flight = new FlightSimulator(system, vessel, moon,
-            new OrbitalState(0, Vec2d.FromAngle(angle, surface + 0.5), Vec2d.Zero));
-        for (int i = 0; i < 400 && flight.Mode == FlightMode.Physics; i++)
-            flight.AdvancePhysics(0.02);
-        RequireCheckpoint(flight.Mode == FlightMode.Landed && Math.Abs(flight.Altitude) < 0.5 &&
+        var earlier = ParkAt(0);
+        var flight = ParkAt(2);
+        RequireCheckpoint(flight.Mode == FlightMode.Landed && Math.Abs(flight.Altitude) < 0.05 &&
             flight.AltitudeAboveSeaLevel > 10, "el relieve del juego debe separar superficie y radio base");
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { flight }, system, world, null));
 
-        // Let the same recorder used by the flight collect real successive
-        // stationary samples. Its current and historical heights must differ.
-        int elapsed = 0;
-        while (_telemetry.Samples.Count < 2 && elapsed++ < 250)
-            await C22Wait(tree, 1);
-        RequireCheckpoint(_telemetry.Samples.Count >= 2 && ReferenceEquals(_hud.Telemetry, _telemetry),
-            "la bitácora real no registró el vuelo");
+        // Landed gameplay can keep the mission clock fixed. Seed two declared
+        // times with genuine settled engine snapshots, through the real
+        // recorder, rather than expecting stationary gameplay to advance it.
+        RequireCheckpoint(earlier.Mode == FlightMode.Landed && _telemetry.TryRecord(earlier) &&
+            _telemetry.TryRecord(flight) && _telemetry.Samples.Count >= 2 && ReferenceEquals(_hud.Telemetry, _telemetry),
+            "la bitácora real no registró las instantáneas apoyadas");
+
+        FlightSimulator ParkAt(double time)
+        {
+            var parked = new FlightSimulator(system, vessel.Clone(), moon,
+                new OrbitalState(time, Vec2d.FromAngle(angle, surface + 0.5), Vec2d.Zero));
+            for (int i = 0; i < 400 && parked.Mode == FlightMode.Physics; i++)
+                parked.AdvancePhysics(0.02);
+            return parked;
+        }
+
         foreach (var language in new[] { Language.Spanish, Language.English })
         {
             Localization.SetLanguage(language);
