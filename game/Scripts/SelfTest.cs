@@ -140,6 +140,17 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--career-save-notice-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+            {
+                return true;
+            }
+
+            Main.StartCareerSaveNoticeSelfTest();
+            return false;
+        }
+
         if (HasFlag("--hud-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
