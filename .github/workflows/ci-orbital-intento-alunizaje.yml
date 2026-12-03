@@ -27,6 +27,9 @@ jobs:
           version: ${{ env.GODOT_VERSION }}
           use-dotnet: true
           include-templates: true
+      - name: Probar regresión unitaria de longitud antes del vuelo
+        shell: pwsh
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo --filter FullyQualifiedName~C22LunarLandingTerrainFixtureTests
       - name: Compilar y exportar el ejecutable Windows
         shell: pwsh
         run: |

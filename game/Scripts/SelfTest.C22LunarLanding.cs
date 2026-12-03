@@ -128,19 +128,40 @@ public partial class Main
 
             SetKey(ref turn, null);
             SetKey(ref throttle, null);
-            double longitude = flight.RigidBody.Position.AngleRadians;
+            double rawLongitude = flight.RigidBody.Position.AngleRadians;
+            double longitude = MathUtil.PositiveAngle(rawLongitude);
+            double rawSurface = _system.SurfaceRadiusAt(moon, rawLongitude);
             double surface = _system.SurfaceRadiusAt(moon, longitude);
+            double surfaceError = Math.Abs(flight.RigidBody.Position.Magnitude - surface);
             double impact = flight.LastImpactSpeed;
-            C22RequireFlight(flight.Mode == FlightMode.Landed && _sim == flight && flight.CurrentBody == moon
-                && !_system.IsWaterAt(moon, longitude) && Math.Abs(flight.RigidBody.Position.Magnitude - surface) < 0.01
-                && impact is > 0 and <= 4.0 && flight.Vessel.Parts.Count == originalParts.Length
-                && originalParts.All(part => part.Attached && part.Integrity > 0) && flight.Vessel.FuelMass < fuel,
-                $"No hubo contacto lunar intacto y seguro: {C22RepeatState(flight)}");
+            (string Label, bool Passed)[] contactChecks =
+            {
+                ("LANDED", flight.Mode == FlightMode.Landed),
+                ("SAME_VESSEL", _sim == flight),
+                ("MOON_BODY", flight.CurrentBody == moon),
+                ("DRY_SURFACE", !_system.IsWaterAt(moon, longitude)),
+                ("SURFACE_EPSILON", surfaceError < 0.01),
+                ("IMPACT_LIMIT", impact is > 0 and <= 4.0),
+                ("PIECE_COUNT", flight.Vessel.Parts.Count == originalParts.Length),
+                ("ORIGINAL_PIECES_ATTACHED_AND_POSITIVE_INTEGRITY",
+                    originalParts.All(part => part.Attached && part.Integrity > 0)),
+                ("FUEL_USED", flight.Vessel.FuelMass < fuel),
+            };
+            GD.Print(FormattableString.Invariant(
+                $"MOONLANDTST TERRAIN rawLongitude={rawLongitude:F9} canonicalLongitude={longitude:F9} rawSurface={rawSurface:F6} surface={surface:F6} surfaceError={surfaceError:F9}"));
+            foreach (var (label, passed) in contactChecks)
+                GD.Print($"MOONLANDTST CHECK {label}={passed}");
+            C22RequireFlight(contactChecks.All(check => check.Passed),
+                $"No hubo contacto lunar intacto y seguro: {string.Join(", ", contactChecks.Where(check => !check.Passed).Select(check => check.Label))}; {C22RepeatState(flight)}");
             await C22Wait(tree, 2);
             string landed = Localization.Get("hud.telemetry.mode.landed");
-            C22RequireFlight(_hud.Sim == flight && _hud.FindChildren("*", "Label", true, false).OfType<Label>()
-                .Any(label => label.IsVisibleInTree() && label.Text.Contains(landed, StringComparison.Ordinal)),
-                "La etiqueta visible del HUD no mostro el modo aterrizado");
+            bool sameHudSim = _hud.Sim == flight;
+            bool landedVisible = _hud.FindChildren("*", "Label", true, false).OfType<Label>()
+                .Any(label => label.IsVisibleInTree() && label.Text.Contains(landed, StringComparison.Ordinal));
+            GD.Print($"MOONLANDTST CHECK HUD_SAME_SIM={sameHudSim}");
+            GD.Print($"MOONLANDTST CHECK HUD_LANDED_VISIBLE={landedVisible}");
+            C22RequireFlight(sameHudSim && landedVisible,
+                "La etiqueta visible del HUD no mostro el modo aterrizado para la misma nave");
             GD.Print(FormattableString.Invariant(
                 $"MOONLANDTST CONTACT OK body=Moon mode={flight.Mode} impact={impact:F3} parts={originalParts.Length} fuel={flight.Vessel.FuelMass:F3} hud={landed}"));
         }
