@@ -149,6 +149,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(StagePreviewTestFlag))
+        {
+            RunStagePreviewTest();
+            return;
+        }
+
         if (OS.GetCmdlineUserArgs().Contains(FuelPreviewTestFlag))
         {
             RunFuelPreviewTest();
