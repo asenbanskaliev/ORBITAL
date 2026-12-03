@@ -1,7 +1,7 @@
 name: ORBITAL - guía optativa de práctica lunar
 on:
   push:
-    branches: [test/orbital-practica-lunar]
+    branches: [feat/orbital-practica-lunar]
 concurrency:
   group: orbital-practica-lunar-${{ github.ref }}
   cancel-in-progress: false
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   comprobar:
-    if: github.ref == 'refs/heads/test/orbital-practica-lunar'
+    if: github.ref == 'refs/heads/feat/orbital-practica-lunar'
     runs-on: windows-latest
     timeout-minutes: 18
     env:
