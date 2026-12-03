@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Parts;
 using Ors.Core.Persistence;
+using Ors.Core.Text;
 
 namespace Ors.Game;
 
@@ -94,6 +95,10 @@ public partial class Editor
             C22Assert(tree.CurrentScene is Editor && _c22ObservedEnter == 1
                 && !File.Exists(design) && !File.Exists(design + PlayerFile.BackupSuffix),
                 "Enter sin mando debe llegar al Editor sin cambiar la escena ni escribir el diseno");
+            string noCommand = Localization.Get("editor.structure.noCommand");
+            C22Assert(_status.Text.Contains(noCommand, StringComparison.Ordinal),
+                $"La barra no muestra por qué se rechaza el lanzamiento sin mando: {_status.Text}");
+            GD.Print($"C22EDITGATETST NO COMMAND OK notice={noCommand}");
             GD.Print("C22BUILDTST NEGATIVE OK");
 
             await C22PlaceByInput(tree, "capsule_small", 0, 3, 3);
