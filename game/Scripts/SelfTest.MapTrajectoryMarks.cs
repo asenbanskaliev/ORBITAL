@@ -27,6 +27,7 @@ public partial class Main
             scene.SetProcess(false);
             var renderer = scene._renderer;
             var marks = scene._mapTrajectoryMarks;
+            marks.TraceLayout = true;
             var earth = scene._system.Require("Earth");
             var moon = scene._system.Require("Moon");
             string? screenDir = System.Environment.GetEnvironmentVariable("ORS_CI_TRAJECTORY_SCREEN_DIR");
@@ -75,14 +76,14 @@ public partial class Main
                     && scene._sim.Time >= priorTime && scene._sim.Time - priorTime < 1,
                     "inspección cambió foco, cuerpo, destino, piloto o reloj");
 
-                var encounter = await ShowFixture(MapTrajectoryMarks.Kind.Encounter);
+                var encounter = await ShowFixture(MapTrajectoryMarks.Kind.Encounter, requireFar: true);
                 await Capture(prefix + "-encounter");
                 double zoomBefore = renderer.Zoom;
                 C22TapFlightKey(Key.Minus);
                 C22TapFlightKey(Key.Minus);
                 await DrawFrames();
                 NeedMapUi(renderer.Zoom < zoomBefore * 0.65 && marks.LastDrawn.Any(mark => mark.Type == MapTrajectoryMarks.Kind.Encounter),
-                    "el zoom alejado dejó la traza visible pero perdió su marca");
+                    $"el zoom alejado perdió la marca: antes={zoomBefore:F5} después={renderer.Zoom:F5}; {marks.LayoutStatus}");
                 var far = Verify(MapTrajectoryMarks.Kind.Encounter);
                 await Capture(prefix + "-wide");
 
@@ -135,14 +136,14 @@ public partial class Main
                 scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { sim },
                     scene._system, scene._world, null, 0, GameFlow.Tutorials));
             }
-            async Task<MapTrajectoryMarks.Mark> ShowFixture(MapTrajectoryMarks.Kind kind)
+            async Task<MapTrajectoryMarks.Mark> ShowFixture(MapTrajectoryMarks.Kind kind, bool requireFar = false)
             {
                 var from = kind == MapTrajectoryMarks.Kind.Escape ? moon : earth;
                 var to = kind == MapTrajectoryMarks.Kind.Escape ? earth : moon;
                 var size = scene.GetViewport().GetVisibleRect().Size;
                 renderer.Zoom = 1.0; // sólo encuadre del banco antes del zoom real de teclado
                 int found = 0;
-                for (int i = 0; i < 72; i++)
+                for (int i = 0; i < (requireFar ? 144 : 72); i++)
                 {
                     double time = (moon.Orbit?.Period ?? 100_000) * (i % 36) / 36;
                     Vec2d moonRelative = moon.SolarSystemPosition(time) - earth.SolarSystemPosition(time);
@@ -162,12 +163,12 @@ public partial class Main
                         // el marco de Tierra con velocidad relativa hacia Luna.
                         // Muestrea la misma cónica antes del cruce para verificar
                         // que el glifo no se confunde con el icono de la nave.
-                        Vec2d axis = i < 36 ? new Vec2d(1, 0) : direction;
+                        Vec2d axis = i % 72 < 36 ? new Vec2d(1, 0) : direction;
                         var near = new OrbitalState(time, moonRelative + axis * (1.05 * moon.SphereOfInfluence),
                             moonVelocity - axis * 2_000);
                         var inbound = ConicOrbit.TryCreate(near, earth.Mass);
                         if (inbound is null) continue;
-                        state = inbound.StateAt(time - (i < 36 ? 850 : 1_500));
+                        state = inbound.StateAt(time - (850 + 650 * (i / 36)));
                     }
                     var path = TrajectoryPredictor.Predict(scene._system, from, state);
                     if (path.Count < 2 || path[0].NextBody != to || path[1].Body != to)
@@ -195,6 +196,18 @@ public partial class Main
                         if (found <= 3 || found % 6 == 0)
                             GD.Print($"TRAJECTORYMARKTST SAMPLE kind={kind} i={i} direct={path.Count} {marks.LayoutStatus}");
                         continue;
+                    }
+                    if (requireFar)
+                    {
+                        double zoom = renderer.Zoom;
+                        renderer.Zoom = zoom / 1.25 / 1.25;
+                        await DrawFrames();
+                        bool roomAtBothZooms = marks.LastDrawn.Any(mark => mark.Type == kind && mark.Label.HasArea());
+                        if (!roomAtBothZooms && (found <= 3 || found % 6 == 0))
+                            GD.Print($"TRAJECTORYMARKTST SAMPLE kind={kind} i={i} far={marks.LayoutStatus}");
+                        renderer.Zoom = zoom;
+                        await DrawFrames();
+                        if (!roomAtBothZooms || zoom / 1.25 / 1.25 <= 0.02) continue;
                     }
                     return Verify(kind);
                 }

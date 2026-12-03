@@ -43,6 +43,7 @@ public partial class MapTrajectoryMarks : Node2D
 
     internal IReadOnlyList<Mark> LastDrawn => _drawn;
     internal string LayoutStatus { get; private set; } = "not drawn";
+    internal bool TraceLayout { get; set; }
 
     public override void _Process(double delta) => QueueRedraw();
 
@@ -55,7 +56,8 @@ public partial class MapTrajectoryMarks : Node2D
         _drawSource = renderer.Prediction;
         _drawSize = GetViewportRect().Size;
         _drawZoom = renderer.Zoom;
-        LayoutStatus = $"enabled={Allowed()} orbital={renderer.MapMode} system={renderer.SystemView} mode={_drawFlight?.Mode} segments={_drawSource?.Count ?? 0} body={_drawBody?.CodeName}";
+        if (TraceLayout)
+            LayoutStatus = $"enabled={Allowed()} orbital={renderer.MapMode} system={renderer.SystemView} mode={_drawFlight?.Mode} segments={_drawSource?.Count ?? 0} body={_drawBody?.CodeName}";
         if (!Allowed() || !renderer.MapMode || renderer.SystemView
             || _drawFlight is not { Mode: FlightMode.Physics or FlightMode.OnRails } flight
             || _drawSource is not { Count: >= 2 } source
@@ -93,12 +95,12 @@ public partial class MapTrajectoryMarks : Node2D
             var glyph = Around(anchor, AnchorRadius);
             if (!anchor.IsFinite() || !viewport.Encloses(glyph))
             {
-                LayoutStatus += $" {kind} {anchor}:offscreen";
+                if (TraceLayout) LayoutStatus += $" {kind} {anchor}:offscreen";
                 continue; // no simular una marca en el borde
             }
             if (!Free(glyph))
             {
-                LayoutStatus += $" {kind} {anchor}:occupied";
+                if (TraceLayout) LayoutStatus += $" {kind} {anchor}:occupied";
                 continue; // no simular una marca debajo de la interfaz
             }
 
@@ -127,7 +129,7 @@ public partial class MapTrajectoryMarks : Node2D
             var mark = new Mark(kind, from, to, after.StartTime, anchor, glyph, label ?? default, words, accent);
             Paint(mark, font);
             _drawn.Add(mark);
-            LayoutStatus += $" {kind} {anchor}:drawn/label={mark.Label.HasArea()}";
+            if (TraceLayout) LayoutStatus += $" {kind} {anchor}:drawn/label={mark.Label.HasArea()}";
         }
 
         bool Free(Rect2 area)
