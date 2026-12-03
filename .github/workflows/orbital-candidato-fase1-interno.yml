@@ -1,0 +1,167 @@
+name: ORBITAL - candidato interno de fase 1
+on:
+  pull_request:
+    branches: [ci/orbital-tres-correcciones]
+    paths:
+      - '.github/workflows/orbital-candidato-fase1-interno.yml'
+concurrency:
+  group: orbital-candidato-fase1-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.head_ref == 'ci/orbital-fase1-interno'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-restart-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_EXE_HASH=$binaryHash" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Impacto, controles de recuperación y vuelta al editor
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_C22_CRASH_CASE = 'active'
+          $env:ORS_CI_LOSS_RECOVERY = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'phase1-candidate-evidence/loss'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $log = Join-Path $logs 'loss.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$process.WaitForExit(180000)) { $process.Kill($true); throw 'Se agotó el recorrido de pérdida' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Falta el registro de recuperación' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "El ejecutable no pasó la prueba, código $($process.ExitCode)"
+            }
+            $milestones = @('C22CRASHTST OUTCOME OK', 'LOSSRECOVERYTST FIRST OK', 'LOSSRECOVERYTST LOAD OK', 'LOSSRECOVERYTST BAD SAVE OK', 'LOSSRECOVERYTST EDITOR OK')
+            $previous = -1
+            foreach ($m in $milestones) {
+              $hits = [regex]::Matches($output, ("(?m)^" + [regex]::Escape($m) + "(?:\s|$)"))
+              if ($hits.Count -ne 1 -or $hits[0].Index -le $previous) { throw "Falta el hito ordenado $m" }
+              $previous = $hits[0].Index
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Regla de misión, salto corto y recarga sin segundo pago
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-mission-integration-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'phase1-candidate-evidence/economy'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $log = Join-Path $logs 'career-mission.log'
+          try {
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_COMBINED_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_COMBINED_EXE
+            $info.Environment['APPDATA'] = $scratch
+            $info.Environment['LOCALAPPDATA'] = $scratch
+            foreach ($arg in @('--headless','--log-file',$log,'--','--career-mission-rule-test')) { $info.ArgumentList.Add($arg) }
+            $p = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$p.WaitForExit(60000)) { throw 'Se agotó el tiempo del autotest.' }
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+              if ($p.ExitCode -ne 0) { throw "Autotest con salida $($p.ExitCode)." }
+            } finally {
+              try { if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) } }
+              finally { $p.Dispose() }
+            }
+            $evidence = Get-Content -LiteralPath $log -Raw
+            foreach ($pattern in @(
+              '(?m)^CAREERMISSION short_hop .*missions=0 .*ok=True',
+              '(?m)^CAREERMISSION first .*missions=1 .*repeat=0 ok=True',
+              '(?m)^CAREERMISSION second same_vessel=True .*missions=2 .*repeat=0 ok=True',
+              '(?m)^CAREERMISSION replay modern=True below=False .*repeat=0 missions=2 .*bytes_unchanged=True',
+              '(?m)^CAREERMISSION replay modern=True below=True .*repeat=0 missions=2 .*bytes_unchanged=True',
+              '(?m)^CAREERMISSION continue modern=True below=True .*repeat=0 missions=2 .*bytes_unchanged=True',
+              '(?m)^CAREERMISSION OK\s*$'
+            )) { if ($evidence -notmatch $pattern) { throw "Falta evidencia $pattern." } }
+            if ($evidence -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Se detectaron errores de motor.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Puerta completa Windows, pruebas y escenas
+        shell: pwsh
+        run: |
+          pwsh -File tools/verify.ps1 -RutaGodot "$env:ORS_COMBINED_GODOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Empaquetar internamente y verificar licencia, hashes y procedencia
+        shell: pwsh
+        run: |
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'phase1-candidate-evidence'
+          New-Item -ItemType Directory -Path $logs -Force | Out-Null
+          $pack = Join-Path $env:RUNNER_TEMP ("ors-phase1-internal-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $pack | Out-Null
+          $original = Join-Path $pack 'source.zip'
+          $candidate = Join-Path $pack 'orbital-fase1-windows-x64.zip'
+          $manifest = Join-Path $logs 'windows-notices-manifest.json'
+          try {
+            $exeHash = (Get-FileHash -LiteralPath $env:ORS_COMBINED_EXE -Algorithm SHA256).Hash
+            if ($exeHash -cne $env:ORS_COMBINED_EXE_HASH) { throw 'El ejecutable cambió después de la validación.' }
+            [IO.Compression.ZipFile]::CreateFromDirectory($export, $original, [IO.Compression.CompressionLevel]::Optimal, $false)
+            $sourceHash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+            python tools/stage-windows-notices.py "$original" "$candidate" "$manifest" --expected-original-sha256 "$sourceHash"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $candidate) -or !(Test-Path -LiteralPath $manifest)) {
+              throw 'No se pudo verificar el paquete efímero.'
+            }
+            $info = Get-Item -LiteralPath $candidate
+            $hash = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash
+            $commit = git rev-parse HEAD
+            if ($LASTEXITCODE -ne 0) { throw 'No se puede fijar el SHA de la evidencia.' }
+            $package = @{ source_sha = $commit; exe_sha256 = $exeHash; zip_sha256 = $hash; zip_bytes = $info.Length; distributed = $false }
+            $package | ConvertTo-Json | Tee-Object -FilePath (Join-Path $logs 'candidate-package.json')
+            Copy-Item -LiteralPath 'docs/validation/fase1-provenance.json' -Destination $logs
+          } finally {
+            Remove-Item -LiteralPath $pack -Recurse -Force
+          }
+      - name: Conservar sólo manifiestos y registros de texto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-fase1-interno-evidence
+          path: |
+            phase1-candidate-evidence/**/*.log
+            phase1-candidate-evidence/**/*.json
+          if-no-files-found: warn
+          retention-days: 7

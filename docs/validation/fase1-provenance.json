@@ -1,0 +1,43 @@
+{
+  "schema": "orbital.phase1.evidence.v1",
+  "base": {
+    "pr": 67,
+    "sha": "9cd2e04deabde73cb29f5cd21bcd66870e6e35b7",
+    "verification": "https://github.com/asenbanskaliev/ORBITAL/actions/runs/47106620095/job/144254014972"
+  },
+  "historical_evidence": [
+    {
+      "pr": 62,
+      "source_sha": "4e34a85a2dde83f596714762e8fb78db75d4ba66",
+      "upstream": "348f4a25ff64b74d3b7df3c756c743e5467cc89f",
+      "windows_job": "https://github.com/asenbanskaliev/ORBITAL/actions/runs/47101787315/job/144237147888",
+      "result": "Un vuelo continuo en EXE Windows desde menú y perfil vacío: editor, despegue, órbita y contacto seco de 3,022 m/s.",
+      "scope": "Automatización sin ventana, paso fijo, piloto de ascenso del juego y costa acelerada. Es evidencia de este SHA histórico, no prueba de cliente visual ni repetición sobre candidato consolidado."
+    },
+    {
+      "pr": 63,
+      "test_source_sha": "81638df5d8f5cd868dc130f12210fff5e5051b9f",
+      "export_source_sha": "348f4a25ff64b74d3b7df3c756c743e5467cc89f",
+      "windows_run": "https://github.com/asenbanskaliev/ORBITAL/actions/runs/47102255554",
+      "result": "Renders de menú, editor y aviso HUD en 1280×720 y 1920×1080 con mismo EXE/DLL y PCK de prueba.",
+      "scope": "Ventana Win32 del PCK original: no se alcanzaron los dos tamaños exactos. El PCK de prueba no es paquete de entrega ni evidencia de resolución exacta del cliente original, rendimiento o legibilidad humana. No acredita el candidato consolidado."
+    }
+  ],
+  "candidate_packaging": {
+    "scope": "ZIP de Windows armado y verificado de forma efímera en GitHub Actions. No se publica ni se conserva el binario; la puerta conserva únicamente registros, hashes y manifiestos de texto.",
+    "main_updated": false,
+    "release": false
+  },
+  "integrated_changes": [
+    {
+      "pr": 68,
+      "sha": "41fd1da191c0aca93077aaeb73683e7f30c0f4d8",
+      "windows_job": "https://github.com/asenbanskaliev/ORBITAL/actions/runs/47109331126/job/144263530354"
+    },
+    {
+      "pr": 69,
+      "sha": "72b4a385c9f2c60c5b722b3a88dd75e74f20ce68",
+      "windows_job": "https://github.com/asenbanskaliev/ORBITAL/actions/runs/47108632376/job/144261071382"
+    }
+  ]
+}

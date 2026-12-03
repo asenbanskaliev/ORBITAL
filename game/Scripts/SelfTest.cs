@@ -300,6 +300,17 @@ public static partial class SelfTest
             return false;
         }
 
+        if (HasFlag("--career-mission-rule-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+            {
+                return true;
+            }
+
+            Main.StartCareerMissionRuleSelfTest();
+            return false;
+        }
+
         if (HasFlag("--c22-reopen-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))

@@ -135,7 +135,7 @@ public static partial class SelfTest
                 HubFunds.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 System.StringComparison.Ordinal));
             bool missionsShown = texts.Any(text => text.Contains(
-                $"Misiones completadas: {HubMissions}",
+                string.Format(Localization.Get("hub.header.missions"), HubMissions),
                 System.StringComparison.Ordinal));
             bool fundsOk = fileHasFunds && fundsShown && missionsShown;
 
@@ -483,7 +483,7 @@ public static partial class SelfTest
     private static readonly (string Key, string Spanish)[] HubLanguagePhoto =
     {
         ("hub.header.funds", "Saldo: {0:0} creditos"),
-        ("hub.header.missions", "Misiones completadas: {0}"),
+        ("hub.header.missions", "Misiones cobradas: {0}"),
         ("hub.noCareer", "Sin carrera iniciada"),
         ("hub.noCareer.body", "Desafios y mejoras se muestran sin progreso guardado."),
         ("hub.notice.challengesRead", "No se pudo leer el progreso de desafios: {0}"),

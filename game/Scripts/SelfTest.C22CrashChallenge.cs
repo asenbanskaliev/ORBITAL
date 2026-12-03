@@ -54,5 +54,7 @@ public partial class Main
 
         GD.Print(FormattableString.Invariant(
             $"C22CRASHTST OUTCOME OK case={(completedBefore ? "completed" : "active")} failed={id} preserved={completedBefore} impact={flight.LastImpactSpeed:F3} funds={baseline:F0} missions={missions}"));
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1")
+            await CheckLossRecoveryAfterImpact(tree, profile);
     }
 }
