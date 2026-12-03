@@ -2113,7 +2113,7 @@ public partial class Editor : Node2D
     {
         try
         {
-            PlayerFile.Write(_careerPath, _career.ToJson());
+            _career.SaveFile(_careerPath);
         }
         catch (System.Exception error)
         {
