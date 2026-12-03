@@ -22,12 +22,13 @@ public partial class Editor
 
 public partial class Main
 {
-    internal async Task C22CheckHardContact(SceneTree tree, bool unprotected)
+    internal async Task C22CheckHardContact(SceneTree tree, bool unprotected, bool softControl)
     {
         const string id = "challenge_return";
         const string landingStep = "step_landing";
         const string softStep = "step_soft_touch";
         double chosenPitch = 0.32;
+        double descentTarget = softControl ? -3.2 : -8.5;
         FlightSimulator flight = _sim;
         FlightIncome income = _income ?? throw new InvalidOperationException("Falta la carrera real");
         double initialFunds = income.Career.Funds;
@@ -112,11 +113,11 @@ public partial class Main
                 if (!unprotected && deployed && flight.Altitude <= 105)
                 {
                     // Frenada manual W/S: el paracaídas solo dio 25 m/s, con
-                    // pérdida de la nave. Apuntar a 8.5 deja margen a ambos
-                    // lados del caso medido sin cambiar la lógica de impacto.
+                    // pérdida de la nave. Solo cambia el ritmo de descenso entre
+                    // el caso duro y su control, no el umbral del simulador.
                     var body = flight.RigidBody;
                     double gravity = flight.ContactGravityMagnitudeAt(body.Position);
-                    double correction = Math.Clamp(1.25 * (-8.5 - flight.VerticalSpeed), -8, 14);
+                    double correction = Math.Clamp(1.25 * (descentTarget - flight.VerticalSpeed), -8, 14);
                     double force = flight.Vessel.ActiveThrust * MathUtil.G0;
                     C22RequireFlight(force > 0 && flight.Vessel.HasReachableFuel, "La frenada no dispone del motor del vuelo");
                     double target = Math.Clamp(Math.Max(0, gravity + correction) * body.Mass / force, 0, 0.45);
@@ -141,16 +142,25 @@ public partial class Main
             await C22Wait(tree, 2);
             bool dry = !_system.IsWaterAt(flight.CurrentBody, flight.RigidBody.Position.AngleRadians);
             C22RequireFlight(priorMeasured && arc >= 2_000 && peak >= 1_000 && flight.CurrentBody.CodeName == "Earth"
-                && lastApproachDry && dry && flight.LastImpactSpeed > 5.0
-                && !soft.IsMet(flight) && !_challengeProgress.IsCompleted(id)
+                && lastApproachDry && dry && flight.LastImpactSpeed > 0
+                && (softControl ? flight.LastImpactSpeed <= 5.0 && soft.IsMet(flight)
+                    : flight.LastImpactSpeed > 5.0 && !soft.IsMet(flight) && !_challengeProgress.IsCompleted(id))
                 && _challengeProgress.IsCompleted(C22ChallengeId) && _challengeProgress.IsCompleted("challenge_orbit"),
-                $"No hay contacto duro terrestre probado con los pasos previos: dry={dry} arc={arc:F3} peak={peak:F3} steps={string.Join(',', active.CompletedStepIds)}; {C22RepeatState(flight)}");
+                $"No hay contacto terrestre probado con los pasos previos: dry={dry} arc={arc:F3} peak={peak:F3} steps={string.Join(',', active.CompletedStepIds)}; {C22RepeatState(flight)}");
             if (unprotected)
                 C22RequireFlight(flight.Mode == FlightMode.Destroyed && flight.LastDestruction == DestructionCause.Impact
                     && active.State == ChallengeState.Failed && _challengeProgress.IsFailed(id)
                     && !flight.LandingPaid && income.Career.Funds == initialFunds
                     && income.Career.CompletedMissions == initialMissions,
                     $"El choque sin F no destruyó por impacto sin premio: {C22RepeatState(flight)}");
+            else if (softControl)
+                C22RequireFlight(deployed && flight.Mode == FlightMode.Landed
+                    && active.State == ChallengeState.Completed && active.NextStep is null
+                    && active.CompletedStepIds.SequenceEqual(new[] { "step_takeoff", "step_downrange", landingStep, softStep })
+                    && _challengeProgress.IsCompleted(id) && _challengeProgress.CompletedSteps(id) == 4
+                    && flight.LandingPaid && income.Career.Funds == initialFunds + 198
+                    && income.Career.CompletedMissions == initialMissions + 1,
+                    $"El control no completó Regreso o concedió un premio distinto de la misión ordinaria: {C22RepeatState(flight)}");
             else
                 C22RequireFlight(deployed && flight.Mode == FlightMode.Landed
                     && active.State == ChallengeState.InProgress && active.NextStep?.Id == softStep
@@ -159,7 +169,7 @@ public partial class Main
                     && income.Career.CompletedMissions - initialMissions is 0 or 1,
                     $"El golpe con F no quedó seco con paso suave pendiente: {C22RepeatState(flight)}");
             GD.Print(FormattableString.Invariant(
-                $"C22N9TST OUTCOME OK case={(unprotected ? "unprotected" : "hard")} body=Earth dry=True arc={arc:F3} peak={peak:F3} impact={flight.LastImpactSpeed:F3} mode={flight.Mode} state={active.State} soft=False steps={active.CompletedStepCount} funds={initialFunds:F0}->{income.Career.Funds:F0} missions={initialMissions}->{income.Career.CompletedMissions}"));
+                $"C22N9TST OUTCOME OK case={(unprotected ? "unprotected" : softControl ? "soft" : "hard")} body=Earth dry=True arc={arc:F3} peak={peak:F3} impact={flight.LastImpactSpeed:F3} mode={flight.Mode} state={active.State} soft={soft.IsMet(flight)} steps={active.CompletedStepCount} funds={initialFunds:F0}->{income.Career.Funds:F0} missions={initialMissions}->{income.Career.CompletedMissions}"));
         }
         finally
         {

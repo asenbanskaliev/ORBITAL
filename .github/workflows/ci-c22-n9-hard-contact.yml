@@ -1,9 +1,9 @@
-name: C22 - contacto duro N9
+name: C22 - contacto duro N9 y control suave
 
 on:
   workflow_call:
   pull_request:
-    branches: [ci/c21-estado-integridad]
+    branches: [ci/c21-estado-integridad, ci/c22-n9-contact-terrestre]
     paths:
       - '.github/workflows/ci-c22-n9-hard-contact.yml'
       - 'game/**'
@@ -50,7 +50,7 @@ jobs:
           & $godot --headless --path game --editor --import
           if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
           "C22_GODOT=$godot" >> $env:GITHUB_ENV
-      - name: Guardar órbita real y bifurcar dos vuelos suborbitales de contacto
+      - name: Guardar órbita real y recorrer tres vuelos suborbitales de contacto
         shell: pwsh
         run: |
           $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-n9-logs'
@@ -96,7 +96,7 @@ jobs:
             Invoke-C22 $authentic 'prepare' 'res://Scenes/Editor.tscn' '--c22-build-launch-test' @('C22ORDERTST PREPARE OK ')
             $env:ORS_CI_C22_ORDER_PHASE = 'retry'
             $errors = @()
-            foreach ($case in @('hard','unprotected')) {
+            foreach ($case in @('hard','unprotected','soft')) {
               $copy = New-Profile
               $scratch += $copy
               Get-ChildItem -LiteralPath $authentic -Force | Copy-Item -Destination $copy -Recurse -Force
