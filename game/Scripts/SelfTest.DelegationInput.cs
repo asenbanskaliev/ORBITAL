@@ -10,6 +10,25 @@ namespace Ors.Game;
 
 public static partial class SelfTest
 {
+    private static async Task ClickDelegationControl(SceneTree tree, Vector2 center)
+    {
+        Vector2 input = tree.Root.GetFinalTransform() * center;
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = input, GlobalPosition = input });
+        Input.FlushBufferedEvents();
+        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventMouseButton
+            {
+                ButtonIndex = MouseButton.Left, Pressed = pressed,
+                ButtonMask = pressed ? MouseButtonMask.Left : 0,
+                Position = input, GlobalPosition = input
+            });
+        }
+        Input.FlushBufferedEvents();
+        for (int i = 0; i < 3; i++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+
     private static async Task<bool> FleetDelegationInputGuards(SceneTree tree, Node root)
     {
         SolarSystem system = DefaultSolarSystem.Create();
@@ -53,7 +72,7 @@ public static partial class SelfTest
             button.Pressed += () => clicks++;
             for (int i = 0; i < 5; i++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             if (!button.IsVisibleInTree()) return false;
-            await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+            await ClickDelegationControl(tree, button.GetGlobalRect().GetCenter());
 
             SetKey(Key.W, true);
             SetKey(Key.Left, true);
@@ -79,7 +98,7 @@ public static partial class SelfTest
                 && a.Time == aTime && b.Time == bTime && fleet.Warp.Index == warp && scene.HasDelegatedTransferFor(a);
 
             scene.TickBackgroundTransfer(1.0 / 60.0);
-            await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+            await ClickDelegationControl(tree, button.GetGlobalRect().GetCenter());
             bool cancelled = clicks == 2 && !scene.HasDelegatedTransferFor(a);
             GD.Print($"FLEETTEST P8 input: held={held} repressed={repressed} jumpBlocked={blocked} clicks={clicks} isolated={isolated} cancel={cancelled}");
             return held && repressed && blocked && isolated && cancelled;
