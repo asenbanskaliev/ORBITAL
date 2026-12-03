@@ -136,6 +136,9 @@ public partial class Editor : Node2D
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
         BuildStatus();
+        BuildConstructionUndo();
+        BuildStageDraft();
+        BuildStagePreview();
         BuildShop();
 
         // El editor abre con el ultimo cohete guardado: cerrar el juego no debe
@@ -146,6 +149,42 @@ public partial class Editor : Node2D
         if (c22BuildLaunch)
         {
             RunC22BuildLaunch();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(PersistStageDraftTestFlag))
+        {
+            RunPersistStageDraftTest();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(StageDraftTestFlag))
+        {
+            RunStageDraftTest();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(UndoConstructionTestFlag))
+        {
+            RunUndoConstructionTest();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(StagePreviewTestFlag))
+        {
+            RunStagePreviewTest();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(FuelPreviewTestFlag))
+        {
+            RunFuelPreviewTest();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(CornerContactTestFlag))
+        {
+            RunCornerContactTest();
             return;
         }
 
@@ -2348,8 +2387,12 @@ public partial class Editor : Node2D
         // tabla con cada cambio de la nave: si el idioma cambia, no queda una
         // palabra en el idioma anterior.
         RefreshTexts();
+        RefreshConstructionUndo();
 
         StructureReport report = _vessel.Validate();
+        UpdateCornerJoins(report);
+        UpdateStagePreview(report);
+        UpdateStageDraft(report);
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2377,7 +2420,7 @@ public partial class Editor : Node2D
                 _buildTutorial.Current!.Hint);
 
         string state = Localization.Get(report.IsValid ? "editor.state.valid" : "editor.state.invalid");
-        string details = report.IsValid
+        string details = StageDraftActive ? Localization.Get("editor.stageDraft.launchPaused") : report.IsValid
             ? _launchSaveRefused ? Localization.Get("editor.launch.saveRequired") : LaunchNotice()
             : string.Join("\n", report.Errors);
         string symmetry = Localization.Get(_symmetry ? "editor.symmetry.on" : "editor.symmetry.off");
@@ -2412,6 +2455,7 @@ public partial class Editor : Node2D
                 unlock) +
             familyNote +
             $"{PartDeltaVText(_selected)}\n" +
+            SelectedFuelPreview(report) +
             string.Format(
                 Localization.Get("editor.status.funds"), _career.Funds, _career.CompletedMissions) + "\n" +
             string.Format(Localization.Get("editor.status.upgrades"), PurchasedUpgradesLine()) + "\n" +
@@ -2423,7 +2467,9 @@ public partial class Editor : Node2D
                 _vessel.Stages.Count,
                 _vessel.DeltaV) + "\n" +
             $"{state}: {details}\n" +
-            Localization.Get("editor.keys.strip");
+            (_cornerJoins.Count == 0 ? string.Empty :
+                string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
+            Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
 
         if (report.IsValid && !_launchSaveRefused)
         {
@@ -2473,6 +2519,8 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (HandleStageDraftInput(@event)) return;
+
         if (@event is InputEventKey { Pressed: true } key)
         {
             // F7 abre y cierra la tienda de mejoras; es la unica tecla que
@@ -2517,6 +2565,7 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Delete:
+                    if (_vessel.Parts.Count > 0) RememberConstructionEdit();
                     _vessel = new Vessel("Nave");
                     _buildTutorial = BuildTutorial.Create();
                     UpdateStatus();
@@ -2606,6 +2655,7 @@ public partial class Editor : Node2D
             return;
         }
 
+        RememberConstructionEdit();
         if (_symmetry)
         {
             _vessel.AddMirrored(Scaled(_selected), x, y, _rotation, axisX: 0.0);
@@ -2625,6 +2675,7 @@ public partial class Editor : Node2D
 
         if (target is not null)
         {
+            RememberConstructionEdit();
             _vessel.RemovePart(target.Id);
             UpdateStatus();
             QueueRedraw();
@@ -2683,6 +2734,7 @@ public partial class Editor : Node2D
             return;
         }
 
+        RememberConstructionEdit();
         target.CustomColor = PartColorPalette.Next(target.CustomColor);
 
         _notice = target.CustomColor is PartColor color
@@ -2743,7 +2795,15 @@ public partial class Editor : Node2D
         bool saved = false;
         try
         {
-            VesselDesignStore.Save(_vessel, _designPath);
+            if (_savedStageDraft is { } previous)
+            {
+                _savedStageDraft = VesselDesignStore.SaveStageDraft(_vessel, _designPath, previous.TargetByRuntimePart, previous);
+                // The commit allocates durable IDs; never restore a history entry
+                // whose earlier runtime ID counter could subsequently reuse one.
+                _constructionUndo = null;
+            }
+            else
+                VesselDesignStore.Save(_vessel, _designPath);
             _notice = string.Format(Localization.Get("editor.notice.designSaved"), _vessel.Parts.Count);
             saved = true;
             _launchSaveRefused = false;
@@ -2774,10 +2834,12 @@ public partial class Editor : Node2D
 
         try
         {
-            Vessel loaded = VesselDesignStore.LoadFile(_designPath);
-            _vessel = loaded;
+            EditorBlueprint loaded = VesselDesignStore.LoadEditorFile(_designPath);
+            _vessel = loaded.Model;
+            _savedStageDraft = loaded.StageDraft;
+            _constructionUndo = null;
             _notice = announce
-                ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Parts.Count)
+                ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Model.Parts.Count)
                 : string.Empty;
         }
         catch (System.Exception error) when (error is DesignException or System.IO.IOException)
@@ -2812,6 +2874,7 @@ public partial class Editor : Node2D
             Vec2d grid = ToGrid(GetViewport().GetMousePosition());
             DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
         }
+        DrawCornerJoins();
     }
 
     private void DrawGrid()
@@ -2895,6 +2958,8 @@ public partial class Editor : Node2D
             DrawColoredPolygon(corners, color);
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0, 0, 0, 0.55f), 1.0f);
+            DrawStagePreviewOutline(corners, part.Id);
+            DrawStageDraftSelection(corners, part.Id);
         }
     }
 

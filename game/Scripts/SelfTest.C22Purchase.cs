@@ -17,8 +17,23 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_MENU_FREE_FLIGHT") == "1"
+                && System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_FREE_FLIGHT") == "1")
+            {
+                _ = Editor.RequirePersistStageDraftProfile();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor para el vuelo libre");
+                GD.Print("INTEGRATEDFLIGHT MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunPersistStageDraftTest();
+                return;
+            }
+
             string? stageMode = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_STAGE_CHECKPOINT");
-            if ((stageMode is "earn" or "fly"
+            if ((PadVisualAudit.Enabled && HorizonVisualAudit.Enabled || stageMode is "earn" or "fly"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_LOSS_RECOVERY") == "1"
                     || System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1"
@@ -36,6 +51,8 @@ public partial class Menu
                 }
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
+                    await PadVisualAudit.Prepare(tree);
                 if (C22PracticeJourneyEnabled)
                     await C22PracticeJourneyEnterFromHub(tree, stageMode ?? throw new InvalidOperationException("Falta fase de práctica"));
                 else
