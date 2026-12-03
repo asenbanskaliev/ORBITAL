@@ -79,7 +79,9 @@ public partial class Editor
             ClickNamed("WorkshopImport");
             await Wait();
             CheckCornerTest(!WorkshopActive && _workshopModal.Visible && !File.Exists(WorkshopPath) &&
-                _workshopMessage.Text.Contains("No se aceptó"), "el panel dio por bueno un campo externo");
+                _workshopMessage.Text.Contains("No se aceptó"),
+                $"el rechazo no fue visible: active={WorkshopActive} modal={_workshopModal.Visible} " +
+                $"message='{_workshopMessage.Text}' hover={GetViewport().GuiGetHoveredControl()?.Name}");
             var dialog = (Control)FindChild("WorkshopDialog", true, false)!;
             Rect2 viewport = GetViewportRect();
             CheckCornerTest(_workshopBackdrop.GetGlobalRect() == viewport && viewport.Encloses(dialog.GetGlobalRect()) &&

@@ -54,11 +54,17 @@ public partial class Editor
         AddChild(_workshopSelect);
         AddChild(_workshopExit);
 
-        _workshopModal = new Control { Name = "WorkshopModal", Visible = false, ZIndex = 35 };
-        AddChild(_workshopModal);
-        _workshopBackdrop = new ColorRect { Color = new Color(0.03f, 0.04f, 0.07f, 0.94f) };
+        var layer = new CanvasLayer { Layer = 18 };
+        AddChild(layer);
+        _workshopModal = new Control { Name = "WorkshopModal", Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
+        layer.AddChild(_workshopModal);
+        _workshopBackdrop = new ColorRect
+        {
+            Color = new Color(0.03f, 0.04f, 0.07f, 0.94f),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
         _workshopModal.AddChild(_workshopBackdrop);
-        _workshopCenter = new CenterContainer();
+        _workshopCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Pass };
         _workshopModal.AddChild(_workshopCenter);
         var panel = new PanelContainer { Name = "WorkshopDialog", CustomMinimumSize = new Vector2(560, 0) };
         panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
