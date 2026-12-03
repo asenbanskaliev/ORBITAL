@@ -2,6 +2,11 @@ name: C22 - recorrido editor a vuelo
 
 on:
   workflow_call:
+    inputs:
+      editor_core_only:
+        description: Ejecutar solamente el recorrido inicial del editor al vuelo
+        type: boolean
+        default: false
   pull_request:
     branches: [main, ci/guardado-reinicio-windows, ci/orbital-fase1-candidato, ci/c22-vuelo-controles, ci/c22-altitud-paracaidas, ci/c22-recompensa-guardado, ci/c22-desafio-reinicio, ci/c22-compra-editor, ci/c22-desafio-invalido, ci/c22-no-recobro-real, ci/c22-salto-corto-pausa, ci/c22-editor-rechazos, ci/c22-relanzamiento-real, ci/c22-desafio-diez-km, ci/c22-desafio-orbital, ci/c22-regreso-descenso]
     paths:
@@ -74,6 +79,9 @@ jobs:
             if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
               throw "El recorrido C22 salio con errores (exit=$($process.ExitCode))"
             }
+            if ($output -notmatch '(?m)^C22EDITGATETST NO COMMAND OK notice=.+\r?$') {
+              throw 'Falta el aviso real de N1 (sin mando)'
+            }
             foreach ($mark in @('C22BUILDTST NEGATIVE OK', 'C22BUILDTST DESIGN OK', 'C22BUILDTST FLIGHT OK', 'C22FLIGHTTST LAUNCH OK', 'C22FLIGHTTST CONTROLS OK', 'C22FLIGHTTST REVERT OK', 'C22FLIGHTTST PAD CHUTE REFUSED', 'C22FLIGHTTST ALTITUDE OK', 'C22FLIGHTTST PARACHUTE OK', 'C22FLIGHTTST CONTACT OK', 'C22FLIGHTTST REWARD OK', 'C22FLIGHTTST REWARD HUD OK', 'C22FLIGHTTST SAVE OK')) {
               $literal = [regex]::Escape($mark)
               if ([regex]::Matches($output, "(?m)^$literal\r?$").Count -ne 1) { throw "Falta marca unica: $mark" }
@@ -82,6 +90,7 @@ jobs:
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
       - name: Reabrir desafio tras cerrar con y sin F5
+        if: ${{ !inputs.editor_core_only }}
         shell: pwsh
         run: |
           function Invoke-C22Phase($scene, $flag, $name, [int]$timeoutMs = 90000) {
