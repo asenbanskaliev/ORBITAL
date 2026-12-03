@@ -221,7 +221,7 @@ public partial class Main
                     // dentro de una atmósfera, no fabricar un estado de rechazo.
                     var inside = ConicOrbit.Circular(earth.Radius + 500, earth.Mass, 0, 0.3).Origin;
                     Install(earth, inside);
-                    scene.Warp.SetIndex(scene.Warp.MaxPhysicsIndex);
+                    scene.Warp.SetIndex(Math.Max(scene.Warp.MaxPhysicsIndex, scene._sim.Warp.MaxPhysicsIndex));
                     await DrawFrames();
                     await MapUiClick(tree, button.GetGlobalRect().GetCenter());
                     NeedMapUi(!scene.Warp.IsPhysicsMode && scene._sim.AirDensity > 0,
@@ -231,7 +231,7 @@ public partial class Main
                     NeedMapUi(!scene.Warp.IsPhysicsMode && scene._sim.Warp.Index == 0 && scene._sim.Mode == FlightMode.Physics
                         && card.Clock.Text.Contains(english ? "(rails)" : "(rieles)")
                         && card.Clock.Text.Contains(applied + " ×1"),
-                        "la protección del simulador o su ritmo efectivo quedaron ocultos");
+                        $"protección o ritmo efectivo: pedido={scene.Warp.Index}/{scene.Warp.MaxPhysicsIndex} aplicado={scene._sim.Warp.Index}/{scene._sim.Warp.MaxPhysicsIndex} modo={scene._sim.Mode} aire={scene._sim.AirDensity} etiqueta={card.Clock.Text}");
                     await Capture(prefix + "-clock-limited");
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     scene._fleet!.Advance(0.001);
