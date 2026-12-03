@@ -23,6 +23,7 @@ public partial class Main
         _canArmPartClick = false;
         _releasedPartClick = null;
 
+        bool consumePracticeRelease = _mapBrowser?.ManualControls.ObservePointer(input) == true;
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
         {
             if (left.Pressed)
@@ -44,6 +45,8 @@ public partial class Main
             }
 
             _partClick = null;
+            if (consumePracticeRelease)
+                GetViewport().SetInputAsHandled();
             return;
         }
 

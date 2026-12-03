@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace Ors.Game;
+
+internal enum PracticeManualCommand { Left, Right, More, Less }
+
+internal partial class PracticeManualControls : PanelContainer
+{
+    internal Func<bool> Allowed { get; set; } = null!;
+    private readonly Dictionary<PracticeManualCommand, Button> _buttons = new();
+    private PracticeManualCommand? _held;
+    private Button? _gestureButton;
+    private Label _header = null!;
+    private Label _note = null!;
+    private static string Text(string es, string en) => LunarPracticeGuide.Text(es, en);
+
+    public override void _Ready()
+    {
+        MouseFilter = MouseFilterEnum.Stop;
+        MouseForcePassScrollEvents = false;
+        var style = new StyleBoxFlat
+        {
+            BgColor = new Color(0.06f, 0.10f, 0.15f),
+            BorderColor = new Color(0.31f, 0.52f, 0.67f),
+            BorderWidthLeft = 2,
+            ContentMarginLeft = 9,
+            ContentMarginRight = 9,
+            ContentMarginTop = 7,
+            ContentMarginBottom = 8,
+        };
+        AddThemeStyleboxOverride("panel", style);
+        var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        col.AddThemeConstantOverride("separation", 4);
+        AddChild(col);
+        _header = Readout(col);
+        var grid = new GridContainer { Columns = 2, MouseFilter = MouseFilterEnum.Ignore };
+        col.AddChild(grid);
+        AddButton(grid, PracticeManualCommand.Left);
+        AddButton(grid, PracticeManualCommand.Right);
+        AddButton(grid, PracticeManualCommand.More);
+        AddButton(grid, PracticeManualCommand.Less);
+        _note = Readout(col);
+        UpdateText();
+    }
+
+    private static Label Readout(Container parent)
+    {
+        var label = new Label
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.Off,
+        };
+        label.AddThemeColorOverride("font_color", new Color(0.72f, 0.87f, 1));
+        label.AddThemeFontSizeOverride("font_size", 14);
+        parent.AddChild(label);
+        return label;
+    }
+
+    private void AddButton(Container parent, PracticeManualCommand command)
+    {
+        var button = new Button
+        {
+            Name = "Practice" + command,
+            FocusMode = FocusModeEnum.None,
+            MouseFilter = MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+            CustomMinimumSize = new Vector2(0, 34),
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+        };
+        button.GuiInput += input =>
+        {
+            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false } click
+                && !click.AltPressed && !click.CtrlPressed && !click.ShiftPressed && !click.MetaPressed
+                && _gestureButton is null && Allowed())
+            {
+                _held = command;
+                _gestureButton = button;
+            }
+        };
+        button.MouseExited += () =>
+        {
+            if (_held == command)
+                Cancel();
+        };
+        _buttons.Add(command, button);
+        parent.AddChild(button);
+    }
+
+    private void UpdateText()
+    {
+        _header.Text = Text("MANDO MANUAL · MANTÉN PULSADO", "MANUAL CONTROLS · HOLD");
+        ButtonFor(PracticeManualCommand.Left).Text = Text("← Gira", "← Turn");
+        ButtonFor(PracticeManualCommand.Right).Text = Text("Gira →", "Turn →");
+        ButtonFor(PracticeManualCommand.More).Text = Text("＋ Empuje", "＋ Thrust");
+        ButtonFor(PracticeManualCommand.Less).Text = Text("− Empuje", "− Thrust");
+        _note.Text = Text("Al soltar, cesa el giro.\nEl nivel de empuje se mantiene.",
+            "Release to stop turning.\nThrust level stays set.");
+    }
+
+    internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];
+
+    internal void UpdateAvailability(bool available)
+    {
+        if (!available)
+            Cancel();
+        Visible = available;
+        if (available)
+            UpdateText();
+    }
+
+    internal PracticeManualCommand? ReadHeld()
+    {
+        if (_held is not null && (!IsVisibleInTree() || !Allowed()))
+            Cancel();
+        return _held;
+    }
+
+    internal void Cancel() => _held = null;
+
+    internal bool ObservePointer(InputEvent input)
+    {
+        if (_gestureButton is not Button button)
+            return false;
+        if (input is InputEventMouseMotion move && !button.GetGlobalRect().HasPoint(move.Position))
+            Cancel();
+        if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } released)
+        {
+            _gestureButton = null;
+            Cancel();
+            // Una pulsación que empezó aquí no se entrega al mapa ni a una
+            // pieza si el jugador suelta tras salir, pausar o cambiar de vista.
+            return !button.IsVisibleInTree() || !button.GetGlobalRect().HasPoint(released.Position);
+        }
+        return false;
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut)
+        {
+            _gestureButton = null;
+            Cancel();
+        }
+    }
+}

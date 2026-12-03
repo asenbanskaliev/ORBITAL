@@ -962,26 +962,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
         else
         {
-            if (Input.IsKeyPressed(Key.W))
-            {
-                _throttle = System.Math.Min(1.0, _throttle + delta * 0.8);
-            }
-
-            if (Input.IsKeyPressed(Key.S))
-            {
-                _throttle = System.Math.Max(0.0, _throttle - delta * 0.8);
-            }
-
-            _turn = 0;
-            if (Input.IsKeyPressed(Key.A))
-            {
-                _turn += 1;
-            }
-
-            if (Input.IsKeyPressed(Key.D))
-            {
-                _turn -= 1;
-            }
+            PollManualTurnAndThrust(delta);
 
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
@@ -1466,6 +1447,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapBrowser?.ManualControls.Cancel();
         _paused = true;
         _pause.Open(DescribeStatus());
     }
@@ -3786,6 +3768,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         _renderer.MapMode = mapAfter;
         _renderer.SystemView = systemAfter;
+        if (mapAfter || systemAfter)
+            _mapBrowser?.ManualControls.Cancel();
 
         if (message.Length > 0)
         {

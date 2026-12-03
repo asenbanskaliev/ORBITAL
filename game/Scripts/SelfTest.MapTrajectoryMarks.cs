@@ -139,10 +139,150 @@ public partial class Main
                 NeedMapUi(marks.LastDrawn.Count == 0 && marks.Hit(edgePoint) is null, "quedó clicable con el mapa cerrado");
                 await VerifyPractice(prefix, quiet);
                 await VerifyLiftoff(prefix);
+                await VerifyManual(prefix, quiet);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyManual(string prefix, OrbitalState quiet)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var panel = browser.ManualControls;
+                var catcher = new MapUiPointerWitness();
+                scene.AddChild(catcher);
+                try
+                {
+                    Install(earth, quiet);
+                    await Near(false);
+                    NeedMapUi(!panel.IsVisibleInTree(), "los mandos aparecieron sin la práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(prefix == "720p" ? Language.Spanish : Language.English);
+                    await DrawFrames();
+                    var bounds = panel.GetGlobalRect();
+                    NeedMapUi(panel.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bounds)
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !bounds.Intersects(hud)),
+                        $"mandos manuales fuera de margen o sobre HUD: {bounds}, visible={panel.IsVisibleInTree()}, pantalla={tree.Root.GetVisibleRect()}");
+                    await Capture(prefix + "-manual");
+
+                    await Compare(PracticeManualCommand.Left, Key.A, 1, 0.4);
+                    await Compare(PracticeManualCommand.Right, Key.D, -1, 0.4);
+                    await Compare(PracticeManualCommand.More, Key.W, 0, 0.6);
+                    await Compare(PracticeManualCommand.Less, Key.S, 0, 0.2);
+
+                    await Hold(PracticeManualCommand.Left);
+                    NeedMapUi(Tick().Turn == 1, "el mando de giro no se sostuvo");
+                    Vector2 away = tree.Root.GetVisibleRect().GetCenter();
+                    await Move(away);
+                    NeedMapUi(Tick().Turn == 0, "al salir quedó un giro activo");
+                    await Move(panel.ButtonFor(PracticeManualCommand.Left).GetGlobalRect().GetCenter());
+                    NeedMapUi(Tick().Turn == 0, "volver dentro rearmó el giro sin otro clic");
+                    await Release(away);
+
+                    await Hold(PracticeManualCommand.More);
+                    var level = Tick().Thrust;
+                    C22TapFlightKey(Key.M); // Sin soltar el botón del mando.
+                    await DrawFrames();
+                    NeedMapUi(renderer.MapMode, "M no abrió el mapa durante el mando");
+                    NeedMapUi(!panel.IsVisibleInTree() && Tick().Thrust == level, "el mapa no canceló el aumento de empuje");
+                    C22TapFlightKey(Key.M);
+                    await DrawFrames();
+                    NeedMapUi(!renderer.MapMode && Tick().Thrust == level, "cerrar mapa rearmó el empuje");
+                    await Release(away);
+
+                    await Hold(PracticeManualCommand.Right);
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    NeedMapUi(scene._paused && !panel.IsVisibleInTree() && Tick().Turn == 0, "pausa no anuló el giro");
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    NeedMapUi(!scene._paused && Tick().Turn == 0, "reanudar restauró la orden vieja");
+                    await Release(away);
+
+                    await Hold(PracticeManualCommand.Less);
+                    level = Tick().Thrust;
+                    panel.Notification((int)NotificationApplicationFocusOut);
+                    await DrawFrames();
+                    NeedMapUi(Tick().Thrust == level, "al perder foco se retuvo la orden de reducir empuje");
+                    await Release(panel.ButtonFor(PracticeManualCommand.Less).GetGlobalRect().GetCenter());
+
+                    // La tecla física funciona con la práctica apagada.
+                    LunarPracticeGuide.SetEnabled(false);
+                    await DrawFrames();
+                    C22Press(Key.D, true);
+                    Input.FlushBufferedEvents();
+                    NeedMapUi(Tick().Turn == -1, "el giro normal requiere ahora la práctica");
+                    C22Press(Key.D, false);
+                    Input.FlushBufferedEvents();
+                    NeedMapUi(Tick().Turn == 0 && !panel.IsVisibleInTree(), "la tecla dejó un giro latente");
+                    GD.Print($"LUNARMANUALTST OK {prefix} keyParity=True actualAxes=True release=True outside=True noRearm=True map=True pause=True focusNotification=True noPass=True");
+                }
+                finally
+                {
+                    foreach (var key in new[] { Key.W, Key.S, Key.A, Key.D }) C22Press(key, false);
+                    Input.FlushBufferedEvents();
+                    panel.Cancel();
+                    catcher.QueueFree();
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                }
+
+                (double Turn, double Thrust) Tick()
+                {
+                    scene.PollManualTurnAndThrust(0.25);
+                    ApplyManualAxes(scene._sim, false, ref scene._throttle, ref scene._turn, ref scene._drive, ref scene._translate);
+                    return (scene._sim.TurnAxis, scene._sim.Throttle);
+                }
+
+                async Task Compare(PracticeManualCommand action, Key key, double turn, double thrust)
+                {
+                    scene._throttle = 0.4;
+                    C22Press(key, true);
+                    Input.FlushBufferedEvents();
+                    var keyboard = Tick();
+                    C22Press(key, false);
+                    Input.FlushBufferedEvents();
+                    scene._throttle = 0.4;
+                    int unhandled = catcher.Unhandled;
+                    await Hold(action);
+                    var pointer = Tick();
+                    NeedMapUi(pointer == keyboard && pointer.Turn == turn && Math.Abs(pointer.Thrust - thrust) < 1e-8,
+                        $"desigualdad {action}: ratón={pointer} teclado={keyboard}");
+                    await Release(panel.ButtonFor(action).GetGlobalRect().GetCenter());
+                    var stop = Tick();
+                    NeedMapUi(stop.Turn == 0 && stop.Thrust == pointer.Thrust && catcher.Unhandled == unhandled,
+                        $"al soltar {action}: ejes={stop}, eventos filtrados={catcher.Unhandled - unhandled}");
+                }
+
+                async Task Hold(PracticeManualCommand action)
+                {
+                    Vector2 point = panel.ButtonFor(action).GetGlobalRect().GetCenter();
+                    await Move(point);
+                    NeedMapUi(panel.ReadHeld() is null, "pasar sobre un mando lo activó");
+                    MapUiMouse(tree.Root.GetFinalTransform() * point, true);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(panel.ReadHeld() == action, $"la pulsación no llegó a {action}");
+                }
+
+                async Task Release(Vector2 point)
+                {
+                    MapUiMouse(tree.Root.GetFinalTransform() * point, false);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(panel.ReadHeld() is null, "soltar dejó un mando activo");
+                }
+
+                async Task Move(Vector2 point)
+                {
+                    Vector2 transformed = tree.Root.GetFinalTransform() * point;
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = transformed, GlobalPosition = transformed,
+                        ButtonMask = Input.IsMouseButtonPressed(MouseButton.Left) ? MouseButtonMask.Left : 0 });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                }
+            }
 
             async Task VerifyLiftoff(string prefix)
             {
@@ -551,6 +691,14 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.EndsWith("-manual", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.ToggleButton.GetGlobalRect()
+                        .Merge(scene._mapBrowser.ManualControls.GetGlobalRect()).Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de mando manual");
+                }
                 if (name.EndsWith("-liftoff", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.ToggleButton.GetGlobalRect().Merge(scene._mapBrowser.LiftoffButton.GetGlobalRect()).Grow(4);
