@@ -1,0 +1,77 @@
+name: Vuelo - activar pieza con clic completo
+
+on:
+  pull_request:
+    branches: [ci/orbital-fase1-interno]
+    paths:
+      - '.github/workflows/ci-flight-part-click.yml'
+      - 'game/Scripts/FlightPartClick.cs'
+      - 'game/Scripts/SelfTest.FlightPartClick.cs'
+      - 'game/Scripts/Main.cs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flight-part-click-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: '4.7.2'
+  DOTNET_ROLL_FORWARD: LatestMajor
+
+jobs:
+  flight-part-click:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar Windows Mono y comprobar el ejecutable real
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion del juego' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          $outDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'flight-part-click-export')
+          $exe = Join-Path $outDir.FullName 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la importacion' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Fallo la exportacion' }
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_FLIGHT_PART_CLICK = '1'
+          $log = Join-Path $env:RUNNER_TEMP 'flight-part-click.log'
+          try {
+            $process = Start-Process -FilePath $exe -WorkingDirectory $outDir.FullName -PassThru `
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Se agoto el tiempo de la sonda' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "No hay registro del ejecutable; exit=$($process.ExitCode)" }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "El ejecutable no paso el recorrido: exit=$($process.ExitCode)"
+            }
+            foreach ($mark in @('DOWN DRAG WHEEL DOUBLE ORPHAN OK', 'MAP PAUSE OK', 'GUI DOWN UP OK', 'COMPLETE OK engine=on modifiers=none')) {
+              if ($output -notmatch ('(?m)^FLIGHTPARTCLICKTST ' + [regex]::Escape($mark) + '\r?$')) {
+                throw "Falta la evidencia: $mark"
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
