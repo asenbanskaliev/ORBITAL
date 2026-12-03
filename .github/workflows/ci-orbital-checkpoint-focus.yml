@@ -1,0 +1,99 @@
+name: ORBITAL - foco seguro al restaurar checkpoint
+on:
+  push:
+    branches: [fix/orbital-checkpoint-cancel-focus]
+    paths:
+      - .github/workflows/ci-orbital-checkpoint-focus.yml
+      - game/Scripts/CheckpointPanel.cs
+      - game/Scripts/Main.Checkpoint.cs
+      - game/Scripts/Main.cs
+      - game/Scripts/PauseMenu.cs
+      - game/Scripts/SelfTest*.cs
+      - src/Ors.Core/Persistence/FlightCheckpointStore.cs
+permissions:
+  contents: read
+concurrency:
+  group: orbital-checkpoint-focus
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  exported-checkpoint-pause:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar pausa y checkpoints en el ejecutable Windows
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'checkpoint-pause-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export') -Force).FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $binary
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Falló la exportación.' }
+            foreach ($case in @('pause-test','checkpoint-pause-flow-test')) {
+              $log = Join-Path $out "$case.log"
+              $isolated = (New-Item -ItemType Directory -Path (Join-Path $profile $case)).FullName
+              $info = [Diagnostics.ProcessStartInfo]::new($binary)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $isolated
+              $info.Environment['LOCALAPPDATA'] = $isolated
+              foreach ($arg in @('--headless','--log-file',$log,'--',"--$case")) { $info.ArgumentList.Add($arg) }
+              $p = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$p.WaitForExit(60000)) { throw "Tiempo agotado: $case." }
+                if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+                if ($p.ExitCode -ne 0) { throw "$case salió con $($p.ExitCode)." }
+              } finally {
+                try { if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) } }
+                finally { $p.Dispose() }
+              }
+              $logText = Get-Content -LiteralPath $log -Raw
+              $patterns = if ($case -eq 'pause-test') { @('(?m)^PAUSATEST OK\s*$') } else {
+                @('(?m)^CHECKPOINTPAUSE captured player=2 fleet_before=1 fleet_after=1',
+                  '(?m)^CHECKPOINTPAUSE cancel unchanged=True',
+                  '(?m)^CHECKPOINTPAUSE keyboard default=Cancel enter_cancel=True',
+                  '(?m)^CHECKPOINTPAUSE keyboard explicit=Yes enter_confirm=True',
+                  '(?m)^CHECKPOINTPAUSE restored vessels=2 active=2 world=4242 .*files_unchanged=True',
+                  '(?m)^CHECKPOINTPAUSE corrupt unchanged=True',
+                  '(?m)^CHECKPOINTPAUSE replay paid_again=False',
+                  '(?m)^CHECKPOINTPAUSE OK\s*$')
+              }
+              foreach ($pattern in $patterns) {
+                if ($logText -notmatch $pattern) { throw "Falta evidencia $pattern." }
+              }
+              if ($logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "$case produjo errores de motor." }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo las trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-checkpoint-focus
+          path: checkpoint-pause-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
