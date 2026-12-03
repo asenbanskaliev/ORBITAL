@@ -146,6 +146,11 @@ public partial class Menu : Control
         if (baseExample.Disabled)
             baseExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
         examples.AddChild(baseExample);
+        var dockExample = MakeButton("menu.exampleDock", OnDockStationExample);
+        dockExample.Disabled = baseExample.Disabled;
+        if (dockExample.Disabled)
+            dockExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
+        examples.AddChild(dockExample);
         AddChild(examples);
 
         // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
@@ -204,6 +209,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--dock-station-window-test"))
+        {
+            RunDockStationWindow();
+            return;
+        }
+
         if (SelfTest.HasFlag("--base-visitor-window-test"))
         {
             RunBaseVisitorWindow();
@@ -251,7 +262,7 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--menu-test"))
         {
             // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 2;
+            int shipButtons = examples.GetChildCount() - 3;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
@@ -402,15 +413,23 @@ public partial class Menu : Control
 
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
 
-    private void OnBaseVisitorExample()
+    private void OnBaseVisitorExample() => OnPracticeExample(dock: false);
+
+    private void OnDockStationExample() => OnPracticeExample(dock: true);
+
+    private void OnPracticeExample(bool dock)
     {
         if (System.IO.File.Exists(GameFlow.SystemPath))
             return;
         GameFlow.PendingVessel = null;
         GameFlow.StartFromSave = false;
-        BaseVisitorTemplate.Pending = true;
+        BaseVisitorTemplate.Pending = !dock;
+        DockStationTemplate.Pending = dock;
         if (GetTree().ChangeSceneToFile("res://Scenes/Main.tscn") != Error.Ok)
+        {
             BaseVisitorTemplate.Pending = false;
+            DockStationTemplate.Pending = false;
+        }
     }
 
     private void OnQuickStart()
