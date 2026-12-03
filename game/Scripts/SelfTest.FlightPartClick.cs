@@ -82,11 +82,18 @@ public partial class Main
         C22RequireFlight(consumedDown == 1 && !engine.EngineOn, "Una pulsación consumida llegó al vuelo.");
         ButtonAt(point, MouseButton.Left, true);
         blocker.Show();
-        int expectedUps = consumedUp + 1;
+        // Godot does not necessarily give a release to a control that did not
+        // own its press. Make it the real hovered GUI target first; either a
+        // consumed or an unhandled-but-occluded release must leave flight alone.
+        MotionAt(point, Vector2.Zero);
+        C22RequireFlight(ReferenceEquals(GetViewport().GuiGetHoveredControl(), blocker),
+            "El control de superposición no recibió el puntero.");
         ButtonAt(point, MouseButton.Left, false);
         blocker.Hide();
+        MotionAt(point, Vector2.Zero);
         ButtonAt(point, MouseButton.Left, false);
-        C22RequireFlight(consumedUp == expectedUps && !engine.EngineOn, "Una suelta consumida llegó al vuelo.");
+        C22RequireFlight(!engine.EngineOn,
+            $"Una suelta bajo la interfaz llegó al vuelo (eventos GUI de suelta: {consumedUp}).");
         blocker.QueueFree();
         GD.Print("FLIGHTPARTCLICKTST GUI DOWN UP OK");
 
