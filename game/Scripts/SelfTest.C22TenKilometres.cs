@@ -97,6 +97,8 @@ public partial class Main
                 "Completar el desafio escribio la carrera o pago antes de aterrizar");
             GD.Print(FormattableString.Invariant(
                 $"C22TENKMTST COMPLETE OK height={completionAltitude:F3} next={_challenge.Id} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions} persisted=False"));
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_CRASH_CASE") == "completed")
+                await C22CheckCrashOutcome(tree, flight, income, profile, initialFiles, completedBefore: true);
             if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_ORBIT") == "1")
                 await C22CheckPlayerOrbitChallenge(tree, flight, income, profile, initialFiles);
         }
