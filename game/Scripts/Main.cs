@@ -290,8 +290,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         // La flota adopta el simulador ya construido: reemplazarlo descartaria
         // el modo de vuelo y la actitud que vienen de la partida cargada. Si el
-        // archivo traia varias naves, se incorporan todas y la primera queda
-        // activa, igual que al cargar con F9.
+        // archivo traia varias naves, se incorporan en el orden guardado y
+        // el mando vuelve a la nave marcada, igual que al cargar con F9.
         _fleet = new VesselFleet(_system);
 
         foreach (FlightSimulator vessel in loadedVessels)
