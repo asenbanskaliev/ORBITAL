@@ -48,13 +48,16 @@ public partial class Main
             var prior = catcher.Unhandled;
             await MapUiClick(tree, padding);
             Vector2 wheel = tree.Root.GetFinalTransform() * padding;
-            Input.ParseInputEvent(new InputEventMouseButton
-            {
-                ButtonIndex = MouseButton.WheelDown,
-                Pressed = true,
-                Position = wheel,
-                GlobalPosition = wheel,
-            });
+            // El backend envía pulsación y suelta de rueda. Dejar sólo la
+            // pulsación mantendría capturado el foco para el siguiente clic.
+            foreach (bool pressed in new[] { true, false })
+                Input.ParseInputEvent(new InputEventMouseButton
+                {
+                    ButtonIndex = MouseButton.WheelDown,
+                    Pressed = pressed,
+                    Position = wheel,
+                    GlobalPosition = wheel,
+                });
             Input.FlushBufferedEvents();
             await MapUiFrames(tree, 2);
             NeedMapUi(catcher.Unhandled == prior, "el panel dejó pasar clic o rueda");
