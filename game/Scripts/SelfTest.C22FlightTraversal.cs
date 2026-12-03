@@ -247,6 +247,39 @@ public partial class Main
         => _income is not null && _income.Career.CompletedMissions == 1
             && C22Near(_income.Career.Funds, 1398);
 
+    private void C22ProbeF5SecondFileFailure(string paidCareerJson, int expectedMissions)
+    {
+        Editor.C22ValidateProfile(fresh: false);
+        string challengePath = GameFlow.ChallengePath;
+        string backupPath = challengePath + PlayerFile.BackupSuffix;
+        C22RequireFlight(!File.Exists(challengePath) && !Directory.Exists(challengePath)
+            && !File.Exists(backupPath) && !Directory.Exists(backupPath) && !File.Exists(GameFlow.SavePath)
+            && C22ChallengeStepInMemory(expected: true), "C21 740 exige un perfil nuevo y el paso real pendiente de F5");
+
+        // Fixture de generación anterior; no modifica el avance que consiguió la partida.
+        File.WriteAllText(challengePath, new ChallengeProgress().ToJson());
+        string priorHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(challengePath)));
+        // El handle permite lecturas pero niega escritura y reemplazo en Windows.
+        using (File.Open(challengePath, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read))
+        {
+            C22TapFlightKey(Key.F5);
+            C22RequireFlight(_hud.MessageText.StartsWith("La partida se guardo, pero no el progreso de desafios:",
+                StringComparison.Ordinal), $"F5 no anuncio fallo del segundo archivo: {_hud.MessageText}");
+        }
+        C22RequireFlight(File.Exists(GameFlow.SavePath) && File.Exists(challengePath)
+            && !File.Exists(backupPath), "C21 740 produjo rutas de persistencia inesperadas");
+        var savedFleet = FleetSaveService.LoadFile(GameFlow.SavePath, _system, out bool backup, out int? missions);
+        var persisted = ChallengeProgress.LoadFile(challengePath, out bool challengeBackup);
+        string afterHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(challengePath)));
+        C22RequireFlight(!backup && savedFleet.Count == 1 && savedFleet[0].Mode == FlightMode.Landed
+            && savedFleet[0].LandingPaid && missions == expectedMissions
+            && !challengeBackup && persisted.CompletedSteps(C22ChallengeId) == 0
+            && C22ChallengeStepInMemory(expected: true) && priorHash == afterHash
+            && paidCareerJson == File.ReadAllText(GameFlow.CareerPath),
+            "C21 740 no conservo el desafio anterior, la carrera o la nueva partida legible");
+        GD.Print($"C21740TST F5 PARTIAL OK missions={missions} oldChallengeSha256={priorHash} durableChallengeSteps=0 memoryChallengeSteps=1");
+    }
+
     private async Task C22CheckLandingRewardAndSave(
         SceneTree tree, FlightSimulator flight, FlightIncome income, double initialFunds, int initialMissions,
         string? challengeMode, string? airborneSlot)
@@ -303,6 +336,9 @@ public partial class Main
             GD.Print("C22CHALLENGETST OMIT CLOSE OK");
             return;
         }
+
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_C21_F5_SECOND_FILE") == "1")
+            C22ProbeF5SecondFileFailure(paidCareerJson, expectedMissions);
 
         // P7/C5: seguir la entrada F5, leer ambos primarios y comprobar sus datos.
         string expectedProgress = _challengeProgress.ToJson();
