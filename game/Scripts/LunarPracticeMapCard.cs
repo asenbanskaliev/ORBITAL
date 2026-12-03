@@ -181,14 +181,17 @@ internal partial class LunarPracticeMapCard : PanelContainer
                 return;
             }
         }
-        Forecast.Text = current.CodeName == "Moon" && routeBody?.CodeName == "Earth"
-            ? Text("PRONÓSTICO · Sin cruce en la traza actual.\n"
-                + "Pulsa Tiempo real. Cierra el mapa para ajustar giro y empuje; vuelve a abrirlo.\n"
-                + "Espera «Escape a Tierra» antes de acelerar el reloj.",
-                "FORECAST · No crossing on current path.\n"
-                + "Select Real time. Close the map to adjust turn and thrust, then open it again.\n"
-                + "Wait for “Escape to Earth” before speeding up time.")
-            : Text("PRONÓSTICO · Sin cruce en la traza actual.",
+        if (current.CodeName == "Moon" && routeBody?.CodeName == "Earth")
+        {
+            // Reusa la segunda fila de propuesta: la tarjeta ya comparte el
+            // lateral con el selector de destinos en 720p.
+            Proposal.Text = Text("SIN PROPUESTA A TIERRA\n×1 → ajusta en vuelo → mapa.",
+                "NO EARTH PROPOSAL\n×1 → adjust in flight → map.");
+            Forecast.Text = Text("PRONÓSTICO · Sin cruce.\nEspera «Escape a Tierra».",
+                "FORECAST · No crossing.\nWait for “Escape to Earth”.");
+        }
+        else
+            Forecast.Text = Text("PRONÓSTICO · Sin cruce en la traza actual.",
                 "FORECAST · No crossing on current path.");
     }
 }

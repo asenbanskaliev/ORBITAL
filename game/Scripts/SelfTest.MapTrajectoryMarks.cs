@@ -176,11 +176,11 @@ public partial class Main
                     scene.UpdatePrediction();
                     await DrawFrames();
                     NeedMapUi(card.IsVisibleInTree() && card.Forecast.Text.Contains(missing, StringComparison.Ordinal)
-                        && card.Forecast.Text.Contains(es ? "Pulsa Tiempo real." : "Select Real time.", StringComparison.Ordinal)
+                        && card.Proposal.Text.Contains(es ? "×1 → ajusta en vuelo → mapa." : "×1 → adjust in flight → map.", StringComparison.Ordinal)
                         && card.Forecast.Text.Contains(es ? "Espera «Escape a Tierra»" : "Wait for “Escape to Earth”", StringComparison.Ordinal),
                         $"Sin siguiente paso visible: {card.Forecast.Text}");
                     NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
-                        "la explicación de la salida lunar queda fuera de pantalla");
+                        $"la explicación queda fuera: {card.GetGlobalRect()} vs {tree.Root.GetVisibleRect()}");
                     await Capture(prefix + "-lunar-next-no-crossing");
 
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
