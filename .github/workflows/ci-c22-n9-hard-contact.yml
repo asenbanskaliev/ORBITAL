@@ -1,0 +1,118 @@
+name: C22 - contacto duro N9
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [ci/c21-estado-integridad]
+    paths:
+      - '.github/workflows/ci-c22-n9-hard-contact.yml'
+      - 'game/**'
+      - 'src/**'
+      - 'global.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c22-n9-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  editor-launch:
+    name: C22 - contacto duro en Tierra (Windows headless)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Compilar e importar sin ventana
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Compilacion fallo: $LASTEXITCODE" }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
+          "C22_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Guardar órbita real y bifurcar dos vuelos suborbitales de contacto
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'c22-n9-logs'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $scratch = @()
+          function New-Profile {
+            $folder = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $folder | Out-Null
+            $folder
+          }
+          function Invoke-C22($path, $phase, $scene, $flag, $required) {
+            $env:APPDATA = $path
+            $env:ORS_CI_C22_PROFILE = $path
+            $out = Join-Path $logs "$phase-stdout.txt"
+            $err = Join-Path $logs "$phase-stderr.txt"
+            $p = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+              -RedirectStandardOutput $out -RedirectStandardError $err `
+              -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', $scene, '--', $flag)
+            try {
+              if (!$p.WaitForExit(180000)) { throw "Tiempo agotado en $phase" }
+              $p.Refresh()
+              $output = Get-Content -LiteralPath $out -Raw
+              $errors = Get-Content -LiteralPath $err -Raw
+              Write-Host $output
+              Write-Host $errors
+              if ($p.ExitCode -ne 0 -or ($output + [Environment]::NewLine + $errors) -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+                throw "Fallo el recorrido $phase (exit=$($p.ExitCode))"
+              }
+              foreach ($prefix in $required) {
+                if ($output -notmatch ('(?m)^' + [regex]::Escape($prefix))) { throw "Falta el hito $prefix" }
+              }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+              $p.Dispose()
+            }
+          }
+          try {
+            $authentic = New-Profile
+            $scratch += $authentic
+            $env:ORS_CI_C22_TEN_KILOMETRES = '1'
+            $env:ORS_CI_C22_ORBIT = '1'
+            $env:ORS_CI_C22_ORDER_PHASE = 'prepare'
+            Invoke-C22 $authentic 'prepare' 'res://Scenes/Editor.tscn' '--c22-build-launch-test' @('C22ORDERTST PREPARE OK ')
+            $env:ORS_CI_C22_ORDER_PHASE = 'retry'
+            $errors = @()
+            foreach ($case in @('hard','unprotected')) {
+              $copy = New-Profile
+              $scratch += $copy
+              Get-ChildItem -LiteralPath $authentic -Force | Copy-Item -Destination $copy -Recurse -Force
+              $env:ORS_CI_C22_N9_CASE = $case
+              try {
+                Invoke-C22 $copy $case 'res://Scenes/Menu.tscn' '--c22-order-negative' @(
+                  'C22N9TST TAKEOFF ','C22N9TST PRIOR OK ', "C22N9TST OUTCOME OK case=$case ", "C22N9TST PROFILE OK case=$case ")
+              } catch { $errors += $_.Exception.Message }
+            }
+            if ($errors.Count) { throw ($errors -join '; ') }
+          } finally {
+            foreach ($path in $scratch) { Remove-Item -LiteralPath $path -Recurse -Force }
+          }
+      - name: Conservar los registros N9
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c22-n9-logs
+          path: c22-n9-logs/
