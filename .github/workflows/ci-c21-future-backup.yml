@@ -33,7 +33,7 @@ jobs:
         run: |
           dotnet build Ors.slnx --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion' }
-          $lines = dotnet run --project tests/C21IntegrityProbe --configuration Release --disable-build-server -- future-test
+          $lines = dotnet run --project tests/C21IntegrityProbe --configuration Release -- future-test
           $lines | Write-Host
           if ($LASTEXITCODE -ne 0) { throw 'Fallo la sonda 739' }
           $result = $lines -join "`n"
