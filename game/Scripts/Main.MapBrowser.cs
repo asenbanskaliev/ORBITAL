@@ -35,6 +35,12 @@ public partial class Main
             ReadRequestedClock = () => Warp,
             IncreaseTime = () => Warp.Increase(),
             ResetTime = () => Warp.Reset(),
+            ReadPracticeStage = ReadPracticeStage,
+            PracticeSeparate = offer =>
+            {
+                if (ReadPracticeStage() is { } current && current == offer)
+                    SeparateCurrentStage();
+            },
             ReadPracticeParachutes = () => CanShowPracticeChutes ? _sim : null,
             PracticeDeployParachutes = flight =>
             {

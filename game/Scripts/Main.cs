@@ -1261,9 +1261,9 @@ public partial class Main : Node2D, IFixedKeySink
 
         // Espacio: separa la etapa activa. El sonido de la separacion se oye
         // siempre, como antes, aunque no hubiera etapa que descartar.
-        if (ApplySeparateKey(key.Keycode, _sim, out _))
+        if (KeyMap.ActionFor(key.Keycode) == KeyAction.Separate)
         {
-            _audio.PlayStage();
+            SeparateCurrentStage();
             return;
         }
 
@@ -2887,8 +2887,16 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
-        separation = sim.SeparateStage();
+        separation = SeparateStage(sim);
         return true;
+    }
+
+    private static StageSeparation SeparateStage(FlightSimulator sim) => sim.SeparateStage();
+
+    private void SeparateCurrentStage()
+    {
+        SeparateStage(_sim);
+        _audio.PlayStage();
     }
 
     /// <summary>

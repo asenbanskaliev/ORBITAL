@@ -143,10 +143,175 @@ public partial class Main
                 await VerifyManual(prefix, quiet);
                 await VerifyParachutes(prefix);
                 await VerifyMouseClock(prefix, quiet);
+                await VerifyStageControls(prefix, quiet);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyStageControls(string prefix, OrbitalState quiet)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var panel = browser.StageControls;
+                var button = panel.SeparateButton;
+                var witness = new MapUiPointerWitness();
+                scene.AddChild(witness);
+                var previous = scene._sim;
+                bool english = prefix == "1080p";
+                try
+                {
+                    Localization.SetLanguage(english ? Language.English : Language.Spanish);
+                    var flight = NewStages();
+                    await Near(false);
+                    NeedMapUi(!panel.IsVisibleInTree(), "separación visible sin activar práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    await DrawFrames();
+                    CheckPanel(1);
+                    await Capture(prefix + "-stage-one");
+
+                    var stagedEngine = flight.Vessel.Parts.First(part => part.IsEngine);
+                    var overlay = scene.ScreenForTestPart(stagedEngine);
+                    var parent = (Control)panel.GetParent();
+                    var oldPosition = parent.Position;
+                    parent.Position += overlay - button.GetGlobalRect().GetCenter();
+                    await DrawFrames();
+                    NeedMapUi(button.GetGlobalRect().HasPoint(overlay) && ReferenceEquals(scene.PickPartAtClick(overlay), stagedEngine),
+                        "el banco no superpuso el botón sobre una pieza activable");
+                    var focus = tree.Root.GuiGetFocusOwner();
+                    int events = witness.Unhandled;
+                    await Move(overlay);
+                    NeedMapUi(flight.Vessel.ActiveStageIndex == 0 && !stagedEngine.EngineOn, "hover separó o activó una pieza");
+                    await Press(overlay, pressed: true);
+                    NeedMapUi(flight.Vessel.ActiveStageIndex == 0 && !stagedEngine.EngineOn, "una pulsación separó antes de soltar");
+                    await Move(overlay + new Vector2(18, 0));
+                    await Move(overlay);
+                    await Press(overlay, pressed: false);
+                    NeedMapUi(flight.Vessel.ActiveStageIndex == 0 && !stagedEngine.EngineOn && witness.Unhandled == events,
+                        "arrastrar y volver al botón causó separación o clic de pieza");
+
+                    await Move(overlay);
+                    await Press(overlay, pressed: true);
+                    await Press(overlay, pressed: false);
+                    parent.Position = oldPosition;
+                    NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.Vessel.ActiveStageIndex == 1
+                        && flight.Vessel.Stages[0].Jettisoned && flight.Debris.Count == 3
+                        && !stagedEngine.Attached && witness.Unhandled == events && tree.Root.GuiGetFocusOwner() == focus,
+                        "el clic real no descartó exactamente la primera etapa o escapó al juego");
+                    await DrawFrames();
+                    CheckPanel(2);
+                    await Capture(prefix + "-stage-two");
+
+                    var point = button.GetGlobalRect().GetCenter();
+                    await Move(point);
+                    await Press(point, true, doubleClick: true);
+                    await Press(point, false);
+                    NeedMapUi(flight.Vessel.ActiveStageIndex == 1 && flight.Debris.Count == 3,
+                        "el segundo gesto de doble clic descartó otra etapa");
+
+                    await Move(point);
+                    await Press(point, true);
+                    var changed = NewStages();
+                    await DrawFrames();
+                    await Press(point, false);
+                    NeedMapUi(changed.Vessel.ActiveStageIndex == 0 && changed.Debris.Count == 0,
+                        "al cambiar de nave, el vuelo nuevo recibió una separación pendiente");
+
+                    await Move(button.GetGlobalRect().GetCenter());
+                    await Press(button.GetGlobalRect().GetCenter(), true);
+                    C22TapFlightKey(Key.M);
+                    await DrawFrames();
+                    NeedMapUi(renderer.MapMode && !panel.IsVisibleInTree() && changed.Vessel.ActiveStageIndex == 0,
+                        "la apertura de mapa mantuvo ofrecida la separación");
+                    C22TapFlightKey(Key.M);
+                    await DrawFrames();
+                    await Press(button.GetGlobalRect().GetCenter(), false);
+                    NeedMapUi(changed.Vessel.ActiveStageIndex == 0, "abrir y cerrar mapa reactivó la pulsación vieja");
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    NeedMapUi(scene._paused && !panel.IsVisibleInTree(), "pausa mostró una separación");
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    changed.RestoreState(17, new Vec2d(earth.Radius, 0), Vec2d.Zero, 0, FlightMode.Landed, 0);
+                    await DrawFrames();
+                    NeedMapUi(!panel.IsVisibleInTree() && changed.Vessel.ActiveStageIndex == 0,
+                        "el botón ofreció separación con una nave apoyada");
+
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { flight },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    await DrawFrames();
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    NeedMapUi(flight.Vessel.ActiveStageIndex == 2 && flight.Debris.Count == 6
+                        && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.Id == "capsule_small") == 1
+                        && !panel.IsVisibleInTree(), "la segunda separación no conservó la cápsula final sin un tercer botón");
+                    var byKey = NewStages();
+                    C22TapFlightKey(Key.Space);
+                    C22TapFlightKey(Key.Space);
+                    await DrawFrames();
+                    NeedMapUi(byKey.Vessel.ActiveStageIndex == 2 && byKey.Debris.Count == 6 && !panel.IsVisibleInTree(),
+                        "Space dejó de utilizar la misma separación histórica");
+                    GD.Print($"LUNARSTAGETST OK {prefix} builderStages=3 activeLabel=True releaseOnly=True dragCancel=True doubleIgnored=True staleCancel=True mapPauseGround=True noPass=True capsule=True nativeSpace=True");
+                }
+                finally
+                {
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { previous },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                    witness.QueueFree();
+                }
+
+                void CheckPanel(int stage)
+                {
+                    var bounds = panel.GetGlobalRect();
+                    NeedMapUi(panel.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bounds)
+                        && bounds.Encloses(button.GetGlobalRect())
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !bounds.Intersects(hud))
+                        && button.Text == (english ? $"Separate stage {stage}" : $"Separar etapa {stage}")
+                        && panel.Status.Text.Contains(english ? "May start its engines" : "Puede encender motores"),
+                        $"separación sin etiqueta clara o fuera de margen: {bounds} / {button.Text}");
+                }
+
+                FlightSimulator NewStages()
+                {
+                    var vessel = new Vessel("Banco de tres etapas");
+                    vessel.AddPart(PartCatalog.Require("engine_kolibri"), -1, 0);
+                    vessel.AddPart(PartCatalog.Require("tank_1x2"), -1, 1);
+                    vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 3);
+                    vessel.AddPart(PartCatalog.Require("engine_kolibri"), -1, 4);
+                    vessel.AddPart(PartCatalog.Require("tank_1x2"), -1, 5);
+                    vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 7);
+                    vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), -1, 8);
+                    vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 9);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -1, 11);
+                    vessel.RecalculateStages(); // misma agrupación de piezas que el editor
+                    NeedMapUi(vessel.Stages.Count == 3 && vessel.Stages.All(stage => stage.Parts.Count == 3),
+                        "el constructor de piezas no generó tres etapas");
+                    var flight = new FlightSimulator(scene._system, vessel, earth, quiet);
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { flight },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    return flight;
+                }
+
+                async Task Move(Vector2 local)
+                {
+                    Vector2 point = tree.Root.GetFinalTransform() * local;
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point,
+                        ButtonMask = Input.IsMouseButtonPressed(MouseButton.Left) ? MouseButtonMask.Left : 0 });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                }
+
+                async Task Press(Vector2 local, bool pressed, bool doubleClick = false)
+                {
+                    Vector2 point = tree.Root.GetFinalTransform() * local;
+                    Input.ParseInputEvent(new InputEventMouseButton { Position = point, GlobalPosition = point,
+                        ButtonIndex = MouseButton.Left, Pressed = pressed, DoubleClick = doubleClick,
+                        ButtonMask = pressed ? MouseButtonMask.Left : 0 });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                }
+            }
 
             async Task VerifyMouseClock(string prefix, OrbitalState quiet)
             {
@@ -937,6 +1102,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-stage-", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.StageControls.GetGlobalRect().Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de separación");
+                }
                 if (name.Contains("-clock-", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.PracticeCard.GetGlobalRect().Grow(4);
