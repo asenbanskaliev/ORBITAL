@@ -97,6 +97,15 @@ public static partial class SelfTest
             return false;
         }
 
+        if (HasFlag("--physics-contrast-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+
+            Main.StartPhysicsContrastSelfTest();
+            return false;
+        }
+
         if (HasFlag("--autotest"))
         {
             Quit(RunFlightTest());
