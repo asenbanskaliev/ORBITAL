@@ -23,6 +23,7 @@ public partial class Editor
     private Button _stageDraftKeep = null!;
     private Button _stageDraftStep = null!;
     private Button _stageDraftFlyPractice = null!;
+    private Button _stageDraftFreeFlight = null!;
     private PracticeVirtualStageFlight? _stageDraftFlight;
     private Label _stageDraftStepResult = null!;
     private int _stageDraftStepIndex = -1;
@@ -58,6 +59,7 @@ public partial class Editor
         _stageDraftKeep = DraftButton("StageDraftKeep", KeepStageDraft);
         _stageDraftStep = DraftButton("StageDraftStep", AdvanceStageDraft);
         _stageDraftFlyPractice = DraftButton("StageDraftFlyPractice", OpenStageDraftFlight);
+        _stageDraftFreeFlight = DraftButton("StageDraftFreeFlight", OpenFreeStageFlight);
         _stageDraftStepResult = new Label
         {
             Name = "StageDraftStepResult", Visible = false,
@@ -77,6 +79,7 @@ public partial class Editor
         column.AddChild(_stageDraftFlyPractice);
         column.AddChild(_stageDraftKeep);
         column.AddChild(_stageDraftAutomatic);
+        column.AddChild(_stageDraftFreeFlight);
         _stageDraftPanel.AddChild(column);
         AddChild(_stageDraftPanel);
     }
@@ -172,6 +175,12 @@ public partial class Editor
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
         _stageDraftStep.Visible = _stageDraftInfo.Visible;
         _stageDraftFlyPractice.Visible = _stageDraftInfo.Visible;
+        _stageDraftFreeFlight.Visible = !StageDraftActive && eligible && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
+        _stageDraftFreeFlight.Text = Localization.Current == Language.English
+            ? "Free flight without saves" : "Vuelo libre sin guardar";
+        _stageDraftFreeFlight.TooltipText = Localization.Current == Language.English
+            ? "Starts at idle. Uses the saved engine actions, or the automatic order."
+            : "Empieza sin empuje. Usa las acciones de motor guardadas o el orden automático.";
         _stageDraftFlyPractice.Text = Localization.Current == Language.English
             ? "Open flight practice" : "Abrir práctica de vuelo";
         _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
@@ -211,8 +220,37 @@ public partial class Editor
         if (_stageDraftFlight is not null || _stageDraft is not { } assignments ||
             !_vessel.Validate().IsValid || _vessel.Stages.Count < 2)
             return;
+        ShowStageFlight(assignments, freeFlight: false);
+    }
+
+    private void OpenFreeStageFlight()
+    {
+        if (_stageDraftFlight is not null || StageDraftActive || _shop.IsOpen ||
+            !_vessel.Validate().IsValid || _vessel.Stages.Count < 2)
+            return;
+        var assignments = _vessel.Stages.SelectMany(stage =>
+            stage.Parts.Where(p => p.Attached).Select(p => (p.Id, stage.Index)))
+            .ToDictionary(entry => entry.Id, entry => entry.Index);
+        if (_savedStageDraft is { } saved)
+        {
+            foreach (var (id, target) in saved.TargetByRuntimePart)
+            {
+                if (!assignments.ContainsKey(id) || target < 0 || target >= _vessel.Stages.Count)
+                {
+                    _notice = Localization.Get("editor.stageDraft.stale");
+                    UpdateStatus();
+                    return;
+                }
+                assignments[id] = target;
+            }
+        }
+        ShowStageFlight(assignments, freeFlight: true);
+    }
+
+    private void ShowStageFlight(Dictionary<int, int> assignments, bool freeFlight)
+    {
         var flight = new PracticeVirtualStageFlight { Name = "PracticeVirtualStageFlight" };
-        flight.Configure(_vessel, assignments);
+        flight.Configure(_vessel, assignments, freeFlight);
         flight.Exited = () => _stageDraftFlight = null;
         _stageDraftFlight = flight;
         AddChild(flight);
@@ -297,13 +335,13 @@ public partial class Editor
 
     private bool HandleStageDraftInput(InputEvent input)
     {
-        if (!StageDraftActive)
-            return false;
         if (_stageDraftFlight is not null)
         {
             GetViewport().SetInputAsHandled();
             return true;
         }
+        if (!StageDraftActive)
+            return false;
         if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
         {
             CancelStageDraft();
