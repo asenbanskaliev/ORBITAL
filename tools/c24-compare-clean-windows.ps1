@@ -110,6 +110,10 @@ try {
         $env:MSBUILDDISABLENODEREUSE = '1'
         $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
         if ($PathMapExperiment) { $env:PathMap = "$source=/_/ors" }
+        if ($DisposableFixture) {
+            $env:EnableSourceLink = 'false'
+            $env:SourceLink = $map
+        }
         $templates = (New-Item -ItemType Directory -Path (Join-Path $env:APPDATA "Godot/export_templates/$templateVersion") -Force).FullName
         Copy-Item -LiteralPath @($releaseTemplate,(Join-Path $sourceTemplates 'version.txt')) -Destination $templates
         if ((Get-FileHash -LiteralPath (Join-Path $templates $templateFile) -Algorithm SHA512).Hash -cne $expectedTemplateSha) {
@@ -191,6 +195,16 @@ try {
         Write-Host "C24 EXPORT $id sha=$sha files=$($files.Count) bytes=$($runs[$id].bytes) packages=$($restored.Count) MENUTEST OK"
     }
 
+    if ($DisposableFixture) {
+        if (($fixtureHashes.A | ConvertTo-Json -Compress) -cne ($fixtureHashes.B | ConvertTo-Json -Compress)) {
+            throw 'Las fuentes transformadas no tienen los mismos hashes'
+        }
+        $managedReport = Join-Path $evidenceDir 'sourcelink-cotejado.json'
+        & dotnet run --file (Join-Path $PSScriptRoot 'c24-pdb-input-probe.cs') -- (Join-Path $root 'A/export/data_Ors.Game_windows_x86_64') (Join-Path $root 'B/export/data_Ors.Game_windows_x86_64') $managedReport $map
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $managedReport)) { throw 'No se acreditó el Source Link del export real' }
+        [ordered]@{ original_checkout_sha=$sha; diagnostic_only=$true; root_ids=$fixtureSceneIds; transformed_scene_hashes=$fixtureHashes } |
+            ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $evidenceDir 'fixture-transformada.json')
+    }
     $a = $runs.A.files
     $b = $runs.B.files
     $names = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
@@ -259,6 +273,16 @@ try {
             Tee-Object -FilePath (Join-Path $evidenceDir 'escenas-comparadas.log')
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $sceneReport)) {
             throw 'El lector no validó el formato oficial de las cuatro escenas; no se atribuyen los bytes'
+        }
+        if ($DisposableFixture) {
+            $sceneData = @(Get-Content -LiteralPath $sceneReport -Raw | ConvertFrom-Json)
+            foreach ($scene in $fixtureSceneIds.Keys) {
+                $found = @($sceneData | Where-Object { $_.path -clike "*-$scene.scn" })
+                if ($found.Count -ne 1 -or !$found[0].comparable -or
+                    $found[0].node_id_a.value -ne $fixtureSceneIds[$scene] -or $found[0].node_id_b.value -ne $fixtureSceneIds[$scene]) {
+                    throw "El export no conserva el ID fixture de $scene"
+                }
+            }
         }
     }
     if (!$sameInputs) { throw 'Cambió el inventario de paquetes restaurados: comparación controlada no válida' }
