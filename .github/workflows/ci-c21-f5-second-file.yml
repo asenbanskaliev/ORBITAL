@@ -1,0 +1,81 @@
+name: C21 - F5 y segundo archivo bloqueado
+
+on:
+  pull_request:
+    branches: [docs/orbital-c21-739-contrato-pruebas]
+    paths:
+      - '.github/workflows/ci-c21-f5-second-file.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c21-f5-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  editor-launch:
+    name: C21 740 - F5 real y fallo del segundo archivo (Windows headless)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Compilar e importar sin ventana
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Compilacion fallo: $LASTEXITCODE" }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importacion fallo: $LASTEXITCODE" }
+          "C22_GODOT=$godot" >> $env:GITHUB_ENV
+
+      - name: Guardar con el segundo archivo bloqueado y reintentar
+        shell: pwsh
+        env:
+          ORS_CI_C22_CHALLENGE_MODE: save
+          ORS_CI_C21_F5_SECOND_FILE: '1'
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $out = Join-Path $env:RUNNER_TEMP 'c21-f5-stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'c21-f5-stderr.txt'
+          try {
+            $process = Start-Process -FilePath $env:C22_GODOT -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+              -RedirectStandardOutput $out -RedirectStandardError $err `
+              -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', 'res://Scenes/Editor.tscn', '--', '--c22-build-launch-test')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Recorrido agotado' }
+            $process.Refresh()
+            $output = Get-Content -LiteralPath $out -Raw
+            $errors = Get-Content -LiteralPath $err -Raw
+            Write-Host $output
+            Write-Host $errors
+            if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "CI C21 740 fallo: $($process.ExitCode)"
+            }
+            if ($output -notmatch '(?m)^C21740TST F5 PARTIAL OK missions=1 oldChallengeSha256=[0-9A-F]{64} durableChallengeSteps=0 memoryChallengeSteps=1\r?$' -or
+                $output -notmatch '(?m)^C22CHALLENGETST SAVE CLOSE OK\r?$') {
+              throw 'Falta prueba de fallo parcial y de reintento sin bloqueo'
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
