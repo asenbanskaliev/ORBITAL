@@ -1,8 +1,8 @@
-name: C24 - diferencias internas de escenas
+name: C24 - atribución tipada de IDs de nodo
 
 on:
   pull_request:
-    branches: [docs/orbital-decisiones-pendientes]
+    branches: [docs/orbital-decisiones-pendientes, docs/c24-atribucion-node-ids]
     paths:
       - '.github/workflows/ci-c24-scene-uid-probe.yml'
       - 'tools/c24-compare-clean-windows.ps1'
@@ -44,6 +44,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: c24-escenas-uid
+          name: c24-escenas-node-ids
           path: c24-evidence/
           retention-days: 14
