@@ -243,10 +243,7 @@ public static class FleetSaveService
 
         var simulators = new List<FlightSimulator>(file.Vessels.Count);
 
-        if (file.ActiveVesselIndex is int index && (index < 0 || index >= file.Vessels.Count))
-        {
-            throw new FleetSaveException("El índice de la nave activa no pertenece a la flota guardada.");
-        }
+        ValidateActiveSelection(file);
 
         foreach (SaveGame? save in file.Vessels)
         {
@@ -392,6 +389,7 @@ public static class FleetSaveService
             }
         }
 
+        ValidateActiveSelection(file);
         MigrateWorldToEnvelope(file);
 
         return file;
@@ -407,6 +405,14 @@ public static class FleetSaveService
     /// de fabrica. No se valida la dificultad aca: eso lo hace quien construye
     /// el sistema con <see cref="SaveGameService.ReadWorld"/>.
     /// </summary>
+    private static void ValidateActiveSelection(FleetSaveFile file)
+    {
+        if (file.ActiveVesselIndex is int index && (index < 0 || index >= file.Vessels.Count))
+        {
+            throw new FleetSaveException("El índice de la nave activa no pertenece a la flota guardada.");
+        }
+    }
+
     private static void MigrateWorldToEnvelope(FleetSaveFile file)
     {
         foreach (SaveGame save in file.Vessels)

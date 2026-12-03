@@ -1445,12 +1445,11 @@ public static partial class SelfTest
                 && vessels[0].Vessel.Name == "Uno" && vessels[selection].Vessel.Name == "Dos";
             bool handled = Main.ApplySaveKey(Key.F9, first, fileFleet, fileSystem, systemPath, savedPath,
                 out Main.LoadedSave? loaded, out readOk, out _);
-            f9Active = handled && readOk && loaded?.ActiveVessel.Vessel.Name == "Dos"
-                && loaded.Vessels[0].Vessel.Name == "Uno";
+            f9Active = handled && readOk && loaded is not null
+                && loaded.ActiveVessel.Vessel.Name == "Dos" && loaded.Vessels[0].Vessel.Name == "Uno";
 
             if (loaded is not null)
             {
-
                 // La puerta real de aplicacion: la misma que atiende F9. Las
                 // comprobaciones del vuelo activo, el HUD, el renderer, la flota,
                 // el sistema y el mundo viven ahi, porque son esos mismos campos.

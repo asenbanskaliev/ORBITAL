@@ -4761,7 +4761,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         HandleSaveOutcome(loaded, ok: true, message: "Partida cargada (prueba).");
 
-        FlightSimulator expected = loaded.Vessels[0];
+        FlightSimulator expected = loaded.ActiveVessel;
         var fallas = new System.Collections.Generic.List<string>();
 
         if (!ReferenceEquals(_sim, expected))
