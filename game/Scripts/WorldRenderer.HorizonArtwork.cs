@@ -67,6 +67,14 @@ public partial class WorldRenderer
                 polygon[polygon.Length - 1 - i] = new Vector2(edge[i].X, edge[i].Y + 1);
             }
             DrawColoredPolygon(polygon, color);
+            if (color == EarthDistant)
+            {
+                // Iluminación tenue que comparte la tinta del limbo orbital.
+                var crest = new Vector2[steps + 1];
+                System.Array.Copy(polygon, crest, crest.Length);
+                DrawPolyline(crest, new Color(EarthLightPaper, 0.34f * EarthIllustrativeLight(angle)),
+                    3 * unit, true);
+            }
         }
     }
 

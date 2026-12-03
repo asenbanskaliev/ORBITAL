@@ -335,6 +335,7 @@ public partial class WorldRenderer : Node2D
         }
 
         bool chart = TryDrawDistantHorizon(body, shipAngle, surface);
+        bool orbitalEarth = TryDrawEarthLimb(body, ship, center, scale, profile, surface);
 
         // El orden importa y vive en SurfaceOrder: el mar va primero, como un
         // sector de disco hasta la cota del agua, y el terreno se pinta despues,
@@ -346,14 +347,16 @@ public partial class WorldRenderer : Node2D
             switch (layer)
             {
                 case SurfaceLayer.Water when water is not null:
-                    DrawColoredPolygon(water, WaterColor);
+                    DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);
                     break;
                 case SurfaceLayer.Ground:
-                    DrawColoredPolygon(polygon, chart ? ChartGroundColor(body) : GroundColor);
+                    DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);
                     break;
             }
         }
 
+        if (orbitalEarth)
+            DrawEarthCloudTraces(body, ship, center, scale);
         if (chart)
             DrawHorizonFinish(body, shipAngle, surface, water);
         else
