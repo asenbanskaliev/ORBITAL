@@ -113,7 +113,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// devuelve la nave a ese instante. La regla de cuando se puede revertir la
     /// decide el nucleo, no la escena.
     /// </summary>
-    private readonly RevertStack _revert = new();
+    private RevertStack _revert = new();
+    private FlightSimulator? _launchRevertOwner;
 
     /// <summary>
     /// Desafio que se sigue en esta partida y su progreso medido. El progreso se
@@ -285,9 +286,13 @@ public partial class Main : Node2D, IFixedKeySink
             _sim.RigidBody.Angle = _sim.RigidBody.Position.AngleRadians - System.Math.PI / 2.0;
         }
 
-        // Punto de retorno del vuelo: el instante en que la partida empieza a
-        // contar. Es lo que restaura F4 mientras la nave siga en la plataforma.
-        _revert.BeginFlight(_sim);
+        // Un inicio nuevo tiene una sola nave y conserva su punto de partida.
+        // Continuar no convierte el estado guardado en una foto de lanzamiento.
+        if (!wantsSave)
+        {
+            _revert.BeginFlight(_sim);
+            _launchRevertOwner = _sim;
+        }
 
         _renderer = new WorldRenderer { Sim = _sim };
         AddChild(_renderer);
@@ -1164,9 +1169,21 @@ public partial class Main : Node2D, IFixedKeySink
         // prueba de escena aprieta la misma tecla que el jugador, asi que la
         // tecla no puede volver a quedar sin llamador sin que el autotest lo
         // note.
-        if (ApplyRevertKey(_revert, key.Keycode, _system, out FlightSimulator? reverted))
+        if (KeyMap.ActionFor(key.Keycode) == KeyAction.Revert)
         {
-            ApplyRevertedFlight(reverted);
+            if (_fleet is { Vessels.Count: > 1 })
+            {
+                _hud.ShowMessage("No se puede revertir. La foto de F4 no incluye toda la flota.");
+            }
+            else if (!ReferenceEquals(_launchRevertOwner, _sim))
+            {
+                ApplyRevertedFlight(null);
+            }
+            else if (ApplyRevertKey(_revert, key.Keycode, _system, out FlightSimulator? reverted))
+            {
+                ApplyRevertedFlight(reverted);
+            }
+
             return;
         }
 
@@ -1289,8 +1306,11 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        bool capturesLaunch = _sim.Mode == FlightMode.Landed && KeyMap.ActionFor(key.Keycode) == KeyAction.Launch;
         if (ApplyLaunchKey(key.Keycode, _sim, _vessel, _revert))
         {
+            if (capturesLaunch)
+                _launchRevertOwner = _fleet is { Vessels.Count: > 1 } ? null : _sim;
             return;
         }
 
@@ -4397,6 +4417,7 @@ public partial class Main : Node2D, IFixedKeySink
         // el nodo quemaria en la orbita equivocada y la prediccion seria la de
         // la trayectoria que se deja.
         ActivateFlight(restored);
+        _launchRevertOwner = restored;
 
         // El estado que se anuncia por sonido cambia con la nave restaurada: sin
         // esto el primer fotograma despues de revertir sonaria como aterrizaje.
@@ -4760,14 +4781,10 @@ public partial class Main : Node2D, IFixedKeySink
             _fleet?.Warp.SetIndex(warpIndex);
         }
 
-        if (worldChanged)
-        {
-            // La foto de F4 estaba expresada en el mundo que se deja: revertir a
-            // ella devolveria la nave al suelo de otro planeta. El ancla pasa a
-            // ser el instante cargado, que es el unico punto de este vuelo que
-            // la sesion conoce.
-            _revert.BeginFlight(_sim);
-        }
+        // F9 reemplaza el vuelo incluso si el mundo no cambió. La partida no
+        // contiene foto de lanzamiento: ni se hereda ni se fabrica al cargar.
+        _revert = new RevertStack();
+        _launchRevertOwner = null;
     }
 
     /// <summary>

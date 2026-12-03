@@ -34,6 +34,20 @@ public partial class Main
                 "F4 no conservó la reversión de un lanzamiento auténtico.");
         }
         GD.Print("F4FLEETTST GENUINE OK");
+
+        TapFleetRestartKey(Key.F5);
+        FleetRestartProbe.Check(File.Exists(GameFlow.SavePath), "F5 no escribió la nave de control.");
+        FlightSimulator beforeLoad = _sim;
+        TapFleetRestartKey(Key.F9);
+        FlightSimulator loaded = _sim;
+        FleetRestartProbe.Check(!ReferenceEquals(beforeLoad, loaded) && _fleet?.Vessels.Count == 1,
+            "No se cargó la partida individual del control.");
+        TapFleetRestartKey(Key.F4);
+        FleetRestartProbe.Check(ReferenceEquals(loaded, _sim) && _fleet?.Vessels.Count == 1
+            && _hud.MessageText.Contains("No hay un lanzamiento guardado para revertir.", StringComparison.Ordinal),
+            "F4 heredó una foto anterior en una partida individual cargada por F9.");
+        File.Delete(GameFlow.SavePath);
+        GD.Print("F4FLEETTST SINGLE F9 NO SNAPSHOT OK");
     }
 
     private void F4VerifyRestoredFleet()
@@ -48,7 +62,9 @@ public partial class Main
         string path = GameFlow.SavePath;
         byte[] before = File.ReadAllBytes(path);
         bool continued = F4VerifyNonDestructive("Continue", before);
+        FlightSimulator beforeF9 = _sim;
         TapFleetRestartKey(Key.F9);
+        FleetRestartProbe.Check(!ReferenceEquals(beforeF9, _sim), "F9 no cargó una nueva instancia.");
         CheckFleetRestartSelection();
         bool f9 = F4VerifyNonDestructive("F9", before);
         FleetRestartProbe.Check(continued && f9, "F4 hizo desaparecer naves o no indicó por qué no revirtió.");
