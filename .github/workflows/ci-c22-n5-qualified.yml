@@ -1,0 +1,21 @@
+name: C22 - dos contactos cualificados N5
+
+on:
+  pull_request:
+    branches: [ci/c22-matriz-evidencia-36]
+    paths:
+      - '.github/workflows/ci-c22-n5-qualified.yml'
+      - '.github/workflows/ci-c22-editor-launch.yml'
+      - 'game/Scripts/SelfTest.C22QualifiedRepeat.cs'
+      - 'game/Scripts/SelfTest.C22RepeatLanding.cs'
+      - 'game/Scripts/SelfTest.C22BuildLaunch.cs'
+
+permissions:
+  contents: read
+
+jobs:
+  observe:
+    uses: ./.github/workflows/ci-c22-editor-launch.yml
+    with:
+      n5_qualified_probe: true
+      editor_core_only: true
