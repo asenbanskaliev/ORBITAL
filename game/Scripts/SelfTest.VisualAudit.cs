@@ -83,10 +83,26 @@ public partial class Main
         await VisualAudit.Capture(tree, "pad",
             FormattableString.Invariant($"input body=Earth mode=Landed h={real.Altitude:F3}"));
 
+        // Mismo orden que el recorrido verificado del vuelo: preparar W
+        // sobre la base antes de Enter; encender a cero vuelve al suelo.
+        await C22Hold(this, tree, Key.W, 80);
+        VisualAudit.Require(real.Mode == FlightMode.Landed && C22Near(real.Throttle, 1),
+            "No se preparó el mando de ascenso en la base.");
         C22TapFlightKey(Key.Enter);
-        await C22Hold(this, tree, Key.W, 24);
-        for (int i = 0; i < 80 && real.Altitude < 12; i++)
-            await C22Wait(tree, 1);
+        Key? steering = null;
+        try
+        {
+            for (int i = 0; i < 240 && real.Mode == FlightMode.Physics && real.Altitude < 12; i++)
+            {
+                C22SteerForAscent(real, ref steering);
+                await C22Wait(tree, 1);
+            }
+        }
+        finally
+        {
+            if (steering is Key held)
+                C22Press(held, false);
+        }
         VisualAudit.Require(_sim == real && real.Mode == FlightMode.Physics && real.Altitude >= 12
             && real.VerticalSpeed > 0 && real.Vessel.Parts.Any(part => part.IsEngine && part.EngineOn),
             $"No hubo despegue bajo mandos reales: {real.Mode}/{real.Altitude:F3}.");
