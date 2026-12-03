@@ -371,6 +371,8 @@ public partial class Main : Node2D, IFixedKeySink
             _startupNoticeOnHud = _hud.MessageText;
         }
 
+        InstallMapBrowser();
+
         if (SelfTest.HasFlag(FleetRestartWriteFlag))
             WriteFleetRestartProbe();
     }
@@ -2630,9 +2632,7 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
-        var candidates = sim.World.Bodies
-            .Where(body => body.Parent == sim.CurrentBody)
-            .ToList();
+        var candidates = MapTransferDestinations(sim);
 
         if (candidates.Count == 0)
         {
