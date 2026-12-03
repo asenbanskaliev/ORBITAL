@@ -152,6 +152,12 @@ public partial class Editor : Node2D
             return;
         }
 
+        if (OS.GetCmdlineUserArgs().Contains(PersistStageDraftTestFlag))
+        {
+            RunPersistStageDraftTest();
+            return;
+        }
+
         if (OS.GetCmdlineUserArgs().Contains(StageDraftTestFlag))
         {
             RunStageDraftTest();
