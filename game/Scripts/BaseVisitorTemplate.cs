@@ -39,8 +39,14 @@ internal static class BaseVisitorTemplate
         FlightSimulator NearSurface(Vessel vessel, double angle)
         {
             double surface = moon.Radius + system.TerrainHeightAt(moon, angle);
-            return new FlightSimulator(system, vessel, moon,
+            var flight = new FlightSimulator(system, vessel, moon,
                 new OrbitalState(0, Vec2d.FromAngle(angle, surface + 0.5), Vec2d.Zero));
+            // Present the example already parked. Use the ordinary game
+            // integration before adopting into the scene, not an anchor/landing
+            // override or a scene-side reward event.
+            for (int step = 0; step < 400 && flight.Mode == FlightMode.Physics; step++)
+                flight.AdvancePhysics(0.02);
+            return flight;
         }
     }
 }

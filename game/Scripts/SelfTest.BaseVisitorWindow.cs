@@ -58,7 +58,9 @@ public partial class Main
         var fleet = _fleet ?? throw new InvalidOperationException("sin flota de base");
         RequireCheckpoint(fleet.Vessels.Count == 2 && ReferenceEquals(fleet.Active, _sim) &&
             _sim.CurrentBody.CodeName == "Moon" && _sim.Mode == FlightMode.Landed,
-            "no hay una base apoyada y activa desde el menú");
+            $"no hay una base apoyada y activa desde el menú: n={fleet.Vessels.Count} " +
+            $"active={ReferenceEquals(fleet.Active, _sim)} body={_sim.CurrentBody.CodeName} " +
+            $"mode={_sim.Mode} height={_sim.Altitude:0.00} time={_sim.Time:0.00}");
         var visitor = fleet.Vessels[1];
         RequireCheckpoint(visitor.Mode == FlightMode.Landed && visitor.CurrentBody == _sim.CurrentBody &&
             (visitor.RigidBody.Position - _sim.RigidBody.Position).Magnitude <= BaseRules.MaxServiceDistance,
@@ -66,7 +68,10 @@ public partial class Main
         var module = _vessel.Parts.Single(p => p.Definition.Id == "base_core_2x2");
         if (!serve)
         {
-            RequireCheckpoint(_vessel.IsAnchored && visitor.Vessel.FuelMass > 0.5 &&
+            var stored = FleetSaveService.LoadFile(GameFlow.SavePath, _system, out bool fromBackup, out _, out _);
+            RequireCheckpoint(!fromBackup && stored.Count == 2 && _vessel.IsAnchored &&
+                visitor.Vessel.FuelMass > 0.5 && C22Near(stored[1].Vessel.FuelMass, visitor.Vessel.FuelMass) &&
+                C22Near(stored[0].Vessel.FuelMass, _vessel.FuelMass) &&
                 previous == File.ReadAllText(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath),
                 "Continuar no conservó la base/transferencia o escribió la carrera");
             Capture("reabierta");
