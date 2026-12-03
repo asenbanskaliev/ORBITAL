@@ -490,6 +490,13 @@ public partial class Main
                                         var bearing = earthPanel.Bearing;
                                         NeedMapUi(bearing.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bearing.GetGlobalRect()),
                                             "no se llevó la referencia de la propuesta a vuelo visible");
+                                        if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_ALIGNMENT") == "1")
+                                        {
+                                            await DiagnoseVisibleAlignment();
+                                            await Near(true);
+                                            return;
+                                        }
+
                                         await Capture(prefix + "-lunar-next-preview-bearing");
                                         string start = earthPanel.Approach.Text.Replace('\n', '|');
                                         bool realPulse = false;
@@ -560,6 +567,88 @@ public partial class Main
                                         await Capture(prefix + "-lunar-next-preview-bearing-result");
                                         GD.Print($"PRACTICEBEARINGTST OK {prefix} sameFlight=True mouseOnly=True reference=True aligned={aligned} realPulse={realPulse} turns={turns} pulses={pulses} stop={reason} before={start} after={earthPanel.Approach.Text.Replace('\n', '|')}");
                                         await Near(true);
+
+                                        async Task DiagnoseVisibleAlignment()
+                                        {
+                                            string active = es ? "Mando de giro activo." : "Turn input held.";
+                                            string steady = es ? "nave estable" : "steady";
+                                            string residual = es ? "giro residual" : "still turning";
+                                            var origin = ReadBearingFromPixels();
+                                            float first = Gap(origin);
+                                            bool right = origin.Nose.Cross(origin.Target) < 0;
+                                            await Capture(prefix + "-alignment-before");
+                                            await BeginHeld(right);
+                                            await MapUiFrames(tree, 3);
+                                            NeedMapUi(panel.TurnReadout == active, "la pulsación no activó el mando de giro");
+                                            var sample = ReadBearingFromPixels();
+                                            float best = Gap(sample);
+                                            int heldFrames = 3;
+                                            for (; heldFrames < 147 && best > 11; heldFrames += 3)
+                                            {
+                                                await MapUiFrames(tree, 3);
+                                                sample = ReadBearingFromPixels();
+                                                best = Math.Min(best, Gap(sample));
+                                            }
+                                            float atRelease = Gap(sample);
+                                            await ReleaseHeld();
+                                            var released = ReadBearingFromPixels();
+                                            await Capture(prefix + "-alignment-released");
+                                            await MapUiFrames(tree, 12);
+                                            var drifted = ReadBearingFromPixels();
+                                            float coast = Math.Abs(SignedMove(released.Nose, drifted.Nose));
+                                            string coastLabel = panel.TurnReadout;
+                                            await Capture(prefix + "-alignment-residual");
+
+                                            int taps = 0;
+                                            while (taps < 56 && !panel.TurnReadout.Contains(steady, StringComparison.Ordinal))
+                                            {
+                                                string label = panel.TurnReadout;
+                                                if (!label.Contains(residual, StringComparison.Ordinal))
+                                                    break;
+                                                bool brakeRight = label.EndsWith("→", StringComparison.Ordinal);
+                                                NeedMapUi(brakeRight || label.EndsWith("←", StringComparison.Ordinal), "no había botón visible para el giro residual");
+                                                await BeginHeld(brakeRight);
+                                                await MapUiFrames(tree, 1);
+                                                await ReleaseHeld();
+                                                taps++;
+                                            }
+
+                                            var end = ReadBearingFromPixels();
+                                            float last = Gap(end);
+                                            bool settled = panel.TurnReadout.Contains(steady, StringComparison.Ordinal);
+                                            NeedMapUi(Math.Abs(SignedMove(origin.Nose, sample.Nose)) > 8
+                                                && Math.Abs(SignedMove(origin.Target, end.Target)) < 4
+                                                && ReferenceEquals(live, scene._sim) && live.Throttle == 0 && scene._burnPilot is null,
+                                                "el movimiento visible no reflejó el mando real o cambió la propuesta/estado");
+                                            await Capture(prefix + "-alignment-final");
+                                            GD.Print($"ALIGNDIAGTST OK {prefix} sameFlight=True noBurn=True fixedProposal=True start={first:F1} best={best:F1} released={atRelease:F1} coast={coast:F1} final={last:F1} stable={settled} taps={taps} held={heldFrames} residual={coastLabel}");
+
+                                            async Task BeginHeld(bool pressRight)
+                                            {
+                                                Button pressed = panel.ButtonFor(pressRight ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                                                Vector2 at = tree.Root.GetFinalTransform() * pressed.GetGlobalRect().GetCenter();
+                                                Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+                                                Input.FlushBufferedEvents();
+                                                await MapUiFrames(tree, 1);
+                                                MapUiMouse(at, true);
+                                                heldAt = at;
+                                                Input.FlushBufferedEvents();
+                                            }
+
+                                            async Task ReleaseHeld()
+                                            {
+                                                if (heldAt is Vector2 at)
+                                                {
+                                                    MapUiMouse(at, false);
+                                                    heldAt = null;
+                                                    Input.FlushBufferedEvents();
+                                                }
+                                                await MapUiFrames(tree, 2);
+                                            }
+
+                                            static float SignedMove(Vector2 from, Vector2 to) => Mathf.RadToDeg(from.AngleTo(to));
+                                            static float Gap((Vector2 Nose, Vector2 Target) pair) => Math.Abs(SignedMove(pair.Nose, pair.Target));
+                                        }
 
                                         async Task PressTurn(bool right, int frames)
                                         {
@@ -2140,6 +2229,9 @@ public partial class Main
 
             async Task Capture(string name)
             {
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_ALIGNMENT") == "1"
+                    && !name.Contains("-alignment-", StringComparison.Ordinal))
+                    return;
                 if (!rendered) return;
                 await DrawFrames();
                 var image = tree.Root.GetTexture().GetImage();
