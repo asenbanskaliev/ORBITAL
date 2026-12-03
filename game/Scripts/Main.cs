@@ -233,6 +233,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         Vessel? built = GameFlow.TakeVessel(out bool editorBuildTutorial);
         bool wantsSave = GameFlow.TakeStartFromSave();
+        bool baseExample = BaseVisitorTemplate.TakeRequest() && built is null && !wantsSave;
 
         // El mundo y el progreso de tutoriales que dicta la partida solo se leen
         // al continuar. Una partida nueva arranca con los ajustes vigentes y el
@@ -272,8 +273,8 @@ public partial class Main : Node2D, IFixedKeySink
         }
         GameFlow.BeginTutorials(startingTutorials);
 
-        List<FlightSimulator> loadedVessels = resumed?.Vessels ?? new();
-        FlightSimulator? loaded = resumed?.ActiveVessel;
+        List<FlightSimulator> loadedVessels = resumed?.Vessels ?? (baseExample ? BaseVisitorTemplate.Start(_system) : new());
+        FlightSimulator? loaded = resumed?.ActiveVessel ?? (baseExample ? loadedVessels[0] : null);
         int? careerMissionsAtSave = resumed?.CareerMissions;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
@@ -383,6 +384,9 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         InstallMapBrowser();
+
+        if (baseExample && noticeText.Length == 0)
+            _hud.ShowMessage(Localization.Get("flight.exampleBaseHint"));
 
         if (SelfTest.HasFlag(FleetRestartWriteFlag))
             WriteFleetRestartProbe();

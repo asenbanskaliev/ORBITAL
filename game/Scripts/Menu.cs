@@ -141,6 +141,11 @@ public partial class Menu : Control
             examples.AddChild(MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship)));
         }
 
+        var baseExample = MakeButton("menu.exampleBase", OnBaseVisitorExample);
+        baseExample.Disabled = System.IO.File.Exists(GameFlow.SystemPath);
+        if (baseExample.Disabled)
+            baseExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
+        examples.AddChild(baseExample);
         AddChild(examples);
 
         // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
@@ -246,7 +251,7 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--menu-test"))
         {
             // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 1;
+            int shipButtons = examples.GetChildCount() - 2;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
@@ -396,6 +401,17 @@ public partial class Menu : Control
     }
 
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
+
+    private void OnBaseVisitorExample()
+    {
+        if (System.IO.File.Exists(GameFlow.SystemPath))
+            return;
+        GameFlow.PendingVessel = null;
+        GameFlow.StartFromSave = false;
+        BaseVisitorTemplate.Pending = true;
+        if (GetTree().ChangeSceneToFile("res://Scenes/Main.tscn") != Error.Ok)
+            BaseVisitorTemplate.Pending = false;
+    }
 
     private void OnQuickStart()
     {
