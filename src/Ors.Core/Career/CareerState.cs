@@ -60,6 +60,10 @@ public sealed class CareerState
     /// <summary>Serializa el estado completo a JSON indentado.</summary>
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 
+    /// <summary>Guarda la carrera sin perder un respaldo de formato futuro reconocido.</summary>
+    public void SaveFile(string path)
+        => PlayerFile.WriteVersioned(path, ToJson(), CurrentVersion);
+
     /// <summary>
     /// Reconstruye un estado de carrera desde JSON, validando versión, fondos,
     /// contador y cada desbloqueo contra el catálogo.

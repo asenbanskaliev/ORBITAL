@@ -136,6 +136,7 @@ public static class Localization
         ["settings.back"] = "Volver",
         ["settings.saved"] = "Los cambios se guardan solos.",
         ["settings.done"] = "Guardado.",
+        ["settings.saveFailedRetry"] = "Ajustes no guardados. Pulsa Volver para reintentar.",
         ["settings.rebind"] = "Pulsa la tecla nueva; Esc cancela.",
         ["settings.keyTaken"] = "La tecla {0} ya hace otra cosa.",
         ["settings.keyReserved"] = "La tecla {0} esta reservada por el juego.",
@@ -479,6 +480,8 @@ public static class Localization
                                 "F9 cargar   F7 tienda de mejoras   Esc volver",
         ["editor.notice.careerRead"] = "No se pudo leer la carrera ({0}). Se empieza de nuevo.",
         ["editor.notice.careerSave"] = "No se pudo guardar la carrera: {0}",
+        ["editor.notice.purchaseSaveFailedRetry"] = "Compra no guardada. Selecciona la pieza para reintentar.",
+        ["editor.notice.purchaseSaved"] = "Compra guardada.",
         ["editor.notice.upgradesRead"] = "No se pudieron leer las mejoras ({0}). " +
                                          "La carrera sigue sin mejoras compradas.",
         ["editor.notice.upgradesSave"] = "No se pudieron guardar las mejoras: {0}",
@@ -606,6 +609,7 @@ public static class Localization
         ["settings.back"] = "Back",
         ["settings.saved"] = "Changes save themselves.",
         ["settings.done"] = "Saved.",
+        ["settings.saveFailedRetry"] = "Settings not saved. Press Back to retry.",
         ["settings.rebind"] = "Press the new key; Esc cancels.",
         ["settings.keyTaken"] = "The key {0} already does something else.",
         ["settings.keyReserved"] = "The key {0} is reserved by the game.",
@@ -949,6 +953,8 @@ public static class Localization
                                 "F9 load   F7 upgrade shop   Esc back",
         ["editor.notice.careerRead"] = "Could not read the career ({0}). Starting over.",
         ["editor.notice.careerSave"] = "Could not save the career: {0}",
+        ["editor.notice.purchaseSaveFailedRetry"] = "Purchase not saved. Select the part to retry.",
+        ["editor.notice.purchaseSaved"] = "Purchase saved.",
         ["editor.notice.upgradesRead"] = "Could not read the upgrades ({0}). " +
                                          "The career goes on with no upgrades bought.",
         ["editor.notice.upgradesSave"] = "Could not save the upgrades: {0}",

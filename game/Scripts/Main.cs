@@ -4555,7 +4555,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         try
         {
-            PlayerFile.Write(GameFlow.CareerPath, _income.Career.ToJson());
+            _income.Career.SaveFile(GameFlow.CareerPath);
         }
         catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException)
         {

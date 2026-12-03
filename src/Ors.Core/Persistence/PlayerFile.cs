@@ -383,6 +383,14 @@ public static class PlayerFile
     /// <exception cref="System.IO.IOException">No se pudo escribir o intercambiar.</exception>
     /// <exception cref="UnauthorizedAccessException">El archivo o la carpeta lo impiden.</exception>
     public static void Write(string path, string content)
+        => WriteCore(path, content, archiveFutureAfterVersion: null);
+
+    // Participating stores must declare their own known version. Do not infer it
+    // from arbitrary JSON or change the reader's compatibility rules.
+    internal static void WriteVersioned(string path, string content, int currentVersion)
+        => WriteCore(path, content, archiveFutureAfterVersion: currentVersion);
+
+    private static void WriteCore(string path, string content, int? archiveFutureAfterVersion)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(content);
@@ -431,7 +439,7 @@ public static class PlayerFile
                 // `live` sigue abierto: lo que el reemplazo mueve al respaldo es
                 // exactamente el contenido que se valido, no el que haya en la
                 // ruta en este instante (item 724).
-                Swap(temp, target, apartarDanado);
+                Swap(temp, target, apartarDanado, archiveFutureAfterVersion);
 
                 // Item 710: el guardado solo puede devolver exito si el archivo
                 // vivo quedo con estos bytes. Sin esta comprobacion el llamador
@@ -757,7 +765,7 @@ public static class PlayerFile
     /// esta operacion: el renombre que hace cada rama —al respaldo, al danado—
     /// mueve ese mismo archivo, que nadie mas puede cambiar mientras dura.
     /// </summary>
-    private static void Swap(string temp, string target, bool apartarDanado)
+    private static void Swap(string temp, string target, bool apartarDanado, int? archiveFutureAfterVersion)
     {
         if (!File.Exists(target))
         {
@@ -782,6 +790,13 @@ public static class PlayerFile
             }
 
             return;
+        }
+
+        // Neither the first save nor quarantine displaces the prior backup.
+        // Failure here must escape before Replace or its fallback can touch it.
+        if (archiveFutureAfterVersion is int currentVersion)
+        {
+            FutureBackupArchive.Preserve(target + BackupSuffix, currentVersion);
         }
 
         try

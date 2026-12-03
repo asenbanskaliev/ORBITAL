@@ -61,6 +61,7 @@ public partial class SettingsPanel : CanvasLayer
 
     /// <summary>Clave del texto que muestra la linea de estado.</summary>
     private string _statusKey = "settings.saved";
+    private bool _settingsSaveFailed;
 
     /// <summary>
     /// Tecla que el mensaje de estado nombra, si la frase la lleva. Se guarda la
@@ -651,10 +652,22 @@ public partial class SettingsPanel : CanvasLayer
         SetStatus("settings.done");
     }
 
-    private void Persist()
+    private bool Persist()
     {
-        GameFlow.SaveSettings(_settings);
+        try
+        {
+            GameFlow.SaveSettings(_settings);
+        }
+        catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            _settingsSaveFailed = true;
+            RenderStatus();
+            return false;
+        }
+
+        _settingsSaveFailed = false;
         SetStatus("settings.done");
+        return true;
     }
 
     /// <summary>
@@ -700,6 +713,12 @@ public partial class SettingsPanel : CanvasLayer
     /// </summary>
     private void RenderStatus()
     {
+        if (_settingsSaveFailed)
+        {
+            _status.Text = Localization.Get("settings.saveFailedRetry");
+            return;
+        }
+
         if (_statusMoved is { Count: > 0 } moved)
         {
             // Una sola fila se nombra con su tecla nueva. Varias se cuentan: la
@@ -796,7 +815,11 @@ public partial class SettingsPanel : CanvasLayer
 
     private void Close()
     {
-        GameFlow.SaveSettings(_settings);
+        if (!Persist())
+        {
+            return;
+        }
+
         Visible = false;
         QueueFree();
     }

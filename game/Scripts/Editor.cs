@@ -58,6 +58,7 @@ public partial class Editor : Node2D
     private ScrollContainer _paletteScroll = null!;
 
     private string _notice = string.Empty;
+    private bool _palettePurchaseSavePending;
 
     /// <summary>
     /// Posicion de lienzo que acompaña solo a una tecla sintetica. El teclado
@@ -2109,15 +2110,18 @@ public partial class Editor : Node2D
         LoadUpgrades();
     }
 
-    private void SaveCareer()
+    private bool SaveCareer()
     {
         try
         {
-            PlayerFile.Write(_careerPath, _career.ToJson());
+            _career.SaveFile(_careerPath);
+            _palettePurchaseSavePending = false;
+            return true;
         }
         catch (System.Exception error)
         {
             _notice = string.Format(Localization.Get("editor.notice.careerSave"), error.Message);
+            return false;
         }
     }
 
@@ -2257,11 +2261,25 @@ public partial class Editor : Node2D
                 return;
             }
 
-            SaveCareer();
-            _notice = string.Format(
-                Localization.Get("editor.notice.bought"),
-                part.DisplayName,
-                CareerRules.PriceOf(part.Id));
+            if (SaveCareer())
+            {
+                _notice = string.Format(
+                    Localization.Get("editor.notice.bought"),
+                    part.DisplayName,
+                    CareerRules.PriceOf(part.Id));
+            }
+            else
+            {
+                _palettePurchaseSavePending = true;
+                _notice = Localization.Get("editor.notice.purchaseSaveFailedRetry");
+            }
+        }
+        else if (_palettePurchaseSavePending)
+        {
+            // Entro al estado de esta sesion: reintentar guardarlo sin volver a cobrar.
+            _notice = Localization.Get(SaveCareer()
+                ? "editor.notice.purchaseSaved"
+                : "editor.notice.purchaseSaveFailedRetry");
         }
 
         _selected = part;
