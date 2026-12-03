@@ -77,9 +77,15 @@ public partial class Main
             await MapUiFrames(tree, 2);
             NeedMapUi(ReferenceEquals(ui.Inspected, body) && scene._target is null, "un arrastre se interpretó como clic");
 
-            await MapUiClick(tree, name);
+            Button candidateButton = ui.BodyButton(candidates[0]);
+            int candidatePresses = 0;
+            candidateButton.Pressed += () => candidatePresses++;
+            Rect2 candidateRect = candidateButton.GetGlobalRect();
+            await MapUiClick(tree, candidateRect.GetCenter());
             NeedMapUi(ReferenceEquals(ui.Inspected, candidates[0]) && scene._target is null
-                && !ui.SetButton.Disabled, "inspeccionar objetivo no debe fijarlo");
+                && !ui.SetButton.Disabled, $"inspeccionar objetivo no debe fijarlo: rect={candidateRect}, "
+                    + $"before={name}, pressed={candidatePresses}, inspected={ui.Inspected?.DisplayName}, "
+                    + $"target={scene._target?.DisplayName}, disabled={ui.SetButton.Disabled}");
             await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
             NeedMapUi(ReferenceEquals(scene._target, candidates[0])
                 && ReferenceEquals(scene._renderer.Target, candidates[0])
@@ -133,6 +139,9 @@ public partial class Main
     private static async Task MapUiClick(SceneTree tree, Vector2 point)
     {
         Vector2 input = tree.Root.GetFinalTransform() * point;
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = input, GlobalPosition = input });
+        Input.FlushBufferedEvents();
+        await MapUiFrames(tree, 1);
         MapUiMouse(input, true);
         MapUiMouse(input, false);
         Input.FlushBufferedEvents();
