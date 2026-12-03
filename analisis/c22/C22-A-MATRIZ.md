@@ -22,11 +22,10 @@ El paquete C22 exige escena inicial, configuración, seed, entradas, reloj, chec
 | O | [#32 / N10][O], mismo SHA | `ci-c22-challenge-order.yml`, hasta 150 s por fase; comienza en Editor, guarda y continúa desde nuevo Menu. |
 | R | [#38 / contactos emparejados][R], `364d35b28a68df6b7b2b5385ddb099d3188e3ce1` | `ci-c22-n9-hard-contact.yml`, hasta 180 s por fase. Órbita de juego guardada con F5, tres copias byte a byte de ese perfil; cada nueva carrera de vuelo sigue Menu→Construir→Enter. [Registros][Rlog]. |
 | N | [#39 / N1][N], `c7382fecd667e53fc2e6820a7fc5513f8801f1a7` | `ci-c22-n1-evidence.yml` llama sólo al tramo inicial de B; 90 s, mismo Editor y semilla de la ruta base. |
-
 | Q | [#40 / segundo despegue cualificado][Q], `4e8407ef72da367ef42479772dcd967089becd91` | `ci-c22-n5-qualified.yml`: reutiliza la ruta Editor→Main; dos contactos sin F5/F9, sin reposicionar ni cambiar de nave, dentro de un proceso limitado a 90 s. |
 | F | [#41 / variante frágil][F], `fd491538ecebd7f23c394b2be22fefcdf68f153e` | `ci-c22-n9-fragility.yml`: dos perfiles gemelos de órbita previa, compra F7 y montaje diferencial en editor; 180 s por fase. |
 
-B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **no** volvió a ejecutar todas las familias. N ejecuta sólo el recorrido inicial de esta revisión. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
+B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **no** volvió a ejecutar todas las familias. N ejecutó sólo el recorrido inicial de #39. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
 
 ## Matriz por caso
 
