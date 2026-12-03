@@ -24,6 +24,7 @@ public partial class Main
         _releasedPartClick = null;
 
         bool consumePracticeRelease = _mapBrowser?.ManualControls.ObservePointer(input) == true;
+        consumePracticeRelease |= _mapBrowser?.StageControls.ObservePointer(input) == true;
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
         {
             if (left.Pressed)
@@ -64,6 +65,7 @@ public partial class Main
     {
         if (what == NotificationApplicationFocusOut)
         {
+            _mapBrowser?.StageControls.CancelGesture();
             _leftPointerDown = false;
             _canArmPartClick = false;
             _partClick = null;
