@@ -142,10 +142,127 @@ public partial class Main
                 await VerifyLiftoff(prefix);
                 await VerifyManual(prefix, quiet);
                 await VerifyParachutes(prefix);
+                await VerifyMouseClock(prefix, quiet);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyMouseClock(string prefix, OrbitalState quiet)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var card = browser.PracticeCard;
+                var button = card.AdvanceTime;
+                var witness = new MapUiPointerWitness();
+                scene.AddChild(witness);
+                try
+                {
+                    Install(earth, quiet);
+                    await Near(true);
+                    NeedMapUi(!card.IsVisibleInTree(), "se ofreció avance de tiempo sin práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    bool english = prefix == "1080p";
+                    Localization.SetLanguage(english ? Language.English : Language.Spanish);
+                    scene.Warp.Reset();
+                    await DrawFrames();
+                    CheckPanel();
+
+                    C22TapFlightKey(Key.T);
+                    int keyboardIndex = scene.Warp.Index;
+                    NeedMapUi(keyboardIndex == 1, "T dejó de subir exactamente un escalón");
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    NeedMapUi(scene.Warp.Index == 0, "Tiempo real no restableció el escalón solicitado");
+
+                    await MapUiClick(tree, browser.BodyButton(moon).GetGlobalRect().GetCenter());
+                    var selected = scene._target;
+                    var inspected = browser.Inspected;
+                    var focus = tree.Root.GuiGetFocusOwner();
+                    var pilot = scene._transferPilot;
+                    bool paused = scene._paused, map = renderer.MapMode, system = renderer.SystemView;
+                    double clockBefore = scene._sim.Time, zoom = renderer.Zoom;
+                    int events = witness.Unhandled;
+                    var point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index == 0, "el hover cambió la escala");
+                    MapUiMouse(point, true);
+                    Input.FlushBufferedEvents();
+                    await MapUiFrames(tree, 24);
+                    NeedMapUi(scene.Warp.Index == 0, "mantener pulsado cambió o repitió el escalón");
+                    MapUiMouse(point, false);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index == keyboardIndex && scene._target == selected && browser.Inspected == inspected
+                        && tree.Root.GuiGetFocusOwner() == focus && scene._transferPilot == pilot && scene._paused == paused
+                        && renderer.MapMode == map && renderer.SystemView == system && scene._sim.Time == clockBefore
+                        && renderer.Zoom == zoom && witness.Unhandled == events,
+                        "el clic no equivalió a T, modificó otra cosa o escapó al vuelo");
+
+                    scene._fleet!.Advance(0.001);
+                    await DrawFrames();
+                    string requested = english ? "Selected rate:" : "Ritmo elegido:";
+                    string applied = english ? "Applied rate:" : "Ritmo aplicado:";
+                    NeedMapUi(card.Clock.Text.Contains(requested + " ×2") && card.Clock.Text.Contains(applied + " ×2"),
+                        "la tarjeta no mostró el ritmo realmente aplicado");
+                    await Capture(prefix + "-clock-applied");
+
+                    scene.Warp.SetIndex(scene.Warp.MaxIndex);
+                    await DrawFrames();
+                    events = witness.Unhandled;
+                    NeedMapUi(button.Disabled && card.Clock.Text.Contains(english ? "limit" : "límite"),
+                        "el máximo vigente no deshabilitó el avance");
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    NeedMapUi(scene.Warp.Index == scene.Warp.MaxIndex && witness.Unhandled == events,
+                        "clic deshabilitado propagó entrada o sobrepasó el límite");
+
+                    // Banco de la limitación: probar el avance real del juego
+                    // dentro de una atmósfera, no fabricar un estado de rechazo.
+                    var insidePosition = new Vec2d(earth.Radius + 2_000, 0);
+                    var inside = new OrbitalState(17, insidePosition,
+                        CoRotation.VelocityAt(earth, insidePosition) - new Vec2d(70, 0));
+                    Install(earth, inside);
+                    scene.Warp.SetIndex(Math.Max(scene.Warp.MaxPhysicsIndex, scene._sim.Warp.MaxPhysicsIndex));
+                    await DrawFrames();
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    NeedMapUi(!scene.Warp.IsPhysicsMode && scene._sim.AirDensity > 0,
+                        "el banco no solicitó un escalón real de rieles dentro de la atmósfera");
+                    scene._fleet!.Advance(0.001);
+                    await DrawFrames();
+                    NeedMapUi(!scene.Warp.IsPhysicsMode && scene._sim.Warp.Index == 0 && scene._sim.Mode == FlightMode.Physics
+                        && card.Clock.Text.Contains(english ? "(rails)" : "(rieles)")
+                        && card.Clock.Text.Contains(applied + " ×1"),
+                        $"protección o ritmo efectivo: pedido={scene.Warp.Index}/{scene.Warp.MaxPhysicsIndex} aplicado={scene._sim.Warp.Index}/{scene._sim.Warp.MaxPhysicsIndex} modo={scene._sim.Mode} aire={scene._sim.AirDensity} etiqueta={card.Clock.Text}");
+                    await Capture(prefix + "-clock-limited");
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    scene._fleet!.Advance(0.001);
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index == 0 && scene._sim.Warp.Index == 0
+                        && card.Clock.Text.Contains(requested + " ×1") && !button.Disabled,
+                        "Tiempo real no restauró ambas lecturas ni rehabilitó el mando");
+                    await Near(false);
+                    NeedMapUi(!card.IsVisibleInTree(), "se quedó ofrecido el avance fuera del mapa");
+                    GD.Print($"LUNARCLOCKTST OK {prefix} nativeT=True oneRelease=True noPass=True accepted=True capped=True blockedRails=True separateRates=True realTime=True");
+                }
+                finally
+                {
+                    witness.QueueFree();
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                    scene.Warp.Reset();
+                }
+
+                void CheckPanel()
+                {
+                    var bounds = card.GetGlobalRect();
+                    NeedMapUi(card.IsVisibleInTree() && !button.Disabled && tree.Root.GetVisibleRect().Encloses(bounds)
+                        && bounds.Encloses(button.GetGlobalRect()) && bounds.Encloses(card.RealTime.GetGlobalRect())
+                        && !button.GetGlobalRect().Intersects(card.RealTime.GetGlobalRect())
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !bounds.Intersects(hud)),
+                        $"mandos de tiempo fuera de margen o superpuestos: {bounds}");
+                }
+            }
 
             async Task VerifyParachutes(string prefix)
             {
@@ -820,6 +937,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-clock-", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.PracticeCard.GetGlobalRect().Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de tiempo");
+                }
                 if (name.Contains("-chutes-", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.Parachutes.GetGlobalRect().Grow(4);

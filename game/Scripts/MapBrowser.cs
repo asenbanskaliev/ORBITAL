@@ -13,6 +13,8 @@ public partial class MapBrowser : CanvasLayer
 {
     internal Func<(FlightSimulator Sim, bool MapOpen, bool SystemView, bool Allowed, CelestialBody? Target)> ReadState { get; set; } = null!;
     internal Func<(TransferPlan? Plan, IReadOnlyList<PredictedSegment>? Forecast)> ReadPractice { get; set; } = null!;
+    internal Func<TimeWarpController> ReadRequestedClock { get; set; } = null!;
+    internal Action IncreaseTime { get; set; } = null!;
     internal Action ResetTime { get; set; } = null!;
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
     internal Func<FlightSimulator?> ReadPracticeParachutes { get; set; } = null!;
@@ -142,6 +144,12 @@ public partial class MapBrowser : CanvasLayer
         content.AddChild(ClearButton);
         PracticeCard = new LunarPracticeMapCard { Visible = false };
         content.AddChild(PracticeCard);
+        PracticeCard.ReadFlight = () =>
+        {
+            var state = ReadState();
+            return state.Allowed && state.MapOpen && LunarPracticeGuide.Enabled ? state.Sim : null;
+        };
+        PracticeCard.IncreaseTime = IncreaseTime;
         PracticeCard.RealTime.Pressed += () =>
         {
             var state = ReadState();
@@ -159,6 +167,8 @@ public partial class MapBrowser : CanvasLayer
         _root.Visible = allowed;
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
+        if (!allowed || !mapOpen)
+            PracticeCard.CancelAdvancePress();
         if (!allowed)
             return;
 
@@ -179,7 +189,7 @@ public partial class MapBrowser : CanvasLayer
         if (PracticeCard.Visible)
         {
             var (plan, forecast) = ReadPractice();
-            PracticeCard.Refresh(sim, target, plan, forecast, !systemView);
+            PracticeCard.Refresh(sim, target, plan, forecast, !systemView, ReadRequestedClock());
         }
         if (languageChanged || systemView != _systemView)
         {
