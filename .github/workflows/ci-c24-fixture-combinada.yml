@@ -1,0 +1,55 @@
+name: C24 - combinación diagnóstica en copias desechables
+
+on:
+  pull_request:
+    branches: [ci/c24-sourcelink-identico]
+    paths:
+      - '.github/workflows/ci-c24-fixture-combinada.yml'
+      - 'tools/c24-compare-clean-windows.ps1'
+      - 'tools/c24-scene-uid-probe.gd'
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  compare:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'ci/c24-fixture-combinada-desechable'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Comparar dos exportaciones limpias del mismo SHA
+        shell: pwsh
+        run: |
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          ./tools/c24-compare-clean-windows.ps1 -Godot $godot -InspectMetadata -SceneUidProbe -PathMapExperiment -DisposableFixture
+      - name: Conservar sólo manifiestos diagnósticos (sin binarios)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c24-fixture-combinada
+          path: |
+            c24-evidence/A-inventario.json
+            c24-evidence/B-inventario.json
+            c24-evidence/comparacion.json
+            c24-evidence/fixture-transformada.json
+            c24-evidence/sourcelink-cotejado.json
+            c24-evidence/escenas-comparadas.json
+          if-no-files-found: error
+          retention-days: 14
