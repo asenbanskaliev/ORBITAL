@@ -43,7 +43,7 @@ public static class GameSettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        PlayerFile.Write(path, ToJson(settings));
+        PlayerFile.WriteVersioned(path, ToJson(settings), GameSettings.CurrentVersion);
     }
 
     /// <summary>Lee un texto de preferencias. Nunca lanza: ante cualquier problema, valores de fabrica.</summary>
