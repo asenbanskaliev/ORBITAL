@@ -8,7 +8,7 @@ $expectedEngine = '4.7.2.stable.mono.official.ed1daf0bf'
 $templateVersion = '4.7.2.stable.mono'
 $templateFile = 'windows_release_x86_64.exe'
 $expectedTemplateSha = 'B6B6E9D3BCEB5B6C5A2E26C6676C32C76BD98CD0FA93AB244F84CF297F780E53205A63A960941B749BDB6FD6FB1C8CC4922425813D395118FFCB9174A6864A6F'
-$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO')
+$envNames = @('APPDATA','NUGET_PACKAGES','DOTNET_CLI_HOME','TMP','TEMP','DOTNET_ROLL_FORWARD','DOTNET_NOLOGO','UseSharedCompilation','MSBUILDDISABLENODEREUSE','DOTNET_CLI_USE_MSBUILD_SERVER')
 $previousEnv = @{}
 foreach ($key in $envNames) { $previousEnv[$key] = [Environment]::GetEnvironmentVariable($key) }
 $sourceTemplates = Join-Path $env:APPDATA "Godot/export_templates/$templateVersion"
@@ -67,6 +67,10 @@ try {
         $env:DOTNET_CLI_HOME = (New-Item -ItemType Directory -Path (Join-Path $work 'dotnet-home')).FullName
         $env:DOTNET_ROLL_FORWARD = 'LatestMajor'
         $env:DOTNET_NOLOGO = 'true'
+        # No conservar un VBCSCompiler con DLL de analizadores en el TEMP A/B.
+        $env:UseSharedCompilation = 'false'
+        $env:MSBUILDDISABLENODEREUSE = '1'
+        $env:DOTNET_CLI_USE_MSBUILD_SERVER = '0'
         $templates = (New-Item -ItemType Directory -Path (Join-Path $env:APPDATA "Godot/export_templates/$templateVersion") -Force).FullName
         Copy-Item -LiteralPath @($releaseTemplate,(Join-Path $sourceTemplates 'version.txt')) -Destination $templates
         if ((Get-FileHash -LiteralPath (Join-Path $templates $templateFile) -Algorithm SHA512).Hash -cne $expectedTemplateSha) {
@@ -78,7 +82,7 @@ try {
         try {
             $sdk = (& dotnet --version).Trim()
             if ($LASTEXITCODE -ne 0 -or $sdk -cne '11.0.100') { throw "SDK inesperado en $id : $sdk" }
-            & dotnet build Ors.slnx --configuration Release --nologo |
+            & dotnet build Ors.slnx --configuration Release --nologo --disable-build-servers |
                 Tee-Object -FilePath (Join-Path $evidenceDir "$id-build.log")
             if ($LASTEXITCODE -ne 0) { throw "Compilación $id falló" }
             & $Godot --headless --path game --editor --import |
