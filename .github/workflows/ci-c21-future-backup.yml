@@ -20,7 +20,11 @@ concurrency:
 jobs:
   future-backup:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
+    env:
+      GODOT_VERSION: '4.7.2'
+      DOTNET_ROLL_FORWARD: LatestMajor
+      DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,7 +35,7 @@ jobs:
       - name: Compilar juego y ejecutar la sonda de dos instancias
         shell: pwsh
         run: |
-          dotnet build Ors.slnx --nologo
+          dotnet build game/Ors.Game.csproj --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Fallo la compilacion' }
           $lines = dotnet run --project tests/C21IntegrityProbe --configuration Release -- future-test
           $lines | Write-Host
@@ -44,8 +48,45 @@ jobs:
             }
           }
           if ($result -notmatch '(?m)^C21739TST RACE OK a=\d+ b=\d+$') { throw 'Falta la carrera de procesos' }
-      - name: Regresiones focalizadas de persistencia y carrera
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Aviso y reintento reales en ajustes y editor
         shell: pwsh
         run: |
-          dotnet test tests/Ors.Core.Tests --no-build --nologo --filter "FullyQualifiedName~PlayerFile|FullyQualifiedName~Career|FullyQualifiedName~GameSettings"
-          if ($LASTEXITCODE -ne 0) { throw 'Fallaron regresiones focalizadas' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "No se encontro Godot: $godot" }
+          "RUTA_GODOT=$godot" >> $env:GITHUB_ENV
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo la importacion' }
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $out = Join-Path $env:RUNNER_TEMP 'c21-future-ui-stdout.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'c21-future-ui-stderr.txt'
+          try {
+            $process = Start-Process -FilePath $godot -WorkingDirectory $env:GITHUB_WORKSPACE -PassThru `
+              -RedirectStandardOutput $out -RedirectStandardError $err `
+              -ArgumentList @('--headless', '--fixed-fps', '60', '--path', 'game', 'res://Scenes/Menu.tscn', '--', '--c21-future-backup-ui')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); throw 'Sonda de avisos agotada' }
+            $process.Refresh()
+            $output = Get-Content -LiteralPath $out -Raw
+            $errors = Get-Content -LiteralPath $err -Raw
+            Write-Host $output
+            Write-Host $errors
+            if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C21739UITST FAILED)') {
+              throw "Fallo la sonda de avisos: $($process.ExitCode)"
+            }
+            if ($output -notmatch '(?m)^C21739UITST SETTINGS REFUSED BACK RETRY OK\r? -or
+                $output -notmatch '(?m)^C21739UITST PALETTE REFUSED RETRY OK part=\S+ ') {
+              throw 'Falta resultado de ambos escenarios'
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Puerta integrada Windows (compilacion, nucleo y escenas)
+        shell: pwsh
+        run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
