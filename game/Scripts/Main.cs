@@ -1103,16 +1103,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        // Alt + clic izquierdo activa la pieza que se toca en la vista de
-        // vuelo. Alt lo separa de los controles que ya existen y deja el clic
-        // simple libre para lo que se agregue despues.
-        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: true } click)
+        if (@event is InputEventMouseButton { ButtonIndex: MouseButton.Left } click)
         {
-            if (!_paused)
-            {
-                ActivatePartAtClick(click.Position);
-            }
-
+            HandlePartClick(click);
             return;
         }
 
@@ -1420,27 +1413,11 @@ public partial class Main : Node2D, IFixedKeySink
         _hud.ShowMessage(message);
     }
 
-    /// <summary>
-    /// Activa la pieza de la nave activa mas cercana al clic, si su centro cae a
-    /// menos de metro y medio del punto tocado en el mundo.
-    ///
-    /// Solo traduce el clic: la accion de la zona y el motivo del rechazo los
-    /// decide <see cref="ActivationZones.TryActivate"/> en el nucleo, con las
-    /// mismas reglas de vuelo que usan las teclas.
-    /// </summary>
-    private void ActivatePartAtClick(Vector2 screen)
+    /// <summary>Localiza la pieza adjunta más cercana, a menos de 1,5 m del puntero.</summary>
+    private PartInstance? PickPartAtClick(Vector2 screen)
     {
-        if (_renderer.SystemView || _renderer.MapMode)
-        {
-            _hud.ShowMessage("Las piezas se activan en la vista de vuelo.");
-            return;
-        }
-
         if (!_renderer.TryToWorld(screen, out Vec2d world))
-        {
-            _hud.ShowMessage("Todavia no hay una vista de vuelo para ubicar el clic.");
-            return;
-        }
+            return null;
 
         const double reach = 1.5;
         PartInstance? picked = null;
@@ -1464,12 +1441,12 @@ public partial class Main : Node2D, IFixedKeySink
             }
         }
 
-        if (picked is null)
-        {
-            _hud.ShowMessage("No hay ninguna pieza de la nave en ese punto.");
-            return;
-        }
+        return picked;
+    }
 
+    /// <summary>Aplica la acción y las reglas de activación que decide el núcleo.</summary>
+    private void ActivateClickedPart(PartInstance picked)
+    {
         // El nombre de la accion lo tiene la zona del nucleo, no la pieza. Se
         // lee antes de activar porque una accion consumada retira su zona: el
         // paracaidas ya desplegado no vuelve a ofrecer la suya. Una pieza sin
