@@ -21,6 +21,10 @@ public partial class Editor
     private Button _stageDraftLater = null!;
     private Button _stageDraftUndo = null!;
     private Button _stageDraftKeep = null!;
+    private Button _stageDraftStep = null!;
+    private Label _stageDraftStepResult = null!;
+    private int _stageDraftStepIndex = -1;
+    private HashSet<int> _stageDraftCuedParts = new();
     private Button _stageDraftAutomatic = null!;
     private BlueprintStageDraft? _savedStageDraft;
     private bool StageDraftActive => _stageDraft is not null;
@@ -50,6 +54,14 @@ public partial class Editor
         _stageDraftLater = DraftButton("StageDraftLater", () => MoveDraftStage(1));
         _stageDraftUndo = DraftButton("StageDraftUndo", UndoDraftStage);
         _stageDraftKeep = DraftButton("StageDraftKeep", KeepStageDraft);
+        _stageDraftStep = DraftButton("StageDraftStep", AdvanceStageDraft);
+        _stageDraftStepResult = new Label
+        {
+            Name = "StageDraftStepResult", Visible = false,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        };
+        _stageDraftStepResult.AddThemeFontSizeOverride("font_size", 14);
+        _stageDraftStepResult.AddThemeColorOverride("font_color", new Color(0.39f, 0.96f, 0.74f));
         _stageDraftAutomatic = DraftButton("StageDraftAutomatic", KeepAutomaticPlan);
         _stageDraftActions.AddChild(_stageDraftEarlier);
         _stageDraftActions.AddChild(_stageDraftLater);
@@ -57,6 +69,8 @@ public partial class Editor
         column.AddChild(_stageDraftToggle);
         column.AddChild(_stageDraftInfo);
         column.AddChild(_stageDraftActions);
+        column.AddChild(_stageDraftStep);
+        column.AddChild(_stageDraftStepResult);
         column.AddChild(_stageDraftKeep);
         column.AddChild(_stageDraftAutomatic);
         _stageDraftPanel.AddChild(column);
@@ -73,7 +87,7 @@ public partial class Editor
     private void LayoutStageDraft(Vector2 viewport)
     {
         float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 260f, 375f);
-        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 370f : _savedStageDraft is null ? 226f : 280f));
+        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 432f : _savedStageDraft is null ? 226f : 280f));
         _stageDraftPanel.Size = new Vector2(width, 0f);
     }
 
@@ -112,6 +126,7 @@ public partial class Editor
         _stageDraft = null;
         _stageDraftSelection = null;
         _stageDraftPrevious = null;
+        ResetStageDraftStep();
         UpdateStatus();
         QueueRedraw();
     }
@@ -127,7 +142,9 @@ public partial class Editor
 
         _stageDraftPrevious = (selected.Id, previous);
         assignments[selected.Id] = next;
+        ResetStageDraftStep();
         UpdateStageDraft(_vessel.Validate());
+        QueueRedraw();
     }
 
     private void UndoDraftStage()
@@ -135,6 +152,7 @@ public partial class Editor
         if (_stageDraft is not { } assignments || _stageDraftPrevious is not { } edit)
             return;
         assignments[edit.PartId] = edit.Before;
+        ResetStageDraftStep();
         _stageDraftPrevious = null;
         _stageDraftSelection = _vessel.Parts.First(p => p.Id == edit.PartId);
         UpdateStageDraft(_vessel.Validate());
@@ -148,6 +166,10 @@ public partial class Editor
         _constructionUndoButton.Visible = !StageDraftActive;
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
+        _stageDraftStep.Visible = _stageDraftInfo.Visible;
+        _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
+        _stageDraftStep.Text = Localization.Get(_stageDraftStepIndex == _vessel.Stages.Count - 1
+            ? "editor.stageDraft.restartSteps" : "editor.stageDraft.step");
         _stageDraftToggle.Visible = eligible;
         _stageDraftToggle.Text = Localization.Get(StageDraftActive ? "editor.stageDraft.cancel" :
             _savedStageDraft is not null ? "editor.stageDraft.reopen" : "editor.stageDraft.open");
@@ -175,6 +197,39 @@ public partial class Editor
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
         _stageDraftInfo.Text = Localization.Get("editor.stageDraft.scope") + "\n" + selected;
+    }
+
+    private void ResetStageDraftStep()
+    {
+        _stageDraftStepIndex = -1;
+        _stageDraftCuedParts.Clear();
+        _stageDraftStepResult.Text = string.Empty;
+    }
+
+    private void AdvanceStageDraft()
+    {
+        if (_stageDraft is not { } assignments || _shop.IsOpen)
+            return;
+        if (_stageDraftStepIndex == _vessel.Stages.Count - 1)
+        {
+            ResetStageDraftStep();
+        }
+        else
+        {
+            ++_stageDraftStepIndex;
+            // Rehearsal actions are canvas cues only. A scheduled separator
+            // flashes like an engine; it never detaches a structural group.
+            var parts = _vessel.Parts.Where(p => p.Attached && (p.IsEngine || p.Definition.IsDecoupler) &&
+                assignments.TryGetValue(p.Id, out int step) && step == _stageDraftStepIndex).ToArray();
+            _stageDraftCuedParts = parts.Select(p => p.Id).ToHashSet();
+            string names = parts.Length == 0 ? Localization.Get("editor.stageDraft.noCues")
+                : string.Join(", ", parts.Take(2).Select(p => p.Definition.DisplayName));
+            if (parts.Length > 2)
+                names += $" (+{parts.Length - 2})";
+            _stageDraftStepResult.Text = string.Format(Localization.Get("editor.stageDraft.stepResult"), _stageDraftStepIndex + 1, names);
+        }
+        UpdateStageDraft(_vessel.Validate());
+        QueueRedraw();
     }
 
     private Dictionary<int, int> DraftChanges()
@@ -244,7 +299,12 @@ public partial class Editor
 
     private void DrawStageDraftSelection(Vector2[] corners, int partId)
     {
-        if (StageDraftActive && _stageDraftSelection?.Id == partId)
+        if (!StageDraftActive)
+            return;
+        if (_stageDraftCuedParts.Contains(partId))
+            DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
+                new Color(0.39f, 0.96f, 0.74f), 5f);
+        else if (_stageDraftSelection?.Id == partId)
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0.82f, 0.54f, 1f), 3f);
     }
