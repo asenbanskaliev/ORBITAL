@@ -48,7 +48,9 @@ public sealed class FlightCheckpointTests : IDisposable
         byte[] historyBefore = File.ReadAllBytes(History);
         var restored = store.Restore("ANTES DE O\u0301RBITA", 3);
         Assert.Equal("Antes de órbita", Assert.Single(store.ListNames()));
-        Assert.Equal(settings, restored.System.Settings);
+        Assert.Equal(settings, restored.World);
+        Assert.Equal(settings.TerrainSeed, restored.System.Settings.TerrainSeed);
+        Assert.Equal(settings.Difficulty, restored.System.Settings.Difficulty);
         Assert.Equal(fleet.Difficulty, restored.Fleet.Difficulty);
         Assert.Equal(fleet.Sandbox, restored.Fleet.Sandbox);
         Assert.Equal(fleet.Warp.Index, restored.Fleet.Warp.Index);
@@ -194,6 +196,25 @@ public sealed class FlightCheckpointTests : IDisposable
     }
 
     [Fact]
+    public void AggregateLimitRejectsAppendBeforeDepthLimit()
+    {
+        var fleet = Fixture();
+        fleet.Active!.Vessel.Name = new string('x', 600_000);
+        var tutorials = new TutorialProgress();
+        var store = new FlightCheckpointStore(_profile);
+        for (int i = 0; i < 6; i++)
+        {
+            store.Capture($"Grande {i}", fleet, tutorials, 0);
+        }
+
+        string previous = File.ReadAllText(History);
+        Assert.Throws<FlightCheckpointException>(() => store.Capture("Grande 6", fleet, tutorials, 0));
+        Assert.Equal(previous, File.ReadAllText(History));
+        Assert.Equal(6, store.ListNames().Count);
+        Assert.False(File.Exists(History + ".pending"));
+    }
+
+    [Fact]
     public void OversizeEntryRejectedBeforeCreatingHistory()
     {
         var fleet = Fixture();
@@ -228,7 +249,7 @@ public sealed class FlightCheckpointTests : IDisposable
     {
         var system = systemOverride ?? DefaultSolarSystem.Create(settings ?? WorldSettings.Default);
         var body = system.Require("Moon");
-        var fleet = new VesselFleet(system) { Sandbox = system.Settings.Sandbox };
+        var fleet = new VesselFleet(system) { Sandbox = settings?.Sandbox ?? system.Settings.Sandbox };
         for (int i = 0; i < 2; i++)
         {
             var vessel = new Vessel($"Checkpoint {i}");

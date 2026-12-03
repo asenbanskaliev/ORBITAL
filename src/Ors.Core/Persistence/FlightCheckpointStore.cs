@@ -15,7 +15,7 @@ public sealed class FlightCheckpointException : Exception
 }
 
 public sealed record RestoredFlightCheckpoint(
-    string Name, SolarSystem System, VesselFleet Fleet, TutorialProgress Tutorials, int CareerMissionsAtCapture);
+    string Name, WorldSettings World, SolarSystem System, VesselFleet Fleet, TutorialProgress Tutorials, int CareerMissionsAtCapture);
 
 /// <summary>
 /// Checkpoints intermedios con nombre. Archivo independiente de partida, respaldo y
@@ -267,7 +267,7 @@ public sealed class FlightCheckpointStore
             fleet.SetActive(saved.ActiveVesselIndex ?? 0);
             fleet.Warp.SetMaxPhysicsIndex(payload.MaxPhysicsIndex);
             fleet.Warp.SetIndex(payload.WarpIndex);
-            return new RestoredFlightCheckpoint(name, system, fleet,
+            return new RestoredFlightCheckpoint(name, settings, system, fleet,
                 SaveGameService.ReadTutorials(payload.FleetJson), payload.CareerMissions);
         }
         catch (Exception error) when (error is JsonException or FleetSaveException or SaveGameException)
