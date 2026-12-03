@@ -21,20 +21,34 @@ public partial class Main
     {
         _mapBrowser = new MapBrowser
         {
-            ReadState = () => (_sim, _renderer.MapMode && !_renderer.SystemView, CanUseMapBrowser, _target),
+            ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
             ToggleMap = () =>
             {
                 if (CanUseMapBrowser)
-                    HandleViewKey(FixedKeys.First(entry => entry.Role == FixedKeyRole.Map).Key);
+                    ChangeMapView(_renderer.SystemView ? FixedKeyRole.SystemView : FixedKeyRole.Map);
+            },
+            ToggleSystemView = () =>
+            {
+                if (CanUseMapBrowser)
+                    ChangeMapView(_renderer.SystemView ? FixedKeyRole.Map : FixedKeyRole.SystemView);
             },
             SetTarget = SelectMapBrowserTarget,
         };
         AddChild(_mapBrowser);
+        AddChild(new MapBodyClickInput
+        {
+            Pick = point => CanUseMapBrowser && !_mapBrowser.ContainsControlsAt(point)
+                ? _renderer.HitBodyMarker(point) : null,
+            Inspect = _mapBrowser.TryInspect,
+        });
     }
+
+    private void ChangeMapView(FixedKeyRole role)
+        => HandleViewKey(FixedKeys.First(entry => entry.Role == role).Key);
 
     private void SelectMapBrowserTarget(CelestialBody? body)
     {
-        if (!CanUseMapBrowser || !_renderer.MapMode || _renderer.SystemView)
+        if (!CanUseMapBrowser || !(_renderer.MapMode || _renderer.SystemView))
             return;
 
         if (body is not null && !MapTransferDestinations(_sim).Contains(body))

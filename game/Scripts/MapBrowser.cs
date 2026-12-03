@@ -10,8 +10,9 @@ namespace Ors.Game;
 /// <summary>Lista accesible del mapa local; seleccionar una fila sólo inspecciona el cuerpo.</summary>
 public partial class MapBrowser : CanvasLayer
 {
-    internal Func<(FlightSimulator Sim, bool MapOpen, bool Allowed, CelestialBody? Target)> ReadState { get; set; } = null!;
+    internal Func<(FlightSimulator Sim, bool MapOpen, bool SystemView, bool Allowed, CelestialBody? Target)> ReadState { get; set; } = null!;
     internal Action ToggleMap { get; set; } = null!;
+    internal Action ToggleSystemView { get; set; } = null!;
     internal Action<CelestialBody?> SetTarget { get; set; } = null!;
 
     private Control _root = null!;
@@ -25,16 +26,32 @@ public partial class MapBrowser : CanvasLayer
     private CelestialBody? _current;
     private CelestialBody? _shownTarget;
     private Language? _language;
+    private bool _systemView;
     private bool _visibleMap;
     private readonly Dictionary<CelestialBody, Button> _buttons = new();
 
     internal Button ToggleButton { get; private set; } = null!;
+    internal Button SystemButton { get; private set; } = null!;
     internal Button SetButton { get; private set; } = null!;
     internal Button ClearButton { get; private set; } = null!;
     internal Control Surface => _panel;
     internal CelestialBody? Inspected => _inspected;
     internal string ReasonText => _reason.Text;
     internal Button BodyButton(CelestialBody body) => _buttons[body];
+
+    internal bool ContainsControlsAt(Vector2 point)
+        => (ToggleButton.IsVisibleInTree() && ToggleButton.GetGlobalRect().HasPoint(point))
+        || (_panel.IsVisibleInTree() && _panel.GetGlobalRect().HasPoint(point));
+
+    internal void TryInspect(CelestialBody body)
+    {
+        var state = ReadState();
+        if (!state.Allowed || !state.MapOpen || !_buttons.ContainsKey(body))
+            return;
+
+        _inspected = body;
+        UpdateText(state.Target);
+    }
 
     public override void _Ready()
     {
@@ -68,6 +85,8 @@ public partial class MapBrowser : CanvasLayer
         margin.AddChild(content);
 
         _header = Readout(content);
+        SystemButton = ButtonFor(ToggleSystemView);
+        content.AddChild(SystemButton);
         var scroller = new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -101,7 +120,7 @@ public partial class MapBrowser : CanvasLayer
 
     private void Refresh()
     {
-        var (sim, mapOpen, allowed, target) = ReadState();
+        var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
         if (!allowed)
             return;
@@ -115,6 +134,12 @@ public partial class MapBrowser : CanvasLayer
         }
         if (!mapOpen)
             return;
+
+        if (languageChanged || systemView != _systemView)
+        {
+            _systemView = systemView;
+            SystemButton.Text = Text(systemView ? "orbit" : "system");
+        }
 
         bool bodyChanged = !ReferenceEquals(_current, sim.CurrentBody);
         if (bodyChanged || languageChanged)
@@ -145,11 +170,8 @@ public partial class MapBrowser : CanvasLayer
 
     private void AddBody(CelestialBody body, string label)
     {
-        Button button = ButtonFor(() =>
-        {
-            _inspected = body;
-            UpdateText(ReadState().Target);
-        });
+        Button button = ButtonFor(() => TryInspect(body));
+        button.ToggleMode = true;
         button.Text = label;
         _buttons.Add(body, button);
         _rows.AddChild(button);
@@ -158,6 +180,9 @@ public partial class MapBrowser : CanvasLayer
     private void UpdateText(CelestialBody? target)
     {
         _shownTarget = target;
+        foreach ((CelestialBody body, Button button) in _buttons)
+            button.SetPressedNoSignal(ReferenceEquals(body, _inspected));
+
         _header.Text = Text("title") + "\n" + Format("current", _current!.DisplayName);
         _details.Text = _inspected is null
             ? Text("pick")
