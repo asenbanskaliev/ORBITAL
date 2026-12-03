@@ -70,7 +70,10 @@ public partial class Main
 
     private void HandlePartClick(InputEventMouseButton click)
     {
-        if (!CanUsePartClick(click.Position) || !PlainPointer(click))
+        // A newly visible control can cover the release without becoming the
+        // GUI's mouse-focus owner. Do not treat its unhandled release as flight.
+        if (!CanUsePartClick(click.Position) || !PlainPointer(click)
+            || GetViewport().GuiGetHoveredControl() is Control { MouseFilter: not Control.MouseFilterEnum.Ignore })
             return;
 
         if (click.Pressed)
