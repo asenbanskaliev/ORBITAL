@@ -20,6 +20,7 @@ public partial class Hud : CanvasLayer
 {
     public FlightSimulator Sim { get; set; } = null!;
     public Vessel Vessel { get; set; } = null!;
+    internal WorldRenderer? LaunchArtworkRenderer { get; init; }
 
     /// <summary>
     /// Piloto de ascenso en curso, si hay uno. El marcador del HUD no guarda
@@ -297,7 +298,17 @@ public partial class Hud : CanvasLayer
 
         if (StripReachesCameraRow(viewport))
         {
-            SetText(_telemetry, text, Mathf.Min(column, CameraColumnCap(viewport)));
+            column = Mathf.Min(column, CameraColumnCap(viewport));
+            SetText(_telemetry, text, column);
+        }
+
+        // Cerca del suelo la nave ocupa más que el punto de cámara; deja margen
+        // frente a su proyección real, sólo cuando la banda llega a tocarla.
+        if (LaunchArtworkRenderer is { } renderer && renderer.TryGetLaunchSilhouette(out Rect2 ship)
+            && StripRectFor(TelemetryRect()).Intersects(ship.Grow(CameraClearance)))
+        {
+            float clear = ship.Position.X - CameraClearance - StripPadding - _telemetry.Position.X;
+            SetText(_telemetry, text, Mathf.Min(column, Mathf.Max(0, clear)));
         }
     }
 

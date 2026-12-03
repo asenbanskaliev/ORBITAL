@@ -11,6 +11,24 @@ public partial class WorldRenderer
     // Punto del nuevo vuelo, no una plataforma que siga a la nave ni a las partidas cargadas.
     internal double? LaunchSiteAngle { get; init; }
 
+    // La caja se deriva de las piezas enviadas realmente al dibujo, no de un
+    // rectángulo de cámara estimado. Sólo se aplica al tramo visual de salida.
+    internal bool TryGetLaunchSilhouette(out Rect2 bounds)
+    {
+        bounds = default;
+        if (!_hasFlightFrame || MapMode || SystemView || LaunchSiteAngle is null
+            || Sim.CurrentBody.CodeName != "Earth" || Sim.Altitude > 64
+            || Sim.Mode is not (FlightMode.Landed or FlightMode.Physics) || _partMarks.Count == 0)
+            return false;
+
+        Vector2 start = _partMarks[0].Corners[0];
+        bounds = new Rect2(start, Vector2.Zero);
+        foreach (PartMark mark in _partMarks)
+            foreach (Vector2 corner in mark.Corners)
+                bounds = bounds.Expand(corner);
+        return bounds.HasArea();
+    }
+
     private static readonly Color PadInk = new("#18252e");
     private static readonly Color PadDeck = new("#344650");
     private static readonly Color PadChalk = new("#dae9df");

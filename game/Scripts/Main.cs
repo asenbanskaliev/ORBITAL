@@ -319,7 +319,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _renderer.Fleet = _fleet.Vessels;
 
-        _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
+        _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels, LaunchArtworkRenderer = _renderer };
         AddChild(_hud);
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir

@@ -32,9 +32,10 @@ internal static class PadVisualAudit
         Require(tree.Root.GetVisibleRect().Size == new Vector2(Size.X, Size.Y), "Viewport lógico inesperado.");
     }
 
-    internal static async Task Capture(SceneTree tree, string name, string detail)
+    internal static async Task Capture(SceneTree tree, string name, string detail, System.Func<(bool Strip, bool Message)> checkHud)
     {
         await Frames(tree, 5);
+        var overlaps = checkHud();
         var image = tree.Root.GetTexture().GetImage();
         Require(image is not null && !image.IsEmpty() && image.GetSize() == Size,
             $"El framebuffer de {name} no mide {Size} (actual: {image?.GetSize()}).");
@@ -49,6 +50,9 @@ internal static class PadVisualAudit
         Require(colors.Count >= 6, $"Framebuffer casi vacío: {name}, {colors.Count} colores.");
         // Paleta de diseño: prueba de presencia en el framebuffer, no de cumplimiento de contraste.
         bool after = Environment.GetEnvironmentVariable("ORS_CI_PAD_VISUAL_VARIANT") == "after";
+        Require(after ? !overlaps.Strip && !overlaps.Message : (name != "pad" || Size.Y != 720 || overlaps.Strip),
+            $"Silueta tapada inesperadamente: after={after} {name} strip={overlaps.Strip} message={overlaps.Message}.");
+        GD.Print($"PADVISUAL HUD after={after} {name} stripOverlap={overlaps.Strip} messageOverlap={overlaps.Message}");
         int platform = 0, exhaust = 0;
         for (int y = Size.Y / 3; y < Size.Y * 9 / 10; y++)
         for (int x = Size.X / 20; x < Size.X * 19 / 20; x++)
@@ -98,7 +102,7 @@ public partial class Main
             && real.Vessel.Parts.All(part => !part.IsEngine || !part.EngineOn)
             && !_renderer.MapMode && !_renderer.SystemView, "No se alcanzó la base real antes de arrancar.");
         await PadVisualAudit.Capture(tree, "pad",
-            FormattableString.Invariant($"input body=Earth mode=Landed h={real.Altitude:F3}"));
+            FormattableString.Invariant($"input body=Earth mode=Landed h={real.Altitude:F3}"), HudOverlaps);
 
         // Mismo orden que el recorrido verificado del vuelo: preparar W
         // sobre la base antes de Enter; encender a cero vuelve al suelo.
@@ -124,8 +128,26 @@ public partial class Main
             && real.VerticalSpeed > 0 && real.Vessel.Parts.Any(part => part.IsEngine && part.EngineOn),
             $"No hubo despegue bajo mandos reales: {real.Mode}/{real.Altitude:F3}.");
         await PadVisualAudit.Capture(tree, "liftoff",
-            FormattableString.Invariant($"input body=Earth mode=Physics h={real.Altitude:F3} up={real.VerticalSpeed:F3}"));
+            FormattableString.Invariant($"input body=Earth mode=Physics h={real.Altitude:F3} up={real.VerticalSpeed:F3}"), HudOverlaps);
 
         GD.Print("PADVISUAL OK captures=2");
+
+        (bool Strip, bool Message) HudOverlaps()
+        {
+            var strip = _hud.MeasureTelemetryStrip().Bounds;
+            var notice = _hud.MeasureMessage();
+            var parts = _renderer.PartMarks;
+            PadVisualAudit.Require(parts.Count == 4, "No se dibujaron las cuatro piezas reales.");
+            bool coversStrip = false, coversNotice = false;
+            foreach (WorldRenderer.PartMark part in parts)
+            {
+                Rect2 box = new(part.Corners[0], Vector2.Zero);
+                foreach (Vector2 corner in part.Corners)
+                    box = box.Expand(corner);
+                coversStrip |= strip.Intersects(box);
+                coversNotice |= notice.Text.Length != 0 && notice.Bounds.Grow(4).Intersects(box);
+            }
+            return (coversStrip, coversNotice);
+        }
     }
 }

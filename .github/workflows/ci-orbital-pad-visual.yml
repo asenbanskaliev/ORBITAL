@@ -35,7 +35,7 @@ jobs:
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
           $artifacts = Join-Path $env:GITHUB_WORKSPACE 'pad-visual-evidence'
-          $runtime = @('game/Scripts/Main.cs','game/Scripts/WorldRenderer.cs')
+          $runtime = @('game/Scripts/Main.cs','game/Scripts/WorldRenderer.cs','game/Scripts/Hud.cs')
           foreach ($variant in @('before','after')) {
             $source = if ($variant -eq 'before') { '0fa761140a4a00b4686b04d50be8ea548c0d09f4' } else { $env:GITHUB_SHA }
             git restore --source=$source -- $runtime
