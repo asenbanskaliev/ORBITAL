@@ -308,7 +308,8 @@ public partial class Hud : CanvasLayer
             && StripRectFor(TelemetryRect()).Intersects(ship.Grow(CameraClearance)))
         {
             float clear = ship.Position.X - CameraClearance - StripPadding - _telemetry.Position.X;
-            SetText(_telemetry, text, Mathf.Min(column, Mathf.Max(0, clear)));
+            float width = Mathf.Min(column, Mathf.Max(0, clear));
+            SetText(_telemetry, WrapLaunchTutorial(text, width), width);
         }
     }
 
@@ -319,6 +320,33 @@ public partial class Hud : CanvasLayer
     ///
     /// Requiere que el texto ya este escrito: el alto sale de la etiqueta.
     /// </summary>
+    private string WrapLaunchTutorial(string text, float width)
+    {
+        string tutorial = TutorialText.TrimStart('\n');
+        Font? font = _telemetry.GetThemeFont("font");
+        int size = _telemetry.GetThemeFontSize("font_size");
+        if (font is null || tutorial.Length == 0 || tutorial.Contains('\n')
+            || font.GetStringSize(tutorial, HorizontalAlignment.Left, -1, size).X <= width)
+            return text;
+
+        string[] words = tutorial.Split(' ');
+        var rows = new List<string>();
+        string row = string.Empty;
+        foreach (string word in words)
+        {
+            string joined = row.Length == 0 ? word : row + " " + word;
+            if (row.Length != 0 && font.GetStringSize(joined, HorizontalAlignment.Left, -1, size).X > width)
+            {
+                rows.Add(row);
+                row = word;
+            }
+            else
+                row = joined;
+        }
+        rows.Add(row);
+        return text.Replace("\n" + tutorial, "\n" + string.Join("\n", rows), System.StringComparison.Ordinal);
+    }
+
     private bool StripReachesCameraRow(Vector2 viewport)
     {
         Rect2 bounds = StripRectFor(TelemetryRect());

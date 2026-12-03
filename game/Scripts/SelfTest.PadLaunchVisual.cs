@@ -32,7 +32,7 @@ internal static class PadVisualAudit
         Require(tree.Root.GetVisibleRect().Size == new Vector2(Size.X, Size.Y), "Viewport lógico inesperado.");
     }
 
-    internal static async Task Capture(SceneTree tree, string name, string detail, System.Func<(bool Strip, bool Message)> checkHud)
+    internal static async Task Capture(SceneTree tree, string name, string detail, System.Func<(bool Strip, bool Message, bool Tutorial, bool OneLine)> checkHud)
     {
         await Frames(tree, 5);
         var overlaps = checkHud();
@@ -50,9 +50,9 @@ internal static class PadVisualAudit
         Require(colors.Count >= 6, $"Framebuffer casi vacío: {name}, {colors.Count} colores.");
         // Paleta de diseño: prueba de presencia en el framebuffer, no de cumplimiento de contraste.
         bool after = Environment.GetEnvironmentVariable("ORS_CI_PAD_VISUAL_VARIANT") == "after";
-        Require(after ? !overlaps.Strip && !overlaps.Message : (name != "pad" || Size.Y != 720 || overlaps.Strip),
+        Require(after ? !overlaps.Strip && !overlaps.Message && overlaps.Tutorial && (Size.Y != 1080 || overlaps.OneLine) : (name != "pad" || Size.Y != 720 || overlaps.Strip),
             $"Silueta tapada inesperadamente: after={after} {name} strip={overlaps.Strip} message={overlaps.Message}.");
-        GD.Print($"PADVISUAL HUD after={after} {name} stripOverlap={overlaps.Strip} messageOverlap={overlaps.Message}");
+        GD.Print($"PADVISUAL HUD after={after} {name} stripOverlap={overlaps.Strip} messageOverlap={overlaps.Message} tutorialComplete={overlaps.Tutorial} tutorialOneLine={overlaps.OneLine}");
         int platform = 0, exhaust = 0, platformLeft = 0, platformRight = 0;
         for (int y = Size.Y / 3; y < Size.Y * 9 / 10; y++)
         for (int x = Size.X / 20; x < Size.X * 19 / 20; x++)
@@ -137,7 +137,7 @@ public partial class Main
 
         GD.Print("PADVISUAL OK captures=2");
 
-        (bool Strip, bool Message) HudOverlaps()
+        (bool Strip, bool Message, bool Tutorial, bool OneLine) HudOverlaps()
         {
             var strip = _hud.MeasureTelemetryStrip().Bounds;
             var notice = _hud.MeasureMessage();
@@ -152,7 +152,10 @@ public partial class Main
                 coversStrip |= strip.Intersects(box);
                 coversNotice |= notice.Text.Length != 0 && notice.Bounds.Grow(4).Intersects(box);
             }
-            return (coversStrip, coversNotice);
+            string tutorial = _hud.TutorialText.TrimStart('\n');
+            string telemetry = _hud.MeasureTelemetry().Text;
+            bool complete = tutorial.Length > 0 && telemetry.Replace('\n', ' ').Contains(tutorial, StringComparison.Ordinal);
+            return (coversStrip, coversNotice, complete, telemetry.Contains(tutorial, StringComparison.Ordinal));
         }
     }
 }
