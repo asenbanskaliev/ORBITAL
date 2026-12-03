@@ -205,8 +205,8 @@ public partial class Main
                     C22Press(Key.S, false);
                     await Near(true);
                     await Capture(prefix + "-lunar-next-result");
-                    if (observed)
-                        NeedMapUi(ShowsEscape(), "la indicación de salida desapareció al cortar empuje");
+                    NeedMapUi(observed && ShowsEscape(),
+                        $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
                     GD.Print($"LUNARNEXTTST OK {prefix} uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
                 }
                 finally

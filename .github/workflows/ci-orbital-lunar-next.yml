@@ -71,9 +71,9 @@ jobs:
             if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=46' -or
                 $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
             foreach ($size in @('720p','1080p')) {
-              if ($output -notmatch "(?m)^LUNARNEXTTST OK $size uiOnlyAfterFixture=True") { throw "Falta flujo lunar $size" }
+              if ($output -notmatch "(?m)^LUNARNEXTTST OK $size uiOnlyAfterFixture=True escapeObserved=True") { throw "Falta flujo lunar $size" }
             }
-            foreach ($f in Get-ChildItem -LiteralPath $env:ORS_MARK_EVIDENCE -Filter '*-lunar-next-*.png') {
+            foreach ($f in Get-ChildItem -LiteralPath $env:ORS_MARK_EVIDENCE -Filter '*-lunar-next-*-preview.png') {
               "MAPMARKPREVIEW $($f.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)))"
             }
           } finally {
