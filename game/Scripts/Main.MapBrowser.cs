@@ -32,6 +32,8 @@ public partial class Main
         {
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
             ReadPractice = () => (_plan, _renderer.Prediction),
+            ReadRequestedClock = () => Warp,
+            IncreaseTime = () => Warp.Increase(),
             ResetTime = () => Warp.Reset(),
             ReadPracticeParachutes = () => CanShowPracticeChutes ? _sim : null,
             PracticeDeployParachutes = flight =>

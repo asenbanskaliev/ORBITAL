@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Godot;
 using Ors.Core.Orbital;
@@ -13,6 +14,11 @@ internal partial class LunarPracticeMapCard : PanelContainer
 {
     internal Label Proposal { get; private set; } = null!;
     internal Label Forecast { get; private set; } = null!;
+    internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
+    internal Action IncreaseTime { get; set; } = null!;
+    internal Label Clock { get; private set; } = null!;
+    internal Button AdvanceTime { get; private set; } = null!;
+    private FlightSimulator? _pressClockFlight;
     internal Button RealTime { get; private set; } = null!;
     private Label _header = null!;
     private static string Text(string es, string en) => LunarPracticeGuide.Text(es, en);
@@ -42,15 +48,35 @@ internal partial class LunarPracticeMapCard : PanelContainer
         _header = Line(col, new Color(0.72f, 0.87f, 1));
         Proposal = Line(col, new Color(1, 0.84f, 0.59f));
         Forecast = Line(col, new Color(0.71f, 0.97f, 1));
-        RealTime = new Button
+        Clock = Line(col, new Color(0.82f, 0.91f, 1));
+        Clock.AutowrapMode = TextServer.AutowrapMode.Off;
+        var clockActions = new GridContainer { Columns = 2, MouseFilter = MouseFilterEnum.Ignore };
+        col.AddChild(clockActions);
+        AdvanceTime = ClockButton("PracticeAdvanceTime");
+        AdvanceTime.ButtonDown += () => _pressClockFlight = ReadFlight();
+        AdvanceTime.Pressed += () =>
         {
+            var flight = ReadFlight();
+            if (flight is not null && ReferenceEquals(flight, _pressClockFlight))
+                IncreaseTime();
+            _pressClockFlight = null;
+        };
+        clockActions.AddChild(AdvanceTime);
+        RealTime = ClockButton("PracticeRealTime");
+        clockActions.AddChild(RealTime);
+    }
+
+    internal void CancelAdvancePress() => _pressClockFlight = null;
+
+    private static Button ClockButton(string name) => new Button
+        {
+            Name = name,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
             FocusMode = FocusModeEnum.None,
             MouseFilter = MouseFilterEnum.Stop,
             MouseForcePassScrollEvents = false,
             CustomMinimumSize = new Vector2(0, 30),
         };
-        col.AddChild(RealTime);
-    }
 
     private static Label Line(Container parent, Color ink)
     {
@@ -65,6 +91,12 @@ internal partial class LunarPracticeMapCard : PanelContainer
         return label;
     }
 
+    private static string RateText(TimeWarpController clock)
+    {
+        string rate = clock.Speed.ToString("0.###", CultureInfo.CurrentCulture);
+        return "×" + rate + (clock.IsPhysicsMode ? string.Empty : Text(" (rieles)", " (rails)"));
+    }
+
     private static string BodyName(CelestialBody body) => body.CodeName switch
     {
         "Earth" => Text("Tierra", "Earth"),
@@ -73,10 +105,19 @@ internal partial class LunarPracticeMapCard : PanelContainer
     };
 
     internal void Refresh(FlightSimulator flight, CelestialBody? target, TransferPlan? plan,
-        IReadOnlyList<PredictedSegment>? path, bool pathShown)
+        IReadOnlyList<PredictedSegment>? path, bool pathShown, TimeWarpController requested)
     {
         _header.Text = Text("PRÁCTICA LUNAR · MAPA", "LUNAR PRACTICE · MAP");
         RealTime.Text = Text("Tiempo real  ×1", "Real time  ×1");
+        AdvanceTime.Text = Text("Avanzar tiempo", "Speed up time");
+        AdvanceTime.Disabled = requested.Index >= requested.MaxIndex;
+        if (AdvanceTime.Disabled)
+            _pressClockFlight = null;
+        string selected = RateText(requested);
+        string applied = RateText(flight.Warp);
+        string limit = AdvanceTime.Disabled ? Text(" · límite", " · limit") : string.Empty;
+        Clock.Text = Text($"Ritmo elegido: {selected}{limit}\nRitmo aplicado: {applied}",
+            $"Selected rate: {selected}{limit}\nApplied rate: {applied}");
 
         var current = flight.CurrentBody;
         var moving = flight.Mode is FlightMode.Physics or FlightMode.OnRails;
