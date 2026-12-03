@@ -147,7 +147,13 @@ public partial class Editor
             }
             else
             {
-                if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
+                if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
+                {
+                    await flight.CheckPadLaunchVisuals(tree);
+                    await flight.CheckHorizonVisuals(tree);
+                    GD.Print("CARTOGRAFIATST OK pad=True lift=True earthGround=True earthLimb=True moonNoHalo=True");
+                }
+                else if (System.Environment.GetEnvironmentVariable("ORS_CI_FLIGHT_PART_CLICK") == "1")
                     await flight.CheckFlightPartClick(tree);
                 else
                     await flight.C22CheckPlayerFlightControls(tree);
