@@ -4380,7 +4380,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// el menu de teletransporte del juego. La regla la decide el nucleo; aca
     /// solo se informa el motivo cuando el traslado no se puede aplicar.
     /// </summary>
-    private void TeleportToOrbit()
+    private bool TeleportToOrbit()
     {
         if (!Teleport.TryTeleportToOrbit(
             _sim,
@@ -4390,7 +4390,7 @@ public partial class Main : Node2D, IFixedKeySink
             out string reason))
         {
             _hud.ShowMessage($"No se pudo teletransportar: {reason}");
-            return;
+            return false;
         }
 
         // La orbita cambio: el nodo planificado y el piloto que lo ejecutaba ya
@@ -4408,6 +4408,7 @@ public partial class Main : Node2D, IFixedKeySink
         Warp.Reset();
 
         _hud.ShowMessage($"En orbita de 100 km sobre {_sim.CurrentBody.DisplayName}.");
+        return true;
     }
 
     /// <summary>
