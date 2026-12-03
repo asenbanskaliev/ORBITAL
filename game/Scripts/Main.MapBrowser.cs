@@ -18,6 +18,10 @@ public partial class Main
 
     private bool CanUseMapBrowser => !_paused && _sim.Mode != FlightMode.Destroyed;
 
+    private bool CanUsePracticeLiftoff => LunarPracticeGuide.Enabled && CanUseMapBrowser
+        && !_renderer.MapMode && !_renderer.SystemView && !_pause.IsOpen && !_sandboxPanel.IsOpen
+        && !_hud.LogOpen && _sim.Mode == FlightMode.Landed && _sim.CurrentBody.CodeName == "Moon";
+
     private void InstallMapBrowser()
     {
         _mapBrowser = new MapBrowser
@@ -25,6 +29,12 @@ public partial class Main
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
             ReadPractice = () => (_plan, _renderer.Prediction),
             ResetTime = () => Warp.Reset(),
+            CanPracticeLiftoff = () => CanUsePracticeLiftoff,
+            PracticeLiftoff = () =>
+            {
+                if (CanUsePracticeLiftoff)
+                    LaunchCurrentFlight();
+            },
             ToggleMap = () =>
             {
                 if (CanUseMapBrowser)

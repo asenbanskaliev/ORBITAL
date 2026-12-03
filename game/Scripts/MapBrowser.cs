@@ -15,6 +15,9 @@ public partial class MapBrowser : CanvasLayer
     internal Func<(TransferPlan? Plan, IReadOnlyList<PredictedSegment>? Forecast)> ReadPractice { get; set; } = null!;
     internal Action ResetTime { get; set; } = null!;
     internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
+    internal Func<bool> CanPracticeLiftoff { get; set; } = null!;
+    internal Action PracticeLiftoff { get; set; } = null!;
+    internal Button LiftoffButton { get; private set; } = null!;
     internal Action ToggleMap { get; set; } = null!;
     internal Action ToggleSystemView { get; set; } = null!;
     internal Action<CelestialBody?> SetTarget { get; set; } = null!;
@@ -73,6 +76,12 @@ public partial class MapBrowser : CanvasLayer
 
         ToggleButton = ButtonFor(ToggleMap);
         column.AddChild(ToggleButton);
+        LiftoffButton = ButtonFor(PracticeLiftoff);
+        LiftoffButton.Name = "LunarPracticeLiftoff";
+        LiftoffButton.Visible = false;
+        LiftoffButton.CustomMinimumSize = new Vector2(0, 34);
+        LiftoffButton.AddThemeColorOverride("font_color", new Color(0.73f, 0.96f, 1));
+        column.AddChild(LiftoffButton);
         _panel = new PanelContainer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
@@ -138,6 +147,9 @@ public partial class MapBrowser : CanvasLayer
             return;
 
         _panel.Visible = mapOpen;
+        LiftoffButton.Visible = CanPracticeLiftoff();
+        if (LiftoffButton.Visible)
+            LiftoffButton.Text = LunarPracticeGuide.Text("Despegar de la Luna", "Lift off from the Moon");
         bool languageChanged = _language != Localization.Current;
         if (languageChanged || _visibleMap != mapOpen)
         {

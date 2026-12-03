@@ -138,10 +138,98 @@ public partial class Main
                 await Near(false);
                 NeedMapUi(marks.LastDrawn.Count == 0 && marks.Hit(edgePoint) is null, "quedó clicable con el mapa cerrado");
                 await VerifyPractice(prefix, quiet);
+                await VerifyLiftoff(prefix);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyLiftoff(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var button = browser.LiftoffButton;
+                var catcher = new MapUiPointerWitness();
+                scene.AddChild(catcher);
+                try
+                {
+                    Install(moon, new OrbitalState(17, new Vec2d(moon.Radius, 0), Vec2d.Zero));
+                    var flight = scene._sim;
+                    // Este banco de interfaz empieza con una partida de prueba
+                    // apoyada. No acredita vuelo ni alunizaje nuevos.
+                    flight.RestoreState(17, new Vec2d(moon.Radius, 0), Vec2d.Zero, -Math.PI / 2, FlightMode.Landed, 0);
+                    flight.Vessel.SetEngines(false);
+                    NeedMapUi(flight.Vessel.Parts.Any(part => part.IsEngine && part.Attached),
+                        "el banco no recibió una nave con motor");
+                    await Near(false);
+                    NeedMapUi(!button.IsVisibleInTree(), "el despegue apareció sin activar la práctica");
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(Language.Spanish);
+                    await DrawFrames();
+                    NeedMapUi(button.IsVisibleInTree() && !button.Disabled && button.Text == "Despegar de la Luna",
+                        "falta mando lunar de despegue");
+                    var rect = button.GetGlobalRect();
+                    NeedMapUi(tree.Root.GetVisibleRect().Encloses(rect)
+                        && !rect.Intersects(browser.ToggleButton.GetGlobalRect())
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
+                        $"botón lunar fuera de margen o sobre HUD: {rect}");
+                    await Near(true);
+                    NeedMapUi(!button.IsVisibleInTree() && flight.Mode == FlightMode.Landed,
+                        "el mapa permite un despegue inadvertido");
+                    await Near(false);
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    NeedMapUi(scene._paused && !button.IsVisibleInTree() && flight.Mode == FlightMode.Landed,
+                        "el botón siguió disponible al pausar");
+                    C22TapFlightKey(Key.Escape);
+                    Localization.SetLanguage(Language.English);
+                    await DrawFrames();
+                    NeedMapUi(!scene._paused && button.IsVisibleInTree() && button.Text == "Lift off from the Moon",
+                        "el despegue no reapareció o no se tradujo");
+                    await Capture(prefix + "-liftoff");
+
+                    var focus = tree.Root.GuiGetFocusOwner();
+                    var prev = catcher.Unhandled;
+                    var point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(flight.Mode == FlightMode.Landed && flight.Vessel.Parts.All(part => !part.EngineOn),
+                        "pasar sobre despegue cambió la nave");
+                    MapUiMouse(point, true);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(flight.Mode == FlightMode.Landed && flight.Vessel.Parts.All(part => !part.EngineOn),
+                        "despegó antes de soltar el botón");
+                    MapUiMouse(point, false);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody == moon
+                        && flight.Mode == FlightMode.Physics && flight.Vessel.Parts.Any(part => part.EngineOn)
+                        && scene._launchRevertWasGenuine && ReferenceEquals(scene._launchRevertOwner, flight)
+                        && !button.IsVisibleInTree() && catcher.Unhandled == prev
+                        && tree.Root.GuiGetFocusOwner() == focus && !scene._paused && !renderer.MapMode && !renderer.SystemView,
+                        $"despegue por clic incompleto: modo={flight.Mode}, pasa={catcher.Unhandled - prev}, pausa={scene._paused}");
+                    C22TapFlightKey(Key.F4);
+                    await DrawFrames();
+                    NeedMapUi(!ReferenceEquals(scene._sim, flight) && scene._sim.Mode == FlightMode.Landed
+                        && scene._sim.CurrentBody == moon && scene._sim.Time == 17
+                        && scene._sim.Vessel.Parts.All(part => !part.EngineOn)
+                        && button.IsVisibleInTree(), "F4 no recuperó el estado lunar previo al clic");
+                    var restored = scene._sim;
+                    C22TapFlightKey(Key.Enter);
+                    await DrawFrames();
+                    NeedMapUi(restored.Mode == FlightMode.Physics && restored.Vessel.Parts.Any(part => part.EngineOn)
+                        && !button.IsVisibleInTree(), "la tecla Enter dejó de lanzar por la misma vía");
+                    GD.Print($"LUNARLIFTOFFTST OK {prefix} optIn=True clearLayout=True pauseAndMap=True clickNoPass=True captured=True f4=True enter=True");
+                }
+                finally
+                {
+                    catcher.QueueFree();
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                }
+            }
 
             async Task VerifyPractice(string prefix, OrbitalState quiet)
             {
@@ -463,6 +551,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.EndsWith("-liftoff", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.ToggleButton.GetGlobalRect().Merge(scene._mapBrowser.LiftoffButton.GetGlobalRect()).Grow(4);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de despegue");
+                }
                 if (name.Contains("-practice-", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.Surface.GetGlobalRect().Grow(4);
