@@ -78,6 +78,8 @@ public partial class Editor
             _workshopInput.Text = library.Replace("\"Width\":1", "\"Path\":\"ignored-example.png\",\"Width\":1");
             ClickNamed("WorkshopImport");
             await Wait();
+            if (_workshopMessage.Text.Length == 0)
+                Capture("diagnostico-modal");
             CheckCornerTest(!WorkshopActive && _workshopModal.Visible && !File.Exists(WorkshopPath) &&
                 _workshopMessage.Text.Contains("No se aceptó"),
                 $"el rechazo no fue visible: active={WorkshopActive} modal={_workshopModal.Visible} " +
@@ -148,6 +150,8 @@ public partial class Editor
         {
             var button = FindChild(name, true, false) as Button;
             CheckCornerTest(button is not null && button.IsVisibleInTree() && !button.Disabled, "control no encontrado: " + name);
+            if (name == "WorkshopImport")
+                GD.Print($"WORKSHOPTEST dialog_input button={button!.GetGlobalRect()} root={_workshopModal.GetGlobalRect()} center={_workshopCenter.GetGlobalRect()} viewport={GetViewportRect()} final={GetViewport().GetFinalTransform()}");
             Click(button!.GetGlobalRect().GetCenter());
         }
 
