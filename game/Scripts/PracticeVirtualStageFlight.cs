@@ -11,8 +11,9 @@ using Ors.Core.World;
 
 namespace Ors.Game;
 
-// An isolated game session: owns a deep copy, has no GameFlow or save entry,
-// and never sends its signals to the simulator, engines or separation system.
+// An isolated game session: owns a deep copy and has no GameFlow or save entry.
+// Engine practice calls the existing per-part flight activation rule with idle throttle.
+// Neither mode sends a command to the structural separation system.
 internal partial class PracticeVirtualStageFlight : CanvasLayer
 {
     private readonly Dictionary<int, int> _assignments = new();
@@ -21,6 +22,10 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
     private Node2D _markers = null!;
     private Label _status = null!;
     private Button _advance = null!;
+    private CheckButton _ignition = null!;
+    private Vessel _baseline = null!;
+    private SolarSystem _world = null!;
+    private string? _lastRejection;
     private bool _assignedMode;
     private int _step = -1;
     private string _lastSignals = string.Empty;
@@ -32,17 +37,22 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
 
     internal void Configure(Vessel source, IReadOnlyDictionary<int, int> assignments)
     {
-        Vessel clone = source.Clone();
-        foreach (var part in clone.Parts.Where(p => p.Attached && (p.IsEngine || p.Definition.IsDecoupler)))
+        _baseline = source.Clone();
+        foreach (var part in _baseline.Parts.Where(p => p.Attached && (p.IsEngine || p.Definition.IsDecoupler)))
         {
             int target = assignments[part.Id];
             _assignments.Add(part.Id, target);
             _assignedMode |= target != part.StageIndex;
         }
-        var system = DefaultSolarSystem.Create();
-        var body = system.Require("Earth");
-        Flight = new FlightSimulator(system, clone, body,
-            new OrbitalState(0, new Vec2d(body.Radius + 100_000.0, 0), Vec2d.Zero));
+        _world = DefaultSolarSystem.Create();
+        Flight = NewIdleFlight();
+    }
+
+    private FlightSimulator NewIdleFlight()
+    {
+        var body = _world.Require("Earth");
+        return new FlightSimulator(_world, _baseline.Clone(), body,
+            new OrbitalState(0, new Vec2d(body.Radius + 100_000.0, 0), Vec2d.Zero)) { Throttle = 0 };
     }
 
     private static string Text(string es, string en) => Localization.Current == Language.English ? en : es;
@@ -82,7 +92,7 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 6);
         panel.AddChild(column);
-        column.AddChild(new Label { Text = Text("Práctica de vuelo · testigos virtuales", "Flight practice · virtual lamps") });
+        column.AddChild(new Label { Text = Text("Práctica de vuelo por etapas", "Staged flight practice") });
         column.AddChild(new Label
         {
             Name = "PracticeVirtualStageMode",
@@ -93,7 +103,21 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         {
             Text = Text("Sin empuje, separación ni guardado.", "No thrust, separation or save."),
         });
-        _status = new Label { Name = "PracticeVirtualStageStatus" };
+        _ignition = new CheckButton
+        {
+            Name = "PracticeIgnitionOptIn",
+            FocusMode = Control.FocusModeEnum.None,
+            Text = Text("Encender motores por etapas", "Start engines by step"),
+            Disabled = !_baseline.Parts.Any(p => p.Attached && p.IsEngine),
+        };
+        column.AddChild(_ignition);
+        _ignition.Toggled += _ => Refresh();
+        _status = new Label
+        {
+            Name = "PracticeVirtualStageStatus",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(335, 0),
+        };
         _status.AddThemeColorOverride("font_color", Lamp);
         column.AddChild(_status);
         _advance = new Button { Name = "PracticeVirtualStageNext", FocusMode = Control.FocusModeEnum.None };
@@ -111,43 +135,84 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
 
     private void AdvanceLamps()
     {
-        if (_step + 1 == Flight.Vessel.Stages.Count)
+        bool ignition = _ignition.ButtonPressed;
+        _lastRejection = null;
+        if (Flight.Mode == FlightMode.Destroyed || _step + 1 == Flight.Vessel.Stages.Count)
         {
             _step = -1;
             _lamps.Clear();
             _lastSignals = string.Empty;
+            if (ignition || Flight.Mode == FlightMode.Destroyed)
+            {
+                Flight = NewIdleFlight();
+                _view.Sim = Flight;
+            }
         }
         else
         {
             ++_step;
-            var targets = Flight.Vessel.Parts
-                .Where(p => _assignments.TryGetValue(p.Id, out int step) && step == _step).ToArray();
+            var targets = Flight.Vessel.Parts.Where(p => p.Attached &&
+                (!ignition || p.IsEngine) && _assignments.TryGetValue(p.Id, out int step) && step == _step);
+            var completed = new List<string>();
             foreach (var target in targets)
+            {
+                // Engines are the only opt-in action. A separator must never
+                // go through the flight-dispatch path, even if assigned here.
+                if (ignition)
+                {
+                    if (target.EngineOn)
+                        continue;
+                    var zone = ActivationZones.Zones(Flight.Vessel).FirstOrDefault(z => ReferenceEquals(z.Part, target));
+                    if (zone?.Action != ActivationAction.ToggleEngine)
+                        continue;
+                    if (!ActivationZones.TryActivate(Flight.Vessel, target, Flight, out string reason))
+                    {
+                        _lastRejection ??= reason;
+                        continue;
+                    }
+                }
                 _lamps.Add(target.Id);
-            _lastSignals = targets.Length == 0 ? Text("sin nuevas señales", "no new signals")
-                : string.Join(", ", targets.Take(2).Select(p => p.Definition.DisplayName));
-            if (targets.Length > 2)
-                _lastSignals += $" (+{targets.Length - 2})";
+                completed.Add(target.Definition.DisplayName);
+            }
+            _lastSignals = completed.Count == 0
+                ? Text(ignition ? "sin nuevos encendidos" : "sin nuevas señales", ignition ? "no new engine starts" : "no new signals")
+                : string.Join(", ", completed.Take(2));
+            if (completed.Count > 2)
+                _lastSignals += $" (+{completed.Count - 2})";
         }
         Refresh();
     }
 
     private void Refresh()
     {
-        _advance.Text = _step + 1 == Flight.Vessel.Stages.Count
-            ? Text("Apagar testigos y reiniciar", "Clear lamps and restart")
+        bool ignition = _ignition.ButtonPressed;
+        _ignition.Disabled = _step >= 0 || !_baseline.Parts.Any(p => p.Attached && p.IsEngine);
+        _advance.Text = Flight.Mode == FlightMode.Destroyed
+            ? Text("Reiniciar vuelo de práctica", "Restart practice flight")
+            : _step + 1 == Flight.Vessel.Stages.Count
+            ? ignition ? Text("Reiniciar vuelo de práctica", "Restart practice flight")
+                : Text("Apagar testigos y reiniciar", "Clear lamps and restart")
             : Text("Avanzar paso de práctica", "Advance practice step");
+        string result = ignition ? Text("Paso {0} · motores encendidos: {1}", "Step {0} · engines on: {1}")
+            : Text("Paso {0}: {1} testigos encendidos", "Step {0}: {1} lamps on");
+        int count = ignition ? Flight.Vessel.Parts.Count(p => p.Attached && p.IsEngine && p.EngineOn) : _lamps.Count;
         _status.Text = _step < 0
-            ? Text("Listo. Testigos apagados.", "Ready. Lamps off.")
-            : string.Format(Text("Paso {0}: {1} testigos encendidos", "Step {0}: {1} lamps on"), _step + 1, _lamps.Count) + "\n" + _lastSignals;
+            ? ignition ? Text("Listo. Encendido sin empuje.", "Ready. Ignition at idle.")
+                : Text("Listo. Testigos apagados.", "Ready. Lamps off.")
+            : string.Format(result, _step + 1, count) + "\n" + _lastSignals;
+        if (_lastRejection is not null)
+            _status.Text += "\n" + Text("No se pudo encender: ", "Could not start: ") + _lastRejection;
         _markers.QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
-        // The unpowered game flight runs identically at each control setting;
-        // the practice command only changes the independent lamps above.
+        // No thrust command is sent in this practice. The simulator still
+        // advances normally, including the state of each activated part.
+        bool destroyed = Flight.Mode == FlightMode.Destroyed;
         Flight.Advance(Math.Min(delta, 0.02));
+        if (!destroyed && Flight.Mode == FlightMode.Destroyed)
+            Refresh();
         _view.QueueRedraw();
         _markers.QueueRedraw();
     }

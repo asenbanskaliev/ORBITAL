@@ -23,6 +23,7 @@ public partial class Editor
                 && Directory.Exists(scratch), "perfil de persistencia no aislado");
             bool capture = !string.IsNullOrEmpty(evidence);
             bool checkPractice = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_PRACTICE") == "1";
+            bool checkIgnition = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_IGNITION") == "1";
             var tree = GetTree();
             var design = new Vessel("Propuesta verificable");
             design.AddPart(PartCatalog.Require("engine_kolibri"), 0, 0);
@@ -117,6 +118,8 @@ public partial class Editor
                         CheckCornerTest(info.Text.Contains(prefix + "2"), "reabrir no recuperó la propuesta guardada");
                         if (checkPractice)
                             await CheckFlightPractice(true, capture && version == 1, $"{size.Y}p-{language}");
+                        if (checkIgnition)
+                            await CheckEnginePractice(true, capture && version == 1, $"{size.Y}p-{language}");
                         Click(step.GetGlobalRect().GetCenter());
                         await Wait();
                         CheckCornerTest(result!.IsVisibleInTree() && !result.Text.Contains(engine)
@@ -177,6 +180,11 @@ public partial class Editor
                             await CheckFlightPractice(false, false, "");
                             GD.Print($"EDITORPRACTICELAMPS OK {size.X}x{size.Y} {language} v{version}");
                         }
+                        if (checkIgnition)
+                        {
+                            await CheckEnginePractice(false, false, "");
+                            GD.Print($"EDITORPRACTICEIGNITION OK {size.X}x{size.Y} {language} v{version}");
+                        }
                         Press(Key.Escape);
                         await Wait();
                         CheckCornerTest(!result.IsVisibleInTree() && _vessel.Parts.All(p => p.Attached) &&
@@ -233,6 +241,57 @@ public partial class Editor
                 await Wait();
                 CheckCornerTest(FindChild("PracticeVirtualStageFlight", true, false) is null && StageDraftActive &&
                     System.Object.ReferenceEquals(_vessel, source), "salir cambió la sesión del editor o dejó la práctica viva");
+            }
+            async System.Threading.Tasks.Task CheckEnginePractice(bool assigned, bool image, string suffix)
+            {
+                var open = (Button)FindChild("StageDraftFlyPractice", true, false)!;
+                byte[] before = File.ReadAllBytes(_designPath);
+                var source = _vessel;
+                var sourceEngine = source.Parts.Single(p => p.Definition.Id == "engine_kolibri");
+                Click(open.GetGlobalRect().GetCenter());
+                await Wait();
+                var practice = (PracticeVirtualStageFlight)FindChild("PracticeVirtualStageFlight", true, false)!;
+                var enable = practice.FindChild("PracticeIgnitionOptIn", true, false) as CheckButton;
+                CheckCornerTest(enable is not null && enable.IsVisibleInTree() && !enable.ButtonPressed,
+                    "falta un control opt-in de encendido real");
+                var advance = (Button)practice.FindChild("PracticeVirtualStageNext", true, false)!;
+                var close = (Button)practice.FindChild("PracticeVirtualStageExit", true, false)!;
+                var engine = practice.Flight.Vessel.Parts.Single(p => p.Id == sourceEngine.Id);
+                double fuelAtStart = practice.Flight.Vessel.Parts.Sum(p => p.Fuel);
+                Click(enable!.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(enable.ButtonPressed && !engine.EngineOn, "activar la opción encendió el motor sin avanzar");
+                Click(advance.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(enable.Disabled && engine.EngineOn == !assigned,
+                    "el estado real del motor en paso 1 no respeta la asignación");
+                Click(advance.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(engine.EngineOn && !sourceEngine.EngineOn && practice.Flight.Throttle == 0 &&
+                    practice.Flight.Vessel.Parts.Sum(p => p.Fuel) == fuelAtStart &&
+                    practice.Flight.Vessel.ActiveStageIndex == 0 && practice.Flight.Debris.Count == 0 &&
+                    practice.Flight.Vessel.Parts.All(p => p.Attached) && File.ReadAllBytes(_designPath).SequenceEqual(before),
+                    "el motor no encendió realmente o el ensayo modificó combustible/geometría/plano");
+                if (image)
+                {
+                    var screen = tree.Root.GetTexture().GetImage();
+                    CheckCornerTest(screen is not null &&
+                        screen.SavePng(Path.Combine(evidence!, $"flight-ignition-{suffix}.png")) == Error.Ok,
+                        "no pudo capturar el encendido");
+                }
+                var simulation = practice.Flight;
+                Click(advance.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(!System.Object.ReferenceEquals(simulation, practice.Flight) &&
+                    !practice.Flight.Vessel.Parts.Single(p => p.Id == sourceEngine.Id).EngineOn &&
+                    !enable.Disabled,
+                    "reiniciar no restauró una copia con el motor apagado");
+                if (assigned) Press(Key.Escape);
+                else Click(close.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(FindChild("PracticeVirtualStageFlight", true, false) is null && StageDraftActive &&
+                    System.Object.ReferenceEquals(_vessel, source) && !sourceEngine.EngineOn,
+                    "salir cambió la nave del editor");
             }
             JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
             static System.Collections.Generic.Dictionary<string,int> StableIds(JsonObject doc) =>
