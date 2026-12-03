@@ -30,8 +30,9 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'El candidato no es el SHA exacto' }
-          dotnet build Ors.slnx --configuration Release --nologo
+          dotnet build Ors.slnx --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath 'game/.godot/mono/temp/bin/Debug/Ors.Game.dll' -PathType Leaf)) { throw 'Falta el ensamblado Debug requerido por la escena' }
           $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
