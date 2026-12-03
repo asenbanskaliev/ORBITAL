@@ -67,6 +67,9 @@ jobs:
             $output = Get-Content -LiteralPath $log -Raw
             Write-Host $output
             if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'Falló la prueba de geometría' }
+            if ([regex]::Matches($output, '(?m)^TRAJECTORYMARKTST ZOOM OCCLUSION OK .*ship=True.*recovered=True').Count -ne 2) {
+              throw 'Falta ocultación real de nave y recuperación por zoom en ambas resoluciones'
+            }
             foreach ($m in @('TRAJECTORYMARKTST RESOLUTION OK width=1280 height=720', 'TRAJECTORYMARKTST RESOLUTION OK width=1920 height=1080',
                 'TRAJECTORYMARKTST OK captureCount=0')) {
               if ($output -notmatch ("(?m)^" + [regex]::Escape($m) + "(?:\s|$)")) { throw "Falta $m" }

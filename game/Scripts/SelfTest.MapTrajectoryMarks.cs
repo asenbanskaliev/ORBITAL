@@ -86,10 +86,34 @@ public partial class Main
                     $"el zoom alejado perdió la marca: antes={zoomBefore:F5} después={renderer.Zoom:F5}; {marks.LayoutStatus}");
                 var far = Verify(MapTrajectoryMarks.Kind.Encounter);
                 await Capture(prefix + "-wide");
+                await VerifyZoomOcclusion(far);
 
                 // Caso negativo: un panel real se pone ante el ancla, no otro
                 // objetivo, y tanto dibujo como hit deben ceder.
                 var ui = scene._mapBrowser;
+                var originalOccupied = marks.Occupied;
+                Vector2 anchor = far.Anchor;
+                var squeeze = new[]
+                {
+                    new Rect2(anchor + new Vector2(-900, -900), new Vector2(885, 1800)),
+                    new Rect2(anchor + new Vector2(15, -900), new Vector2(885, 1800)),
+                    new Rect2(anchor + new Vector2(-15, -900), new Vector2(30, 885)),
+                    new Rect2(anchor + new Vector2(-15, 15), new Vector2(30, 885)),
+                };
+                try
+                {
+                    marks.Occupied = () => originalOccupied().Concat(squeeze);
+                    await DrawFrames();
+                    NeedMapUi(marks.LastDrawn.Any(mark => mark.Type == far.Type && !mark.Label.HasArea())
+                        && marks.Hit(anchor) is not null,
+                        "la falta de sitio para texto ocultó el glifo libre o bloqueó su detalle");
+                }
+                finally
+                {
+                    marks.Occupied = originalOccupied;
+                }
+                await DrawFrames();
+                far = Verify(MapTrajectoryMarks.Kind.Encounter);
                 var parents = (Control)ui.ToggleButton.GetParent();
                 Vector2 previous = parents.Position;
                 parents.Position += far.Anchor - ui.Surface.GetGlobalRect().Position - new Vector2(6, 6);
@@ -112,7 +136,7 @@ public partial class Main
                 NeedMapUi(marks.LastDrawn.Count == 0, "la predicción vieja reapareció en el cuerpo nuevo");
                 await Near(false);
                 NeedMapUi(marks.LastDrawn.Count == 0 && marks.Hit(edgePoint) is null, "quedó clicable con el mapa cerrado");
-                GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True noStale=True");
+                GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
@@ -238,6 +262,62 @@ public partial class Main
                     && mark.Time > scene._sim.Time, "la etiqueta no conserva cuerpos y tiempo futuro");
                 return mark;
             }
+            async Task VerifyZoomOcclusion(MapTrajectoryMarks.Mark mark)
+            {
+                double before = renderer.Zoom;
+                int steps = 0;
+                bool withShip = false;
+                string conflict = "";
+                try
+                {
+                    while (steps < 18 && renderer.Zoom / 1.25 > 0.02)
+                    {
+                        C22TapFlightKey(Key.Minus);
+                        steps++;
+                        await DrawFrames();
+                        if (marks.LastDrawn.Any(candidate => candidate.Type == mark.Type))
+                            continue;
+
+                        var arrival = renderer.Prediction!.Single(segment =>
+                            segment.Body == mark.To && Math.Abs(segment.StartTime - mark.Time) < 0.1);
+                        var origin = scene._sim.CurrentBody.SolarSystemPosition(scene._sim.Time);
+                        var relative = arrival.Body.SolarSystemPosition(arrival.StartTime)
+                            + arrival.Orbit.PositionAt(arrival.StartTime) - origin;
+                        Vector2 point = renderer.MapPointFor(renderer.GetViewportRect().Size, relative);
+                        var protectedBox = new Rect2(point - new Vector2(14, 14), new Vector2(28, 28));
+                        bool ship = renderer.MapMarkers.Any(item => Hits(protectedBox, item.Position, item.Radius + 3));
+                        bool body = renderer.LastBodyMarkers.Any(item => Hits(protectedBox, item.Center, item.Radius + 8));
+                        bool hud = scene.MapTrajectoryUiBounds().Any(rect => protectedBox.Intersects(rect));
+                        bool label = renderer.MapLabels.Any(item => protectedBox.Intersects(item.Rect));
+                        bool screen = !renderer.GetViewportRect().Grow(-8).Encloses(
+                            new Rect2(point - new Vector2(9, 9), new Vector2(18, 18)));
+                        NeedMapUi(ship || body || hud || label || screen, "el zoom suprimió una marca sin conflicto geométrico real");
+                        NeedMapUi(marks.Hit(point) is null, "la marca suprimida conservó una zona de clic");
+                        withShip |= ship;
+                        conflict = $"ship={ship} body={body} hud={hud} label={label} screen={screen}";
+                        // Si el primer conflicto fue otro elemento, sigue
+                        // hasta demostrar el píxel compartido con la nave.
+                        if (withShip) break;
+                    }
+                    NeedMapUi(withShip, "el banco no hizo coincidir realmente el ancla con el icono de la nave");
+                }
+                finally
+                {
+                    for (int i = 0; i < steps; i++) C22TapFlightKey(Key.Equal);
+                    await DrawFrames();
+                }
+                NeedMapUi(Math.Abs(renderer.Zoom - before) < 1e-8, "el zoom de ida y vuelta no regresó al encuadre");
+                Verify(MapTrajectoryMarks.Kind.Encounter);
+                GD.Print($"TRAJECTORYMARKTST ZOOM OCCLUSION OK steps={steps} {conflict} recovered=True");
+
+                static bool Hits(Rect2 box, Vector2 center, float radius)
+                {
+                    Vector2 nearest = new(Mathf.Clamp(center.X, box.Position.X, box.End.X),
+                        Mathf.Clamp(center.Y, box.Position.Y, box.End.Y));
+                    return nearest.DistanceSquaredTo(center) <= radius * radius;
+                }
+            }
+
             async Task Capture(string name)
             {
                 if (!rendered) return;
@@ -248,10 +328,30 @@ public partial class Main
                 Vector2I full = image.GetSize();
                 NeedMapUi(full == tree.Root.ContentScaleSize,
                     $"captura {name} no mide {tree.Root.ContentScaleSize}: {full}");
-                NeedMapUi(image.GetPixel(full.X / 2, full.Y / 2) != image.GetPixel(7, 7),
-                    "imagen sin capas visibles");
+                // El centro y una esquina pueden ser el mismo cielo en un
+                // encuadre alejado. Comprueba variación por todo el framebuffer.
+                var colors = new System.Collections.Generic.HashSet<int>();
+                for (int y = 12; y < full.Y; y += 17)
+                for (int x = 12; x < full.X; x += 17)
+                {
+                    Color pixel = image.GetPixel(x, y);
+                    colors.Add(((int)(pixel.R * 31) << 10) | ((int)(pixel.G * 31) << 5) | (int)(pixel.B * 31));
+                }
+                NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                var visibleMark = marks.LastDrawn.FirstOrDefault(mark => mark.Label.HasArea());
+                if (visibleMark.Label.HasArea())
+                {
+                    var union = visibleMark.Label.Merge(visibleMark.Glyph).Grow(12);
+                    int left = Math.Clamp((int)Math.Floor(union.Position.X), 0, full.X - 1);
+                    int top = Math.Clamp((int)Math.Floor(union.Position.Y), 0, full.Y - 1);
+                    int right = Math.Clamp((int)Math.Ceiling(union.End.X), left + 1, full.X);
+                    int bottom = Math.Clamp((int)Math.Ceiling(union.End.Y), top + 1, full.Y);
+                    var crop = image.GetRegion(new Rect2I(left, top, right - left, bottom - top));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-crop-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte real");
+                }
                 image.Resize(480, 270, Image.Interpolation.Lanczos);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + "-preview.png")) == Error.Ok, "no se pudo guardar miniatura");
                 captureCount++;
