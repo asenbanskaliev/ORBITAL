@@ -24,8 +24,9 @@ El paquete C22 exige escena inicial, configuración, seed, entradas, reloj, chec
 | N | [#39 / N1][N], `c7382fecd667e53fc2e6820a7fc5513f8801f1a7` | `ci-c22-n1-evidence.yml` llama sólo al tramo inicial de B; 90 s, mismo Editor y semilla de la ruta base. |
 | Q | [#40 / segundo despegue cualificado][Q], `4e8407ef72da367ef42479772dcd967089becd91` | `ci-c22-n5-qualified.yml`: reutiliza la ruta Editor→Main; dos contactos sin F5/F9, sin reposicionar ni cambiar de nave, dentro de un proceso limitado a 90 s. |
 | F | [#41 / variante frágil][F], `fd491538ecebd7f23c394b2be22fefcdf68f153e` | `ci-c22-n9-fragility.yml`: dos perfiles gemelos de órbita previa, compra F7 y montaje diferencial en editor; 180 s por fase. |
+| D | [#44 / regreso orbital continuo y seco][D], `2ad1463a3ef37135139d5abf00be4cc8f520112d` | `ci-c22-dry-return-candidate.yml`: un solo intento de máximo 300 s, Earth Normal semilla 0, desde Editor y sin reiniciar/cargar; conserva [registro del corredor][Dlog]. |
 
-B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **no** volvió a ejecutar todas las familias. N ejecutó sólo el recorrido inicial de #39. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
+B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q, F y D. R **no** volvió a ejecutar todas las familias. N ejecutó sólo el recorrido inicial de #39; D es otra comprobación dirigida, no la puerta integral. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
 
 ## Matriz por caso
 
@@ -43,7 +44,7 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **
 | Pantalla 10 | Main: Esc → botón Menú principal | B `C22HOPTST PAUSE MENU OK`: abre pausa real, pulsa botón y comprueba la escena Menu. | Completo |
 | `challenge_10km` | Editor→Main: compra y monta Hawk/tanque alineados; ascenso real | B/O `FIRST / COMPLETE OK`: 5.000,353→10.001,606 m (O), pasos en orden, sin premio ni escritura del desafío durante vuelo. | Completo |
 | `challenge_orbit` | Main: tras 10 km, piloto real P | B/O `HEIGHT / COMPLETE OK`: 40.001,887 m y periapsis 30.103,556 m sobre mínimo 30.000 m (O); no paga. | Completo |
-| `challenge_return` | Tras ganar y guardar los dos retos, **vuelo nuevo suborbital** por Menu→Editor→Main | R `case=soft`: 1.000 m, arco previo 2.000,458 m, contacto seco en Earth a 3,153 m/s, cuatro pasos en orden y sólo +198 ordinarios. B prueba deórbita continua e ingreso atmosférico, pero termina en agua. **No acredita un único vuelo orbital hasta contacto seco suave.** | Completo |
+| `challenge_return` | Editor→Main: ganar 10 km y órbita; mantener la misma nave hasta contacto seco | D: órbita cerrada con periapsis 30.465,919 m, arco 2.010,024 m, 171/171 muestras secas del corredor, deórbita y entrada atmosférica, F, `Landed` en Earth a 3,022 m/s. Cuatro pasos, cinco piezas y sólo +198 ordinarios. R conserva el control suborbital independiente (3,153 m/s); B conserva el control de agua. | Completo |
 | `BuildTutorial` | Menu→Editor: mando → tanque → motor → paracaídas → válido | E: pieza desconectada no permite el último paso; se corrige con clic real; `EDITOR COMPLETE / SAVE / REOPEN OK` después de F5 y Continuar en otro proceso. | Completo |
 | `FlightTutorial` | Menu→Editor→Main: despegue → ascenso → separación → regreso | V: 1,037 m de salida real (no caída del spawn), 1.001,777 m, Space separa Hawk, F y contacto a 7,561 m/s. `SAVE / REOPEN OK` en proceso nuevo, sin reabrir guía terminada. | Completo |
 | N1 | Editor con motor/tanque conectados pero sin mando: Enter | B demuestra evento y rechazo sin escrituras; N exige que el motivo de mando ausente aparezca en la barra real: `NO COMMAND OK`. | Completo |
@@ -72,7 +73,7 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **
 
 **33 completos funcionales, 2 parciales en su alcance literal (N9/N12), 1 no conforme al guion (N5), 0 sin medir**; el conteo enumera las 36 filas de arriba, no equivale a 36 sesiones distintas ni a aceptación integral. P1–P9 del guion se cruzan con las pantallas/checkpoints; no se cuentan aparte.
 
-1. **Regreso orbital continuo y seco ≤5 m/s:** no medido de extremo a extremo. B prueba la ruta continua hasta el amerizaje, R prueba los cuatro pasos y el umbral en vuelo nuevo, y [#30][orbital] conserva el ensayo seco que acabó en agua. No se componen los dos caminos para afirmar continuidad.
+1. **Regreso orbital continuo y seco ≤5 m/s:** acreditado en el SHA de D, no por composición de pruebas anteriores. [#30][orbital] permanece como evidencia histórica de trayectorias húmedas; la aceptación integral del paquete sigue separada.
 2. **N5/N9/N12:** decidir la regla de una segunda misión cualificada, si la fragilidad por componentes cubre la expresión «casco frágil», y qué hacer con partidas históricas v5 sin foto. No cerrar por inferencia. El dossier [Decisiones y validación](../ORBITAL-DECISIONES-Y-VALIDACION.md) reúne alternativas y reservas.
 3. **Aceptación C22:** faltan las verificaciones humanas, grabación/telemetría y semilla cuando el escenario requiera probarlas, y la validación independiente formal del paquete (incluidas mutaciones/controles desechables o equivalentes). No se atribuye un PASS integral ni se amplía por inferencia la puerta de C23/FPS/hardware.
 4. La [sonda de N12 histórica](C22-N12-REPRODUCCION.md) y la [revisión previa](C22-R-REVISION.md) siguen siendo antecedentes; el caso moderno acreditado arriba usa las entradas reales del juego, no una llamada a `ApplySaveKey` desde el arnés histórico.
@@ -87,4 +88,6 @@ B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R, N, Q y F. R **
 [N]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013816501/job/143938145032
 [Q]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47014270861/job/143939678377
 [F]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47014747571/job/143941303623
+[D]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47016491181/job/143947130745
+[Dlog]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47016491181/artifacts/15677121766
 [orbital]: https://github.com/asenbanskaliev/ORBITAL/pull/30
