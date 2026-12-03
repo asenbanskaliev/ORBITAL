@@ -22,6 +22,8 @@ public partial class Editor
     private Button _stageDraftUndo = null!;
     private Button _stageDraftKeep = null!;
     private Button _stageDraftStep = null!;
+    private Button _stageDraftFlyPractice = null!;
+    private PracticeVirtualStageFlight? _stageDraftFlight;
     private Label _stageDraftStepResult = null!;
     private int _stageDraftStepIndex = -1;
     private HashSet<int> _stageDraftCuedParts = new();
@@ -55,6 +57,7 @@ public partial class Editor
         _stageDraftUndo = DraftButton("StageDraftUndo", UndoDraftStage);
         _stageDraftKeep = DraftButton("StageDraftKeep", KeepStageDraft);
         _stageDraftStep = DraftButton("StageDraftStep", AdvanceStageDraft);
+        _stageDraftFlyPractice = DraftButton("StageDraftFlyPractice", OpenStageDraftFlight);
         _stageDraftStepResult = new Label
         {
             Name = "StageDraftStepResult", Visible = false,
@@ -71,6 +74,7 @@ public partial class Editor
         column.AddChild(_stageDraftActions);
         column.AddChild(_stageDraftStep);
         column.AddChild(_stageDraftStepResult);
+        column.AddChild(_stageDraftFlyPractice);
         column.AddChild(_stageDraftKeep);
         column.AddChild(_stageDraftAutomatic);
         _stageDraftPanel.AddChild(column);
@@ -167,6 +171,9 @@ public partial class Editor
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
         _stageDraftStep.Visible = _stageDraftInfo.Visible;
+        _stageDraftFlyPractice.Visible = _stageDraftInfo.Visible;
+        _stageDraftFlyPractice.Text = Localization.Current == Language.English
+            ? "Open flight practice" : "Abrir práctica de vuelo";
         _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
         _stageDraftStep.Text = Localization.Get(_stageDraftStepIndex == _vessel.Stages.Count - 1
             ? "editor.stageDraft.restartSteps" : "editor.stageDraft.step");
@@ -197,6 +204,18 @@ public partial class Editor
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
         _stageDraftInfo.Text = Localization.Get("editor.stageDraft.scope") + "\n" + selected;
+    }
+
+    private void OpenStageDraftFlight()
+    {
+        if (_stageDraftFlight is not null || _stageDraft is not { } assignments ||
+            !_vessel.Validate().IsValid || _vessel.Stages.Count < 2)
+            return;
+        var flight = new PracticeVirtualStageFlight { Name = "PracticeVirtualStageFlight" };
+        flight.Configure(_vessel, assignments);
+        flight.Exited = () => _stageDraftFlight = null;
+        _stageDraftFlight = flight;
+        AddChild(flight);
     }
 
     private void ResetStageDraftStep()
@@ -280,6 +299,11 @@ public partial class Editor
     {
         if (!StageDraftActive)
             return false;
+        if (_stageDraftFlight is not null)
+        {
+            GetViewport().SetInputAsHandled();
+            return true;
+        }
         if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
         {
             CancelStageDraft();

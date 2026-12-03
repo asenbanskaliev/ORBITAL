@@ -22,6 +22,7 @@ public partial class Editor
                 && Path.GetFileName(scratch).StartsWith("ors-ci-editor-persist-", System.StringComparison.Ordinal)
                 && Directory.Exists(scratch), "perfil de persistencia no aislado");
             bool capture = !string.IsNullOrEmpty(evidence);
+            bool checkPractice = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_PRACTICE") == "1";
             var tree = GetTree();
             var design = new Vessel("Propuesta verificable");
             design.AddPart(PartCatalog.Require("engine_kolibri"), 0, 0);
@@ -114,6 +115,8 @@ public partial class Editor
                         Click(ToScreen(0.5, 0.5));
                         await Wait();
                         CheckCornerTest(info.Text.Contains(prefix + "2"), "reabrir no recuperó la propuesta guardada");
+                        if (checkPractice)
+                            await CheckFlightPractice(true, capture && version == 1, $"{size.Y}p-{language}");
                         Click(step.GetGlobalRect().GetCenter());
                         await Wait();
                         CheckCornerTest(result!.IsVisibleInTree() && !result.Text.Contains(engine)
@@ -169,6 +172,11 @@ public partial class Editor
                         CheckCornerTest(result.IsVisibleInTree() && result.Text.Contains(engine)
                             && _stageDraftCuedParts.Contains(_stageDraftSelection!.Id)
                             && result.Text.StartsWith(es ? "Paso 1:" : "Step 1:"), "volver a automático no restauró la acción original");
+                        if (checkPractice)
+                        {
+                            await CheckFlightPractice(false, false, "");
+                            GD.Print($"EDITORPRACTICELAMPS OK {size.X}x{size.Y} {language} v{version}");
+                        }
                         Press(Key.Escape);
                         await Wait();
                         CheckCornerTest(!result.IsVisibleInTree() && _vessel.Parts.All(p => p.Attached) &&
@@ -178,6 +186,51 @@ public partial class Editor
                 }
             }
             tree.Quit();
+            async System.Threading.Tasks.Task CheckFlightPractice(bool assigned, bool image, string suffix)
+            {
+                var open = FindChild("StageDraftFlyPractice", true, false) as Button;
+                CheckCornerTest(open is not null && open.IsVisibleInTree(), "falta el acceso a la práctica de vuelo");
+                byte[] before = File.ReadAllBytes(_designPath);
+                var source = _vessel;
+                int engineId = source.Parts.Single(p => p.Definition.Id == "engine_kolibri").Id;
+                Click(open!.GetGlobalRect().GetCenter());
+                await Wait();
+                var practice = FindChild("PracticeVirtualStageFlight", true, false) as PracticeVirtualStageFlight;
+                CheckCornerTest(practice is not null && practice.Flight.Time > 0 &&
+                    !System.Object.ReferenceEquals(practice.Flight.Vessel, source) &&
+                    practice.Lamps.Count == 0, "la práctica no es una simulación aislada con los testigos apagados");
+                var advance = practice!.FindChild("PracticeVirtualStageNext", true, false) as Button;
+                var close = practice.FindChild("PracticeVirtualStageExit", true, false) as Button;
+                CheckCornerTest(advance is not null && close is not null, "faltan controles de práctica");
+                Click(advance!.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(practice.Lamps.Contains(engineId) == !assigned,
+                    "el primer paso no respetó el modo asignado/automático");
+                Click(advance.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(practice.Lamps.Contains(engineId) && practice.Flight.Vessel.ActiveStageIndex == 0 &&
+                    practice.Flight.Debris.Count == 0 && practice.Flight.Vessel.Parts.All(p => p.Attached)
+                    && source.Parts.All(p => p.Attached) && source.ActiveStageIndex == 0
+                    && File.ReadAllBytes(_designPath).SequenceEqual(before),
+                    "el testigo no se encendió o modificó geometría/etapa/plano");
+                if (image)
+                {
+                    CheckCornerTest(practice.DrawnLampCount == practice.Lamps.Count, "no se dibujó el testigo de la pieza");
+                    var screen = tree.Root.GetTexture().GetImage();
+                    CheckCornerTest(screen is not null &&
+                        screen.SavePng(Path.Combine(evidence!, $"flight-lamps-{suffix}.png")) == Error.Ok,
+                        "no pudo capturar la práctica de vuelo");
+                }
+                Click(advance.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(practice.Lamps.Count == 0 && practice.DrawnLampCount == 0,
+                    "reiniciar dejó testigos encendidos");
+                if (assigned) Press(Key.Escape);
+                else Click(close!.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(FindChild("PracticeVirtualStageFlight", true, false) is null && StageDraftActive &&
+                    System.Object.ReferenceEquals(_vessel, source), "salir cambió la sesión del editor o dejó la práctica viva");
+            }
             JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
             static System.Collections.Generic.Dictionary<string,int> StableIds(JsonObject doc) =>
                 doc["Parts"]!.AsArray().ToDictionary(p => p!["DefinitionId"]!.GetValue<string>(), p => p!["BlueprintPartId"]!.GetValue<int>());
