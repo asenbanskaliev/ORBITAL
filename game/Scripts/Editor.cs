@@ -2693,7 +2693,7 @@ public partial class Editor : Node2D
         // Lanzar guarda el disenio: si el vuelo sale mal, el cohete sigue ahi.
         SaveDesign();
 
-        GameFlow.PendingVessel = _vessel;
+        GameFlow.PrepareEditorLaunch(_vessel);
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
     }
 

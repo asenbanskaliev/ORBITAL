@@ -227,7 +227,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         GameFlow.EnsureKeyBindingsLoaded();
 
-        Vessel? built = GameFlow.TakeVessel();
+        Vessel? built = GameFlow.TakeVessel(out bool editorBuildTutorial);
         bool wantsSave = GameFlow.TakeStartFromSave();
 
         // El mundo y el progreso de tutoriales que dicta la partida solo se leen
@@ -239,7 +239,14 @@ public partial class Main : Node2D, IFixedKeySink
         _world = WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
         _system = LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
 
-        GameFlow.BeginTutorials(GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
+        TutorialProgress startingTutorials = GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave);
+        // Enter desde el editor conserva solo la guia que se acaba de jugar.
+        // Inicio rapido y naves de ejemplo siguen empezando sin progreso.
+        if (!wantsSave && editorBuildTutorial)
+        {
+            startingTutorials.Complete(BuildTutorial.TutorialId);
+        }
+        GameFlow.BeginTutorials(startingTutorials);
 
         List<FlightSimulator> loadedVessels = new();
         string? loadError = null;
