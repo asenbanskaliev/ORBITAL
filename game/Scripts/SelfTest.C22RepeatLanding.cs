@@ -25,8 +25,21 @@ public partial class Editor
         {
             // Comprar y alinear en la paleta real: consumir combustible de un
             // tanque centrado no desplaza la masa hacia un lateral del motor.
-            await C22PlaceByInput(tree, "engine_hawk", -1, 0, ++count);
-            await C22PlaceByInput(tree, "tank_2x8", -1, 2, ++count);
+            bool lunarReserve = System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1";
+            if (lunarReserve)
+            {
+                // Piezas de la paleta compradas normalmente; dos pares
+                // simétricos dejan la cápsula centrada entre ambos tanques.
+                foreach (int x in new[] { -2, 0 })
+                    await C22PlaceByInput(tree, "engine_hawk", x, 0, ++count);
+                foreach (int x in new[] { -2, 0 })
+                    await C22PlaceByInput(tree, "tank_2x8", x, 2, ++count);
+            }
+            else
+            {
+                await C22PlaceByInput(tree, "engine_hawk", -1, 0, ++count);
+                await C22PlaceByInput(tree, "tank_2x8", -1, 2, ++count);
+            }
             await C22PlaceByInput(tree, "capsule_small", -1, 10, ++count);
             await C22PlaceByInput(tree, "parachute_2x1", -1, 12, ++count);
             double expectedFunds = 1200 - CareerRules.PriceOf("engine_hawk") - CareerRules.PriceOf("tank_2x8");
@@ -77,6 +90,8 @@ public partial class Editor
         C22Assert(C22DesignSignature(flight.C22ActiveVessel).SequenceEqual(expected)
             && C22DesignSignature(VesselDesignStore.LoadFile(GameFlow.DesignPath)).SequenceEqual(expected),
             "La nave activa no coincide con lo construido por el jugador");
+        if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_RESERVE_DESIGN") == "1")
+            GD.Print($"MOONRESERVETST DESIGN OK parts={count} fuel={flight.C22ActiveVessel.FuelMass:F3}");
         if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_N5_QUALIFIED") == "1")
             await flight.C22MeasureTwoQualifiedLandings(tree);
         else if (tenKilometres)
