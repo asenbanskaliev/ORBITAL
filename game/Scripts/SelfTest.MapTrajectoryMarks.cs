@@ -420,6 +420,37 @@ public partial class Main
                                 "la tecla ejecutó una vista previa o no explicó el bloqueo");
                             await Capture(prefix + "-lunar-next-preview-near");
                             GD.Print($"PRACTICENODETST NEAR {prefix} sameFlight=True noBurn=True compared=True keyBlocked=True visible={hypothetical}");
+                            if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_HANDOFF") == "1")
+                            {
+                                string outsideProposal = es ? "PROPUESTA · fuera de la atmósfera" : "PROPOSED · outside the atmosphere";
+                                string insideProposal = es ? "PROPUESTA · dentro de la atmósfera" : "PROPOSED · within the atmosphere";
+                                string belowProposal = es ? "PROPUESTA · bajo el nivel" : "PROPOSED · below reference";
+                                string closer = es ? "más cerca" : "closer";
+                                int clicks = 0;
+                                // Prueba discreta del control que ve el jugador:
+                                // sólo abre lo que muestra el panel, no calcula un nodo.
+                                while (clicks < 18 && card.Proposal.Text.Contains(outsideProposal, StringComparison.Ordinal)
+                                    && card.Forecast.Text.Contains(closer, StringComparison.Ordinal))
+                                {
+                                    await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
+                                    await DrawFrames();
+                                    clicks++;
+                                    GD.Print($"PRACTICEHANDOFFTST CLICK {prefix} {clicks} {card.Proposal.Text.Replace('\n', '|')} / {card.Forecast.Text}");
+                                }
+
+                                string preview = card.Proposal.Text.Replace('\n', '|');
+                                bool found = preview.Contains(insideProposal, StringComparison.Ordinal);
+                                bool below = preview.Contains(belowProposal, StringComparison.Ordinal);
+                                NeedMapUi(found || below || clicks > 0, "no se probó ninguna transición de la propuesta");
+                                await Capture(prefix + "-lunar-next-preview-handoff");
+                                await Near(false);
+                                bool panelVisible = browser.EarthApproach.IsVisibleInTree();
+                                NeedMapUi(panelVisible && ReferenceEquals(live, scene._sim) && live.Throttle == 0
+                                    && scene._burnPilot is null, "la vista previa cambió la nave o dejó el mando activo");
+                                await Capture(prefix + "-lunar-next-preview-flight");
+                                GD.Print($"PRACTICEHANDOFFTST OK {prefix} sameFlight=True noBurn=True clicks={clicks} proposalInBand={found} below={below} proposal={preview} actual={browser.EarthApproach.Approach.Text.Replace('\n', '|')}");
+                                await Near(true);
+                            }
                             await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
                             await DrawFrames();
                             NeedMapUi(card.PreviewBegin.IsVisibleInTree() && renderer.Node is null,
