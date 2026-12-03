@@ -193,6 +193,7 @@ public partial class Main
 
                     scene.Warp.SetIndex(1);
                     NeedMapUi(scene.Warp.Index != 0, "banco sin aceleración real");
+                    scene._hud.ShowMessage("LUNARMAP_NO_MAP_CLICK");
                     var beforeTarget = scene._target;
                     var beforePlan = scene._plan;
                     var beforeFocus = tree.Root.GuiGetFocusOwner();
@@ -222,7 +223,12 @@ public partial class Main
                         && renderer.MapMode == beforeMap && renderer.SystemView == beforeSystem && renderer.Zoom == beforeZoom
                         && browser.Inspected == beforeInspected && scene._transferPilot == beforePilot
                         && scene._hud.MessageText == beforeMessage && tree.Root.GuiGetFocusOwner() == beforeFocus,
-                        "Tiempo real no restableció ×1 limpiamente o propagó su clic");
+                        $"Tiempo real o propagación: warp={scene.Warp.Index} target={scene._target == beforeTarget}"
+                        + $" plan={scene._plan == beforePlan} sim={scene._sim == beforeSim} time={scene._sim.Time == beforeTime}"
+                        + $" pause={scene._paused == beforePaused} map={renderer.MapMode == beforeMap}"
+                        + $" system={renderer.SystemView == beforeSystem} zoom={renderer.Zoom == beforeZoom}"
+                        + $" inspected={browser.Inspected == beforeInspected} pilot={scene._transferPilot == beforePilot}"
+                        + $" message={scene._hud.MessageText == beforeMessage} focus={tree.Root.GuiGetFocusOwner() == beforeFocus}");
                     NeedMapUi(marks.Hit(escape.Glyph.GetCenter()) is not null, "el botón invalidó una marca vecina");
 
                     await MapUiClick(tree, browser.SystemButton.GetGlobalRect().GetCenter());
