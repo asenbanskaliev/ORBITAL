@@ -23,6 +23,9 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
     private Label _status = null!;
     private Button _advance = null!;
     private CheckButton _ignition = null!;
+    private bool _freeFlight;
+    private HSlider? _throttle;
+    private Label? _throttleStatus;
     private Vessel _baseline = null!;
     private SolarSystem _world = null!;
     private string? _lastRejection;
@@ -35,8 +38,9 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
     internal Action? Exited { get; set; }
     internal int DrawnLampCount { get; private set; }
 
-    internal void Configure(Vessel source, IReadOnlyDictionary<int, int> assignments)
+    internal void Configure(Vessel source, IReadOnlyDictionary<int, int> assignments, bool freeFlight = false)
     {
+        _freeFlight = freeFlight;
         _baseline = source.Clone();
         foreach (var part in _baseline.Parts.Where(p => p.Attached && (p.IsEngine || p.Definition.IsDecoupler)))
         {
@@ -92,7 +96,11 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 6);
         panel.AddChild(column);
-        column.AddChild(new Label { Text = Text("Práctica de vuelo por etapas", "Staged flight practice") });
+        column.AddChild(new Label
+        {
+            Text = _freeFlight ? Text("Vuelo libre sin guardar", "Free flight without saves")
+                : Text("Práctica de vuelo por etapas", "Staged flight practice"),
+        });
         column.AddChild(new Label
         {
             Name = "PracticeVirtualStageMode",
@@ -101,11 +109,13 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         });
         column.AddChild(new Label
         {
-            Text = Text("Sin empuje, separación ni guardado.", "No thrust, separation or save."),
+            Text = _freeFlight ? Text("Sin carrera ni separación.", "No career or separation.")
+                : Text("Sin empuje, separación ni guardado.", "No thrust, separation or save."),
         });
         _ignition = new CheckButton
         {
             Name = "PracticeIgnitionOptIn",
+            Visible = !_freeFlight,
             FocusMode = Control.FocusModeEnum.None,
             Text = Text("Encender motores por etapas", "Start engines by step"),
             Disabled = !_baseline.Parts.Any(p => p.Attached && p.IsEngine),
@@ -123,6 +133,28 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         _advance = new Button { Name = "PracticeVirtualStageNext", FocusMode = Control.FocusModeEnum.None };
         _advance.Pressed += AdvanceLamps;
         column.AddChild(_advance);
+        if (_freeFlight)
+        {
+            _throttleStatus = new Label { Name = "FreeFlightThrottleStatus" };
+            column.AddChild(_throttleStatus);
+            _throttle = new HSlider
+            {
+                Name = "FreeFlightThrottle",
+                FocusMode = Control.FocusModeEnum.None,
+                MaxValue = 1,
+                Step = 0.02,
+                CustomMinimumSize = new Vector2(335, 30),
+            };
+            _throttle.ValueChanged += amount =>
+            {
+                if (Flight.Mode == FlightMode.Destroyed)
+                    return;
+                Flight.Throttle = amount;
+                RefreshThrottle();
+            };
+            column.AddChild(_throttle);
+            RefreshThrottle();
+        }
         var close = new Button
         {
             Name = "PracticeVirtualStageExit", FocusMode = Control.FocusModeEnum.None,
@@ -133,9 +165,15 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         Refresh();
     }
 
+    private void RefreshThrottle()
+    {
+        if (_throttleStatus is not null)
+            _throttleStatus.Text = string.Format(Text("Acelerador: {0:0} %", "Throttle: {0:0} %"), Flight.Throttle * 100);
+    }
+
     private void AdvanceLamps()
     {
-        bool ignition = _ignition.ButtonPressed;
+        bool ignition = _freeFlight || _ignition.ButtonPressed;
         _lastRejection = null;
         if (Flight.Mode == FlightMode.Destroyed || _step + 1 == Flight.Vessel.Stages.Count)
         {
@@ -146,6 +184,11 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
             {
                 Flight = NewIdleFlight();
                 _view.Sim = Flight;
+                if (_throttle is not null)
+                {
+                    _throttle.Value = 0;
+                    RefreshThrottle();
+                }
             }
         }
         else
@@ -185,9 +228,15 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
 
     private void Refresh()
     {
-        bool ignition = _ignition.ButtonPressed;
+        bool ignition = _freeFlight || _ignition.ButtonPressed;
         _ignition.Disabled = _step >= 0 || !_baseline.Parts.Any(p => p.Attached && p.IsEngine);
-        _advance.Text = Flight.Mode == FlightMode.Destroyed
+        if (_throttle is not null)
+            _throttle.Editable = Flight.Mode != FlightMode.Destroyed;
+        _advance.Text = _freeFlight
+            ? Flight.Mode == FlightMode.Destroyed || _step + 1 == Flight.Vessel.Stages.Count
+                ? Text("Reiniciar vuelo libre", "Restart free flight")
+                : Text("Ejecutar acciones del paso", "Run step actions")
+            : Flight.Mode == FlightMode.Destroyed
             ? Text("Reiniciar vuelo de práctica", "Restart practice flight")
             : _step + 1 == Flight.Vessel.Stages.Count
             ? ignition ? Text("Reiniciar vuelo de práctica", "Restart practice flight")
@@ -197,7 +246,8 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
             : Text("Paso {0}: {1} testigos encendidos", "Step {0}: {1} lamps on");
         int count = ignition ? Flight.Vessel.Parts.Count(p => p.Attached && p.IsEngine && p.EngineOn) : _lamps.Count;
         _status.Text = _step < 0
-            ? ignition ? Text("Listo. Encendido sin empuje.", "Ready. Ignition at idle.")
+            ? _freeFlight ? Text("Listo. Avanza y ajusta el acelerador.", "Ready. Advance and set the throttle.")
+                : ignition ? Text("Listo. Encendido sin empuje.", "Ready. Ignition at idle.")
                 : Text("Listo. Testigos apagados.", "Ready. Lamps off.")
             : string.Format(result, _step + 1, count) + "\n" + _lastSignals;
         if (_lastRejection is not null)
@@ -207,8 +257,8 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
 
     public override void _Process(double delta)
     {
-        // No thrust command is sent in this practice. The simulator still
-        // advances normally, including the state of each activated part.
+        // The practice stays at idle. Free flight sends only the player's
+        // throttle value to the same simulator; step actions never write it.
         bool destroyed = Flight.Mode == FlightMode.Destroyed;
         Flight.Advance(Math.Min(delta, 0.02));
         if (!destroyed && Flight.Mode == FlightMode.Destroyed)

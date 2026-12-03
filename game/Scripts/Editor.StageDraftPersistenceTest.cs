@@ -23,6 +23,7 @@ public partial class Editor
                 && Directory.Exists(scratch), "perfil de persistencia no aislado");
             bool capture = !string.IsNullOrEmpty(evidence);
             bool checkPractice = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_PRACTICE") == "1";
+            bool checkFreeFlight = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_FREE_FLIGHT") == "1";
             bool checkIgnition = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_IGNITION") == "1";
             var tree = GetTree();
             var design = new Vessel("Propuesta verificable");
@@ -111,6 +112,8 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(_vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").StageIndex == 0 &&
                             _vessel.ActiveStageIndex == 0, "leer v3 aplicó etapas en vuelo");
+                        if (checkFreeFlight)
+                            await CheckFreeFlight(true, capture && version == 1, $"{size.Y}p-{language}");
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -165,6 +168,11 @@ public partial class Editor
                             back["Parts"]!.AsArray().All(p => p!["BlueprintPartId"] is null), "volver a automático no retiró la propuesta");
                         Press(Key.F9);
                         await Wait();
+                        if (checkFreeFlight)
+                        {
+                            await CheckFreeFlight(false, false, "");
+                            GD.Print($"EDITORFREEFLIGHT OK {size.X}x{size.Y} {language} v{version}");
+                        }
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -292,6 +300,61 @@ public partial class Editor
                 CheckCornerTest(FindChild("PracticeVirtualStageFlight", true, false) is null && StageDraftActive &&
                     System.Object.ReferenceEquals(_vessel, source) && !sourceEngine.EngineOn,
                     "salir cambió la nave del editor");
+            }
+            async System.Threading.Tasks.Task CheckFreeFlight(bool manual, bool image, string suffix)
+            {
+                var open = FindChild("StageDraftFreeFlight", true, false) as Button;
+                CheckCornerTest(open is not null && open.IsVisibleInTree() && !StageDraftActive,
+                    "falta el acceso directo a vuelo libre");
+                var liveFiles = new[] { _designPath, _designPath + ".bak", GameFlow.SavePath,
+                    GameFlow.CareerPath, GameFlow.ChallengePath };
+                var original = liveFiles.Select(Digest).ToArray();
+                var source = _vessel;
+                var sourceEngine = source.Parts.Single(p => p.Definition.Id == "engine_kolibri");
+                double sourceFuel = source.Parts.Sum(p => p.Fuel);
+                Click(open!.GetGlobalRect().GetCenter());
+                await Wait();
+                var flight = FindChild("PracticeVirtualStageFlight", true, false) as PracticeVirtualStageFlight;
+                CheckCornerTest(flight is not null && flight.Flight.Throttle == 0 &&
+                    !System.Object.ReferenceEquals(flight.Flight.Vessel, source), "el vuelo no aisló la nave y el acelerador");
+                var engine = flight!.Flight.Vessel.Parts.Single(p => p.Id == sourceEngine.Id);
+                var actions = (Button)flight.FindChild("PracticeVirtualStageNext", true, false)!;
+                var throttle = flight.FindChild("FreeFlightThrottle", true, false) as HSlider;
+                var close = (Button)flight.FindChild("PracticeVirtualStageExit", true, false)!;
+                CheckCornerTest(throttle is not null && !engine.EngineOn, "no hay acelerador real o el motor encendió de oficio");
+                Click(actions.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(engine.EngineOn == !manual && flight.Flight.Throttle == 0,
+                    "el primer comando no respeta el orden cargado");
+                Click(actions.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(engine.EngineOn && flight.Flight.Vessel.ActiveStageIndex == 0 &&
+                    flight.Flight.Debris.Count == 0 && flight.Flight.Vessel.Parts.All(p => p.Attached),
+                    "el comando no ejecutó la acción o alteró la separación");
+                double beforeFuel = flight.Flight.Vessel.Parts.Sum(p => p.Fuel);
+                var bar = throttle!.GetGlobalRect();
+                Click(bar.Position + bar.Size * new Vector2(0.65f, 0.5f));
+                await Wait();
+                CheckCornerTest(flight.Flight.Throttle > 0 && flight.Flight.Vessel.Parts.Sum(p => p.Fuel) < beforeFuel &&
+                    source.Parts.Sum(p => p.Fuel) == sourceFuel && !sourceEngine.EngineOn,
+                    "el acelerador no hizo uso real de la simulación o tocó la nave fuente");
+                if (image)
+                {
+                    var screen = tree.Root.GetTexture().GetImage();
+                    CheckCornerTest(screen is not null &&
+                        screen.SavePng(Path.Combine(evidence!, $"flight-free-{suffix}.png")) == Error.Ok,
+                        "no pudo capturar el vuelo libre");
+                }
+                Press(Key.F5);
+                await Wait();
+                if (manual) Press(Key.Escape);
+                else Click(close.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(!StageDraftActive && FindChild("PracticeVirtualStageFlight", true, false) is null &&
+                    System.Object.ReferenceEquals(_vessel, source) && original.SequenceEqual(liveFiles.Select(Digest)),
+                    "el vuelo libre alteró el editor, el plano, la partida o la carrera");
+                static string Digest(string path) => File.Exists(path)
+                    ? System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) : "-";
             }
             JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
             static System.Collections.Generic.Dictionary<string,int> StableIds(JsonObject doc) =>
