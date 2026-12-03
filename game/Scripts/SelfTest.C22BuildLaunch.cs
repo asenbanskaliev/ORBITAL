@@ -165,7 +165,7 @@ public partial class Editor
 
         using (File.Open(design, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read))
         {
-            int enterBefore = _c22ObservedEnter;
+            int enterBefore = _c22ObservedEnter ?? throw new InvalidOperationException("Contador Enter no activado.");
             C22Key(Key.Enter);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
