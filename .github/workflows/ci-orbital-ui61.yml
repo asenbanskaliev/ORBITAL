@@ -1,0 +1,57 @@
+name: ORBITAL UI #61 - export Windows y render nativo
+on:
+  push:
+    branches: [test/orbital-fase1-ui-render]
+    paths:
+      - .github/workflows/ci-orbital-ui61.yml
+      - tools/ui61-viewport-probe.gd
+      - tools/ui61-viewport-probe.tscn
+      - tools/verify-orbital-ui61.ps1
+permissions:
+  contents: read
+concurrency:
+  group: orbital-ui61-only
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: procedure
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: ui-source
+          ref: 348f4a25ff64b74d3b7df3c756c743e5467cc89f
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: ui-source/global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Rehearsal de UI Windows, sólo escenas originales
+        shell: pwsh
+        run: |
+          $base = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$base/$($base)_console.exe"
+          ./procedure/tools/verify-orbital-ui61.ps1 -SourceRoot ./ui-source -Godot $godot -Evidence ./ui-evidence
+      - name: Conservar sólo imágenes de juego y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-ui61-render-evidence
+          path: |
+            ui-evidence/*.log
+            ui-evidence/*.json
+            ui-evidence/*.png
+          retention-days: 7
+          if-no-files-found: warn
