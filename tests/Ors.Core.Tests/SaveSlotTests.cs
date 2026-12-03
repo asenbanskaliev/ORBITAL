@@ -75,6 +75,35 @@ public class SaveSlotTests
     }
 
     [Fact]
+    public void GuardarSegundaNave_RestauraSeleccionSinCambiarOrden_YCompatible()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        FlightSimulator first = InOrbit(TestVessels.SingleStage(), 100_000);
+        FlightSimulator second = InOrbit(TestVessels.TwoStage(), 200_000);
+        first.AdvancePhysics(4.0);
+        second.AdvancePhysics(9.0);
+        VesselFleet fleet = FleetOf(first, second);
+
+        SaveSlotService.Save(second, fleet, path, careerMissions: 3);
+        List<FlightSimulator> loaded = FleetSaveService.LoadFile(path, World, out bool backup, out int? missions, out int active);
+        Assert.False(backup);
+        Assert.Equal(3, missions);
+        Assert.Equal(1, active);
+        Assert.Equal(4.0, loaded[0].Time, 6);
+        Assert.Equal(9.0, loaded[active].Time, 6);
+
+        string json = System.IO.File.ReadAllText(path);
+        string legacy = FleetSaveService.ToJson(FleetSaveService.Capture(fleet));
+        Assert.Null(FleetSaveService.FromJson(legacy).ActiveVesselIndex);
+        System.IO.File.WriteAllText(path, legacy);
+        FleetSaveService.LoadFile(path, World, out _, out _, out int legacyActive);
+        Assert.Equal(0, legacyActive);
+        Assert.Throws<FleetSaveException>(() => FleetSaveService.FromJson(
+            json.Replace("\"ActiveVesselIndex\": 1", "\"ActiveVesselIndex\": 2")));
+    }
+
+    [Fact]
     public void Guardado_ConDosNaves_EscribeElSobreDeFlota()
     {
         using var scratch = new Scratch();

@@ -1403,6 +1403,8 @@ public static partial class SelfTest
         bool folderDeleted = false;
         int loadedVessels = 0;
         int sessionVessels = 0;
+        bool continuedActive = false;
+        bool f9Active = false;
         string? failure = null;
 
         try
@@ -1428,7 +1430,7 @@ public static partial class SelfTest
             // el mundo Dificil producen el sobre de flota.
             Main.ApplySaveKey(
                 Key.F5,
-                first,
+                second,
                 fileFleet,
                 fileSystem,
                 systemPath,
@@ -1437,13 +1439,17 @@ public static partial class SelfTest
                 out savedOk,
                 out _);
 
-            List<FlightSimulator> vessels = FleetSaveService.LoadFile(savedPath, fileSystem);
+            List<FlightSimulator> vessels = Main.LoadStartVessels(savedPath, fileSystem, out _, out _, out int selection);
             loadedVessels = vessels.Count;
-            readOk = loadedVessels == 2;
+            continuedActive = loadedVessels == 2 && selection == 1
+                && vessels[0].Vessel.Name == "Uno" && vessels[selection].Vessel.Name == "Dos";
+            bool handled = Main.ApplySaveKey(Key.F9, first, fileFleet, fileSystem, systemPath, savedPath,
+                out Main.LoadedSave? loaded, out readOk, out _);
+            f9Active = handled && readOk && loaded?.ActiveVessel.Vessel.Name == "Dos"
+                && loaded.Vessels[0].Vessel.Name == "Uno";
 
-            if (readOk)
+            if (loaded is not null)
             {
-                var loaded = new Main.LoadedSave(vessels, fileSystem, fileWorld, careerMissions: 0);
 
                 // La puerta real de aplicacion: la misma que atiende F9. Las
                 // comprobaciones del vuelo activo, el HUD, el renderer, la flota,
@@ -1462,11 +1468,11 @@ public static partial class SelfTest
 
         folderDeleted = !System.IO.Directory.Exists(folder);
 
-        bool ok = savedOk && readOk && failure is null && sessionVessels == loadedVessels
+        bool ok = savedOk && readOk && continuedActive && f9Active && failure is null && sessionVessels == loadedVessels
                   && folderDeleted;
 
         GD.Print($"F9TEST carga guardado={savedOk} leidas={loadedVessels} " +
-                 $"sesion_naves={sessionVessels} fallas={failure ?? "ninguna"} " +
+                 $"continua_activa={continuedActive} f9_activa={f9Active} sesion_naves={sessionVessels} fallas={failure ?? "ninguna"} " +
                  $"borrado={folderDeleted} ok={ok}");
 
         return ok;
