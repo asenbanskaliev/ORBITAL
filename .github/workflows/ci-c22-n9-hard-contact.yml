@@ -7,7 +7,6 @@ on:
         description: Comparar sólo nominal y componentes de menor tolerancia
         type: boolean
         default: false
-  workflow_call:
   pull_request:
     branches: [ci/c21-estado-integridad, ci/c22-n9-contact-terrestre]
     paths:
@@ -121,17 +120,7 @@ jobs:
               $impacts = @{}
               foreach ($case in $cases) {
                 $content = Get-Content -LiteralPath (Join-Path $logs "$case-stdout.txt") -Raw
-                $pattern = '(?m)^C22N9TST TOLERANCE OK case=' + [regex]::Escape($case) + ' .* impact=([0-9]+\.[0-9]+)\r?
-          } finally {
-            foreach ($path in $scratch) { Remove-Item -LiteralPath $path -Recurse -Force }
-          }
-      - name: Conservar los registros N9
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: c22-n9-logs
-          path: c22-n9-logs/
-
+                $pattern = '(?m)^C22N9TST TOLERANCE OK case=' + [regex]::Escape($case) + ' .* impact=([0-9]+\.[0-9]+)\r?$'
                 $entry = [regex]::Match($content, $pattern)
                 if (!$entry.Success -or $content -notmatch ('(?m)^C22N9TST BUILD OK case=' + [regex]::Escape($case) + ' ')) {
                   throw "No hay medición del montaje y corte catastrófico para $case"
