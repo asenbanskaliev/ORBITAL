@@ -142,7 +142,9 @@ public partial class Main
             return;
 
         bool continued = CheckFleetBackupMetadata("Continue", _startupNoticeOnHud);
+        FlightSimulator beforeF9 = _sim;
         TapFleetRestartKey(Key.F9);
+        FleetRestartProbe.Check(!ReferenceEquals(beforeF9, _sim), "F9 no cargó una nueva instancia de vuelo.");
         CheckFleetRestartSelection();
         bool f9 = CheckFleetBackupMetadata("F9", _hud.MessageText);
         FleetRestartProbe.Check(continued && f9, "El mundo, tutorial o aviso no procede del respaldo elegido.");
@@ -157,6 +159,8 @@ public partial class Main
         bool ok = _world.Difficulty == Difficulty.Hard && _world.TerrainSeed == 4242
             && _system.Settings == _world && !build && flight && announced;
         GD.Print($"FLEETRESTART BACKUP {action} world={_world.Difficulty}/{_world.TerrainSeed} build={build} flight={flight} notice={announced} ok={ok}");
+        if (!ok)
+            GD.Print($"FLEETRESTART BACKUP {action} hud={notice}");
         return ok;
     }
 

@@ -2449,7 +2449,7 @@ public partial class Main : Node2D, IFixedKeySink
                     message = LoadMessage(loaded.World != system.Settings, systemNotice);
                     string? backupNotice = BackupNoticeFor(fromBackup, path);
                     if (backupNotice is not null)
-                        message += " " + backupNotice;
+                        message = backupNotice + "\n" + message;
                 }
                 catch (System.Exception error) when (
                     error is SaveGameException or FleetSaveException or System.IO.IOException
