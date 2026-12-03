@@ -45,11 +45,17 @@ public partial class Main
             NeedMapUi(ReferenceEquals(ui.Inspected, world), "inspeccionó al pulsar antes de soltar");
             Vector2 far = moonInput + new Vector2(26, 0);
             foreach (Vector2 at in new[] { far, moonInput })
+            {
                 Input.ParseInputEvent(new InputEventMouseMotion
                 {
                     Position = at, GlobalPosition = at, ButtonMask = MouseButtonMask.Left,
                     Relative = at == far ? far - moonInput : moonInput - far,
                 });
+                // Dos tramos observables; dentro de un único buffer Godot
+                // combina los movimientos contrarios en una sola posición.
+                Input.FlushBufferedEvents();
+                await MapUiFrames(tree, 1);
+            }
             MapUiMouse(moonInput, false);
             Input.FlushBufferedEvents();
             await MapUiFrames(tree, 3);
