@@ -13,6 +13,12 @@ const string career = "carrera.json";
 const string upgrades = "mejoras.json";
 const string challenges = "desafios.json";
 
+if (args.Length != 0 && args[0].StartsWith("future-", StringComparison.Ordinal))
+{
+    FutureBackupProbe.Run(args);
+    return;
+}
+
 if (args.Length != 0)
 {
     if (args.Length != 2)
@@ -48,7 +54,7 @@ try
 
     ProbeFuture(scratch.FullName, "carrera-futura.json",
         """{"Version":99,"Funds":9500,"UnlockedParts":[],"CompletedMissions":8}""",
-        (path, step) => PlayerFile.Write(path, NewCareer(3000 + step).ToJson()),
+        (path, step) => NewCareer(3000 + step).SaveFile(path),
         path =>
         {
             try
