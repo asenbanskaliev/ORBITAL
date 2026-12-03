@@ -1321,9 +1321,9 @@ public partial class Main : Node2D, IFixedKeySink
         // en el nucleo que quedaba dentro del switch, donde ninguna escena la
         // apretaba. Con la tabla, la prueba de escena aprieta la misma tecla que
         // el jugador y el aviso queda cubierto.
-        if (ApplyParachuteKey(key.Keycode, _vessel, _sim, out string parachuteMessage))
+        if (KeyMap.ActionFor(key.Keycode) == KeyAction.Parachute)
         {
-            _hud.ShowMessage(parachuteMessage);
+            DeployCurrentParachutes();
             return;
         }
 
@@ -3292,12 +3292,17 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
-        message = vessel.TryDeployParachutes(sim, out string reason)
+        message = TryDeployParachutes(vessel, sim);
+        return true;
+    }
+
+    private static string TryDeployParachutes(Vessel vessel, FlightSimulator sim)
+        => vessel.TryDeployParachutes(sim, out string reason)
             ? "Paracaidas desplegados."
             : $"No se puede desplegar: {reason}";
 
-        return true;
-    }
+    private void DeployCurrentParachutes()
+        => _hud.ShowMessage(TryDeployParachutes(_vessel, _sim));
 
     /// <summary>
     /// Tecla de trasvase acoplado: <c>U</c> pasa combustible de otra nave
