@@ -19,11 +19,14 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
     internal Action<KeyAction> EditPreview { get; set; } = null!;
     internal Action PreviewNear { get; set; } = null!;
+    internal Action<bool> EditFinePreview { get; set; } = null!;
     internal Button PreviewBegin { get; private set; } = null!;
     internal Button PreviewLess { get; private set; } = null!;
     internal Button PreviewMore { get; private set; } = null!;
     internal Button PreviewClear { get; private set; } = null!;
     internal Button PreviewNearby { get; private set; } = null!;
+    internal Button PreviewFine { get; private set; } = null!;
+    private bool _finePreview;
     private HBoxContainer _previewRow = null!;
     private FlightSimulator? _previewFlight;
     internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
@@ -79,14 +82,29 @@ internal partial class LunarPracticeMapCard : PanelContainer
         _previewRow = new HBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         col.AddChild(_previewRow);
         PreviewBegin = PreviewButton("PreviewBegin", () => EditPreview(KeyAction.NodeCreate));
-        PreviewLess = PreviewButton("PreviewLess", () => EditPreview(KeyAction.NodeProgradeDown));
-        PreviewMore = PreviewButton("PreviewMore", () => EditPreview(KeyAction.NodeProgradeUp));
-        PreviewNearby = PreviewButton("PreviewNearby", () => PreviewNear());
+        PreviewLess = PreviewButton("PreviewLess", () => Dial(false));
+        PreviewMore = PreviewButton("PreviewMore", () => Dial(true));
+        PreviewFine = PreviewButton("PreviewFine", () => _finePreview = !_finePreview);
+        PreviewFine.ToggleMode = true;
+        PreviewNearby = PreviewButton("PreviewNearby", () =>
+        {
+            _finePreview = false;
+            PreviewNear();
+        });
         PreviewClear = PreviewButton("PreviewClear", () =>
         {
             EditPreview(KeyAction.NodeClear);
             _previewFlight = null;
+            _finePreview = false;
         });
+    }
+
+    private void Dial(bool increase)
+    {
+        if (_finePreview)
+            EditFinePreview(increase);
+        else
+            EditPreview(increase ? KeyAction.NodeProgradeUp : KeyAction.NodeProgradeDown);
     }
 
     private Button PreviewButton(string name, Action action)
@@ -119,6 +137,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
         if (!_previewRow.Visible)
         {
             _previewFlight = null;
+            _finePreview = false;
             return false;
         }
 
@@ -127,15 +146,18 @@ internal partial class LunarPracticeMapCard : PanelContainer
         if (node is null)
         {
             _previewFlight = null;
+            _finePreview = false;
             editing = false;
         }
         PreviewBegin.Visible = !editing;
-        PreviewLess.Visible = PreviewMore.Visible = PreviewClear.Visible = editing;
+        PreviewLess.Visible = PreviewMore.Visible = PreviewClear.Visible = PreviewFine.Visible = editing;
+        PreviewFine.Text = Text("Fino", "Fine");
+        PreviewFine.SetPressedNoSignal(_finePreview);
         PreviewNearby.Visible = false;
         PreviewNearby.Text = Text("Vista previa próxima", "Near-term preview");
         PreviewBegin.Text = Text("Vista previa del nodo", "Preview manoeuvre");
-        PreviewLess.Text = Text("− Ajuste", "− Adjust");
-        PreviewMore.Text = Text("+ Ajuste", "+ Adjust");
+        PreviewLess.Text = _finePreview ? Text("− Fino", "− Fine") : Text("− Ajuste", "− Adjust");
+        PreviewMore.Text = _finePreview ? Text("+ Fino", "+ Fine") : Text("+ Ajuste", "+ Adjust");
         PreviewClear.Text = Text("Borrar", "Clear");
         if (!editing || node is null || flight.CurrentOrbit is not { } current)
             return false;
@@ -154,7 +176,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
         bool expired = node.Time <= flight.Time;
         PreviewNearby.Visible = (late || expired) && flight.Time + Main.NodePreviewLead < next;
         if (PreviewNearby.Visible)
-            PreviewLess.Visible = PreviewMore.Visible = false;
+            PreviewLess.Visible = PreviewMore.Visible = PreviewFine.Visible = false;
         Forecast.Text = expired
             ? Text("Nodo vencido. Es sólo una vista previa.", "Node expired. Preview only.")
             : !double.IsFinite(next)
@@ -162,7 +184,9 @@ internal partial class LunarPracticeMapCard : PanelContainer
                 : late
                     ? Text("Nodo después de este paso; no lo cambia.", "Node is after this pass; it won't change it.")
                     : node.ResultingOrbit is { } preview
-                        ? Trend(current.Periapsis - radius, preview.Periapsis - radius, band)
+                        ? preview.Periapsis <= radius
+                            ? Text("Vista previa · pasa por debajo.", "Preview · passes below reference.")
+                            : Trend(current.Periapsis - radius, preview.Periapsis - radius, band)
                         : Text("Vista previa · sin traza válida.", "Preview · no valid path.");
         return true;
     }
