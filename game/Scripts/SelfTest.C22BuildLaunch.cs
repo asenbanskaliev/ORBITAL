@@ -161,31 +161,37 @@ public partial class Editor
         previous.Name = "Plano anterior no modificado";
         VesselDesignStore.Save(previous, design);
         byte[] before = File.ReadAllBytes(design);
-        string failPrefix = Localization.Get("editor.notice.designSaveFailed").Split("{0}")[0];
+        string warning = Localization.Get("editor.notice.launchSaveRetry");
 
         using (File.Open(design, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read))
         {
             int enterBefore = _c22ObservedEnter ?? throw new InvalidOperationException("Contador Enter no activado.");
             C22Key(Key.Enter);
-            if (ReferenceEquals(tree.CurrentScene, this))
-                GD.Print($"C21EDITORLAUNCHTST POST_ENTER count={_c22ObservedEnter}/{enterBefore + 1} notice={_notice}");
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             C22Assert(ReferenceEquals(tree.CurrentScene, this),
                 "C21EDITORLAUNCHTST RED Enter cambió de escena aunque el diseño estaba bloqueado.");
-            C22Assert(_c22ObservedEnter == enterBefore + 1
-                && _status.IsVisibleInTree() && _status.Text.StartsWith(failPrefix, StringComparison.Ordinal)
+            Rect2 statusRect = _status.GetGlobalRect();
+            Vector2 noticeSize = _status.GetThemeFont("font").GetStringSize(
+                warning, HorizontalAlignment.Left, -1, _status.GetThemeFontSize("font_size"));
+            bool readable = statusRect.Size.X >= noticeSize.X && statusRect.Size.Y >= noticeSize.Y
+                && GetViewportRect().Encloses(new Rect2(statusRect.Position, noticeSize));
+            C22Assert(_c22ObservedEnter == enterBefore + 1 && readable
+                && _status.IsVisibleInTree() && _status.Text.StartsWith(warning + "\n", StringComparison.Ordinal)
+                && _status.Text.Contains(Localization.Get("editor.launch.saveRequired"), StringComparison.Ordinal)
+                && !_status.Text.Contains(Localization.Get("editor.launch.ready"), StringComparison.Ordinal)
                 && C22DesignSignature(_vessel).SequenceEqual(expected)
                 && GameFlow.PendingVessel is null,
                 $"Enter no conservó el estado: count={_c22ObservedEnter}/{enterBefore + 1} "
                 + $"visible={_status.IsVisibleInTree()} exactDesign={C22DesignSignature(_vessel).SequenceEqual(expected)} "
-                + $"pending={GameFlow.PendingVessel is not null} prefix={failPrefix} notice={_notice} status={_status.Text}");
+                + $"pending={GameFlow.PendingVessel is not null} readable={readable} status={_status.Text}");
             C22Assert(File.ReadAllBytes(design).SequenceEqual(before)
                 && !File.Exists(design + PlayerFile.BackupSuffix),
                 "Un guardado rechazado cambió el plano anterior o creó un respaldo.");
         }
 
         GD.Print("C21EDITORLAUNCHTST REFUSED OK scene=Editor design=unchanged");
+        GD.Print($"C21EDITORLAUNCHTST VISIBLE {_status.Text.Split('\n')[0]}");
         return before;
     }
 
