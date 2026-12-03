@@ -59,7 +59,7 @@ jobs:
             $env:ORS_EDITOR_CORNER_PROFILE=$scratch
             $env:ORS_EDITOR_CORNER_EVIDENCE=if ($capture) { $output.FullName } else { $null }
             $log = Join-Path $output.FullName "$name.log"
-            $mode = if ($capture) { @('--rendering-method','gl_compatibility') } else { @('--headless') }
+            $mode = @(if ($capture) { '--rendering-method'; 'gl_compatibility' } else { '--headless' })
             try {
               $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru -ArgumentList ($mode + @('--audio-driver','Dummy','--log-file',('"{0}"' -f $log),'--','--editor-corner-test'))
               if (!$process.WaitForExit(60000)) { $process.Kill($true); $process.WaitForExit(); throw "Agotado el banco $name" }

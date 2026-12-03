@@ -2356,6 +2356,7 @@ public partial class Editor : Node2D
         RefreshTexts();
 
         StructureReport report = _vessel.Validate();
+        UpdateCornerJoins(report);
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2429,6 +2430,8 @@ public partial class Editor : Node2D
                 _vessel.Stages.Count,
                 _vessel.DeltaV) + "\n" +
             $"{state}: {details}\n" +
+            (_cornerJoins.Count == 0 ? string.Empty :
+                string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
             Localization.Get("editor.keys.strip");
 
         if (report.IsValid && !_launchSaveRefused)
@@ -2818,6 +2821,7 @@ public partial class Editor : Node2D
             Vec2d grid = ToGrid(GetViewport().GetMousePosition());
             DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
         }
+        DrawCornerJoins();
     }
 
     private void DrawGrid()

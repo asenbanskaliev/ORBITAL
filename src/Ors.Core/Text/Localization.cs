@@ -491,6 +491,7 @@ public static class Localization
             "Hay {0} par(es) de piezas ocupando el mismo espacio.",
         ["editor.structure.disconnected"] =
             "{0} pieza(s) no estan unidas al resto de la nave.",
+        ["editor.structure.cornerAdvice"] = "Unión solo por esquina ({0}): alinea una cara si puedes.",
         ["editor.launch.ready"] = "Listo para lanzar con Enter.",
         ["editor.launch.dry"] = "Listo para lanzar con Enter. Aviso: el motor liquido no tiene combustible.",
         ["editor.launch.missing"] = "No vuela: falta {0}. Se puede lanzar igual con Enter.",
@@ -988,6 +989,7 @@ public static class Localization
             "{0} pair(s) of parts occupy the same space.",
         ["editor.structure.disconnected"] =
             "{0} part(s) are not attached to the rest of the ship.",
+        ["editor.structure.cornerAdvice"] = "Corner-only joint ({0}): align a face if you can.",
         ["editor.launch.ready"] = "Ready to launch with Enter.",
         ["editor.launch.dry"] = "Ready to launch with Enter. Note: the liquid engine has no fuel.",
         ["editor.launch.missing"] = "Will not fly: missing {0}. You can still launch with Enter.",
