@@ -20,18 +20,36 @@ public class TutorialTests
     /// <summary>Altura de despegue claramente por encima del umbral del tutorial.</summary>
     private const double AlturaDeAscenso = 5_000.0;
 
-    /// <summary>Altura por debajo del umbral, para probar que no se completa.</summary>
+    /// <summary>Altura sobre el terreno por debajo del ascenso, pero tras despegar.</summary>
     private const double AlturaInsuficiente = 500.0;
 
     private static FlightSimulator InFlight(Vessel vessel, double altitude, FlightMode mode)
     {
         SolarSystem system = DefaultSolarSystem.Create();
         CelestialBody earth = system.Require("Earth");
-        var position = new Vec2d(earth.Radius + altitude, 0);
+        var position = new Vec2d(system.SurfaceRadiusAt(earth, 0) + altitude, 0);
         var simulator = new FlightSimulator(
             system, vessel, earth, new OrbitalState(0, position, Vec2d.Zero));
         simulator.RestoreState(0, position, Vec2d.Zero, 0, mode, 0);
         return simulator;
+    }
+
+    private static double RadioDelSuelo(FlightSimulator simulator)
+        => simulator.RigidBody.Position.Magnitude - simulator.Altitude;
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    public void ElTutorialDeVuelo_NoConfundeElDescensoInicialConElDespegue(double altura)
+    {
+        var simulator = InFlight(TestVessels.TwoStage(), altura, FlightMode.Physics);
+        Tutorial tutorial = FlightTutorial.Create();
+
+        Assert.Equal(altura, simulator.Altitude, 6);
+        FlightTutorial.Evaluate(tutorial, simulator);
+
+        Assert.Equal("launch", tutorial.Current!.Id);
+        Assert.Empty(tutorial.CompletedStepIds);
     }
 
     [Fact]
@@ -119,7 +137,7 @@ public class TutorialTests
 
         // Despega, pero se queda por debajo de los 1000 m.
         simulator.RestoreState(
-            0, new Vec2d(simulator.CurrentBody.Radius + AlturaInsuficiente, 0), Vec2d.Zero, 0,
+            0, new Vec2d(RadioDelSuelo(simulator) + AlturaInsuficiente, 0), Vec2d.Zero, 0,
             FlightMode.Physics, 0);
         FlightTutorial.Evaluate(tutorial, simulator);
 
@@ -129,7 +147,7 @@ public class TutorialTests
 
         // Vuelve a tocar el suelo sin haber superado la altura: no es regreso.
         simulator.RestoreState(
-            0, new Vec2d(simulator.CurrentBody.Radius, 0), Vec2d.Zero, 0,
+            0, new Vec2d(RadioDelSuelo(simulator), 0), Vec2d.Zero, 0,
             FlightMode.Landed, 0);
         FlightTutorial.Evaluate(tutorial, simulator);
 
@@ -162,7 +180,7 @@ public class TutorialTests
 
         // Toca el suelo: el regreso se cumple sin exigir un paso inexistente.
         simulator.RestoreState(
-            0, new Vec2d(simulator.CurrentBody.Radius, 0), Vec2d.Zero, 0,
+            0, new Vec2d(RadioDelSuelo(simulator), 0), Vec2d.Zero, 0,
             FlightMode.Landed, 0);
         FlightTutorial.Evaluate(tutorial, simulator);
 
@@ -183,7 +201,7 @@ public class TutorialTests
 
         // Despega y supera la altura mínima.
         simulator.RestoreState(
-            0, new Vec2d(simulator.CurrentBody.Radius + AlturaDeAscenso, 0), Vec2d.Zero, 0,
+            0, new Vec2d(RadioDelSuelo(simulator) + AlturaDeAscenso, 0), Vec2d.Zero, 0,
             FlightMode.Physics, 0);
         FlightTutorial.Evaluate(tutorial, simulator);
 
@@ -198,7 +216,7 @@ public class TutorialTests
         Assert.Equal("landed", tutorial.Current!.Id);
 
         simulator.RestoreState(
-            0, new Vec2d(simulator.CurrentBody.Radius, 0), Vec2d.Zero, 0,
+            0, new Vec2d(RadioDelSuelo(simulator), 0), Vec2d.Zero, 0,
             FlightMode.Landed, 0);
         FlightTutorial.Evaluate(tutorial, simulator);
 
