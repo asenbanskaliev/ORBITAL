@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Ors.Core.Numerics;
+using Ors.Core.Orbital;
 using Ors.Core.Physics;
 
 namespace Ors.Game;
@@ -12,6 +13,9 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
     internal Label Approach { get; private set; } = null!;
     internal Label Flow { get; private set; } = null!;
     internal Label Shield { get; private set; } = null!;
+    internal Func<ManoeuvreNode?> ReadBearingNode { get; set; } = () => null;
+    internal PracticePreviewBearing Bearing { get; private set; } = null!;
+    private Label _bearingCaption = null!;
     private FlightSimulator? _sampleFlight;
     private double _sampleAge;
     private int? _shieldExposure;
@@ -38,6 +42,11 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         Approach = Line(col);
         Flow = Line(col);
         Shield = Line(col);
+        _bearingCaption = Line(col);
+        _bearingCaption.Hide();
+        Bearing = new PracticePreviewBearing();
+        col.AddChild(Bearing);
+        Bearing.Hide();
     }
 
     private static Label Line(Container parent)
@@ -68,6 +77,8 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
                     : periapsis >= approach.Atmosphere ? Text("Periapsis fuera de la atmósfera.", "Periapsis outside the atmosphere.")
                     : Text("Periapsis dentro de la atmósfera.", "Periapsis within the atmosphere."))
             : Text("Periapsis actual: sin dato.", "Current periapsis unavailable.");
+
+        RefreshBearing(flight, approach.InAtmosphere);
 
         var parts = flight.Vessel.Parts;
         int shieldIndex = -1;
@@ -117,6 +128,23 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         }
         Shield.Text = _shieldExposure is int percent ? Text($"Exposición del escudo: {percent} %.", $"Shield exposure: {percent}%.")
             : Text("Exposición del escudo: sin dato.", "Shield exposure unavailable.");
+    }
+
+    private void RefreshBearing(FlightSimulator flight, bool inAtmosphere)
+    {
+        ManoeuvreNode? node = inAtmosphere ? null : ReadBearingNode();
+        bool show = node is not null && double.IsFinite(node.BurnDirection.SqrMagnitude)
+            && node.BurnDirection.SqrMagnitude > 0 && double.IsFinite(flight.RigidBody.Angle)
+            && double.IsFinite(flight.RigidBody.Position.AngleRadians);
+        _bearingCaption.Visible = Bearing.Visible = show;
+        if (!show || node is null)
+            return;
+
+        double frame = flight.RigidBody.Position.AngleRadians;
+        double nose = flight.RigidBody.Angle + Math.PI / 2 - frame;
+        double proposal = node.BurnDirection.AngleRadians - frame;
+        Bearing.SetDirections(nose, proposal);
+        _bearingCaption.Text = Text("Morro sólido · propuesta discontinua", "Solid nose · dashed proposal");
     }
 
     private FlightSimulator? _adjustFlight;
