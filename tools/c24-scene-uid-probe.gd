@@ -125,25 +125,20 @@ func decode_scene(raw):
 	for offset in offsets:
 		if offset < p or offset >= data.size() - 4:
 			return {}
-	# This specific layout has a single internal resource, the root PackedScene.
-	# Follow its table offset and validate the stored _bundled Dictionary property.
-	if offsets.size() != 1:
+	# The main resource is last. Follow its directory offset; require its
+	# PackedScene type and the presence of the registered _bundled property.
+	# Do not assume it is the first or the only property of the resource.
+	var packed = text_at(data, offsets.back())
+	if packed.is_empty() or packed.text != "PackedScene" or packed.next + 4 > data.size() - 4:
 		return {}
-	var packed = text_at(data, offsets[0])
-	if packed.is_empty() or packed.text != "PackedScene" or packed.next + 16 > data.size() - 4:
+	if not strings.has("_bundled"):
 		return {}
-	p = packed.next
-	var properties = data.decode_u32(p)
-	var property_name = data.decode_u32(p + 4)
-	if properties != 1 or property_name >= strings.size() or strings[property_name] != "_bundled":
-		return {}
-	if data.decode_u32(p + 8) != 26 or data.decode_u32(p + 12) < 1:
-		return {}
+	p = packed.next + 4
 
 	# Locate the unique typed STRING "node_ids" key in that property, followed
 	# by one PACKED_INT32_ARRAY element. Offsets are of the decoded payload.
 	var node_fields = []
-	for at in range(p + 16, data.size() - 4 - 28):
+	for at in range(p, data.size() - 4 - 28):
 		if data.decode_u32(at) != 5 or data.decode_u32(at + 4) != 9:
 			continue
 		if data.slice(at + 8, at + 16).get_string_from_ascii() != "node_ids" or data[at + 16] != 0:
