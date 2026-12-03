@@ -56,7 +56,7 @@ jobs:
               $env:PathMap = "$src=/_/ors"
               Push-Location $src
               try {
-                dotnet publish (Join-Path $src 'game/Ors.Game.csproj') -c ExportRelease -r win-x64 --self-contained true -p:GodotTargetPlatform=windows "-p:SourceLink=$map" -o "$out" -v quiet
+                dotnet publish (Join-Path $src 'game/Ors.Game.csproj') -c ExportRelease -r win-x64 --self-contained true -p:GodotTargetPlatform=windows -p:EnableSourceLink=false "-p:SourceLink=$map" -o "$out" -v quiet
                 if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación administrada de diagnóstico' }
               } finally { Pop-Location }
               $dirs[$tier] = $out
@@ -69,7 +69,7 @@ jobs:
             if ($inputs.A.Count -eq 0 -or ($inputs.A -join ',') -cne ($inputs.B -join ',')) {
               throw 'La comparación no es válida: difieren los paquetes restaurados'
             }
-            Write-Host "C24 MANAGED CONTROL Sha=$sha sdk=11.0.100 packages=$($inputs.A.Count) mapped=true explicitSourceLink=true"
+            Write-Host "C24 MANAGED CONTROL Sha=$sha sdk=11.0.100 packages=$($inputs.A.Count) mapped=true explicitSourceLink=true autogeneration=false"
             dotnet run --file "$probe" -- "$($dirs.A)" "$($dirs.B)" "$report" "$map"
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $report)) { throw 'Sonda PDB fallida' }
           } finally {
