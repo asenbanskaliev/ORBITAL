@@ -167,6 +167,8 @@ public partial class Editor
         {
             int enterBefore = _c22ObservedEnter ?? throw new InvalidOperationException("Contador Enter no activado.");
             C22Key(Key.Enter);
+            if (ReferenceEquals(tree.CurrentScene, this))
+                GD.Print($"C21EDITORLAUNCHTST POST_ENTER count={_c22ObservedEnter}/{enterBefore + 1} notice={_notice}");
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             C22Assert(ReferenceEquals(tree.CurrentScene, this),
@@ -175,7 +177,9 @@ public partial class Editor
                 && _status.IsVisibleInTree() && _status.Text.StartsWith(failPrefix, StringComparison.Ordinal)
                 && C22DesignSignature(_vessel).SequenceEqual(expected)
                 && GameFlow.PendingVessel is null,
-                $"Enter no conservó la nave, el aviso o el estado de escena: {_status.Text}");
+                $"Enter no conservó el estado: count={_c22ObservedEnter}/{enterBefore + 1} "
+                + $"visible={_status.IsVisibleInTree()} exactDesign={C22DesignSignature(_vessel).SequenceEqual(expected)} "
+                + $"pending={GameFlow.PendingVessel is not null} prefix={failPrefix} notice={_notice} status={_status.Text}");
             C22Assert(File.ReadAllBytes(design).SequenceEqual(before)
                 && !File.Exists(design + PlayerFile.BackupSuffix),
                 "Un guardado rechazado cambió el plano anterior o creó un respaldo.");
