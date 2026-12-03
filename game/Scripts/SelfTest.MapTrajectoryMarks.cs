@@ -146,10 +146,113 @@ public partial class Main
                 await VerifyStageControls(prefix, quiet);
                 await VerifyEarthApproach(prefix);
                 await VerifyMapPatterns(prefix, quiet);
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_NEXT_STEP") == "1")
+                    await VerifyLunarNextStep(prefix);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyLunarNextStep(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var restored = scene._sim;
+                var browser = scene._mapBrowser;
+                var card = browser.PracticeCard;
+                bool es = prefix == "720p";
+                string missing = es ? "Sin cruce" : "No crossing";
+                string escape = es ? "PRONÓSTICO · Escape a Tierra" : "FORECAST · Escape to Earth";
+                string thrust = es ? "Empuje:" : "Thrust:";
+                var panel = browser.ManualControls;
+                Vector2? heldAt = null;
+                try
+                {
+                    Install(moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
+                    // Preparación declarada del banco: órbita lunar, nave de
+                    // catálogo apuntada a lo largo de la órbita y motor listo.
+                    // Tras este punto no se toca nave, rumbo ni predicción.
+                    scene._sim.RigidBody.Angle = 0.3;
+                    scene._sim.Vessel.SetEngines(true);
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(es ? Language.Spanish : Language.English);
+                    await Near(true);
+                    scene.UpdatePrediction();
+                    await DrawFrames();
+                    NeedMapUi(card.IsVisibleInTree() && card.Forecast.Text.Contains(missing, StringComparison.Ordinal)
+                        && card.Proposal.Text.Contains(es ? "×1 → ajusta en vuelo → mapa." : "×1 → adjust in flight → map.", StringComparison.Ordinal)
+                        && card.Forecast.Text.Contains(es ? "Espera «Escape a Tierra»" : "Wait for “Escape to Earth”", StringComparison.Ordinal),
+                        $"Sin siguiente paso visible: {card.Forecast.Text}");
+                    NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
+                        $"la explicación queda fuera: {card.GetGlobalRect()} vs {tree.Root.GetVisibleRect()}");
+                    await Capture(prefix + "-lunar-next-no-crossing");
+
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    NeedMapUi(card.Clock.Text.Contains("×1", StringComparison.Ordinal), "Tiempo real no se reflejó en el reloj visible");
+                    await Near(false);
+                    NeedMapUi(browser.ManualControls.IsVisibleInTree(), "no aparecieron mandos de giro y empuje");
+                    scene.SetProcess(true);
+                    await HoldForReading(PracticeManualCommand.More, 100);
+                    await Capture(prefix + "-lunar-next-thrust-up");
+                    await Near(true);
+
+                    // Sólo la etiqueta visible puede cerrar esta espera: no se
+                    // consultan conicas, fuerzas ni transiciones internas.
+                    for (int frames = 0; frames < 1680 && !ShowsEscape(); frames += 30)
+                        await MapUiFrames(tree, 30);
+                    string atStop = card.Forecast.Text.Replace('\n', '|');
+                    bool observed = ShowsEscape();
+                    await Near(false);
+                    await HoldForReading(PracticeManualCommand.Less, 0);
+                    await Capture(prefix + "-lunar-next-thrust-zero");
+                    await Near(true);
+                    await Capture(prefix + "-lunar-next-result");
+                    NeedMapUi(observed && ShowsEscape(),
+                        $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
+                    GD.Print($"LUNARNEXTTST OK {prefix} mouseOnly=True thrustUp100=True thrustDown0=True uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
+                }
+                finally
+                {
+                    if (heldAt is Vector2 held)
+                    {
+                        MapUiMouse(held, false);
+                        Input.FlushBufferedEvents();
+                    }
+                    scene.SetProcess(false);
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { restored },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    LunarPracticeGuide.SetEnabled(false);
+                    Localization.SetLanguage(oldLanguage);
+                    await Near(false);
+                }
+
+                async Task HoldForReading(PracticeManualCommand action, int percent)
+                {
+                    Button button = panel.ButtonFor(action);
+                    NeedMapUi(button.IsVisibleInTree() && !button.Disabled
+                        && tree.Root.GetVisibleRect().Encloses(panel.GetGlobalRect()),
+                        "el control o la lectura de empuje no están al alcance");
+                    Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
+                    await MapUiFrames(tree, 2);
+                    MapUiMouse(point, true);
+                    heldAt = point;
+                    Input.FlushBufferedEvents();
+                    string expected = $"{thrust} {percent}%";
+                    for (int frames = 0; frames < 110 && !panel.ThrustReadout.Contains(expected, StringComparison.Ordinal); frames++)
+                        await MapUiFrames(tree, 1);
+                    NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
+                        $"el ratón no llegó a {expected}: {panel.ThrustReadout}");
+                    MapUiMouse(point, false);
+                    heldAt = null;
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(panel.ThrustReadout.Contains(expected, StringComparison.Ordinal),
+                        "soltar cambió el nivel que el panel mostraba");
+                }
+
+                bool ShowsEscape() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
+            }
 
             async Task VerifyMapPatterns(string prefix, OrbitalState quiet)
             {

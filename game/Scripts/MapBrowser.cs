@@ -95,7 +95,12 @@ public partial class MapBrowser : CanvasLayer
         LiftoffButton.CustomMinimumSize = new Vector2(0, 34);
         LiftoffButton.AddThemeColorOverride("font_color", new Color(0.73f, 0.96f, 1));
         column.AddChild(LiftoffButton);
-        ManualControls = new PracticeManualControls { Visible = false, Allowed = CanPracticeManual };
+        ManualControls = new PracticeManualControls
+        {
+            Visible = false,
+            Allowed = CanPracticeManual,
+            ReadThrust = () => ReadState().Sim.Throttle,
+        };
         column.AddChild(ManualControls);
         Parachutes = new PracticeParachuteControls
         {

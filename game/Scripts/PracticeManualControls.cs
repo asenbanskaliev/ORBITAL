@@ -9,6 +9,8 @@ internal enum PracticeManualCommand { Left, Right, More, Less }
 internal partial class PracticeManualControls : PanelContainer
 {
     internal Func<bool> Allowed { get; set; } = null!;
+    internal Func<double> ReadThrust { get; set; } = null!;
+    internal string ThrustReadout => _note.Text;
     private readonly Dictionary<PracticeManualCommand, Button> _buttons = new();
     private PracticeManualCommand? _held;
     private Button? _gestureButton;
@@ -95,8 +97,11 @@ internal partial class PracticeManualControls : PanelContainer
         ButtonFor(PracticeManualCommand.Right).Text = Text("Gira →", "Turn →");
         ButtonFor(PracticeManualCommand.More).Text = Text("＋ Empuje", "＋ Thrust");
         ButtonFor(PracticeManualCommand.Less).Text = Text("− Empuje", "− Thrust");
-        _note.Text = Text("Al soltar, cesa el giro.\nEl nivel de empuje se mantiene.",
-            "Release to stop turning.\nThrust level stays set.");
+        double thrust = ReadThrust();
+        int percent = thrust <= 0 ? 0 : thrust >= 1 ? 100
+            : Math.Clamp((int)Math.Round(thrust * 100), 1, 99);
+        _note.Text = Text($"Al soltar, cesa el giro.\nEmpuje: {percent}% (se mantiene).",
+            $"Release to stop turning.\nThrust: {percent}% (stays set).");
     }
 
     internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];
