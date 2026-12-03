@@ -1,0 +1,108 @@
+name: ORBITAL - base y visitante en escena
+on:
+  push:
+    branches: [feature/orbital-base-visitante]
+    paths:
+      - .github/workflows/ci-orbital-base-visitante.yml
+      - game/Scripts/Menu.cs
+      - game/Scripts/BaseVisitorTemplate.cs
+      - src/Ors.Core/Text/Localization.cs
+      - game/Scripts/CheckpointPanel.cs
+      - game/Scripts/Main.Checkpoint.cs
+      - game/Scripts/Main.cs
+      - game/Scripts/PauseMenu.cs
+      - game/Scripts/SelfTest*.cs
+      - src/Ors.Core/Persistence/FlightCheckpointStore.cs
+permissions:
+  contents: read
+concurrency:
+  group: orbital-base-visitante-${{ github.sha }}
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  exported-base-visitor:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Servir con clic y reabrir en dos resoluciones Windows
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'base-visitor-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export') -Force).FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $binary
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Falló la exportación.' }
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $pids = @()
+                foreach ($phase in @('serve','continue')) {
+                  $log = Join-Path $out "$height-$phase.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $profileForRun
+                  $info.Environment['LOCALAPPDATA'] = $profileForRun
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_BASE_VISITOR_PHASE'] = $phase
+                  $info.Environment['ORS_BASE_VISITOR_HEIGHT'] = $height
+                  $info.Environment['ORS_BASE_VISITOR_EVIDENCE'] = $out
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--base-visitor-window-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $height $phase" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $required = if ($phase -eq 'serve') {
+                      "(?m)^BASEVISITOR served=True anchored=True saved=True no_reward=True height=$height"
+                    } else {
+                      "(?m)^BASEVISITOR resumed=True anchored=True fuel_preserved=True files_unchanged=True height=$height"
+                    }
+                    if ($proc.ExitCode -ne 0 -or $logText -notmatch $required -or
+                        $logText -notmatch "BASEVISITOR menu=$phase pid=$($proc.Id) height=$height" -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|BASEVISITOR FAILED)') { throw "Faltó evidencia $height $phase" }
+                    $pids += $proc.Id
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+                if (($pids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos.' }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas de la escena.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo capturas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-base-visitante
+          path: base-visitor-evidence/
+          if-no-files-found: warn
+          retention-days: 7
