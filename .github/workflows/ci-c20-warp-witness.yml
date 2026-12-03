@@ -1,0 +1,35 @@
+name: C20 - testigo warp de laboratorio
+on:
+  push:
+    branches: [tools/orbital-fps-warp-witness]
+permissions:
+  contents: read
+concurrency:
+  group: c20-warp-benchmark
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Compilar juego instrumentado sin abrirlo
+        shell: pwsh
+        run: dotnet build game/Ors.Game.csproj --nologo
+      - name: Validar el testigo con estados simulados
+        shell: pwsh
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --nologo --filter "FullyQualifiedName~FpsWarpWindowEvidenceTests"
+      - name: Validar 42 entradas, parser warp y flota y bloqueo sin autorización
+        shell: pwsh
+        run: |
+          $plan = ./tools/measure-c20-fps-warp.ps1 -PlanOnly | ConvertFrom-Json
+          if ($plan.Runs.Count -ne 42 -or $plan.Candidate -ne 'WARP_BENCHMARK_NO_EJECUTADO') { throw 'Plan inválido' }
+          ./tools/measure-c20-fps-warp.ps1 -SelfTest
+          $guarded = $false
+          try { ./tools/measure-c20-fps-warp.ps1 } catch { $guarded = $_.Exception.Message -like 'Medición bloqueada:*' }
+          if (!$guarded) { throw 'La medición no falló cerrada' }
