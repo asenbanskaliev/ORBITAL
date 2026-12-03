@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Ors.Core.Physics;
+using Ors.Core.Orbital;
 using Ors.Core.Text;
 using Ors.Core.World;
 
@@ -11,6 +12,9 @@ namespace Ors.Game;
 public partial class MapBrowser : CanvasLayer
 {
     internal Func<(FlightSimulator Sim, bool MapOpen, bool SystemView, bool Allowed, CelestialBody? Target)> ReadState { get; set; } = null!;
+    internal Func<(TransferPlan? Plan, IReadOnlyList<PredictedSegment>? Forecast)> ReadPractice { get; set; } = null!;
+    internal Action ResetTime { get; set; } = null!;
+    internal LunarPracticeMapCard PracticeCard { get; private set; } = null!;
     internal Action ToggleMap { get; set; } = null!;
     internal Action ToggleSystemView { get; set; } = null!;
     internal Action<CelestialBody?> SetTarget { get; set; } = null!;
@@ -113,6 +117,14 @@ public partial class MapBrowser : CanvasLayer
         ClearButton = ButtonFor(() => SetTarget(null));
         content.AddChild(SetButton);
         content.AddChild(ClearButton);
+        PracticeCard = new LunarPracticeMapCard { Visible = false };
+        content.AddChild(PracticeCard);
+        PracticeCard.RealTime.Pressed += () =>
+        {
+            var state = ReadState();
+            if (state.MapOpen && state.Allowed && LunarPracticeGuide.Enabled)
+                ResetTime();
+        };
         Refresh();
     }
 
@@ -135,6 +147,12 @@ public partial class MapBrowser : CanvasLayer
         if (!mapOpen)
             return;
 
+        PracticeCard.Visible = LunarPracticeGuide.Enabled;
+        if (PracticeCard.Visible)
+        {
+            var (plan, forecast) = ReadPractice();
+            PracticeCard.Refresh(sim, target, plan, forecast, !systemView);
+        }
         if (languageChanged || systemView != _systemView)
         {
             _systemView = systemView;
