@@ -2201,7 +2201,7 @@ public static partial class SelfTest
             Hud.Distance(987.64) == $"987{decimalMark}6 m"
             && Hud.Distance(1_500.0) == $"1{decimalMark}50 km"
             && Hud.Distance(2_250_000.0) == $"2{decimalMark}250 Mm"
-            && Hud.AltitudeLine(1_500.0) == $"Altura 1{decimalMark}50 km"
+            && Hud.AltitudeLine(1_500.0) == $"Altura sobre superficie 1{decimalMark}50 km"
             && Hud.OrbitLine(null, earth.Radius) == "sin orbita"
             && Hud.OrbitLine(ConicOrbit.Circular(2_250_000.0, earth.Mass), 600_000.0)
                 == $"apoapsis 1{decimalMark}650 Mm   periapsis 1{decimalMark}650 Mm"
@@ -2219,7 +2219,7 @@ public static partial class SelfTest
             && Hud.NoPlanLine("Moon", TransferBlock.SameOrbit)
                 == "\nDestino Moon: sin plan (ya esta en la orbita del destino)"
             && Hud.MissionLine(1_500, 300, 25, 8, 4.5)
-                == $"\nMision: altura max 1{decimalMark}50 km   velocidad max 300 m/s   " +
+                == $"\nMision: altura max (radio base) 1{decimalMark}50 km   velocidad max 300 m/s   " +
                    $"calor max 25°   combustible 8{decimalMark}00 -> 4{decimalMark}50 t"
             && Hud.EvaLine("Tripulante 1", 100, 100, 0)
                 == "\nEVA Tripulante 1: propelente 100/100   rumbo 0°";

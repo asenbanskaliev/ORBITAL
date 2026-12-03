@@ -77,8 +77,8 @@ public partial class Main
             Rect2 screen = GetViewportRect();
             RequireCheckpoint(_hud.LogOpen && screen.Size.Y == height && screen.Encloses(liveBox) &&
                 screen.Encloses(historyBox) && !liveBox.Intersects(historyBox), "el HUD y la bitácora chocan o se cortan");
-            RequireCheckpoint(recorded > 10 && Math.Abs(_sim.Altitude) < 0.5 &&
-                live.Split('\n')[0].Contains(es ? "Altura sobre superficie 0 m" : "Height above surface 0 m") &&
+            RequireCheckpoint(recorded > 10 && Math.Abs(_sim.Altitude) < 0.05 &&
+                live.Split('\n')[0] == (es ? "Altura sobre superficie " : "Height above surface ") + Hud.Distance(_sim.Altitude) &&
                 live.Contains(es ? "altura max (radio base)" : "peak altitude (base radius)") &&
                 history.Contains(es ? "Altura registrada: sobre el radio base" : "Logged altitude: above the base radius") &&
                 history.Split('\n').Any(line => line.StartsWith("t ", StringComparison.Ordinal) && line.Contains(referenceHeight)),

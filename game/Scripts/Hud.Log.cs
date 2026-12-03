@@ -127,6 +127,8 @@ public partial class Hud
 
         IReadOnlyList<TelemetryLogRow> rows = Telemetry.Log(LogRowLimit);
         string text = LogCountLine(rows.Count, Telemetry.Samples.Count);
+        if (rows.Count > 0)
+            text += "\n" + Localization.Get("hud.log.reference");
 
         foreach (TelemetryLogRow row in rows)
         {
