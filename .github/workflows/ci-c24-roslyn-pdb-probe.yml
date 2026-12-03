@@ -1,0 +1,82 @@
+name: C24 - insumos administrados sin exportar el juego
+on:
+  pull_request:
+    branches: [ci/c24-node-ids-mismo-sha]
+    paths:
+      - '.github/workflows/ci-c24-roslyn-pdb-probe.yml'
+      - 'tools/c24-pdb-input-probe.cs'
+permissions:
+  contents: read
+jobs:
+  compare-pdb:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      UseSharedCompilation: false
+      MSBUILDDISABLENODEREUSE: 1
+      DOTNET_CLI_USE_MSBUILD_SERVER: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Comparar dos compilaciones administradas limpias de un SHA
+        shell: pwsh
+        run: |
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo identificar el árbol' }
+          if ((dotnet --version) -ne '11.0.100') { throw 'SDK inesperado' }
+          $root = Join-Path $env:RUNNER_TEMP ('c24-managed-' + [guid]::NewGuid().ToString('N'))
+          $dirs = @{}
+          $inputs = @{}
+          $locations = @()
+          $probe = Join-Path $pwd 'tools/c24-pdb-input-probe.cs'
+          $report = Join-Path $pwd 'c24-managed-evidence.json'
+          $prev = @{}
+          foreach ($n in 'NUGET_PACKAGES','PathMap') { $prev[$n] = [Environment]::GetEnvironmentVariable($n) }
+          try {
+            foreach ($tier in 'A','B') {
+              $sub = (New-Item -ItemType Directory -Path (Join-Path $root $tier) -Force).FullName
+              $src = Join-Path $sub 'source'
+              $out = Join-Path $sub 'publish'
+              git worktree add --quiet --detach "$src" "$sha"
+              if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar copia limpia' }
+              $locations += $src
+              $packages = (New-Item -ItemType Directory -Path (Join-Path $sub 'nuget')).FullName
+              $env:NUGET_PACKAGES = $packages
+              $env:PathMap = "$src=/_/ors"
+              Push-Location $src
+              try {
+                dotnet publish (Join-Path $src 'game/Ors.Game.csproj') -c ExportRelease -r win-x64 --self-contained true -p:GodotTargetPlatform=windows -o "$out" -v quiet
+                if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación administrada de diagnóstico' }
+              } finally { Pop-Location }
+              $dirs[$tier] = $out
+              $inputs[$tier] = @(Get-ChildItem -LiteralPath $packages -Filter '*.nupkg' -Recurse -File |
+                ForEach-Object {
+                  ([IO.Path]::GetRelativePath($packages, $_.FullName).Replace('\','/')) + '=' +
+                    (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
+                } | Sort-Object)
+            }
+            if ($inputs.A.Count -eq 0 -or ($inputs.A -join ',') -cne ($inputs.B -join ',')) {
+              throw 'La comparación no es válida: difieren los paquetes restaurados'
+            }
+            Write-Host "C24 MANAGED CONTROL Sha=$sha sdk=11.0.100 packages=$($inputs.A.Count) mapped=true"
+            dotnet run --file "$probe" -- "$($dirs.A)" "$($dirs.B)" "$report"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $report)) { throw 'Sonda PDB fallida' }
+          } finally {
+            foreach ($n in $prev.Keys) { [Environment]::SetEnvironmentVariable($n,$prev[$n]) }
+            foreach ($src in $locations) { git worktree remove --force "$src" }
+            if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+          }
+      - name: Conservar sólo las comparaciones de igualdad
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c24-metadatos-administrados
+          path: c24-managed-evidence.json
+          retention-days: 14
+          if-no-files-found: error
