@@ -102,6 +102,17 @@ public partial class Main
                 double horizontal = Vec2d.Dot(relative, east);
                 double approach = -Math.Clamp(Math.Sqrt(Math.Max(0, 7.0 * height)), 1.8, 320.0);
                 double verticalCorrection = Math.Clamp(0.65 * (approach - vertical), -9.0, 10.0);
+                if (height <= 300)
+                {
+                    // En el intento previo, el objetivo sqrt(7h) sin adelanto
+                    // llega a 0 demasiado deprisa. Desde aqui se sigue una
+                    // curva de frenado con velocidad de contacto no nula.
+                    const double touchSpeed = 1.8;
+                    const double braking = 3.3;
+                    double terminal = Math.Sqrt(touchSpeed * touchSpeed + 2.0 * braking * Math.Max(0, height));
+                    double feedForward = -braking * vertical / terminal;
+                    verticalCorrection = Math.Clamp(1.25 * (-terminal - vertical) + feedForward, -8.0, 15.0);
+                }
                 double lift = Math.Max(0, flight.ContactGravityMagnitudeAt(rigid.Position) + verticalCorrection);
                 double side = Math.Clamp(-0.65 * horizontal, -8.0, 8.0);
                 Vec2d desired = up * lift + east * side;
