@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Environment = System.Environment;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Physics;
