@@ -1,0 +1,52 @@
+name: C23 - evidencia visual Windows
+
+on:
+  pull_request:
+    branches: [ci/orbital-validacion-integral-c22]
+    paths:
+      - '.github/workflows/ci-c23-visual-evidence.yml'
+      - 'tools/c23-visual-evidence.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_ROLL_FORWARD: LatestMajor
+  GODOT_VERSION: '4.7.2'
+
+jobs:
+  visual:
+    name: C23 - mediciones 1280x720 y 1920x1080
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+      - name: Compilar, importar y medir con ventana
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --nologo
+          if ($LASTEXITCODE -ne 0) { throw "Compilación falló: $LASTEXITCODE" }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          ./tools/c23-visual-evidence.ps1 -Godot $godot
+      - name: Conservar medidas y capturas válidas, cuando existan
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c23-evidencia-visual-windows
+          path: c23-evidence/
+          retention-days: 14
