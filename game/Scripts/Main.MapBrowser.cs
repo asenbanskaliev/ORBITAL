@@ -78,6 +78,7 @@ public partial class Main
         };
         AddChild(_mapBrowser);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
+        _mapBrowser.EarthApproach.ReadBearingNode = ReadPracticeBearingNode;
         AddChild(new MapBodyClickInput
         {
             Pick = point => CanUseMapBrowser && !_mapBrowser.ContainsControlsAt(point)
@@ -142,6 +143,21 @@ public partial class Main
 
         HandleNodeOutcome(new NodePlan(path, time, 0, 0), false, string.Empty);
         _previewOnly = _node is not null;
+    }
+
+    private ManoeuvreNode? ReadPracticeBearingNode()
+    {
+        if (!_previewOnly || !ReferenceEquals(_sim, _previewNodeFlight)
+            || !ReferenceEquals(_sim.CurrentBody, _previewNodeBody) || _burnPilot is not null
+            || _node is not { ResultingOrbit: { } proposal } node || node.Time <= _sim.Time
+            || _sim.CurrentOrbit is not { } current)
+            return null;
+
+        var body = _sim.CurrentBody;
+        double next = current.NextTimeAtTrueAnomaly(_sim.Time, 0);
+        double height = proposal.Periapsis - body.Radius;
+        return double.IsFinite(next) && node.Time < next && height > 0 && height < body.AtmosphereHeight
+            ? node : null;
     }
 
     private void TrackPracticePreviewSource(ManoeuvreNode? node)

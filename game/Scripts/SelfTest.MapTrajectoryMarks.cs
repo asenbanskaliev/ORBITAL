@@ -480,6 +480,132 @@ public partial class Main
                                     NeedMapUi(!card.PreviewFine.ButtonPressed && card.Proposal.Text.Replace('\n', '|') == inside,
                                         "quitar el modo fino alteró la propuesta");
                                     GD.Print($"PRACTICEFINEPREVIEW OK {prefix} sameFlight=True noBurn=True warningBelow=True fineInBand=True toggleSafe=True clicks={fine} visible={inside}");
+                                    if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_BEARING") == "1")
+                                        await TryWithBearing();
+                                    
+                                    async Task TryWithBearing()
+                                    {
+                                        await Near(false);
+                                        var earthPanel = browser.EarthApproach;
+                                        var bearing = earthPanel.Bearing;
+                                        NeedMapUi(bearing.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(bearing.GetGlobalRect()),
+                                            "no se llevó la referencia de la propuesta a vuelo visible");
+                                        await Capture(prefix + "-lunar-next-preview-bearing");
+                                        string start = earthPanel.Approach.Text.Replace('\n', '|');
+                                        bool realPulse = false;
+                                        int turns = 0, pulses = 0;
+                                        bool aligned = false;
+                                        string reason = "turnLimit";
+                                        for (; turns < 45 && bearing.IsVisibleInTree(); turns++)
+                                        {
+                                            var (nose, target) = ReadBearingFromPixels();
+                                            bool steady = panel.TurnReadout.Contains(es ? "nave estable" : "steady", StringComparison.Ordinal);
+                                            aligned = nose.Dot(target) >= 0.975f;
+                                            if (aligned && steady)
+                                            {
+                                                reason = "aligned";
+                                                break;
+                                            }
+
+                                            bool residual = panel.TurnReadout.Contains(es ? "giro residual" : "still turning", StringComparison.Ordinal);
+                                            bool right = residual
+                                                ? panel.TurnReadout.EndsWith("→", StringComparison.Ordinal)
+                                                : nose.Cross(target) < 0;
+                                            await PressTurn(right, residual ? 1 : aligned ? 1 : 8);
+                                        }
+                                        if (!bearing.IsVisibleInTree())
+                                            reason = "proposalExpired";
+
+                                        if (reason == "aligned")
+                                        {
+                                            for (; pulses < 3 && bearing.IsVisibleInTree();)
+                                            {
+                                                var (nose, target) = ReadBearingFromPixels();
+                                                if (nose.Dot(target) < 0.975f)
+                                                {
+                                                    reason = "alignmentLost";
+                                                    break;
+                                                }
+
+                                                // Un pulso de prueba mediante los mismos botones.
+                                                double beforePulse = live.Vessel.FuelMass; // sólo cotejo posterior
+                                                await HoldForReading(PracticeManualCommand.More, 45);
+                                                await HoldForReading(PracticeManualCommand.Less, 0);
+                                                realPulse |= live.Vessel.FuelMass < beforePulse;
+                                                pulses++;
+                                                if (earthPanel.Approach.Text.Contains(es ? "Periapsis dentro" : "Periapsis within", StringComparison.Ordinal))
+                                                {
+                                                    reason = "actualBand";
+                                                    break;
+                                                }
+                                                if (!earthPanel.Flow.Text.Contains(es ? "más cerca" : "closer", StringComparison.Ordinal))
+                                                {
+                                                    reason = "noCloser";
+                                                    break;
+                                                }
+                                                reason = "closerOutside";
+                                            }
+                                        }
+
+                                        NeedMapUi((pulses == 0 || realPulse) && ReferenceEquals(live, scene._sim)
+                                            && live.Throttle == 0 && scene._burnPilot is null,
+                                            "no hubo empuje físico manual, cambió la nave o quedó un piloto activo");
+                                        if (reason == "actualBand")
+                                        {
+                                            double peri = (live.CurrentOrbit?.Periapsis ?? double.NaN) - live.CurrentBody.Radius;
+                                            NeedMapUi(peri > 0 && peri < live.CurrentBody.AtmosphereHeight,
+                                                "la trayectoria efectiva no coincide con la banda indicada");
+                                        }
+                                        await Capture(prefix + "-lunar-next-preview-bearing-result");
+                                        GD.Print($"PRACTICEBEARINGTST OK {prefix} sameFlight=True mouseOnly=True reference=True aligned={aligned} realPulse={realPulse} turns={turns} pulses={pulses} stop={reason} before={start} after={earthPanel.Approach.Text.Replace('\n', '|')}");
+                                        await Near(true);
+
+                                        async Task PressTurn(bool right, int frames)
+                                        {
+                                            Button button = panel.ButtonFor(right ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                                            Vector2 at = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                                            Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+                                            Input.FlushBufferedEvents();
+                                            await MapUiFrames(tree, 1);
+                                            MapUiMouse(at, true);
+                                            heldAt = at;
+                                            Input.FlushBufferedEvents();
+                                            await MapUiFrames(tree, frames);
+                                            MapUiMouse(at, false);
+                                            heldAt = null;
+                                            Input.FlushBufferedEvents();
+                                            await MapUiFrames(tree, 3);
+                                        }
+
+                                        (Vector2 Nose, Vector2 Target) ReadBearingFromPixels()
+                                        {
+                                            Image image = tree.Root.GetTexture().GetImage();
+                                            Rect2 rect = bearing.GetGlobalRect();
+                                            return (Direction(0.25f, 239, 246, 219), Direction(0.75f, 174, 221, 239));
+
+                                            Vector2 Direction(float column, int r, int g, int b)
+                                            {
+                                                Vector2 center = rect.Position + new Vector2(rect.Size.X * column, rect.Size.Y / 2);
+                                                Vector2 total = Vector2.Zero;
+                                                int count = 0;
+                                                for (int y = (int)center.Y - 19; y <= (int)center.Y + 19; y++)
+                                                for (int x = (int)center.X - 19; x <= (int)center.X + 19; x++)
+                                                {
+                                                    Color pixel = image.GetPixel(x, y);
+                                                    if (Math.Abs(pixel.R * 255 - r) <= 2 && Math.Abs(pixel.G * 255 - g) <= 2
+                                                        && Math.Abs(pixel.B * 255 - b) <= 2)
+                                                    {
+                                                        count++;
+                                                        total += new Vector2(x, y) - center;
+                                                    }
+                                                }
+
+                                                NeedMapUi(count >= 8 && total.LengthSquared() > 25,
+                                                    "no se distinguen los dos trazos de orientación en pantalla");
+                                                return total.Normalized();
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
