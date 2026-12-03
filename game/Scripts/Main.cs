@@ -330,8 +330,9 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.ResumeRequested += ResumeGame;
         _pause.SaveRequested += SaveGame;
         _pause.LoadRequested += LoadGame;
-        _pause.EditorRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
+        _pause.EditorRequested += OpenEditorFromFlight;
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
+        InstallLossRecovery();
 
         // La pantalla de trucos es hermana del menu de pausa y escribe el estado
         // de la partida por la misma puerta que el arranque y la carga: el panel
@@ -934,6 +935,7 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (_renderer is null || _paused)
         {
+            UpdateLossRecovery(delta);
             return;
         }
 
@@ -1059,6 +1061,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _fleet?.Advance(delta);
+        UpdateLossRecovery(delta);
 
         // El motivo de la traccion lo produce el paso que acaba de correr: la
         // rueda solo se consulta con la nave apoyada, asi que en el aire el
@@ -1171,19 +1174,7 @@ public partial class Main : Node2D, IFixedKeySink
         // note.
         if (KeyMap.ActionFor(key.Keycode) == KeyAction.Revert)
         {
-            if (_fleet is { Vessels.Count: > 1 })
-            {
-                _hud.ShowMessage("No se puede revertir. La foto de F4 no incluye toda la flota.");
-            }
-            else if (!ReferenceEquals(_launchRevertOwner, _sim))
-            {
-                ApplyRevertedFlight(null);
-            }
-            else if (ApplyRevertKey(_revert, key.Keycode, _system, out FlightSimulator? reverted))
-            {
-                ApplyRevertedFlight(reverted);
-            }
-
+            RequestLaunchRevert();
             return;
         }
 
@@ -1205,6 +1196,8 @@ public partial class Main : Node2D, IFixedKeySink
                 _income?.Career.CompletedMissions))
         {
             HandleSaveOutcome(loadedGame, loadOk, saveMessage);
+            if (KeyMap.ActionFor(key.Keycode) == KeyAction.Load)
+                ShowLossLoadFeedback(saveMessage);
             return;
         }
 
@@ -1310,7 +1303,10 @@ public partial class Main : Node2D, IFixedKeySink
         if (ApplyLaunchKey(key.Keycode, _sim, _vessel, _revert))
         {
             if (capturesLaunch)
+            {
                 _launchRevertOwner = _fleet is { Vessels.Count: > 1 } ? null : _sim;
+                _launchRevertWasGenuine = _launchRevertOwner is not null;
+            }
             return;
         }
 
@@ -4663,6 +4659,8 @@ public partial class Main : Node2D, IFixedKeySink
             _income?.Career.CompletedMissions);
 
         HandleSaveOutcome(loaded, ok, message);
+        if (action == KeyAction.Load)
+            ShowLossLoadFeedback(message);
     }
 
     /// <summary>
@@ -4788,6 +4786,7 @@ public partial class Main : Node2D, IFixedKeySink
         // contiene foto de lanzamiento: ni se hereda ni se fabrica al cargar.
         _revert = new RevertStack();
         _launchRevertOwner = null;
+        _launchRevertWasGenuine = false;
     }
 
     /// <summary>
