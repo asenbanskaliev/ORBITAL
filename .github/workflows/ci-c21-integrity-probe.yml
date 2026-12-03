@@ -1,0 +1,43 @@
+name: C21 - integridad observada de guardado
+
+on:
+  pull_request:
+    branches: [ci/c24-atribucion-binaria]
+    paths:
+      - '.github/workflows/ci-c21-integrity-probe.yml'
+      - 'tests/C21IntegrityProbe/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Medir dos guardados y corte real entre escrituras
+        shell: pwsh
+        run: |
+          dotnet run --project tests/C21IntegrityProbe --configuration Release --disable-build-servers |
+            Tee-Object -FilePath c21-integrity.log
+          if ($LASTEXITCODE -ne 0) { throw "Falló la sonda: $LASTEXITCODE" }
+          foreach ($prefix in @('C21 739 file=ajustes.json ', 'C21 739 file=carrera-futura.json ',
+            'C21 740 mode=corte ', 'C21 740 mode=control ')) {
+            if (!(Select-String -LiteralPath c21-integrity.log -Pattern ('^' + [regex]::Escape($prefix)) -Quiet)) {
+              throw "Falta una observación: $prefix"
+            }
+          }
+      - name: Conservar resultados (sin datos del jugador)
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: c21-evidencia-integridad
+          path: c21-integrity.log
+          retention-days: 14
