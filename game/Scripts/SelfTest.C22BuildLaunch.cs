@@ -114,6 +114,9 @@ public partial class Editor
             C22Assert(C22DesignSignature(_vessel).SequenceEqual(expected) && _vessel.Validate().IsValid,
                 "El diseno de cuatro piezas no coincide antes de Enter");
             C22Assert(!File.Exists(design), "El diseno se escribio antes de Enter");
+            byte[]? protectedDesign = null;
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_EDITOR_LAUNCH_SAVE_REFUSED") == "1")
+                protectedDesign = await C22ExpectLaunchSaveRefused(tree, design, expected);
             C22Key(Key.Enter);
 
             // El Editor puede estar liberado aqui: el reloj y la espera pertenecen al arbol.
@@ -129,7 +132,17 @@ public partial class Editor
                 && flight.C22TerrainSeed == 0 && GameFlow.PendingVessel is null,
                 "La nave activa o la semilla no coinciden con lo esperado");
             GD.Print("C22BUILDTST FLIGHT OK");
-            await flight.C22CheckPlayerFlightControls(tree);
+            if (protectedDesign is not null)
+            {
+                C22Assert(File.ReadAllBytes(design + PlayerFile.BackupSuffix).SequenceEqual(protectedDesign)
+                    && !File.ReadAllBytes(design).SequenceEqual(protectedDesign),
+                    "El reintento no escribió el plano nuevo y conservó el anterior.");
+                GD.Print("C21EDITORLAUNCHTST RETRY OK design=4 previousBackup=preserved");
+            }
+            else
+            {
+                await flight.C22CheckPlayerFlightControls(tree);
+            }
             tree.Quit(0);
         }
         catch (Exception error)
@@ -137,6 +150,39 @@ public partial class Editor
             GD.PrintErr("C22BUILDTST FAILED: " + error.Message);
             tree.Quit(1);
         }
+    }
+
+    private async Task<byte[]> C22ExpectLaunchSaveRefused(
+        SceneTree tree, string design, (string Id, double X, double Y, int Rotation)[] expected)
+    {
+        C22ValidateProfile(fresh: true);
+        // Sólo prepara la generación anterior en disco; la nave actual se construyó con clics.
+        Vessel previous = VesselDesignStore.FromJson(VesselDesignStore.ToJson(_vessel));
+        previous.Name = "Plano anterior no modificado";
+        VesselDesignStore.Save(previous, design);
+        byte[] before = File.ReadAllBytes(design);
+        string failPrefix = Localization.Get("editor.notice.designSaveFailed").Split("{0}")[0];
+
+        using (File.Open(design, FileMode.Open, System.IO.FileAccess.Read, FileShare.Read))
+        {
+            int enterBefore = _c22ObservedEnter;
+            C22Key(Key.Enter);
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            C22Assert(ReferenceEquals(tree.CurrentScene, this),
+                "C21EDITORLAUNCHTST RED Enter cambió de escena aunque el diseño estaba bloqueado.");
+            C22Assert(_c22ObservedEnter == enterBefore + 1
+                && _status.IsVisibleInTree() && _status.Text.StartsWith(failPrefix, StringComparison.Ordinal)
+                && C22DesignSignature(_vessel).SequenceEqual(expected)
+                && GameFlow.PendingVessel is null,
+                $"Enter no conservó la nave, el aviso o el estado de escena: {_status.Text}");
+            C22Assert(File.ReadAllBytes(design).SequenceEqual(before)
+                && !File.Exists(design + PlayerFile.BackupSuffix),
+                "Un guardado rechazado cambió el plano anterior o creó un respaldo.");
+        }
+
+        GD.Print("C21EDITORLAUNCHTST REFUSED OK scene=Editor design=unchanged");
+        return before;
     }
 
     private async Task C22PlaceByInput(SceneTree tree, string id, int x, int y, int count)
