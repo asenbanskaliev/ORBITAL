@@ -440,6 +440,8 @@ public partial class Main
                                 await Capture(prefix + "-lunar-next-band");
                                 string stage = approach.Approach.Text.Replace('\n', '|');
                                 GD.Print($"LUNARBANDTST OK {prefix} mouseOnly=True sameFlight=True inBand={inBand} pulses={pulses} stop={stop} visible={stage}");
+                                if (System.Environment.GetEnvironmentVariable("ORS_CI_POINT_HEADING") == "1")
+                                    await VerifyPointHeading();
 
                                 (double Peri, double Band)? VisibleBand(string text)
                                 {
@@ -451,6 +453,73 @@ public partial class Main
                                         && double.TryParse(match.Groups[2].Value.Replace(',', '.'), System.Globalization.NumberStyles.Float, culture, out double band)
                                         && band > 0 ? (peri, band) : null;
                                 }
+                            }                            
+                            async Task VerifyPointHeading()
+                            {
+                                NeedMapUi(!renderer.MapMode && browser.ManualControls.IsVisibleInTree()
+                                    && panel.ThrustReadout.Contains($"{thrust} 0%", StringComparison.Ordinal),
+                                    "el banco no está en vuelo manual sin empuje");
+                                Vector2 before = ReadArrow();
+                                await Capture(prefix + "-heading-before");
+                                Button turn = panel.ButtonFor(PracticeManualCommand.Left);
+                                Vector2 cursor = tree.Root.GetFinalTransform() * turn.GetGlobalRect().GetCenter();
+                                Input.ParseInputEvent(new InputEventMouseMotion { Position = cursor, GlobalPosition = cursor });
+                                Input.FlushBufferedEvents();
+                                await MapUiFrames(tree, 2);
+                                MapUiMouse(cursor, true);
+                                heldAt = cursor;
+                                Input.FlushBufferedEvents();
+                                // Mantiene el botón de giro un tramo fijo. La
+                                // flecha se observa en el framebuffer, no en sus
+                                // datos de simulación, y nunca guía otra acción.
+                                await MapUiFrames(tree, 30);
+                                Vector2 during = ReadArrow();
+                                MapUiMouse(cursor, false);
+                                heldAt = null;
+                                Input.FlushBufferedEvents();
+                                NeedMapUi(during.Dot(before) < 0.98f && panel.ThrustReadout.Contains($"{thrust} 0%", StringComparison.Ordinal),
+                                    $"el giro no movió la flecha visible o cambió el empuje: {before} → {during}");
+                                await Capture(prefix + "-heading-turn");
+                                double previousZoom = renderer.Zoom;
+                                C22TapFlightKey(Key.Minus);
+                                await DrawFrames();
+                                Vector2 zoomed = ReadArrow();
+                                NeedMapUi(renderer.Zoom < previousZoom && zoomed.LengthSquared() > 0.9f
+                                    && ReferenceEquals(startFlight, scene._sim), "el zoom perdió la orientación o cambió la nave");
+                                await Capture(prefix + "-heading-zoom");
+                                GD.Print($"POINTHEADINGTST OK {prefix} mouseTurn=True sameFlight=True zoom=True pixelDirection=True thrustZero=True");
+
+                                Vector2 ReadArrow()
+                                {
+                                    var frame = tree.Root.GetTexture().GetImage();
+                                    NeedMapUi(frame is not null && !frame.IsEmpty() && renderer.PartMarks.Count == 0
+                                        && renderer.VesselDots.Count > 0, "la nave no se estaba dibujando como punto");
+                                    var center = tree.Root.GetVisibleRect().GetCenter();
+                                    int radius = prefix == "720p" ? 27 : 40;
+                                    int colored = 0, dark = 0;
+                                    Vector2 total = Vector2.Zero;
+                                    for (int y = (int)center.Y - radius; y <= (int)center.Y + radius; y++)
+                                    for (int x = (int)center.X - radius; x <= (int)center.X + radius; x++)
+                                    {
+                                        Vector2 offset = new Vector2(x, y) - center;
+                                        if (offset.LengthSquared() < 36 || offset.LengthSquared() > radius * radius)
+                                            continue;
+                                        Color pixel = frame!.GetPixel(x, y);
+                                        if (Near(pixel, 239, 246, 219))
+                                        {
+                                            total += offset;
+                                            colored++;
+                                        }
+                                        if (Near(pixel, 11, 24, 33))
+                                            dark++;
+                                    }
+                                    NeedMapUi(colored >= 6 && dark >= 4 && total.LengthSquared() > 40,
+                                        $"no se distingue flecha clara y su contorno: {colored}/{dark}");
+                                    return total.Normalized();
+                                }
+
+                                static bool Near(Color c, int r, int g, int b) =>
+                                    Math.Abs(c.R * 255 - r) <= 2 && Math.Abs(c.G * 255 - g) <= 2 && Math.Abs(c.B * 255 - b) <= 2;
                             }
                         }
                     }
@@ -1718,6 +1787,13 @@ public partial class Main
                 }
                 image.Resize(480, 270, Image.Interpolation.Lanczos);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + "-preview.png")) == Error.Ok, "no se pudo guardar miniatura");
+                if (name.Contains("-heading-", StringComparison.Ordinal))
+                {
+                    Vector2I c = image.GetSize() / 2;
+                    var crop = image.GetRegion(new Rect2I(c.X - 46, c.Y - 46, 92, 92));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-arrow-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de orientación");
+                }
                 captureCount++;
             }
         }
