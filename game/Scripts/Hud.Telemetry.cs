@@ -189,6 +189,7 @@ public partial class Hud : CanvasLayer
             burnInfo +
             CrewText +
             ChallengeText +
+            LunarPracticeGuide.TelemetryLine(Sim, Target) +
             CareerText +
             sandbox +
             TutorialText +

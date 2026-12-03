@@ -88,6 +88,7 @@ public partial class Hub : Control
         _challenges.AddChild(_challengeTitle);
         _challengeRows = Rows();
         _challenges.AddChild(_challengeRows);
+        BuildLunarPracticeCard();
         AddChild(_challenges);
 
         _upgrades = Block("Upgrades", new Vector2(620, 150), new Vector2(620, 0));
@@ -159,6 +160,7 @@ public partial class Hub : Control
         RenderHeader();
         RenderChallenges();
         RenderUpgrades();
+        RefreshLunarPracticeCard();
     }
 
     /// <summary>
