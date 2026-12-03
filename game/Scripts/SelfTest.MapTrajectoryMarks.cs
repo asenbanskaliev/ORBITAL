@@ -258,7 +258,7 @@ public partial class Main
                     var flight = fleet.Add(MakePracticeCapsule(shield), earth, new OrbitalState(17, position, velocity));
                     flight.RigidBody.Angle = angle - Math.PI / 2;
                     new FlightCheckpointStore(GameFlow.UserDataDir).Capture(name, fleet, GameFlow.Tutorials,
-                        scene._income.Career.CompletedMissions, flight);
+                        (scene._income ?? throw new InvalidOperationException("sin carrera del perfil")).Career.CompletedMissions, flight);
                 }
 
                 async Task ClickPauseButton(string spanish, string english)
