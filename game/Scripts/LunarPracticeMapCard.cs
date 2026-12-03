@@ -6,6 +6,8 @@ using Godot;
 using Ors.Core.Orbital;
 using Ors.Core.Physics;
 using Ors.Core.World;
+using Ors.Core.Text;
+using Ors.Core.Settings;
 
 namespace Ors.Game;
 
@@ -14,6 +16,14 @@ internal partial class LunarPracticeMapCard : PanelContainer
 {
     internal Label Proposal { get; private set; } = null!;
     internal Label Forecast { get; private set; } = null!;
+    internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
+    internal Action<KeyAction> EditPreview { get; set; } = null!;
+    internal Button PreviewBegin { get; private set; } = null!;
+    internal Button PreviewLess { get; private set; } = null!;
+    internal Button PreviewMore { get; private set; } = null!;
+    internal Button PreviewClear { get; private set; } = null!;
+    private HBoxContainer _previewRow = null!;
+    private FlightSimulator? _previewFlight;
     internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
     internal Action IncreaseTime { get; set; } = null!;
     internal Label Clock { get; private set; } = null!;
@@ -64,7 +74,101 @@ internal partial class LunarPracticeMapCard : PanelContainer
         clockActions.AddChild(AdvanceTime);
         RealTime = ClockButton("PracticeRealTime");
         clockActions.AddChild(RealTime);
+        _previewRow = new HBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        col.AddChild(_previewRow);
+        PreviewBegin = PreviewButton("PreviewBegin", KeyAction.NodeCreate);
+        PreviewLess = PreviewButton("PreviewLess", KeyAction.NodeProgradeDown);
+        PreviewMore = PreviewButton("PreviewMore", KeyAction.NodeProgradeUp);
+        PreviewClear = PreviewButton("PreviewClear", KeyAction.NodeClear);
     }
+
+    private Button PreviewButton(string name, KeyAction action)
+    {
+        Button button = ClockButton(name);
+        FlightSimulator? pressed = null;
+        button.ButtonDown += () => pressed = ReadFlight();
+        button.Pressed += () =>
+        {
+            if (ReadFlight() is { } flight && ReferenceEquals(flight, pressed))
+            {
+                EditPreview(action);
+                _previewFlight = action == KeyAction.NodeClear ? null : flight;
+            }
+            pressed = null;
+        };
+        _previewRow.AddChild(button);
+        return button;
+    }
+
+    internal static bool CanPreview(FlightSimulator flight, bool orbitalMap)
+        => orbitalMap && flight.CurrentBody.CodeName == "Earth"
+           && (flight.Mode is FlightMode.Physics or FlightMode.OnRails)
+           && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight
+           && flight.CurrentOrbit is not null;
+
+    private bool RefreshPreview(FlightSimulator flight, bool orbitalMap)
+    {
+        _previewRow.Visible = CanPreview(flight, orbitalMap);
+        if (!_previewRow.Visible)
+        {
+            _previewFlight = null;
+            return false;
+        }
+
+        bool editing = ReferenceEquals(flight, _previewFlight);
+        ManoeuvreNode? node = editing ? ReadPreviewNode() : null;
+        if (node is null)
+        {
+            _previewFlight = null;
+            editing = false;
+        }
+        PreviewBegin.Visible = !editing;
+        PreviewLess.Visible = PreviewMore.Visible = PreviewClear.Visible = editing;
+        PreviewBegin.Text = Text("Vista previa del nodo", "Preview manoeuvre");
+        PreviewLess.Text = Text("− Ajuste", "− Adjust");
+        PreviewMore.Text = Text("+ Ajuste", "+ Adjust");
+        PreviewClear.Text = Text("Borrar", "Clear");
+        if (!editing || node is null || flight.CurrentOrbit is not { } current)
+            return false;
+
+        double radius = flight.CurrentBody.Radius;
+        double band = flight.CurrentBody.AtmosphereHeight;
+        string actual = Classify(current.Periapsis - radius, band);
+        string proposed = node.ResultingOrbit is { } result
+            ? Classify(result.Periapsis - radius, band)
+            : Text("sin traza válida", "no valid path");
+        Proposal.Text = Text($"ACTUAL · {actual}\nPROPUESTA · {proposed}",
+            $"CURRENT · {actual}\nPROPOSED · {proposed}");
+
+        double next = current.NextTimeAtTrueAnomaly(flight.Time, 0);
+        Forecast.Text = node.Time <= flight.Time
+            ? Text("Nodo vencido. Es sólo una vista previa.", "Node expired. Preview only.")
+            : !double.IsFinite(next)
+                ? Text("Vista previa · momento del paso sin verificar.", "Preview · time of pass unverified.")
+                : node.Time >= next
+                    ? Text("Nodo después de este paso; no lo cambia.", "Node is after this pass; it won't change it.")
+                    : node.ResultingOrbit is { } preview
+                        ? Trend(current.Periapsis - radius, preview.Periapsis - radius, band)
+                        : Text("Vista previa · sin traza válida.", "Preview · no valid path.");
+        return true;
+    }
+
+    private static string Trend(double actual, double proposed, double band)
+    {
+        if (!double.IsFinite(actual) || !double.IsFinite(proposed))
+            return Text("Vista previa · sin comparación.", "Preview · no comparison.");
+        static double Distance(double height, double limit) => Math.Max(0, Math.Max(-height, height - limit));
+        double change = Distance(proposed, band) - Distance(actual, band);
+        return change < -100 ? Text("Vista previa · más cerca de la banda.", "Preview · closer to the band.")
+            : change > 100 ? Text("Vista previa · más lejos de la banda.", "Preview · farther from the band.")
+            : Text("Vista previa · sin cambio visible.", "Preview · no visible difference.");
+    }
+
+    private static string Classify(double periapsis, double band) => !double.IsFinite(periapsis)
+        ? Text("sin lectura", "no reading")
+        : periapsis <= 0 ? Text("bajo el nivel de referencia", "below reference level")
+        : periapsis >= band ? Text("fuera de la atmósfera", "outside the atmosphere")
+        : Text("dentro de la atmósfera", "within the atmosphere");
 
     internal void CancelAdvancePress() => _pressClockFlight = null;
 
@@ -118,6 +222,9 @@ internal partial class LunarPracticeMapCard : PanelContainer
         string limit = AdvanceTime.Disabled ? Text(" · límite", " · limit") : string.Empty;
         Clock.Text = Text($"Ritmo elegido: {selected}{limit}\nRitmo aplicado: {applied}",
             $"Selected rate: {selected}{limit}\nApplied rate: {applied}");
+
+        if (RefreshPreview(flight, pathShown))
+            return;
 
         var current = flight.CurrentBody;
         var moving = flight.Mode is FlightMode.Physics or FlightMode.OnRails;
