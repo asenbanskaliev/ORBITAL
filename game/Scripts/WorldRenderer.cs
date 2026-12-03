@@ -574,6 +574,18 @@ public partial class WorldRenderer : Node2D
     }
 
     // La flecha indica el morro actual, no una trayectoria o destino.
+    internal bool TryGetPointHeadingFootprint(out Rect2 bounds)
+    {
+        bounds = default;
+        if (!_hasFlightFrame || MapMode || SystemView || _partMarks.Count != 0 || _vesselDots.Count == 0)
+            return false;
+
+        bounds = new Rect2(_vesselDots[0].Position, Vector2.Zero).Grow(28 * PointHeadingUnit);
+        return true;
+    }
+
+    private float PointHeadingUnit => System.Math.Clamp(GetViewportRect().Size.Y / 720, 1, 1.5f);
+
     private void DrawPointHeading(Vector2 center, double relativeAngle)
     {
         if (!double.IsFinite(relativeAngle))
@@ -582,7 +594,7 @@ public partial class WorldRenderer : Node2D
         double forward = relativeAngle + System.Math.PI / 2;
         Vector2 direction = new((float)System.Math.Sin(forward), -(float)System.Math.Cos(forward));
         Vector2 across = new(-direction.Y, direction.X);
-        float unit = System.Math.Clamp(GetViewportRect().Size.Y / 720, 1, 1.5f);
+        float unit = PointHeadingUnit;
         Vector2 start = center + direction * (7 * unit);
         Vector2 tip = center + direction * (23 * unit);
         Vector2 wing = center + direction * (16 * unit);
