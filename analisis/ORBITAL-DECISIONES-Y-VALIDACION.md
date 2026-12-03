@@ -25,7 +25,7 @@ Para **C19 / TODO 734**, el [cruce de evidencia y aprobación](c19/C19-EVIDENCIA
 
 ## Propuesta de pruebas para 739, sólo si se aprueba archivar
 
-Aún no implementada. Ampliar la sonda aislada de Windows con un v99 estrictamente reconocido como formato futuro, un respaldo válido y un control corrupto genérico. En dos procesos y dos guardados, comparar SHA-256 del archivo archivado y del vivo, verificar que los lectores viejos no cargan la copia opaca y que el respaldo válido mantiene su rotación. Repetir el mismo respaldo para comprobar que no se multiplica y probar ausencia de espacio/permiso sin sobrescribir el único original. El propietario debe fijar **qué cuenta como futuro**, nombre/retención, límite de espacio y respuesta ante fallo antes de exigir el verde. No aplicar la propuesta a perfiles reales ni dar por aprobada una política.
+Aún no implementada. El [plan de pruebas 739](c21/C21-739-PLAN-DE-PRUEBAS.md) conserva los dos fixtures exactos, los observables y las decisiones abiertas. Ampliar la sonda aislada de Windows con un v99 estrictamente reconocido como formato futuro, un respaldo válido y un control corrupto genérico. En dos procesos y dos guardados, comparar SHA-256 del archivo archivado y del vivo, verificar que los lectores viejos no cargan la copia opaca y que el respaldo válido mantiene su rotación. Repetir el mismo respaldo para comprobar que no se multiplica y probar ausencia de espacio/permiso sin sobrescribir el único original. El propietario debe fijar **qué cuenta como futuro**, nombre/retención, límite de espacio y respuesta ante fallo antes de exigir el verde. No aplicar la propuesta a perfiles reales ni dar por aprobada una política.
 
 ## Trabajo que requiere un escritorio real
 
