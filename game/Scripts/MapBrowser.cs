@@ -36,6 +36,8 @@ public partial class MapBrowser : CanvasLayer
     private Control _root = null!;
     private PanelContainer _panel = null!;
     private VBoxContainer _rows = null!;
+    private MapStrokeLegend _routeLegend = null!;
+    internal MapStrokeLegend RouteLegend => _routeLegend;
     private Label _header = null!;
     private Label _details = null!;
     private Label _target = null!;
@@ -122,6 +124,8 @@ public partial class MapBrowser : CanvasLayer
         margin.AddChild(content);
 
         _header = Readout(content);
+        _routeLegend = new MapStrokeLegend();
+        content.AddChild(_routeLegend);
         SystemButton = ButtonFor(ToggleSystemView);
         content.AddChild(SystemButton);
         var scroller = new ScrollContainer
@@ -183,6 +187,7 @@ public partial class MapBrowser : CanvasLayer
             return;
 
         _panel.Visible = mapOpen;
+        _routeLegend.Visible = mapOpen && !systemView;
         LiftoffButton.Visible = CanPracticeLiftoff();
         if (LiftoffButton.Visible)
             LiftoffButton.Text = LunarPracticeGuide.Text("Despegar de la Luna", "Lift off from the Moon");

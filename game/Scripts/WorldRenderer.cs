@@ -188,6 +188,7 @@ public partial class WorldRenderer : Node2D
     {
         Vector2 size = GetViewportRect().Size;
         BeginBodyMarkerFrame(size);
+        if (TraceMapStrokes) LastMapStrokes.Clear();
         DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
@@ -238,6 +239,8 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        DrawLaunchSite(body, ship, center, scale);
+        DrawLaunchExhaust(Sim, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
@@ -334,6 +337,9 @@ public partial class WorldRenderer : Node2D
             water[samples + 1] = ToScreen(Vec2d.FromAngle(shipAngle - span, closure), ship, center, scale, shipAngle);
         }
 
+        bool chart = TryDrawDistantHorizon(body, shipAngle, surface);
+        bool orbitalEarth = TryDrawEarthLimb(body, ship, center, scale, profile, surface);
+
         // El orden importa y vive en SurfaceOrder: el mar va primero, como un
         // sector de disco hasta la cota del agua, y el terreno se pinta despues,
         // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
@@ -344,15 +350,20 @@ public partial class WorldRenderer : Node2D
             switch (layer)
             {
                 case SurfaceLayer.Water when water is not null:
-                    DrawColoredPolygon(water, WaterColor);
+                    DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);
                     break;
                 case SurfaceLayer.Ground:
-                    DrawColoredPolygon(polygon, GroundColor);
+                    DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);
                     break;
             }
         }
 
-        DrawPolyline(surface, SurfaceColor, 2.0f, true);
+        if (orbitalEarth)
+            DrawEarthCloudTraces(body, ship, center, scale);
+        if (chart)
+            DrawHorizonFinish(body, shipAngle, surface, water);
+        else
+            DrawPolyline(surface, SurfaceColor, 2.0f, true);
     }
 
     // -----------------------------------------------------------------------
@@ -1275,7 +1286,7 @@ public partial class WorldRenderer : Node2D
         {
             if (Node.ResultingOrbit is not null)
             {
-                DrawOrbit(Node.ResultingOrbit, center, mapScale, PlannedColor, Node.Time);
+                DrawOrbit(Node.ResultingOrbit, center, mapScale, PlannedColor, Node.Time, MapStrokeKind.Proposal);
             }
 
             DrawNodeMarker(Node, center, mapScale);
@@ -1289,7 +1300,7 @@ public partial class WorldRenderer : Node2D
 
         if (Transfer is not null)
         {
-            DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time);
+            DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time, MapStrokeKind.Proposal);
         }
 
         // Naves: la flota entera, con la activa al frente.
@@ -1431,7 +1442,7 @@ public partial class WorldRenderer : Node2D
             points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
         }
 
-        DrawPolyline(points, new Color(0.55f, 0.78f, 1.0f, 0.6f), 1.5f, true);
+        DrawRouteStroke(points, ForecastStrokeColor, MapStrokeKind.Forecast);
         DrawCircle(points[0], 3.0f, new Color(0.55f, 0.78f, 1.0f, 0.9f));
     }
 
@@ -1484,7 +1495,8 @@ public partial class WorldRenderer : Node2D
         RecordBodyMarker(target, point, 4.5f);
     }
 
-    private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime)
+    private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime,
+        MapStrokeKind kind = MapStrokeKind.Orbit)
     {
         const int samples = 256;
         var points = new Vector2[samples];
@@ -1521,7 +1533,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        DrawPolyline(points, color, 1.5f, true);
+        DrawRouteStroke(points, color, kind);
     }
 
     // -----------------------------------------------------------------------

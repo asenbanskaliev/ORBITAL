@@ -10,7 +10,7 @@ namespace Ors.Core.Persistence;
 /// juego y volver a abrir para lanzarlo de nuevo. Sin esto, cada cohete se pierde
 /// al salir del editor.
 /// </summary>
-public static class VesselDesignStore
+public static partial class VesselDesignStore
 {
     /// <summary>
     /// Version de formato que entiende esta compilacion.
@@ -83,14 +83,16 @@ public static class VesselDesignStore
     public static string ToJson(Vessel vessel) => ToJson(Capture(vessel));
 
     /// <summary>Reconstruye la nave desde el plano, con los tanques llenos.</summary>
-    public static Vessel Restore(VesselDesign design)
+    public static Vessel Restore(VesselDesign design) => RestoreEditorBlueprint(design).Model;
+
+    private static EditorBlueprint RestoreEditorBlueprint(VesselDesign design)
     {
         ArgumentNullException.ThrowIfNull(design);
 
-        if (design.Version < FirstSupportedVersion || design.Version > CurrentVersion)
+        if (design.Version < FirstSupportedVersion || design.Version > StageDraftVersion)
         {
             throw new DesignException(
-                $"Version de disenio {design.Version} no soportada (se aceptan de {FirstSupportedVersion} a {CurrentVersion}).");
+                $"Version de disenio {design.Version} no soportada (se aceptan de {FirstSupportedVersion} a {StageDraftVersion}).");
         }
 
         if (design.Parts is null || design.Parts.Count == 0)
@@ -182,10 +184,12 @@ public static class VesselDesignStore
             throw new DesignException($"El disenio {inertiaError}.");
         }
 
-        return vessel;
+        return new EditorBlueprint(vessel, ReadStageDraft(design, vessel));
     }
 
-    public static Vessel FromJson(string json)
+    public static Vessel FromJson(string json) => FromEditorJson(json).Model;
+
+    public static EditorBlueprint FromEditorJson(string json)
     {
         VesselDesign? design;
         try
@@ -202,7 +206,7 @@ public static class VesselDesignStore
             throw new DesignException("El disenio guardado esta vacio.");
         }
 
-        return Restore(design);
+        return RestoreEditorBlueprint(design);
     }
 
     public static void Save(Vessel vessel, string path)

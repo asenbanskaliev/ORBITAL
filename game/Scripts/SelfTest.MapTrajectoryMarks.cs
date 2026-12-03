@@ -145,10 +145,76 @@ public partial class Main
                 await VerifyMouseClock(prefix, quiet);
                 await VerifyStageControls(prefix, quiet);
                 await VerifyEarthApproach(prefix);
+                await VerifyMapPatterns(prefix, quiet);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyMapPatterns(string prefix, OrbitalState quiet)
+            {
+                var oldLanguage = Localization.Current;
+                var restored = scene._sim;
+                var browser = scene._mapBrowser;
+                try
+                {
+                    renderer.TraceMapStrokes = true;
+                    Localization.SetLanguage(prefix == "720p" ? Language.Spanish : Language.English);
+                    var clip = new Rect2(0, 0, 60, 30);
+                    var split = MapRouteStroke.Pairs(new[] { new Vector2(0, 12), new Vector2(8, 12), new Vector2(41, 12) },
+                        clip, MapStrokeKind.Forecast);
+                    NeedMapUi(split.Length == 8 && split[1].X == 8 && split[2].X == 8 && split[3].X == 11
+                        && split[4].X == 18 && split[5].X == 29,
+                        "la fase de los trazos volvió a empezar al pasar un vértice");
+                    var bounded = MapRouteStroke.Pairs(new[] { new Vector2(-1_000_000, 12), new Vector2(1_000_000, 12) },
+                        clip, MapStrokeKind.Proposal);
+                    NeedMapUi(bounded.Length is > 0 and < 20 && bounded.All(point => point.X is >= 0 and <= 60),
+                        "el recorte dejó crecer la geometría con el zoom");
+
+                    Install(earth, quiet);
+                    renderer.Zoom = 1.0; // encuadre fijo antes de medir zoom por entrada real
+                    await Near(true);
+                    scene.UpdatePrediction();
+                    await DrawFrames();
+                    NeedMapUi(renderer.LastMapStrokes.SetEquals(new[] { MapStrokeKind.Orbit }),
+                        "una órbita tranquila dibujó una propuesta o pronóstico inexistente");
+                    await MapUiClick(tree, browser.BodyButton(moon).GetGlobalRect().GetCenter());
+                    await MapUiClick(tree, browser.SetButton.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    NeedMapUi(scene._target == moon && renderer.Transfer is not null
+                        && renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal)
+                        && !renderer.LastMapStrokes.Contains(MapStrokeKind.Forecast),
+                        "el plan real se confundió con pronóstico o no se dibujó");
+                    await Capture(prefix + "-patterns-proposal");
+                    await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    NeedMapUi(!renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal), "suprimir destino conservó la propuesta");
+
+                    await ShowFixture(MapTrajectoryMarks.Kind.Encounter, requireFar: true);
+                    NeedMapUi(renderer.LastMapStrokes.Contains(MapStrokeKind.Forecast)
+                        && !renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal),
+                        "el pronóstico real añadió una propuesta o no se dibujó");
+                    double zoom = renderer.Zoom;
+                    C22TapFlightKey(Key.Minus);
+                    C22TapFlightKey(Key.Minus);
+                    await DrawFrames();
+                    NeedMapUi(renderer.Zoom < zoom * 0.65 && renderer.LastMapStrokes.Contains(MapStrokeKind.Forecast)
+                        && !renderer.LastMapStrokes.Contains(MapStrokeKind.Proposal),
+                        "cambiar zoom ocultó la traza visible o inventó plan");
+                    await Capture(prefix + "-patterns-forecast");
+                    await Near(false);
+                    NeedMapUi(!browser.RouteLegend.IsVisibleInTree() && renderer.LastMapStrokes.Count == 0,
+                        "la clave o las trazas persistieron fuera del mapa");
+                    GD.Print($"MAPSTROKETST OK {prefix} continuity=True clip=True noInventedPlan=True actualProposal=True zoom=True");
+                }
+                finally
+                {
+                    renderer.TraceMapStrokes = false;
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { restored },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                    Localization.SetLanguage(oldLanguage);
+                }
+            }
 
             async Task VerifyEarthApproach(string prefix)
             {
@@ -1242,6 +1308,27 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-patterns-", StringComparison.Ordinal))
+                {
+                    var r = scene._mapBrowser.RouteLegend.GetGlobalRect();
+                    NeedMapUi(r.Size.X >= 240 && r.Size.Y >= 40, "la clave de trazos no cabe");
+                    int y = (int)r.Position.Y + 23;
+                    int x = (int)r.Position.X;
+                    int step = (int)(r.Size.X / 3);
+                    bool InkAt(int key, int offset)
+                    {
+                        Color pixel = image.GetPixel(x + key * step + offset, y);
+                        return pixel.R * 0.21 + pixel.G * 0.72 + pixel.B * 0.07 > 0.49;
+                    }
+                    NeedMapUi(InkAt(0, 4) && InkAt(0, 14) && InkAt(0, 22)
+                        && InkAt(1, 4) && !InkAt(1, 14) && InkAt(1, 22)
+                        && InkAt(2, 4) && !InkAt(2, 14) && InkAt(2, 18) && !InkAt(2, 22),
+                        "las tres muestras no se distinguen en la luminancia renderizada");
+                    var bounds = r.Grow(3);
+                    var crop = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(crop.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de patrones");
+                }
                 if (name.Contains("-approach-", StringComparison.Ordinal))
                 {
                     var bounds = scene._mapBrowser.EarthApproach.GetGlobalRect().Grow(4);
