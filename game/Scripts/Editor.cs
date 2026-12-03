@@ -122,7 +122,8 @@ public partial class Editor : Node2D
 
     public override void _Ready()
     {
-        bool c22BuildLaunch = OS.GetCmdlineUserArgs().Contains(C22BuildLaunchFlag);
+        bool c22BuildLaunch = OS.GetCmdlineUserArgs().Contains(C22BuildLaunchFlag)
+            && !Main.LossRecoveryReturningToEditor;
         if (c22BuildLaunch && !C22RequireFreshProfile())
             return;
 
