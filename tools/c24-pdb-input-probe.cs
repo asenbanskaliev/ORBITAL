@@ -6,8 +6,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-if (args.Length != 3)
-    throw new ArgumentException("Expected publish directory A, publish directory B, JSON output.");
+if (args.Length is not (3 or 4))
+    throw new ArgumentException("Expected publish directories A/B, JSON output, and optionally the expected Source Link file.");
+byte[]? expectedSourceLink = args.Length == 4 ? File.ReadAllBytes(args[3]) : null;
 
 using var buffer = new MemoryStream();
 using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true }))
@@ -46,6 +47,15 @@ using (var json = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = 
                 json.WriteNull("equal");
             else
                 json.WriteBoolean("equal", aa.AsSpan().SequenceEqual(bb));
+            if (e.Key == "SourceLink" && expectedSourceLink is not null)
+            {
+                bool exactA = aa is not null && aa.AsSpan().SequenceEqual(expectedSourceLink);
+                bool exactB = bb is not null && bb.AsSpan().SequenceEqual(expectedSourceLink);
+                if (!exactA || !exactB)
+                    throw new InvalidOperationException("The same explicit Source Link fixture must be embedded byte-for-byte in both PDBs.");
+                json.WriteBoolean("matchesFixtureA", exactA);
+                json.WriteBoolean("matchesFixtureB", exactB);
+            }
             json.WriteEndObject();
         }
         json.WriteEndObject();
