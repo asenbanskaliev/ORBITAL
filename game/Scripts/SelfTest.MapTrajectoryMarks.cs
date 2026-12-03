@@ -153,6 +153,9 @@ public partial class Main
                     Install(earth, quiet);
                     await Near(true);
                     NeedMapUi(!card.IsVisibleInTree(), "ayuda mostrada sin activar la práctica");
+                    if (scene._target is not null)
+                        await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
+                    NeedMapUi(scene._target is null, "el banco no limpió el destino anterior");
                     LunarPracticeGuide.SetEnabled(true);
                     Localization.SetLanguage(Language.Spanish);
                     scene.UpdatePrediction();
@@ -228,6 +231,8 @@ public partial class Main
                         "la vista global retuvo un pronóstico orbital");
                     await MapUiClick(tree, browser.SystemButton.GetGlobalRect().GetCenter());
                     await DrawFrames();
+                    if (scene._target is not null)
+                        await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
                     await Near(false);
                     NeedMapUi(!card.IsVisibleInTree(), "el panel continuó visible al cerrar el mapa");
                     GD.Print($"LUNARMAPCARDTST OK {prefix} optIn=True noPlan=True proposal=True encounter=True return=True realTime=True noPass=True layouts=ES+EN");

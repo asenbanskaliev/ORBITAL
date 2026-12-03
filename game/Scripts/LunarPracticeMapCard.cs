@@ -84,7 +84,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
             && conic.Periapsis > current.Radius + Math.Max(0, current.AtmosphereHeight);
         if (target is not null && ReferenceEquals(target.Parent, current) && plan is not null && orbit)
             Proposal.Text = Text($"PROPUESTA · {BodyName(target)}\nDisponible. No es el rumbo actual.",
-                $"PROPOSAL · {target.DisplayName}\nAvailable. Not the current path.");
+                $"PROPOSAL · {BodyName(target)}\nAvailable. Not the current path.");
         else if (current.CodeName == "Moon")
             Proposal.Text = Text("SIN PROPUESTA A TIERRA\nSalida manual; revisa el pronóstico.",
                 "NO EARTH PROPOSAL\nDepart manually; check the forecast.");
