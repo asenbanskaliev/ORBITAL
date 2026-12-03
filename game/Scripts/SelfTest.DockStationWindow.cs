@@ -82,7 +82,7 @@ public partial class Main
         double starterFuel = _vessel.FuelMass;
         C22Press(Key.Shift, true);
         C22Press(Key.Up, true);
-        await C22Wait(tree, 4);
+        await C22Wait(tree, 12);
         C22Press(Key.Up, false);
         C22Press(Key.Shift, false);
         DockingCheck afterInput = DockingRules.Evaluate(_vessel, _sim.RigidBody, station.Vessel, station.RigidBody);

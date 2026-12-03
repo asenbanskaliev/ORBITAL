@@ -30,9 +30,14 @@ internal static class DockStationTemplate
         var shuttle = Hull(ShuttleName);
         shuttle.AddPart(PartCatalog.Require("rcs_thruster"), -1, 0);
         shuttle.AddPart(PartCatalog.Require("battery_1x1"), -1, -1);
+        // Existing stock frames overlap in height only after the two approach
+        // rails meet; the resulting snapped grids are face-connected.
+        shuttle.AddPart(PartCatalog.Require("battery_1x1"), -1, 1);
         shuttle.AddPart(PartCatalog.Require("tank_1x2"), 1, -1);
         var station = Hull(StationName);
         station.AddPart(PartCatalog.Require("battery_1x1"), 1, 0);
+        station.AddPart(PartCatalog.Require("battery_1x1"), 1, 1);
+        station.AddPart(PartCatalog.Require("battery_1x1"), 1, 2);
 
         var active = new FlightSimulator(system, shuttle, earth,
             new OrbitalState(0, new Vec2d(earth.Radius + 200_000, 0), Vec2d.Zero));
