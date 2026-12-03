@@ -92,7 +92,7 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 6);
         panel.AddChild(column);
-        column.AddChild(new Label { Text = Text("Práctica de vuelo · testigos virtuales", "Flight practice · virtual lamps") });
+        column.AddChild(new Label { Text = Text("Práctica de vuelo por etapas", "Staged flight practice") });
         column.AddChild(new Label
         {
             Name = "PracticeVirtualStageMode",
@@ -193,7 +193,7 @@ internal partial class PracticeVirtualStageFlight : CanvasLayer
             ? ignition ? Text("Reiniciar vuelo de práctica", "Restart practice flight")
                 : Text("Apagar testigos y reiniciar", "Clear lamps and restart")
             : Text("Avanzar paso de práctica", "Advance practice step");
-        string result = ignition ? Text("Paso {0}: {1} motores encendidos", "Step {0}: {1} engines on")
+        string result = ignition ? Text("Paso {0} · motores encendidos: {1}", "Step {0} · engines on: {1}")
             : Text("Paso {0}: {1} testigos encendidos", "Step {0}: {1} lamps on");
         int count = ignition ? Flight.Vessel.Parts.Count(p => p.Attached && p.IsEngine && p.EngineOn) : _lamps.Count;
         _status.Text = _step < 0
