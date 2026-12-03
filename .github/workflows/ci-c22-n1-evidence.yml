@@ -1,0 +1,18 @@
+name: C22 - evidencia puntual de N1
+
+on:
+  pull_request:
+    branches: [ci/c22-regreso-control-positivo]
+    paths:
+      - '.github/workflows/ci-c22-n1-evidence.yml'
+      - '.github/workflows/ci-c22-editor-launch.yml'
+      - 'game/Scripts/SelfTest.C22BuildLaunch.cs'
+
+permissions:
+  contents: read
+
+jobs:
+  editor:
+    uses: ./.github/workflows/ci-c22-editor-launch.yml
+    with:
+      editor_core_only: true
