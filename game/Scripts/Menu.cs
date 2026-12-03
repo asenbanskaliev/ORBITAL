@@ -30,8 +30,9 @@ public partial class Menu : Control
 
     public override void _Ready()
     {
+        bool fleetRestartWrite = SelfTest.HasFlag(Main.FleetRestartWriteFlag);
         bool fleetRestartRead = SelfTest.HasFlag(FleetRestartReadFlag);
-        if (fleetRestartRead && !FleetRestartProbe.CheckProfile(GetTree(), write: false))
+        if ((fleetRestartWrite || fleetRestartRead) && !FleetRestartProbe.CheckProfile(GetTree(), write: fleetRestartWrite))
             return;
 
         if (SelfTest.TryRun())
@@ -162,9 +163,9 @@ public partial class Menu : Control
         _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
         AddChild(_status);
 
-        if (fleetRestartRead)
+        if (fleetRestartWrite || fleetRestartRead)
         {
-            ContinueFleetRestartProbe();
+            ClickFleetRestartMenu(write: fleetRestartWrite);
             return;
         }
 

@@ -67,7 +67,7 @@ internal static class FleetRestartProbe
 
 public partial class Main
 {
-    private const string FleetRestartWriteFlag = "--fleet-restart-write";
+    internal const string FleetRestartWriteFlag = "--fleet-restart-write";
 
     private async void WriteFleetRestartProbe()
     {
@@ -75,7 +75,8 @@ public partial class Main
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            FleetRestartProbe.Check(_fleet.Vessels.Count == 1 && ReferenceEquals(_sim, _fleet.Vessels[0]),
+            VesselFleet fleet = _fleet ?? throw new InvalidOperationException("No se creó la flota.");
+            FleetRestartProbe.Check(fleet.Vessels.Count == 1 && ReferenceEquals(_sim, fleet.Vessels[0]),
                 "El juego nuevo no tiene una única nave activa.");
             FlightSimulator first = _sim;
             first.Vessel.Name = FleetRestartProbe.First;
@@ -85,10 +86,10 @@ public partial class Main
             var second = new FlightSimulator(_system, fixture, first.CurrentBody,
                 new OrbitalState(first.Time, first.RigidBody.Position, first.RigidBody.Velocity));
             second.SetOrbit(120000, 1e-6);
-            _fleet.Adopt(second);
+            fleet.Adopt(second);
 
             TapFleetRestartKey(Key.C);
-            FleetRestartProbe.Check(ReferenceEquals(_sim, second) && ReferenceEquals(_fleet.Vessels[0], first),
+            FleetRestartProbe.Check(ReferenceEquals(_sim, second) && ReferenceEquals(fleet.Vessels[0], first),
                 "C no dejó la segunda nave bajo control en el orden original.");
             TapFleetRestartKey(Key.F5);
             FleetRestartProbe.Check(File.Exists(GameFlow.SavePath), "F5 no escribió la partida.");
@@ -113,9 +114,10 @@ public partial class Main
 
     internal void CheckFleetRestartAfterContinue()
     {
-        FleetRestartProbe.Check(_fleet.Vessels.Count == 2 && _fleet.Vessels[0].Vessel.Name == FleetRestartProbe.First
-            && _fleet.Vessels[1].Vessel.Name == FleetRestartProbe.Second
-            && ReferenceEquals(_fleet.Vessels[1], _sim) && ReferenceEquals(_hud.Sim, _sim)
+        VesselFleet fleet = _fleet ?? throw new InvalidOperationException("No se restauró la flota.");
+        FleetRestartProbe.Check(fleet.Vessels.Count == 2 && fleet.Vessels[0].Vessel.Name == FleetRestartProbe.First
+            && fleet.Vessels[1].Vessel.Name == FleetRestartProbe.Second
+            && ReferenceEquals(fleet.Vessels[1], _sim) && ReferenceEquals(_hud.Sim, _sim)
             && ReferenceEquals(_renderer.Sim, _sim), "Continuar no restauró la segunda nave con la primera aún en índice 0.");
     }
 }
@@ -124,15 +126,16 @@ public partial class Menu
 {
     private const string FleetRestartReadFlag = "--fleet-restart-continue";
 
-    private async void ContinueFleetRestartProbe()
+    private async void ClickFleetRestartMenu(bool write)
     {
         SceneTree tree = GetTree();
         try
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            Button button = (Button)_texts.Single(item => item.Key == "menu.continue").Control;
+            string key = write ? "menu.quick" : "menu.continue";
+            Button button = (Button)_texts.Single(item => item.Key == key).Control;
             Rect2 rect = button.GetGlobalRect();
-            FleetRestartProbe.Check(rect.HasArea() && button.IsVisibleInTree() && !button.Disabled, "Continuar no está visible.");
+            FleetRestartProbe.Check(rect.HasArea() && button.IsVisibleInTree() && !button.Disabled, $"El botón {key} no está visible.");
             Vector2 point = GetViewport().GetFinalTransform() * rect.GetCenter();
             foreach (bool pressed in new[] { true, false })
                 Input.ParseInputEvent(new InputEventMouseButton
@@ -140,11 +143,13 @@ public partial class Menu
                     Position = point, GlobalPosition = point, ButtonIndex = MouseButton.Left, Pressed = pressed,
                 });
             Input.FlushBufferedEvents();
-            GD.Print("FLEETRESTART MENU CLICK Continuar");
+            GD.Print($"FLEETRESTART MENU CLICK {key}");
 
             for (int frames = 0; frames < 180 && tree.CurrentScene is not Main; frames++)
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            FleetRestartProbe.Check(tree.CurrentScene is Main, "El clic de Continuar no abrió la escena Main.");
+            FleetRestartProbe.Check(tree.CurrentScene is Main, $"El clic de {key} no abrió la escena Main.");
+            if (write)
+                return;
             ((Main)tree.CurrentScene!).CheckFleetRestartAfterContinue();
             GD.Print($"FLEETRESTART CONTINUE OK pid={System.Environment.ProcessId} first=0 active=1");
             tree.Quit(0);
