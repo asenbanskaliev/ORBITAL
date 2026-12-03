@@ -1,7 +1,7 @@
-name: C24 - insumos administrados sin exportar el juego
+name: C24 - Source Link idéntico en dos compilaciones
 on:
   pull_request:
-    branches: [ci/c24-node-ids-mismo-sha]
+    branches: [ci/c24-node-ids-mismo-sha, ci/c24-probe-roslyn-pdb]
     paths:
       - '.github/workflows/ci-c24-roslyn-pdb-probe.yml'
       - 'tools/c24-pdb-input-probe.cs'
@@ -40,6 +40,10 @@ jobs:
           $prev = @{}
           foreach ($n in 'NUGET_PACKAGES','PathMap') { $prev[$n] = [Environment]::GetEnvironmentVariable($n) }
           try {
+            New-Item -ItemType Directory -Path $root | Out-Null
+            $map = Join-Path $root 'sourcelink-identico.json'
+            # Mapping for test only; the reserved invalid host is never contacted.
+            [IO.File]::WriteAllText($map, '{"documents":{"/_/ors/*":"https://example.invalid/ors/*"}}')
             foreach ($tier in 'A','B') {
               $sub = (New-Item -ItemType Directory -Path (Join-Path $root $tier) -Force).FullName
               $src = Join-Path $sub 'source'
@@ -52,7 +56,7 @@ jobs:
               $env:PathMap = "$src=/_/ors"
               Push-Location $src
               try {
-                dotnet publish (Join-Path $src 'game/Ors.Game.csproj') -c ExportRelease -r win-x64 --self-contained true -p:GodotTargetPlatform=windows -o "$out" -v quiet
+                dotnet publish (Join-Path $src 'game/Ors.Game.csproj') -c ExportRelease -r win-x64 --self-contained true -p:GodotTargetPlatform=windows "-p:SourceLink=$map" -o "$out" -v quiet
                 if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación administrada de diagnóstico' }
               } finally { Pop-Location }
               $dirs[$tier] = $out
@@ -65,8 +69,8 @@ jobs:
             if ($inputs.A.Count -eq 0 -or ($inputs.A -join ',') -cne ($inputs.B -join ',')) {
               throw 'La comparación no es válida: difieren los paquetes restaurados'
             }
-            Write-Host "C24 MANAGED CONTROL Sha=$sha sdk=11.0.100 packages=$($inputs.A.Count) mapped=true"
-            dotnet run --file "$probe" -- "$($dirs.A)" "$($dirs.B)" "$report"
+            Write-Host "C24 MANAGED CONTROL Sha=$sha sdk=11.0.100 packages=$($inputs.A.Count) mapped=true explicitSourceLink=true"
+            dotnet run --file "$probe" -- "$($dirs.A)" "$($dirs.B)" "$report" "$map"
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $report)) { throw 'Sonda PDB fallida' }
           } finally {
             foreach ($n in $prev.Keys) { [Environment]::SetEnvironmentVariable($n,$prev[$n]) }
@@ -76,7 +80,7 @@ jobs:
       - name: Conservar sólo las comparaciones de igualdad
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: c24-metadatos-administrados
+          name: c24-sourcelink-identico
           path: c24-managed-evidence.json
           retention-days: 14
           if-no-files-found: error
