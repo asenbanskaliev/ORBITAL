@@ -202,7 +202,7 @@ public partial class Main
 
                     await Hold(PracticeManualCommand.Less);
                     level = Tick().Thrust;
-                    panel.Notification(NotificationApplicationFocusOut);
+                    panel.Notification((int)NotificationApplicationFocusOut);
                     await DrawFrames();
                     NeedMapUi(Tick().Thrust == level, "al perder foco se retuvo la orden de reducir empuje");
                     await Release(panel.ButtonFor(PracticeManualCommand.Less).GetGlobalRect().GetCenter());
