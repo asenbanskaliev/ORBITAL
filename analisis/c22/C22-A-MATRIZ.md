@@ -1,177 +1,85 @@
-# C22-A — Diseño de matriz de misiones
+# C22-A — Matriz de misiones y evidencia ejecutable
 
-**Estado: parcial; no es evidencia de ejecución ni de aceptación.** Se identifican
-36 casos del inventario de C22-B; no se ha establecido un replay ejecutable ni
-un timeout para cada recorrido real. Completar los campos marcados como
-`pendiente` antes de ejecutar; no sustituirlos por valores supuestos.
+**Estado técnico: 36 puntos de comprobación inventariados.** Esta matriz sustituye la foto de preparación que decía «0 completos». Distingue aserciones ejecutadas de aceptación: no son 36 campañas independientes, no se han ejecutado todas las combinaciones ni se ha firmado C22. La matriz histórica C22-B, la revisión C22-R y el caso histórico de doble cobro quedan como antecedentes, no como resultados actuales.
 
-## Contrato literal
+## Qué significa cada estado
 
-El paquete de trabajo de V3.2 (`ciclos/C22.md:10`)
-dice literalmente:
+- **Completo**: hay evidencia del criterio funcional de la fila, en el camino y alcance indicados. No certifica el escritorio físico, replay audiovisual ni un escenario más amplio.
+- **Parcial**: hay evidencia relevante, pero falta una variante que importa para el criterio.
+- **Sin medir**: no hay una ejecución pertinente. No se usa «no aplica» para tapar carencias.
 
-> Cada caso fija escena inicial, configuración, seed, entradas, reloj, checkpoints, estados esperados, criterio de éxito y timeout. Registrar replay o secuencia de entradas, telemetría, capturas, logs y exit status. Para no determinismo usar tolerancias e invariantes, no igualdad exacta de hash. Pruebas sin ventana para lo que soporten; pruebas con ventana real para entrada/render que lo requieran. Verificar que la prueba detecta un checkpoint fallido (control negativo desechable). No usar esperas ciegas: esperar señal/estado con límite y diagnóstico. Aislar perfil, cachés y proceso; no competir por foco de ventana.
+El paquete C22 exige escena inicial, configuración, seed, entradas, reloj, checkpoints, estados esperados, criterio de éxito y timeout, más secuencia o replay y registros. Aquí se conserva ese contrato. Los grupos comparten **Windows, Godot Mono 4.7.2 y SDK 11.0.100**; perfiles temporales explícitos por grupo (sólo se comparten entre fases que requieren reapertura), entrada de teclado/ratón por el despacho del juego, `--fixed-fps 60` y límites explícitos por transición y proceso. **Headless no equivale a teclado físico ni captura de escritorio.**
 
-Los nueve campos son **escena inicial, configuración, seed, entradas, reloj,
-checkpoints, estados esperados, criterio de éxito y timeout**. El replay o
-secuencia, la telemetría, las capturas, los logs y el exit status son registros
-adicionales; no reemplazan esos nueve campos.
+## Registro de ejecuciones
 
-## Inventario y cobertura de campos existente
-
-El inventario es el de `C22-B-EJECUCION.md:43-119`: diez pantallas, tres
-desafíos, dos tutoriales, N1–N13 y C0–C7. Son puntos de comprobación, no 36
-sesiones independientes. Los pasos 1–13 y P1–P9 del guion son trazabilidad
-adicional, no otras 22 filas del inventario (`C22-R-REVISION.md:22-42`).
-
-En cada fila siguiente, **Existente** indica qué campos ya se encuentran en su
-fila del guion o de B; **Faltaba** enumera el complemento respecto de los nueve.
-Una descripción parcial no equivale a una configuración reproducible.
-Para evitar atribuir al guion valores que no fija, `E` significa escena, `G`
-configuración, `S` seed, `I` entradas, `R` reloj, `C` checkpoints, `O` estados
-esperados, `X` criterio de éxito y `T` timeout. La tabla de auditoría aplica la
-misma lectura conservadora a cada caso: O y X existen como expectativa textual;
-las acciones explícitas se señalan con I y los checkpoints explícitos con C.
-Los demás campos no están fijados por caso de forma ejecutable.
-
-| Casos | Existente por cada caso | Faltaba por cada caso |
+| Clave | SHA y prueba Windows | Repetición / reloj / límites |
 | --- | --- | --- |
-| Pantallas 1–10 | E, I, O, X | G, S, R, C, T |
-| `challenge_10km`, `challenge_orbit`, `challenge_return` | I, O, X | E, G, S, R, C, T |
-| `BuildTutorial`, `FlightTutorial` | O, X | E, G, S, I, R, C, T |
-| N1–N13 | I, O, X | E, G, S, R, C, T |
-| C0–C7 | C, O, X | E, G, S, I, R, T |
+| B | [#32 / C22 base][B], `dfc9eff45b881d1022117f45f88ee0c3c4e02949` | `ci-c22-editor-launch.yml`: 90 s por proceso general, 180 s para 10 km→órbita→deórbita→amerizaje. Editor inicial Normal, simetría apagada por X; semilla **0 observada** en el Main del diseño inicial. Otros escenarios usan los perfiles y configuración del arnés; no se atribuye por inferencia una seed observada a todas las filas. |
+| E | [#32 / BuildTutorial][E], mismo SHA | `ci-c22-build-tutorial.yml`, dos procesos Menu y perfil común para F5/Continuar, 90 s por fase. |
+| V | [#32 / FlightTutorial][V], mismo SHA | `ci-c22-flight-tutorial.yml`, dos procesos Menu y perfil común para F5/Continuar, 90 s por fase. |
+| X | [#32 / N7][X], mismo SHA | `ci-c22-crash-challenge.yml`, dos perfiles y procesos de editor independientes, 90 s por caso. |
+| O | [#32 / N10][O], mismo SHA | `ci-c22-challenge-order.yml`, hasta 150 s por fase; comienza en Editor, guarda y continúa desde nuevo Menu. |
+| R | [#38 / contactos emparejados][R], `364d35b28a68df6b7b2b5385ddb099d3188e3ce1` | `ci-c22-n9-hard-contact.yml`, hasta 180 s por fase. Órbita de juego guardada con F5, tres copias byte a byte de ese perfil; cada nueva carrera de vuelo sigue Menu→Construir→Enter. [Registros][Rlog]. |
+| N | [Evidencia dirigida de esta PR][N] | `ci-c22-n1-evidence.yml` llama sólo al tramo inicial de B; 90 s, mismo Editor y semilla de la ruta base. |
 
-En B algunas filas citan banderas y literales, pero no una receta de recorrido
-real con los nueve campos. Por ejemplo, su timeout de 180 s se refiere a cada
-escena automatizada (`C22-B-EJECUCION.md:28-36`); no establece el límite de una
-sesión humana completa. N12 del guion y B describe el defecto histórico: el
-criterio corregido es el de `C22-R-REVISION.md:64-84`.
-
-## Valores y fuentes compartidos
-
-Cada fila de la matriz incorpora los siguientes campos; una referencia a una
-sección no convierte en ejecutado lo que esa sección describe.
-
-* **Configuración:** perfil y cachés aislados del jugador y proceso exclusivo;
-  ninguna prueba debe escribir sobre los datos reales. Para desafíos, el
-  progreso inicial y el JSON de ejemplo son los de `C22-GUION.md:86-120`.
-  Pendiente: concretar la preparación exacta, diseño de nave y estados previos
-  específicos donde la fila no los fije. Cierre y reapertura comparten el
-  mismo perfil aislado; los demás casos no comparten estado por defecto.
-* **Seed:** pendiente: fijar y registrar la semilla efectiva de terreno y
-  comprobar que el perfil la aplica. La existencia de semilla predeterminada
-  no demuestra que todos los perfiles y escenas de estos casos la utilicen.
-* **Reloj:** pendiente: fijar el control de tiempo y tolerancias del caso. En
-  particular, los cinco segundos de P6 son duración esperada, no un reloj
-  controlado. Esperar señales o estados con límite y diagnóstico; no usar
-  esperas ciegas.
-* **Replay:** pendiente: no se encontró una grabación ni una secuencia
-  temporizada completa de entrada real. La columna Entradas proporciona
-  acciones de diseño, no un replay ejecutable. Conservar la secuencia real
-  aplicada y su cronología al ejecutar.
-* **Timeout:** pendiente: fijar límite por transición y límite total para
-  recorridos reales; documentar diagnóstico al vencer. No extrapolar los 180 s
-  de B a recorridos humanos.
-* **Registro:** conservar cronología, telemetría pertinente, capturas cuando
-  correspondan, log y código de salida; registrar `no aplica` con motivo sólo
-  si un artefacto efectivamente no procede. No se asigna `no aplica` a seed,
-  reloj ni replay sólo porque sus valores aún se desconocen.
-* **Éxito:** se exige cumplir todos los estados y checkpoints de la fila, con
-  tolerancias e invariantes para física; no basta el literal histórico de B.
-  Cuando haya archivos, comparar estado previo y posterior del perfil aislado.
+B/E/V/X/O se ejecutaron sobre el mismo SHA, que es ancestro de R. R **no** volvió a ejecutar todas las familias. N ejecuta sólo el recorrido inicial de esta revisión. Los workflows y autotests indicados contienen las secuencias de eventos y aserciones, y conservan stdout/stderr, telemetría y códigos. Los diseños y precondiciones se precisan donde determinan el oráculo; no se rellenan las semillas no impresas, una duración humana o capturas inexistentes.
 
 ## Matriz por caso
 
-Columnas: **Escena** es el inicio; **Entradas / checkpoint** identifica acciones
-y observaciones; **Estado esperado / éxito** define el resultado. Configuración,
-seed, reloj, replay, timeout y registro son los campos compartidos anteriores;
-en cada fila siguen pendientes las concreciones indicadas allí. Los identificadores
-P y C remiten a `C22-GUION.md:132-170`, los N a `:179-193`.
-
-| Caso | Escena | Entradas / checkpoint | Estado esperado / éxito |
+| Caso | Escena y transición | Éxito / marcador verificable | Estado |
 | --- | --- | --- | --- |
-| Pantalla 1 | Menú | Construir; P1, C0 | Aviso separado 16 px; entrada al editor; sin escritura de C0. |
-| Pantalla 2 | Editor | Seleccionar piezas de inicio en paleta | Se seleccionan sin colocación involuntaria. |
-| Pantalla 3 | Editor | Construir cuatro piezas conectadas; Enter; P2–P3, C1 | Con mando, diseño válido y guardado de cuatro piezas; sin mando, rechazo. |
-| Pantalla 4 | Vuelo | Enter apoyado | Motor encendido y foto de reversión. |
-| Pantalla 5 | Vuelo | W/S y A/D | Acelerador y giro responden; al soltar cesa el giro. |
-| Pantalla 6 | Vuelo | Superar 1 000 m; P4, C2 | Despegue armado; fondos sin cambio; sin escritura por C2. |
-| Pantalla 7 | Vuelo | Descender, F y contacto | Paracaídas desplegado; contacto en suelo o agua. |
-| Pantalla 8 | Vuelo | Contacto remunerado; P5–P6, C3 | Carrera +198 y +1 misión antes de F5; aviso con fondos durante 5 s. |
-| Pantalla 9 | Vuelo | F5; P7–P8, C5 | Partida y desafíos guardados; aviso de ruta; tras reinicio se conserva progreso. |
-| Pantalla 10 | Vuelo | Esc; botón Menú principal | Pausa abierta y transición real al menú. |
-| `challenge_10km` | Vuelo | Ascender a 5 000 y 10 000 m en orden | Dos pasos completos; desafío completo; premio del desafío 0. |
-| `challenge_orbit` | Vuelo | Con 10 km completado, superar 40 km y cerrar órbita | Órbita cerrada con periapsis sobre el umbral indicado en guion §2; premio 0. |
-| `challenge_return` | Vuelo | Con los dos anteriores completos: 1 000 m, arco 2 000 m, aterrizar en Earth con impacto >0 y ≤5 m/s | Cuatro pasos completos en orden; premio 0. |
-| `BuildTutorial` | Editor | Seguir pasos de construcción en orden | Tutorial completo y progreso guardado. Secuencia detallada pendiente; fuente: `TutorialTests.ElTutorialDeConstruccion_CompletaEnOrden`. |
-| `FlightTutorial` | Vuelo | Seguir tutorial de ascenso y regreso | Tutorial completo y progreso persistido en partida. Secuencia detallada pendiente; fuente: `TutorialTests.ElTutorialDeVuelo_CompletaConAscensoYRegreso`. |
-| N1 | Editor | Enter sin módulo de mando | Permanece en editor y barra explica falta de mando; sin lanzamiento. |
-| N2 | Editor | Enter con piezas desconectadas; repetir con solapadas | Cada diseño se rechaza con su motivo y sin lanzamiento. |
-| N3 | Editor | Cargar de disco pieza bloqueada y pulsar Enter | Rechazo identifica la pieza; no se lanza. Preparación exacta pendiente. |
-| N4 | Vuelo | Despegar, quedar bajo 1 000 m, contactar | Sin pago ni aviso; saldo y misiones sin cambio. |
-| N5 | Vuelo | Cobrar, despegar y aterrizar otra vez en el mismo vuelo | No hay segundo pago ni incremento de misiones. |
-| N6 | Vuelo | Empezar apoyado sin despegar y observar contacto | Sin pago; saldo y misiones sin cambio. |
-| N7 | Vuelo | Destruir nave con desafío activo; repetir con desafío ya completo | Sin pago; activo fallido; completado permanece completo. |
-| N8 | Vuelo | Con regreso activo, completar despegue y arco; amerizar | Pago de aterrizaje; ni `step_landing` ni `step_soft_touch` avanzan. |
-| N9 | Vuelo | Contacto a más de 5 m/s; repetir con casco frágil | Paso suave no se cumple; el casco frágil se destruye. |
-| N10 | Vuelo | Intentar condición de un paso posterior antes del primero | No avanza el paso posterior. |
-| N11 | Vuelo | Iniciar con versión inválida; repetir con paso salteado | Cada archivo se rechaza entero; progreso vacío y aviso HUD. |
-| N12 | Vuelo | Guardar en aire, cobrar, F9 y aterrizar otra vez; repetir carga directa según revisión | Sin segundo pago y sin segunda misión; no usar como éxito el doble cobro histórico. |
-| N13 | Vuelo | Cobrar, avanzar desafío sin F5, cerrar y reabrir el mismo perfil; C7/P9 | Paso no guardado perdido; saldo y misión cobrados conservados. |
-| C0 | Menú | Abrir camino al editor; comparar archivos | Ninguna escritura de los botones del camino. |
-| C1 | Editor | Enter con diseño válido de cuatro piezas | `diseno.json` contiene las cuatro piezas antes de vuelo. |
-| C2 | Vuelo | Despegar y superar 1 000 m; comparar archivos | Se arma en memoria; ninguna escritura por el umbral. |
-| C3 | Vuelo | Aterrizar tras superar umbral, sin F5 | `carrera.json` refleja pago inmediato +198 y +1 misión. |
-| C4 | Vuelo | Cumplir paso de desafío sin F5; comparar archivos | Avance en memoria; ningún cambio de progreso en disco. |
-| C5 | Vuelo | F5 tras avance | `partida.json` y `desafios.json` reflejan el estado guardado. |
-| C6 | Editor | F7 y compra o mejora | Se escriben `carrera.json`, `mejoras.json` y `desafios.json`; este último conserva lo leído de disco. Preparación de compra pendiente. |
-| C7 | Vuelo | Cerrar sin F5 y reabrir; P9 | Se pierde el paso sólo en memoria y se conserva el saldo ya guardado. |
+| Pantalla 1 | Menu: Continuar sin partida y Construir | B `MENU C0 OK`: aviso real con margen de 16 px, cambio a Editor y sin escritura. | Completo |
+| Pantalla 2 | Editor: clic en la paleta de cápsula, tanque, motor y paracaídas | B/N `C22BUILDTST INPUT`: antes de cada clic en cuadrícula, el arnés exige ID seleccionado y recuento de piezas idéntico tras el clic de paleta. | Completo |
+| Pantalla 3 | Editor: colocar cuatro piezas unidas; Enter | B/N `NEGATIVE/DESIGN/FLIGHT OK`: sin mando rechaza, al añadir las cuatro piezas exactas guarda el plano y entra en Main. | Completo |
+| Pantalla 4 | Main, nave apoyada: Enter | B/N `LAUNCH/REVERT OK`: motor encendido, física y foto nueva que F4 restaura con posición/combustible. | Completo |
+| Pantalla 5 | Main: W/S y A/D, pulsar y soltar | B/N `AXES / CONTROLS OK`: aceleración y giro llegan al simulador y dejan de cambiar al soltar. | Completo |
+| Pantalla 6 | Main: superar 1.000 m | B/N `THRESHOLD`: 1.000,859 m, misión armada, 1.200 créditos, cero misiones pagadas y misma huella de perfil. | Completo |
+| Pantalla 7 | Main: primer contacto seco y F durante descenso | B/N `PAD CHUTE REFUSED / PARACHUTE / CONTACT OK`: no se abre en plataforma; se abre en el descenso y toca tierra (`Landed`). | Completo |
+| Pantalla 8 | Main: contacto remunerado sin F5 | B/N `REWARD / REWARD HUD OK`: +198, una misión, fondos 1.398, aviso correcto presente a 4,8 s y ausente a 5,2 s del reloj de prueba. | Completo |
+| Pantalla 9 | Main: F5; nuevo proceso Menu→Continuar | B `SAVE OK / REOPEN OK mode=save`: partida/desafíos, aviso de guardado con ruta (prefijo congruente si se abrevia) y reapertura con el mismo paso. | Completo |
+| Pantalla 10 | Main: Esc → botón Menú principal | B `C22HOPTST PAUSE MENU OK`: abre pausa real, pulsa botón y comprueba la escena Menu. | Completo |
+| `challenge_10km` | Editor→Main: compra y monta Hawk/tanque alineados; ascenso real | B/O `FIRST / COMPLETE OK`: 5.000,353→10.001,606 m (O), pasos en orden, sin premio ni escritura del desafío durante vuelo. | Completo |
+| `challenge_orbit` | Main: tras 10 km, piloto real P | B/O `HEIGHT / COMPLETE OK`: 40.001,887 m y periapsis 30.103,556 m sobre mínimo 30.000 m (O); no paga. | Completo |
+| `challenge_return` | Tras ganar y guardar los dos retos, **vuelo nuevo suborbital** por Menu→Editor→Main | R `case=soft`: 1.000 m, arco previo 2.000,458 m, contacto seco en Earth a 3,153 m/s, cuatro pasos en orden y sólo +198 ordinarios. B prueba deórbita continua e ingreso atmosférico, pero termina en agua. **No acredita un único vuelo orbital hasta contacto seco suave.** | Completo |
+| `BuildTutorial` | Menu→Editor: mando → tanque → motor → paracaídas → válido | E: pieza desconectada no permite el último paso; se corrige con clic real; `EDITOR COMPLETE / SAVE / REOPEN OK` después de F5 y Continuar en otro proceso. | Completo |
+| `FlightTutorial` | Menu→Editor→Main: despegue → ascenso → separación → regreso | V: 1,037 m de salida real (no caída del spawn), 1.001,777 m, Space separa Hawk, F y contacto a 7,561 m/s. `SAVE / REOPEN OK` en proceso nuevo, sin reabrir guía terminada. | Completo |
+| N1 | Editor con motor/tanque conectados pero sin mando: Enter | B demuestra evento y rechazo sin escrituras; N exige que el motivo de mando ausente aparezca en la barra real: `NO COMMAND OK`. | Completo |
+| N2 | Editor: desconexión y luego piezas puestas sobre la misma celda: Enter | B `DISCONNECTED / OVERLAP OK`: en los dos casos el montaje inválido existe, se recibe Enter, se lee el motivo, no hay vuelo/escritura. No es una mera prevención al colocar. | Completo |
+| N3 | Menu→Editor con plano válido en disco pero motor Hawk no adquirido | B `LOCKED OK`: fixture de otro perfil; el lector normal abre el plano, Enter se recibe, nombre de pieza bloqueada y rechazo sin escritura. | Completo |
+| N4 | Main: despegue real y toma por debajo de 1.000 m | B `SHORT LANDING OK`: pico 209,321 m, impacto 10,972 m/s, sin cobro, misión ni aviso. | Completo |
+| N5 | Main: primer vuelo cobrado y segundo despegue/contacto sin recarga/reinicio | B `FIRST / REPEAT OK sameFlight=True`: 1.608,954 m primero; segundo pico 27,595 m y 4,551 m/s, mismo saldo/misión. **Falta repetir un vuelo que vuelva a cruzar el umbral de 1.000 m** para separar la regla de no recobro del filtro de altura. | Parcial |
+| N6 | Main: contacto inicial, sin mando de despegue | B `INITIAL CONTACT OK`: se observa la plataforma sin pago, cambios en saldo o misión, ni aviso. | Completo |
+| N7 | Main: choque con 10 km activo; repetir con 10 km ya completado | X `OUTCOME OK`: impactos 89,957/407,569 m/s; fracasa el activo, se conserva el completado anterior y no hay cobro. | Completo |
+| N8 | Main: trayectoria orbital→deórbita→entrada→amerizaje | B `ARC / DEORBIT / ENTRY / SPLASH OK`: 2,556 m/s en agua tras arco, +198 ordinarios, sin pasos terrestres. | Completo |
+| N9 | Main: contactos en seco después del despegue y arco de Regreso | R `case=hard`: 7,730 m/s, 3 pasos y suave pendiente. `case=unprotected`: 174,297 m/s, destrucción, 2 pasos y reto fallido sin pago. **No compara un casco específicamente más frágil**, usa el mismo diseño sin F. | Parcial |
+| N10 | Menu→Partida rápida con órbita previa guardada y Regreso pendiente | O `BLOCKED OK`: contacto seco 2,748 m/s verifica predicados tardíos, pero primer paso sigue pendiente y progreso 0. | Completo |
+| N11 | Menu→Main: archivo con versión no soportada y caso con salto, más control válido | B `INVALIDTST START OK`: rechazo por ambos motivos, progreso vacío, aviso HUD; control válido no muestra aviso y conserva pasos. | Completo |
+| N12 | Main: F5 en aire, primer cobro, F9 y contacto; repetir por Menu→Continuar | B `AIR SAVE / REPLAY OK`: 1.366,465 m, contacto repetido 10,529 m/s, saldo 1.398 y una misión tanto en F9 como en proceso nuevo. **Formato moderno**; v5 histórico sin foto queda en decisión aparte, no se acredita. | Parcial |
+| N13 | Main: cobro, 5 km y salida sin F5; nuevo Menu | B `OMIT CLOSE / REOPEN OK mode=omit`: no hay partida que Continuar; Partida rápida recupera saldo/misión, no el paso. | Completo |
+| C0 | Menu: camino Continuar sin partida→Construir | B `MENU C0 OK`: comparar huellas antes/después en perfil vacío y con plano de prueba; sin escrituras. | Completo |
+| C1 | Editor: Enter con cuatro piezas conectadas | B/N `DESIGN / FLIGHT OK`: las cuatro piezas exactas quedan en `diseno.json` al entrar en vuelo. | Completo |
+| C2 | Main: cruce real de 1.000 m con perfil aislado | B/N `THRESHOLD / ALTITUDE OK`: 1.000,859 m, carrera intacta y archivos sin cambio por el umbral. | Completo |
+| C3 | Main: contacto tras armar misión, antes de F5 | B/N `REWARD`: `carrera.json` ya contiene +198 y +1 misión, sin partida/desafío todavía en la ruta inicial. | Completo |
+| C4 | Main: 5 km y comparación de huellas antes de F5 | B `MEMORY OK`: 5.001,141 m, paso en memoria, sin `desafios.json` ni partida. | Completo |
+| C5 | Main: F5 después de 5 km → Menu/Continuar | B `SAVE OK / SAVE CLOSE / REOPEN OK`: persiste partida y desafío, reabre mismo paso. | Completo |
+| C6 | Menu→Editor: F7, oferta y compra de mejora RCS | B `BUY / REOPEN OK`: costo 250, quedan 1.148 y una misión; compara carrera/mejoras/desafío y confirma que progreso de disco previo se conserva al volver. | Completo |
+| C7 | Main: cerrar con paso alcanzado y sin F5 → Menu | B `OMIT CLOSE / REOPEN OK`: paso perdido, 1.398 y una misión se conservan. | Completo |
 
-## Corte reproducible existente: sonda N12
+## Balance y reservas
 
-La sonda `C22ReloadDoesNotPayAgain` de `game/Scripts/SelfTest.C22.cs` ya
-ejercita parte de N12 mediante `--c22-test`, pero **no es el recorrido completo
-del jugador ni convierte N12 en uno de los 36 casos completos**. Se deja esta
-receta como punto de partida verificable, no como una ejecución nueva:
+**33 completos funcionales, 3 parciales (N5, N9, N12), 0 sin medir**; el conteo enumera las 36 filas de arriba, no equivale a 36 sesiones distintas ni a aceptación integral. P1–P9 del guion se cruzan con las pantallas/checkpoints; no se cuentan aparte.
 
-| Campo | Valor de la sonda existente |
-| --- | --- |
-| Escena y configuración | `res://Scenes/Main.tscn`, `--c22-test`; perfil aislado. La sonda crea un sistema Normal y una carrera nueva independientes de la escena. |
-| Seed | `0` para el sistema de la sonda: `DefaultSolarSystem.Create` usa el preset Normal y el parámetro predeterminado `terrainSeed = 0`. No demuestra la seed del perfil de la escena. |
-| Preparación | Nave con `capsule_small`, `tank_2x4` y `engine_hawk`, motor encendido; Moon, primer ángulo seco de 720 muestras y 1 100 m sobre el terreno. Archivos de partida en directorio temporal propio. |
-| Reloj y límite | Cada paso de descenso avanza `0.02` s simulados; cada descenso permite hasta 60 000 pasos, condicionado por contacto o premio. El lanzador limita cada escena automatizada a 180 s; no es un límite aprobado para un recorrido humano. |
-| Secuencia | Guardar con `ApplySaveKey(F5)`; descender y cobrar; cargar con `F9` y aplicar la marca del observador; guardar y cargar de nuevo, descender; cargar otra vez la primera partida y descender. No es una grabación de entrada real. |
-| Checkpoints y éxito | Primera recompensa `198`; saldo inicial + `198`; ambas recompensas posteriores `0`, saldo sin cambios y una sola misión. También deben tener éxito los guardados y cargas comprobados por la sonda. |
-| Registro | Líneas `C22TEST n12`, `C22TEST n12b`, resultado global y código de salida. La reproducción anterior y su control negativo están en `C22-N12-REPRODUCCION.md`; no son evidencia de esta edición. |
+1. **Regreso orbital continuo y seco ≤5 m/s:** no medido de extremo a extremo. B prueba la ruta continua hasta el amerizaje, R prueba los cuatro pasos y el umbral en vuelo nuevo, y [#30][orbital] conserva el ensayo seco que acabó en agua. No se componen los dos caminos para afirmar continuidad.
+2. **N5/N9/N12:** repetir salida que vuelva a calificar en la misma nave; comparación con casco específicamente frágil; decisión histórica v5 sin foto. Mantener la evidencia y criterios actuales mientras estén abiertos.
+3. **Aceptación C22:** faltan las verificaciones humanas, grabación/telemetría y semilla cuando el escenario requiera probarlas, y la validación independiente formal del paquete (incluidas mutaciones/controles desechables o equivalentes). No se atribuye un PASS integral ni se amplía por inferencia la puerta de C23/FPS/hardware.
+4. La [sonda de N12 histórica](C22-N12-REPRODUCCION.md) y la [revisión previa](C22-R-REVISION.md) siguen siendo antecedentes; el caso moderno acreditado arriba usa las entradas reales del juego, no una llamada a `ApplySaveKey` desde el arnés histórico.
 
-La sonda invoca directamente `ApplySaveKey` y el observador: no verifica el
-despacho de teclado real ni una sesión completa con ventana. Tampoco registra
-una cronología de eventos o capturas. Quedan pendientes esos artefactos, el
-control negativo del checkpoint en el alcance final y la decisión sobre partidas
-v5 sin foto indicada en el ítem 737. La reserva de Godot impide ejecutar aquí
-la prueba; no se atribuye un resultado nuevo a esta receta.
-
-## Impacto y siguiente decisión
-
-* **36 casos inventariados; 0 completos para ejecución**, 0 con `no aplica`
-  justificado y **36 pendientes de completar**. Se deja constancia de los
-  campos no determinados, no se los declara inaplicables.
-* La preparación exacta, reloj, semilla, secuencia reproducible y límites
-  temporales necesitan diseño y verificación; la documentación examinada no
-  proporciona esos valores para cada caso. Antes de ejecutar, el propietario
-  debe decidir los límites de tiempo y el método de control de reloj y aprobar
-  las condiciones reproducibles para ventana real. No se inventan esas
-  decisiones ni se califica como PASS.
-* La ejecución también debe aportar el control negativo desechable de
-  checkpoint, evidencias y reproducción independiente exigidos por el paquete.
-  Este documento no ejecutó Godot ni `dotnet`.
-
-## Key Learnings
-
-- Los nueve campos no incluyen al replay: el paquete lo exige además, o exige
-  una secuencia de entradas registrada.
-- Las 36 filas de B no son recorridos integrados independientes; sus literales
-  no prueban por sí solos el camino completo.
-- El doble pago de N12 es evidencia histórica del defecto, no el resultado
-  esperado tras la corrección.
+[B]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913381847
+[E]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913382173
+[V]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913382225
+[X]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913382231
+[O]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47006628379/job/143913382198
+[R]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013067546/job/143935581725
+[Rlog]: https://github.com/asenbanskaliev/ORBITAL/actions/runs/47013067546/artifacts/15675937245
+[N]: https://github.com/asenbanskaliev/ORBITAL/pull/39/checks
+[orbital]: https://github.com/asenbanskaliev/ORBITAL/pull/30
