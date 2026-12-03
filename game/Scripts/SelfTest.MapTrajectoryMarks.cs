@@ -44,6 +44,11 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_PROTECTED_RETURN_UI") == "1")
+                {
+                    await VerifyProtectedReturn(prefix);
+                    continue;
+                }
 
                 await Near(false);
                 // Vuelo cerrado bajo y sin encuentro: cero anotaciones.
@@ -152,6 +157,132 @@ public partial class Main
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyProtectedReturn(string prefix)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var atmosphere = browser.EarthApproach;
+                var canopy = browser.Parachutes;
+                var card = browser.PracticeCard;
+                var checkpoints = scene._checkpointPanel ?? throw new InvalidOperationException("sin puntos de vuelo");
+                bool es = prefix == "720p";
+                string safe = es ? "Práctica: escudo y tres paracaídas" : "Practice: shield and three chutes";
+                string bare = es ? "Práctica: sin escudo" : "Practice: no shield";
+                string file = System.IO.Path.Combine(GameFlow.UserDataDir, FlightCheckpointStore.HistoryFileName);
+                try
+                {
+                    // Dos perfiles aislados en el banco; misma posición/actitud de
+                    // juego, sin trucos. De aquí en adelante la selección es real.
+                    if (File.Exists(file))
+                        File.Delete(file);
+                    Seed(bare, false);
+                    Seed(safe, true);
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(es ? Language.Spanish : Language.English);
+                    await Near(false);
+
+                    C22TapFlightKey(Key.Escape);
+                    await DrawFrames();
+                    await ClickPauseButton("Puntos de vuelo", "Flight checkpoints");
+                    var menu = checkpoints.FindChildren("CheckpointList", "ItemList", true, false).OfType<ItemList>().Single();
+                    int choice = Enumerable.Range(0, menu.ItemCount).Single(index => menu.GetItemText(index) == safe);
+                    NeedMapUi(menu.IsVisibleInTree() && Enumerable.Range(0, menu.ItemCount).Any(index => menu.GetItemText(index) == bare),
+                        "no hay elección visible entre los perfiles de práctica");
+                    await Capture(prefix + "-protected-choice");
+                    await MapUiClick(tree, menu.GetGlobalRect().Position + menu.GetItemRect(choice).GetCenter());
+                    await ClickCheckpoint("CheckpointRequestRestore");
+                    await ClickCheckpoint("CheckpointConfirm");
+                    string status = checkpoints.FindChildren("CheckpointStatus", "Label", true, false).OfType<Label>().Single().Text;
+                    NeedMapUi(status.Contains(es ? "Punto restaurado" : "Checkpoint restored", StringComparison.Ordinal),
+                        $"el punto protegido no se restauró desde la pantalla: {status}");
+                    await ClickCheckpoint("CheckpointBack");
+                    await ClickPauseButton("Reanudar", "Resume");
+                    await DrawFrames();
+                    NeedMapUi(atmosphere.IsVisibleInTree() && atmosphere.Shield.Text.Contains(es ? "Escudo unido" : "Shield attached",
+                        StringComparison.Ordinal), $"sin indicación de protección: {atmosphere.Shield.Text}");
+                    await Capture(prefix + "-protected-approach");
+
+                    scene.SetProcess(true);
+                    await Near(true);
+                    string fast = es ? "Ritmo elegido: ×5" : "Selected rate: ×5";
+                    for (int click = 0; click < 4 && !card.Clock.Text.Contains(fast, StringComparison.Ordinal); click++)
+                        await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
+                    NeedMapUi(card.Clock.Text.Contains(fast, StringComparison.Ordinal),
+                        $"no se aplicó por interfaz el escalón de prueba: {card.Clock.Text}");
+                    await Near(false);
+
+                    string inAir = es ? "EN ATMÓSFERA" : "IN ATMOSPHERE";
+                    string thermalLabel = Localization.Get("hud.telemetry.thermal").Split('{')[0].Trim();
+                    await WaitVisible(() => atmosphere.IsVisibleInTree() && atmosphere.Heading.Text.Contains(inAir, StringComparison.Ordinal)
+                        && thermalLabel.Length > 0 && scene._hud.MeasureTelemetry().Text.Contains(thermalLabel, StringComparison.Ordinal), 2250,
+                        "atmósfera con lectura de calor");
+                    string entry = $"{atmosphere.Heading.Text} / {atmosphere.Flow.Text} / {atmosphere.Shield.Text}";
+                    await Capture(prefix + "-protected-atmosphere");
+                    await WaitVisible(() => canopy.IsVisibleInTree() && !canopy.DeployButton.Disabled, 3600, "paracaídas disponibles");
+                    await MapUiClick(tree, canopy.DeployButton.GetGlobalRect().GetCenter());
+                    NeedMapUi(!canopy.IsVisibleInTree() || canopy.DeployButton.Disabled,
+                        $"no cambió la disponibilidad tras el clic: {canopy.Status.Text}");
+                    await Capture(prefix + "-protected-chutes");
+
+                    string wet = Localization.Get("hud.telemetry.mode.splashed");
+                    await WaitVisible(() => scene._hud.MeasureTelemetry().Text.Contains(wet, StringComparison.OrdinalIgnoreCase),
+                        8500, "modo amerizado");
+                    string final = scene._hud.MeasureTelemetry().Text.Replace('\n', '|');
+                    await Capture(prefix + "-protected-contact");
+                    // Las comprobaciones internas ocurren tras el último hito visible.
+                    var flight = scene._sim;
+                    NeedMapUi(flight.Mode == FlightMode.Splashed && flight.LastImpactSpeed > 0
+                        && flight.Vessel.Parts.Count(part => part.Attached && part.Definition.HasParachute && part.ParachuteDeployed) == 3
+                        && flight.Vessel.Parts.Any(part => part.Attached && part.Definition.Id == "heat_shield_2x1"), final);
+                    GD.Print($"LUNARPROTECTEDTST OK {prefix} uiCheckpoint=True airVisible=True chutesClick=True mode=Splashed impact={flight.LastImpactSpeed:F3} {entry}");
+                }
+                finally
+                {
+                    scene.SetProcess(false);
+                    if (File.Exists(file))
+                        File.Delete(file);
+                    LunarPracticeGuide.SetEnabled(false);
+                    Localization.SetLanguage(oldLanguage);
+                }
+
+                void Seed(string name, bool shield)
+                {
+                    double angle = Enumerable.Range(0, 360).Select(i => i * Math.Tau / 360)
+                        .First(angle => scene._system.IsWaterAt(earth, angle)
+                            && scene._system.IsWaterAt(earth, angle + 0.02)
+                            && scene._system.IsWaterAt(earth, angle - 0.02));
+                    Vec2d position = Vec2d.FromAngle(angle, earth.Radius + earth.AtmosphereHeight + 70);
+                    Vec2d velocity = CoRotation.VelocityAt(earth, position) - Vec2d.FromAngle(angle, 715);
+                    var fleet = new VesselFleet(scene._system);
+                    var flight = fleet.Add(MakePracticeCapsule(shield), earth, new OrbitalState(17, position, velocity));
+                    flight.RigidBody.Angle = angle - Math.PI / 2;
+                    new FlightCheckpointStore(GameFlow.UserDataDir).Capture(name, fleet, GameFlow.Tutorials,
+                        scene._income.Career.CompletedMissions, flight);
+                }
+
+                async Task ClickPauseButton(string spanish, string english)
+                {
+                    Button button = scene._pause.FindChildren("*", "Button", true, false).OfType<Button>()
+                        .Single(button => button.IsVisibleInTree() && (button.Text == spanish || button.Text == english));
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                }
+
+                async Task ClickCheckpoint(string name)
+                {
+                    Button button = checkpoints.FindChildren(name, "Button", true, false).OfType<Button>().Single();
+                    NeedMapUi(button.IsVisibleInTree() && !button.Disabled, $"no disponible: {name}");
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                }
+
+                async Task WaitVisible(Func<bool> ready, int limit, string stage)
+                {
+                    for (int frames = 0; frames < limit && !ready(); frames += 2)
+                        await MapUiFrames(tree, 2);
+                    NeedMapUi(ready(), $"No se vio {stage}: {atmosphere.Heading.Text} / {atmosphere.Shield.Text}"
+                        + $" / {canopy.Status.Text} / {scene._hud.MeasureTelemetry().Text.Replace('\n', '|')}");
+                }
+            }
 
             async Task VerifyLunarNextStep(string prefix)
             {
