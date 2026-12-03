@@ -80,7 +80,7 @@ jobs:
             if ($process.ExitCode -ne 0 -or "$output`n$errors" -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C21739UITST FAILED)') {
               throw "Fallo la sonda de avisos: $($process.ExitCode)"
             }
-            if ($output -notmatch '(?m)^C21739UITST SETTINGS REFUSED BACK RETRY OK\r? -or
+            if ($output -notmatch '(?m)^C21739UITST SETTINGS REFUSED BACK RETRY OK\r?$' -or
                 $output -notmatch '(?m)^C21739UITST PALETTE REFUSED RETRY OK part=\S+ ') {
               throw 'Falta resultado de ambos escenarios'
             }
