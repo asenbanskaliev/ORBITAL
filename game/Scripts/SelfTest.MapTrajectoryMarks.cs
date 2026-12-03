@@ -599,8 +599,35 @@ public partial class Main
                                             string coastLabel = panel.TurnReadout;
                                             await Capture(prefix + "-alignment-residual");
 
+                                            bool tryHeldBrake = System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_HELD_BRAKE") == "1";
+                                            int holds = 0, brakeFrames = 0;
+                                            string duringBrake = string.Empty;
+                                            if (tryHeldBrake)
+                                            {
+                                                for (; holds < 3 && !panel.TurnReadout.Contains(steady, StringComparison.Ordinal); holds++)
+                                                {
+                                                    string readout = panel.TurnReadout;
+                                                    if (!readout.Contains(residual, StringComparison.Ordinal))
+                                                        break;
+                                                    bool brakeRight = readout.EndsWith("→", StringComparison.Ordinal);
+                                                    NeedMapUi(brakeRight || readout.EndsWith("←", StringComparison.Ordinal), "no había botón visible para la frenada");
+                                                    await BeginHeld(brakeRight);
+                                                    await MapUiFrames(tree, 2);
+                                                    string almost = es ? "giro casi quieto" : "turn nearly stopped";
+                                                    for (int frames = 0; frames < 110; frames++)
+                                                    {
+                                                        duringBrake = panel.ActiveMotionReadout;
+                                                        if (duringBrake == almost)
+                                                            break;
+                                                        await MapUiFrames(tree, 1);
+                                                        brakeFrames++;
+                                                    }
+                                                    await ReleaseHeld();
+                                                }
+                                            }
+
                                             int taps = 0;
-                                            while (taps < 56 && !panel.TurnReadout.Contains(steady, StringComparison.Ordinal))
+                                            while (!tryHeldBrake && taps < 56 && !panel.TurnReadout.Contains(steady, StringComparison.Ordinal))
                                             {
                                                 string label = panel.TurnReadout;
                                                 if (!label.Contains(residual, StringComparison.Ordinal))
@@ -622,6 +649,18 @@ public partial class Main
                                                 "el movimiento visible no reflejó el mando real o cambió la propuesta/estado");
                                             await Capture(prefix + "-alignment-final");
                                             GD.Print($"ALIGNDIAGTST OK {prefix} sameFlight=True noBurn=True fixedProposal=True start={first:F1} best={best:F1} released={atRelease:F1} coast={coast:F1} final={last:F1} stable={settled} taps={taps} held={heldFrames} residual={coastLabel}");
+                                            if (tryHeldBrake)
+                                            {
+                                                NeedMapUi(holds > 0 && duringBrake.Length > 0, "la UI no mostró el giro durante el mando");
+                                                if (settled)
+                                                {
+                                                    await MapUiFrames(tree, 18);
+                                                    NeedMapUi(panel.TurnReadout.Contains(steady, StringComparison.Ordinal)
+                                                        && end.Nose.Dot(ReadBearingFromPixels().Nose) >= 0.997f,
+                                                        "la flecha no quedó estable al finalizar la frenada");
+                                                }
+                                                GD.Print($"HELDBRAKETST OK {prefix} sameFlight=True noBurn=True heldStatus=True stable={settled} aligned={last < 11} holds={holds} brakeFrames={brakeFrames} final={last:F1} heldText={duringBrake}");
+                                            }
 
                                             async Task BeginHeld(bool pressRight)
                                             {
