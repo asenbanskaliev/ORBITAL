@@ -6,6 +6,8 @@ Corte sobre #44 `2ad1463a3ef37135139d5abf00be4cc8f520112d`. No es una aceptació
 
 ## Decisiones del propietario
 
+Para **C19 / TODO 734**, el [cruce de evidencia y aprobación](c19/C19-EVIDENCIA-Y-FIRMA.md) separa el cierre documental de R4, la campaña temporal C-19, la calibración D-13 y los bloques de criterio que aún requieren aprobación. Un verde histórico no firma el paquete.
+
 | Punto | Evidencia y opciones | Recomendación / coste |
 | --- | --- | --- |
 | **C22 N5: ¿una misión por cada despegue cualificado o una por vuelo ininterrumpido?** | [#40][n5]: misma nave, picos 1.698/1.536 m, dos contactos secos, dos pagos de 198 y dos misiones; el guion pide un pago. El segundo salto **no cualificado** no paga, y repetir un aterrizaje ya pagado por F9 tampoco paga en el formato moderno. | Mantener la regla actual (un nuevo despegue cualificado es otra misión) y corregir el guion. Alternativa: cambiar economía y definir qué abre un vuelo nuevo al revertir, cargar, cambiar de nave o usar el editor. No se ha elegido. |
