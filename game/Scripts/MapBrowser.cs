@@ -275,6 +275,8 @@ public partial class MapBrowser : CanvasLayer
     {
         Button button = ButtonFor(() => TryInspect(body));
         button.ToggleMode = true;
+        // La rueda del catálogo debe llegar al scroll, no atravesar el panel.
+        button.MouseForcePassScrollEvents = CatalogOpen;
         button.Text = label;
         _buttons.Add(body, button);
         _rows.AddChild(button);

@@ -65,11 +65,11 @@ public partial class Main
                     Vector2 point = tree.Root.GetFinalTransform() * ui.ContentScroll.GetGlobalRect().GetCenter();
                     foreach (bool pressed in new[] { true, false })
                         Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.WheelDown,
-                            Position = point, GlobalPosition = point, Pressed = pressed });
+                            Position = point, GlobalPosition = point, Pressed = pressed, Factor = 1 });
                     Input.FlushBufferedEvents();
                     await MapUiFrames(tree, 3);
                 }
-                NeedMapUi(ui.ContentScroll.GetGlobalRect().HasPoint(row.GetGlobalRect().GetCenter()), "la rueda real no hizo accesible Marte");
+                NeedMapUi(ui.ContentScroll.GetGlobalRect().HasPoint(row.GetGlobalRect().GetCenter()), $"la rueda no hizo accesible Marte: posición={ui.ContentScroll.ScrollVertical}, lista={ui.ContentScroll.GetGlobalRect()}, fila={row.GetGlobalRect()}");
                 await MapUiClick(tree, row.GetGlobalRect().GetCenter());
                 NeedMapUi(ReferenceEquals(ui.Inspected, mars) && ui.SetButton.Disabled && ui.ClearButton.Disabled
                     && ui.InspectedText.Contains(spanish ? "Marte" : "Mars", StringComparison.Ordinal)
