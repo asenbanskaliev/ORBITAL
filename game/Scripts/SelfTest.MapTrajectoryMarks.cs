@@ -8,6 +8,7 @@ using Ors.Core.Orbital;
 using Ors.Core.Persistence;
 using Ors.Core.Physics;
 using Ors.Core.World;
+using Ors.Core.Text;
 
 namespace Ors.Game;
 
@@ -136,10 +137,132 @@ public partial class Main
                 NeedMapUi(marks.LastDrawn.Count == 0, "la predicción vieja reapareció en el cuerpo nuevo");
                 await Near(false);
                 NeedMapUi(marks.LastDrawn.Count == 0 && marks.Hit(edgePoint) is null, "quedó clicable con el mapa cerrado");
+                await VerifyPractice(prefix, quiet);
                 GD.Print($"TRAJECTORYMARKTST RESOLUTION OK width={size.X} height={size.Y} shapes=True contrast=True zoom=True noWarp=True occlusion=True glyphWithoutLabel=True zoomRecovery=True noStale=True");
             }
             GD.Print($"TRAJECTORYMARKTST OK captureCount={captureCount} renderer={DisplayServer.GetName()}");
             SelfTest.Quit(0);
+
+            async Task VerifyPractice(string prefix, OrbitalState quiet)
+            {
+                var oldLanguage = Localization.Current;
+                var browser = scene._mapBrowser;
+                var card = browser.PracticeCard;
+                var catcher = new MapUiPointerWitness();
+                scene.AddChild(catcher);
+                try
+                {
+                    Install(earth, quiet);
+                    await Near(true);
+                    NeedMapUi(!card.IsVisibleInTree(), "ayuda mostrada sin activar la práctica");
+                    if (scene._target is not null)
+                        await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
+                    NeedMapUi(scene._target is null, "el banco no limpió el destino anterior");
+                    LunarPracticeGuide.SetEnabled(true);
+                    Localization.SetLanguage(Language.Spanish);
+                    scene.UpdatePrediction();
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(card.Proposal.Text.Contains("SIN PROPUESTA")
+                        && card.Forecast.Text.Contains("Sin cruce") && card.RealTime.Text == "Tiempo real  ×1",
+                        $"sin ruta se anunció otra cosa: {card.Proposal.Text} / {card.Forecast.Text}");
+                    await Capture(prefix + "-practice-empty-es");
+
+                    await MapUiClick(tree, browser.BodyButton(moon).GetGlobalRect().GetCenter());
+                    NeedMapUi(scene._target is null && card.Proposal.Text.Contains("SIN PROPUESTA"),
+                        "inspeccionar la Luna marcó destino o anunció ruta");
+                    await MapUiClick(tree, browser.SetButton.GetGlobalRect().GetCenter());
+                    Localization.SetLanguage(Language.English);
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(scene._target == moon && scene._plan is not null
+                        && card.Proposal.Text.StartsWith("PROPOSAL · Moon", StringComparison.Ordinal)
+                        && card.Forecast.Text.Contains("No crossing"),
+                        $"propuesta real confundida con traza: {card.Proposal.Text} / {card.Forecast.Text}");
+                    await Capture(prefix + "-practice-proposal-en");
+
+                    var encounter = await ShowFixture(MapTrajectoryMarks.Kind.Encounter);
+                    NeedMapUi(card.Forecast.Text.Contains("Encounter with Moon") && card.Proposal.Text.Contains("NO PROPOSAL"),
+                        $"pronóstico lunar dependió de una propuesta: {card.Proposal.Text} / {card.Forecast.Text}");
+                    NeedMapUi(!card.GetGlobalRect().Intersects(encounter.Glyph)
+                        && !card.GetGlobalRect().Intersects(encounter.Label), "la tarjeta tapó una marca visible");
+
+                    var escape = await ShowFixture(MapTrajectoryMarks.Kind.Escape);
+                    CheckPanel();
+                    NeedMapUi(card.Proposal.Text.Contains("NO EARTH PROPOSAL")
+                        && card.Forecast.Text.Contains("Escape to Earth"), "mala distinción durante salida lunar");
+                    await Capture(prefix + "-practice-return-en");
+
+                    scene.Warp.SetIndex(1);
+                    NeedMapUi(scene.Warp.Index != 0, "banco sin aceleración real");
+                    scene._hud.ShowMessage("LUNARMAP_NO_MAP_CLICK");
+                    var beforeTarget = scene._target;
+                    var beforePlan = scene._plan;
+                    var beforeFocus = tree.Root.GuiGetFocusOwner();
+                    var beforeSim = scene._sim;
+                    var beforeInspected = browser.Inspected;
+                    var beforeMessage = scene._hud.MessageText;
+                    var beforePilot = scene._transferPilot;
+                    bool beforePaused = scene._paused, beforeMap = renderer.MapMode, beforeSystem = renderer.SystemView;
+                    double beforeTime = scene._sim.Time, beforeZoom = renderer.Zoom;
+                    var priorUnhandled = catcher.Unhandled;
+                    Vector2 point = tree.Root.GetFinalTransform() * card.RealTime.GetGlobalRect().GetCenter();
+                    Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index != 0, "pasar sobre Tiempo real redujo el reloj");
+                    MapUiMouse(point, true);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index != 0, "la pulsación sin soltar redujo el reloj");
+                    MapUiMouse(point, false);
+                    Input.FlushBufferedEvents();
+                    await DrawFrames();
+                    NeedMapUi(scene.Warp.Index == 0 && scene._target == beforeTarget && scene._plan == beforePlan
+                        && scene._sim == beforeSim && scene._sim.Time == beforeTime && scene._paused == beforePaused
+                        && renderer.MapMode == beforeMap && renderer.SystemView == beforeSystem && renderer.Zoom == beforeZoom
+                        && browser.Inspected == beforeInspected && scene._transferPilot == beforePilot
+                        && scene._hud.MessageText == beforeMessage && tree.Root.GuiGetFocusOwner() == beforeFocus
+                        && catcher.Unhandled == priorUnhandled,
+                        $"Tiempo real o propagación: warp={scene.Warp.Index} target={scene._target == beforeTarget}"
+                        + $" plan={scene._plan == beforePlan} sim={scene._sim == beforeSim} time={scene._sim.Time == beforeTime}"
+                        + $" pause={scene._paused == beforePaused} map={renderer.MapMode == beforeMap}"
+                        + $" system={renderer.SystemView == beforeSystem} zoom={renderer.Zoom == beforeZoom}"
+                        + $" inspected={browser.Inspected == beforeInspected} pilot={scene._transferPilot == beforePilot}"
+                        + $" message={scene._hud.MessageText == beforeMessage} focus={tree.Root.GuiGetFocusOwner() == beforeFocus}"
+                        + $" unhandled={catcher.Unhandled - priorUnhandled}");
+                    NeedMapUi(marks.Hit(escape.Glyph.GetCenter()) is not null, "el botón invalidó una marca vecina");
+
+                    await MapUiClick(tree, browser.SystemButton.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    NeedMapUi(renderer.SystemView && card.Forecast.Text.Contains("Open orbital view"),
+                        "la vista global retuvo un pronóstico orbital");
+                    await MapUiClick(tree, browser.SystemButton.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    if (scene._target is not null)
+                        await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
+                    await Near(false);
+                    NeedMapUi(!card.IsVisibleInTree(), "el panel continuó visible al cerrar el mapa");
+                    GD.Print($"LUNARMAPCARDTST OK {prefix} optIn=True noPlan=True proposal=True encounter=True return=True realTime=True noPass=True layouts=ES+EN");
+                }
+                finally
+                {
+                    catcher.QueueFree();
+                    Localization.SetLanguage(oldLanguage);
+                    LunarPracticeGuide.SetEnabled(false);
+                }
+
+                void CheckPanel()
+                {
+                    var screen = tree.Root.GetVisibleRect();
+                    var rect = card.GetGlobalRect();
+                    NeedMapUi(card.IsVisibleInTree() && screen.Encloses(rect)
+                        && new[] { (Control)card.Proposal, card.Forecast, card.RealTime }
+                            .All(child => rect.Encloses(child.GetGlobalRect()) && child.GetGlobalRect().HasArea())
+                        && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
+                        $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}");
+                }
+            }
 
             async Task Near(bool open)
             {
@@ -340,6 +463,13 @@ public partial class Main
                 NeedMapUi(colors.Count >= 6, $"imagen sin capas visibles: {colors.Count} colores muestreados");
                 Directory.CreateDirectory(screenDir!);
                 NeedMapUi(image.SavePng(Path.Combine(screenDir!, name + ".png")) == Error.Ok, "no se pudo guardar captura");
+                if (name.Contains("-practice-", StringComparison.Ordinal))
+                {
+                    var bounds = scene._mapBrowser.Surface.GetGlobalRect().Grow(4);
+                    var panel = image.GetRegion(new Rect2I((int)bounds.Position.X, (int)bounds.Position.Y, (int)bounds.Size.X, (int)bounds.Size.Y));
+                    NeedMapUi(panel.SavePng(Path.Combine(screenDir!, name + "-panel-preview.png")) == Error.Ok,
+                        "no se pudo guardar el recorte de la tarjeta");
+                }
                 var visibleMark = marks.LastDrawn.FirstOrDefault(mark => mark.Label.HasArea());
                 if (visibleMark.Label.HasArea())
                 {

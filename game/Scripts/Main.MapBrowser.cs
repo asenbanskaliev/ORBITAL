@@ -23,6 +23,8 @@ public partial class Main
         _mapBrowser = new MapBrowser
         {
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
+            ReadPractice = () => (_plan, _renderer.Prediction),
+            ResetTime = () => Warp.Reset(),
             ToggleMap = () =>
             {
                 if (CanUseMapBrowser)
