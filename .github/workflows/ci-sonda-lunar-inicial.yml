@@ -1,0 +1,97 @@
+name: ORBITAL - sonda lunar exploratoria
+on:
+  pull_request:
+    branches: [ci/orbital-fase1-interno]
+    paths:
+      - '.github/workflows/ci-sonda-lunar-inicial.yml'
+concurrency:
+  group: orbital-sonda-lunar-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.head_ref == 'test/orbital-sonda-lunar-inicial'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-restart-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Un solo intento, salida terrestre y sonda lunar
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:ORS_CI_C22_TEN_KILOMETRES = '1'
+          $env:ORS_CI_C22_ORBIT = '1'
+          $env:ORS_CI_FIRST_MOON_LEG = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'moon-leg-evidence'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          $log = Join-Path $logs 'moon-leg.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--headless', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$process.WaitForExit(300000)) {
+              $process.Kill($true)
+              $process.WaitForExit()
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 }
+              throw 'Tiempo agotado; se conserva el último estado observado'
+            }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Falta el registro de vuelo' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "No se acreditó el paso lunar; salida $($process.ExitCode)."
+            }
+            $previous = -1
+            foreach ($m in @("MOONLEGTST MENU BUILD OK pid=$($process.Id) blank=True", 'C22ORBITTST COMPLETE OK',
+                     'MOONLEGTST PLAN target=Moon', 'MOONLEGTST ENCOUNTER OK body=Moon', 'MOONLEGTST OUTCOME encounter=True')) {
+              $match = [regex]::Matches($output, ("(?m)^" + [regex]::Escape($m) + "(?:\s|$)"))
+              if ($match.Count -ne 1 -or $match[0].Index -le $previous) { throw "Falta el hito ordenado $m" }
+              $previous = $match[0].Index
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo el registro de vuelo
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-moon-leg-evidence
+          path: moon-leg-evidence/*.log
+          if-no-files-found: warn
+          retention-days: 7
