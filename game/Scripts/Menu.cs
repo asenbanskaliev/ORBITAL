@@ -199,6 +199,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--base-visitor-window-test"))
+        {
+            RunBaseVisitorWindow();
+            return;
+        }
+
         if (SelfTest.HasFlag("--ordinary-recovery-test"))
         {
             RunOrdinaryRecovery();
