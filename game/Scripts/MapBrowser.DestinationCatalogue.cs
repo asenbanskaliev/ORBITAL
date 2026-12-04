@@ -29,13 +29,19 @@ public partial class MapBrowser
             UpdateText(state.Target);
         });
         CatalogButton.Name = "ExploreDestinationCatalog";
+        CatalogButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         content.AddChild(CatalogButton);
     }
 
     private void RefreshCatalogLabel()
-        => CatalogButton.Text = CatalogOpen
+    {
+        CatalogButton.Text = CatalogOpen
+            ? LunarPracticeGuide.Text("Destinos locales", "Local destinations")
+            : LunarPracticeGuide.Text("Catálogo", "Catalogue");
+        CatalogButton.TooltipText = CatalogOpen
             ? LunarPracticeGuide.Text("Volver a destinos locales", "Back to local destinations")
             : LunarPracticeGuide.Text("Explorar catálogo", "Browse catalogue");
+    }
 
     private string CatalogReason()
         => LunarPracticeGuide.Text("Solo consulta. No planifica viajes.", "Inspect only. Does not plan trips.");

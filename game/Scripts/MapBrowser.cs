@@ -140,9 +140,12 @@ public partial class MapBrowser : CanvasLayer
         _header = Readout(content);
         _routeLegend = new MapStrokeLegend();
         content.AddChild(_routeLegend);
+        var mapViews = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        content.AddChild(mapViews);
         SystemButton = ButtonFor(ToggleSystemView);
-        content.AddChild(SystemButton);
-        InstallDestinationCatalog(content);
+        SystemButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        mapViews.AddChild(SystemButton);
+        InstallDestinationCatalog(mapViews);
         var scroller = new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
