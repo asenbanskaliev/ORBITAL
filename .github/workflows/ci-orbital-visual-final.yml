@@ -122,7 +122,7 @@ jobs:
               if ($map.Text -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                   $map.Text -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                   $map.Text -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
-                  $map.Text -notmatch 'MAINMAPNODE PIXELS actual=d+ result=d+' -or
+                  $map.Text -notmatch 'MAINMAPNODE PIXELS actual=[0-9]+ result=[0-9]+' -or
                   ($warp -eq '1' -and $map.Text -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True") -or
                   @(Get-ChildItem -LiteralPath $map.Folder -Filter '*.png').Count -ne $expected) {
                 throw "Evidencia incompleta del mapa en $($case.Label)/$body"
