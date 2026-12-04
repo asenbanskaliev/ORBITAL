@@ -276,7 +276,7 @@ public partial class Main : Node2D, IFixedKeySink
         // contar. Es lo que restaura F4 mientras la nave siga en la plataforma.
         _revert.BeginFlight(_sim);
 
-        _renderer = new WorldRenderer { Sim = _sim };
+        _renderer = new WorldRenderer { Sim = _sim, ReadVenusPause = () => _paused };
         AddChild(_renderer);
 
         // La flota adopta el simulador ya construido: reemplazarlo descartaria
