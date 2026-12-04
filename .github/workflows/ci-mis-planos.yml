@@ -59,6 +59,7 @@ jobs:
             $info.Environment['APPDATA'] = $profile
             $info.Environment['LOCALAPPDATA'] = $profile
             $info.Environment['ORS_PLANOS_INGLES'] = $case.English
+            $info.Environment['ORS_PLANOS_RESOLUCION'] = $case.Size
             $info.Environment['ORS_CAPTURA_PLANOS'] = Join-Path $out 'mis-planos.png'
             $log = Join-Path $out 'mis-planos.log'
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--editor-test','--named-plans')) { $info.ArgumentList.Add($arg) }
@@ -71,6 +72,10 @@ jobs:
                   !$trace.Contains($case.Copy) -or !(Test-Path $info.Environment['ORS_CAPTURA_PLANOS'])) {
                 throw "Falló $($case.Id)"
               }
+              $png = [IO.File]::ReadAllBytes($info.Environment['ORS_CAPTURA_PLANOS'])
+              $width = ([int]$png[16] -shl 24) -bor ([int]$png[17] -shl 16) -bor ([int]$png[18] -shl 8) -bor [int]$png[19]
+              $height = ([int]$png[20] -shl 24) -bor ([int]$png[21] -shl 16) -bor ([int]$png[22] -shl 8) -bor [int]$png[23]
+              if ("${width}x${height}" -ne $case.Size) { throw "Dimensiones inesperadas en PNG: $width x $height" }
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
               $proc.Dispose()
