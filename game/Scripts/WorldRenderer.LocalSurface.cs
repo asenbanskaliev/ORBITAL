@@ -90,11 +90,16 @@ public partial class WorldRenderer
                 int innerIndex = points.Length - 1 - v;
                 points[v] = edge[i] + new Vector2(0, inset);
                 points[innerIndex] = edge[i] + new Vector2(0, inset + depth);
+                // Fundido lateral: los tramos cortados por el material no
+                // pueden dejar rectángulos sobre una costa poco profunda.
+                float lateral = 1;
+                if (edge[first].X > 0) lateral *= Mathf.SmoothStep(0, 40 * unit, edge[i].X - edge[first].X);
+                if (edge[last].X < viewport.X) lateral *= Mathf.SmoothStep(0, 40 * unit, edge[last].X - edge[i].X);
                 if (onWater)
                 {
                     float exposure = Mathf.Clamp(Clearance(i) / (50 * unit), 0, 1);
                     float fade = Mathf.Clamp(Math.Abs(Clearance(i)) / (18 * unit), 0, 1);
-                    color[v] = new Color(OceanShallow.Lerp(OceanDeep, exposure * .65f), .46f * fade);
+                    color[v] = new Color(OceanShallow.Lerp(OceanDeep, exposure * .65f), .46f * fade * lateral);
                     color[innerIndex] = new Color(OceanDeep, 0);
                 }
                 else
@@ -106,8 +111,8 @@ public partial class WorldRenderer
                     Color lit = moon ? MoonSlopeLight : EarthLit;
                     Color dark = moon ? MoonSlopeShadow : EarthDark;
                     float fade = moon || water is null ? 1 : Mathf.Clamp(Math.Abs(Clearance(i)) / (12 * unit), .45f, 1);
-                    color[v] = new Color(dark.Lerp(lit, light), .59f * fade);
-                    color[innerIndex] = new Color(dark.Lerp(lit, light * .38f), .10f * fade);
+                    color[v] = new Color(dark.Lerp(lit, light), .59f * fade * lateral);
+                    color[innerIndex] = new Color(dark.Lerp(lit, light * .38f), .10f * fade * lateral);
                 }
             }
             DrawPolygon(points, color);
