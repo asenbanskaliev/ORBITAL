@@ -87,9 +87,9 @@ jobs:
               if (!$state.Success) { throw "No se pudo contrastar el punto inicial de $arm" }
               $checkpoints[$arm]=$state.Groups[1].Value
               if ($code -eq 0 -and $output -match '(?m)^720p arm=\w+ result=arrived ') {
-                "Resultado $arm: cambio a Tierra observado. Esta prueba no cubre reentrada ni agua." | Add-Content $env:GITHUB_STEP_SUMMARY
+                "Resultado ${arm}: cambio a Tierra observado. Esta prueba no cubre reentrada ni agua." | Add-Content $env:GITHUB_STEP_SUMMARY
               } elseif ($code -eq 1 -and $output -match '(?m)^720p arm=\w+ result=failed ') {
-                "Resultado $arm: no llegó a Tierra; se conserva el motivo en la traza." | Add-Content $env:GITHUB_STEP_SUMMARY
+                "Resultado ${arm}: no llegó a Tierra; se conserva el motivo en la traza." | Add-Content $env:GITHUB_STEP_SUMMARY
               } else { throw "No hay resultado interpretable $arm (salida $code)" }
             } catch {
               $errors+="$arm : $($_.Exception.Message)"
