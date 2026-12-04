@@ -16,7 +16,7 @@ public partial class WorldRenderer
     private Texture2D? _venusNearUv;
     private CelestialBody? _venusNearBody;
     private bool _venusNearResourceFailed;
-    private (Vector2 Size, Vector2 Center, float Radius, MapSkyMeasureMode Sky)? _venusNearGeometry;
+    private (Vector2 Size, Vector2 Center, float Radius, MapSkyMeasureMode Sky, bool Baked)? _venusNearGeometry;
     private (Vector3 Sun, float Phase)? _venusNearSample;
     private ulong _venusNearSampleStamp;
     internal Func<bool>? ReadVenusPause { get; set; }
@@ -101,10 +101,15 @@ public partial class WorldRenderer
         if (_venusNearSample is null)
             return HideNearVenus();
 
-        var geometry = (size, disc.Center, disc.Radius, MapSkyBenchmark);
+        var inner = Mathf.Max(1f, disc.Radius - Mathf.Max(2.6f, disc.Radius * .009f));
+        // Se actualiza antes de solicitar la pasada de GPU; ambas rutas
+        // comparten exactamente las mismas texturas y uniforms de luz.
+        if (_venusNearGeometry is not { } oldGeometry || oldGeometry.Radius != disc.Radius)
+            _venusNearMaterial.SetShaderParameter("edge_width", Mathf.Clamp(1.6f / inner, .001f, .05f));
+        bool baked = TryPrepareVenusBake(2 * inner, freeze, wall);
+        var geometry = (size, disc.Center, disc.Radius, MapSkyBenchmark, baked);
         if (_venusNearGeometry != geometry)
         {
-            var inner = Mathf.Max(1f, disc.Radius - Mathf.Max(2.6f, disc.Radius * .009f));
             var half = Vector2.One * inner;
             var night = FindSupplementalPaint(body.CodeName)!.Night;
             RenderingServer.CanvasItemClear(_venusNearBackground);
@@ -114,8 +119,10 @@ public partial class WorldRenderer
             if (!DrawMapBackdrop(size, _venusNearBackground))
                 RenderingServer.CanvasItemAddRect(_venusNearBackground, new Rect2(Vector2.Zero, size), SkyColor);
             RenderingServer.CanvasItemAddCircle(_venusNearBackground, disc.Center, disc.Radius, night, false);
-            _venusNearMaterial.SetShaderParameter("edge_width", Mathf.Clamp(1.6f / inner, .001f, .05f));
-            RenderingServer.CanvasItemAddTextureRect(_venusNearDisc, new Rect2(disc.Center - half, 2 * half), _venusNearUv.GetRid());
+            var planet = baked ? _venusBakeView!.GetTexture() : _venusNearUv;
+            RenderingServer.CanvasItemSetMaterial(_venusNearDisc,
+                baked ? _venusBakeBlend!.GetRid() : _venusNearMaterial.GetRid());
+            RenderingServer.CanvasItemAddTextureRect(_venusNearDisc, new Rect2(disc.Center - half, 2 * half), planet.GetRid());
             _venusNearGeometry = geometry;
         }
 
@@ -124,6 +131,7 @@ public partial class WorldRenderer
             RenderingServer.CanvasItemSetVisible(_venusNearBackground, true);
             RenderingServer.CanvasItemSetVisible(_venusNearDisc, true);
         }
+        VenusNearBakeDisplayed = baked;
         return VenusNearVisible = true;
     }
 
@@ -138,6 +146,7 @@ public partial class WorldRenderer
 
     private bool HideNearVenus()
     {
+        VenusNearBakeDisplayed = false;
         if (VenusNearVisible)
         {
             RenderingServer.CanvasItemSetVisible(_venusNearBackground, false);
@@ -149,6 +158,7 @@ public partial class WorldRenderer
 
     public override void _ExitTree()
     {
+        ReleaseVenusBake();
         if (!_venusNearBackground.IsValid) return;
         RenderingServer.FreeRid(_venusNearDisc);
         RenderingServer.FreeRid(_venusNearBackground);

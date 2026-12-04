@@ -1,0 +1,150 @@
+name: ORBITAL · Piloto de horneado de Venus · Windows
+on:
+  push:
+    branches: [candidate/orbital-venus-horneado-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: venus-horneado-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar .NET 8, probar el núcleo y exportar
+        id: exportar
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Probar la ruta horneada, pausa y retorno al retrato en 720p y 1080p
+        if: always() && steps.exportar.outcome == 'success'
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory -Path 'orbital-venus-cercano'
+          $env:ORS_CI_VENUS_NEAR='1'
+          $env:ORS_DIAG_VENUS_NEAR_BAKE='1'
+          $env:ORS_MAIN_MAP_READABILITY='1'
+          $fallos=@()
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'}, @{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+            $folder=(New-Item -ItemType Directory -Path "orbital-venus-cercano/$($case.Label)-visual").FullName
+            $profile=(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-venus-$($case.Label)-visual")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+            $env:ORS_MAIN_MAP_CAPTURE_NAME=$case.Label
+            $env:ORS_MAIN_MAP_ENGLISH=$case.English
+            $log=Join-Path $folder 'venus.log'
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado $($case.Label)" }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or $trace -notmatch 'VENUSNEAR OK .*sun=True retro=-.* cloud=0 pause=True live=True lod=True global=True warp=True hidden=True mouse=True outside=0' -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                $trace -notmatch 'VENUSCIELO OK .*comparte=True plano=True disco=True restaura=True cache=1' -or
+                $trace -notmatch 'VENUSBAKE OK .*real=True pause=True outside=0 fallback=True hidden=True' -or
+                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 5) { $fallos += $case.Label }
+          }
+          if ($fallos.Count) { throw ("Variantes con fallos: " + ($fallos -join ', ')) }
+      - name: Medir el coste de dibujar directo u horneado en orden ABBA
+        if: always() && steps.exportar.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:ORS_CI_VENUS_NEAR='1'
+          $env:ORS_CI_VENUS_BENCH='1'
+          $env:ORS_MAIN_MAP_READABILITY='1'
+          $null = New-Item -ItemType Directory -Force -Path 'orbital-venus-cercano'
+          $required = @()
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'}, @{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+          $times=@{directo=[System.Collections.Generic.List[double]]::new(); horneado=[System.Collections.Generic.List[double]]::new()}
+          $number=0
+          foreach ($mode in @('directo','horneado','horneado','directo')) {
+            $number++
+            $env:ORS_DIAG_VENUS_NEAR_BAKE=if ($mode -eq 'horneado') { '1' } else { '0' }
+            $active = 'True'
+            $stem="$($case.Label)-$number-$mode"
+            $folder=(New-Item -ItemType Directory -Path "orbital-venus-cercano/$stem").FullName
+            $profile=(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-venus-$stem")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+            $env:ORS_MAIN_MAP_CAPTURE_NAME=$stem
+            $env:ORS_MAIN_MAP_ENGLISH=$case.English
+            $log=Join-Path $folder 'venus.log'
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--disable-vsync','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado $stem" }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or $trace -notmatch "VENUSNEAR BENCH $stem active=$active warp=2500 count=" -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                ($mode -eq 'horneado' -and $trace -notmatch "VENUSBAKE BENCH $stem bake=") -or
+                !(Test-Path -LiteralPath (Join-Path $folder 'cuadros-ms.csv'))) { throw "Benchmark incompleto $stem" }
+            Import-Csv -LiteralPath (Join-Path $folder 'cuadros-ms.csv') | ForEach-Object {
+              $times[$mode].Add([double]::Parse($_.frame_wall_ms,[System.Globalization.CultureInfo]::InvariantCulture))
+            }
+          }
+          $a=@($times.directo | Sort-Object)
+          $b=@($times.horneado | Sort-Object)
+          if ($a.Count -lt 180 -or $b.Count -lt 180) { throw "Muestras insuficientes $($case.Label)" }
+          $p99A=$a[[int][Math]::Ceiling(.99*$a.Count)-1]
+          $p99B=$b[[int][Math]::Ceiling(.99*$b.Count)-1]
+          $slowA=@($a | Where-Object { $_ -gt 33.333 }).Count
+          $slowB=@($b | Where-Object { $_ -gt 33.333 }).Count
+          $pass=($p99B -le [Math]::Min(33.333, $p99A + .75)) -and (($slowB / $b.Count) -le ($slowA / $a.Count))
+          Write-Host "VENUSBAKE ABBA $($case.Label) p99A=$p99A p99B=$p99B cuadrosA=$($a.Count) cuadrosB=$($b.Count) lentosA=$slowA lentosB=$slowB dentro=$pass"
+          if (!$pass) { $required += $case.Label }
+          }
+          if ($required.Count) { throw ("El piloto no conserva el presupuesto en " + ($required -join ', ')) }
+      - name: Verificar ejecutable, PCK y bibliotecas de la prueba
+        if: always() && steps.exportar.outcome == 'success'
+        shell: pwsh
+        run: |
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre bancos' }
+          $null = New-Item -ItemType Directory -Force -Path 'orbital-map-backdrop-evidence'
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
+          $after | Add-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
+      - name: Conservar evidencia nativa de Venus
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-venus-horneado-evidencia
+          path: |
+            orbital-venus-cercano/
+            orbital-map-backdrop-evidence/integridad.txt
+          if-no-files-found: warn
+          retention-days: 7

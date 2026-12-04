@@ -34,7 +34,16 @@ public partial class Main
                 await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             Need(enabled ? _renderer.VenusNearVisible : _renderer.MapPlanetVolumeCompleted > 0 && !_renderer.VenusNearVisible,
                 "el benchmark no usa el acabado solicitado");
+            bool bake = _renderer.VenusNearBakeRequested;
+            Need(!bake || enabled && _renderer.VenusNearBakeDisplayed,
+                "el perfil de horneado no quedó activo tras el calentamiento");
             int count0 = _renderer.VenusNearUpdates;
+            int requests0 = _renderer.VenusNearBakeRequests;
+            int completed0 = _renderer.VenusNearBakeCompletions;
+            int lastRequest = requests0, lastCompletion = completed0, directFrames = 0;
+            var heldFrames = new List<double>();
+            var updatingFrames = new List<double>();
+            var updatingFlags = new List<bool>();
             double game0 = _sim.Time;
             var samples = new List<double>();
             var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -43,7 +52,15 @@ public partial class Main
             {
                 await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 double now = watch.Elapsed.TotalMilliseconds;
-                samples.Add(now - wall);
+                double duration = now - wall;
+                samples.Add(duration);
+                bool regenerating = _renderer.VenusNearBakeRequests != lastRequest
+                    || _renderer.VenusNearBakeCompletions != lastCompletion;
+                (regenerating ? updatingFrames : heldFrames).Add(duration);
+                updatingFlags.Add(regenerating);
+                lastRequest = _renderer.VenusNearBakeRequests;
+                lastCompletion = _renderer.VenusNearBakeCompletions;
+                if (bake && !_renderer.VenusNearBakeDisplayed) directFrames++;
                 wall = now;
             }
             int updates = _renderer.VenusNearUpdates - count0;
@@ -53,8 +70,19 @@ public partial class Main
             var ordered = samples.OrderBy(x => x).ToArray();
             double P(double p) => ordered[(int)Math.Ceiling(p * ordered.Length) - 1];
             GD.Print(FormattableString.Invariant($"VENUSNEAR BENCH {tag} active={enabled} warp=2500 count={samples.Count} updates={updates} p50={P(.50):F3} p95={P(.95):F3} p99={P(.99):F3} max={ordered[^1]:F3} over33={ordered.Count(x => x > 33.333)}"));
-            File.WriteAllLines(Path.Combine(output, "cuadros-ms.csv"), new[] { "frame_wall_ms" }.Concat(samples.Select(x =>
-                x.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))));
+            if (bake)
+            {
+                int requests = _renderer.VenusNearBakeRequests - requests0;
+                int completed = _renderer.VenusNearBakeCompletions - completed0;
+                Need(completed >= 3 && Math.Abs(requests - completed) <= 1 && updatingFrames.Count >= 3
+                    && heldFrames.Count > updatingFrames.Count && directFrames == 0,
+                    "no se reutilizó la textura entre poses o faltaron cuadros de regeneración");
+                var held = heldFrames.OrderBy(x => x).ToArray();
+                double held99 = held[(int)Math.Ceiling(.99 * held.Length) - 1];
+                GD.Print(FormattableString.Invariant($"VENUSBAKE BENCH {tag} bake={completed} requested={requests} held={heldFrames.Count} updateFrames={updatingFrames.Count} direct={directFrames} heldP99={held99:F3} peakUpdate={updatingFrames.Max():F3} updateSlow={updatingFrames.Count(x => x > 33.333)}"));
+            }
+            File.WriteAllLines(Path.Combine(output, "cuadros-ms.csv"), new[] { "frame_wall_ms,regeneration" }.Concat(samples.Select((x, index) =>
+                FormattableString.Invariant($"{x:F4},{(updatingFlags[index] ? 1 : 0)}"))));
             return;
         }
 
@@ -74,6 +102,40 @@ public partial class Main
         var firstSun = _renderer.VenusNearSample!.Value;
         var first = await Capture("venus-sol-inicial");
         VerifyLight(first, firstSun.Sun);
+        if (_renderer.VenusNearBakeRequested)
+        {
+            _renderer.ForceVenusNearBakeOffForTest = true;
+            var directReference = await Capture();
+            Need(!_renderer.VenusNearBakeDisplayed, "la referencia directa siguió usando la textura de GPU");
+            _renderer.ForceVenusNearBakeOffForTest = false;
+            var reusedBake = await Capture();
+            Need(first.AsSpan().SequenceEqual(reusedBake) && _renderer.VenusNearBakeReadyForPose,
+                "volver al horneado cambió el fotograma o mostró otra pose");
+            var histogram = new int[256];
+            int outside = 0, innerCount = 0, innerMax = 0;
+            double squaredLimit = Math.Pow(geometry.Radius + 2, 2);
+            double squaredInner = Math.Pow(geometry.Radius * .92, 2);
+            for (int y = 0; y < pixels.Y; y++)
+            for (int x = 0; x < pixels.X; x++)
+            {
+                int i = (y * pixels.X + x) * 4;
+                double lengthSquared = (new Vector2(x + .5f, y + .5f) - geometry.Center).LengthSquared();
+                int delta = 0;
+                for (int channel = 0; channel < 4; channel++)
+                    delta = Math.Max(delta, Math.Abs(first[i + channel] - directReference[i + channel]));
+                if (lengthSquared > squaredLimit && delta != 0) outside++;
+                if (lengthSquared > squaredInner) continue;
+                histogram[delta]++;
+                innerCount++;
+                innerMax = Math.Max(innerMax, delta);
+            }
+            int p99 = 0, covered = histogram[0];
+            while (covered < Math.Ceiling(innerCount * .99) && p99 < 255)
+                covered += histogram[++p99];
+            GD.Print($"VENUSBAKE VISUAL {tag} outside={outside} colorP99={p99} colorMax={innerMax} samples={innerCount}");
+            Need(outside == 0 && innerCount > 1000 && p99 <= 3,
+                "el horneado alteró el cielo/controles o degradó el color interior");
+        }
         Need(_renderer.MapBackdropBuilds == 1, "el cielo estelar debe compartir una sola textura");
         _renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Flat;
         var flatSky = await Capture("venus-cielo-plano");
@@ -98,9 +160,14 @@ public partial class Main
         await press(Key.Escape);
         Need(_paused, "Escape no pausó el juego");
         int updatesBefore = _renderer.VenusNearUpdates;
+        int bakeRequestsBefore = _renderer.VenusNearBakeRequests;
+        int bakeCompletionsBefore = _renderer.VenusNearBakeCompletions;
         Restore(opposite, start.Item6);
         await Idle(1_100);
-        Need(_renderer.VenusNearUpdates == updatesBefore, "Venus giró durante la pausa");
+        Need(_renderer.VenusNearUpdates == updatesBefore
+            && _renderer.VenusNearBakeRequests == bakeRequestsBefore
+            && _renderer.VenusNearBakeCompletions == bakeCompletionsBefore,
+            "Venus giró o volvió a hornearse durante la pausa");
 
         await press(Key.Escape);
         Need(!_paused, "Escape no reanudó");
@@ -165,7 +232,13 @@ public partial class Main
         await close();
         _renderer.QueueRedraw();
         await frames();
-        Need(!_renderer.MapMode && !_renderer.VenusNearVisible, "Cerrar mapa no desactivó el dibujo");
+        Need(!_renderer.MapMode && !_renderer.VenusNearVisible && !_renderer.VenusNearBakeDisplayed,
+            "Cerrar mapa no desactivó el dibujo");
+        if (_renderer.VenusNearBakeRequested)
+        {
+            Need(_renderer.VenusNearBakeCompletions >= 3, "se capturó la ruta directa, no el horneado de GPU");
+            GD.Print($"VENUSBAKE OK {tag} real=True pause=True outside=0 fallback=True hidden=True");
+        }
         GD.Print(FormattableString.Invariant($"VENUSNEAR OK {tag} sun=True retro={spin:F5} cloud=0 pause=True live=True lod=True global=True warp=True hidden=True mouse=True outside=0"));
 
         void Restore(double time, int warp)
@@ -201,7 +274,9 @@ public partial class Main
             var vector = _system.Require("Sun").SolarSystemPosition(time) - body.SolarSystemPosition(time);
             var expected = (_renderer.MapPointFor(pixels, vector) - geometry.Center).Normalized();
             float phase = (float)Math.IEEERemainder(body.RotationAt(time) - body.InitialRotation - .15, Math.Tau);
-            bool Matches() => _renderer.VenusNearVisible && _renderer.VenusNearSample is { } sample
+            bool Matches() => _renderer.VenusNearVisible
+                && (!_renderer.VenusNearBakeRequested || _renderer.VenusNearBakeReadyForPose)
+                && _renderer.VenusNearSample is { } sample
                 && sample.Sun.DistanceTo(new Vector3(expected.X, -expected.Y, 0)) < .002f
                 && Math.Abs(Math.IEEERemainder(sample.Phase - phase, Math.Tau)) < .002;
             ulong until = Time.GetTicksMsec() + 6000;
