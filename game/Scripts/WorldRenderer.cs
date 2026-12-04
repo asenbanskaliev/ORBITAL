@@ -1105,6 +1105,13 @@ public partial class WorldRenderer : Node2D
             return start;
         }
 
+        // Un destino situado muy lejos del viewport puede quedar acotado
+        // a una esquina. Los intentos deben partir de ese rectángulo visible:
+        // desplazarse unos píxeles desde la coordenada remota deja todos los
+        // intentos sujetos a la misma esquina y nunca encuentra un hueco.
+        if (ReadableOrbitalMap)
+            anchor = start.Position + new Vector2(0, textSize.Y * .5f);
+
         float stepY = textSize.Y + MapLabelMargin;
         float stepX = textSize.X + MapLabelMargin;
         int stepsY = (int)Mathf.Ceil(Mathf.Max(0.0f, size.Y) / Mathf.Max(1.0f, stepY));

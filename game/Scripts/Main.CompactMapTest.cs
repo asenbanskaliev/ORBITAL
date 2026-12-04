@@ -36,6 +36,14 @@ public partial class Main
                 ActivateFlight(lunarFlight);
             }
             var original = _sim;
+            var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            if (readability)
+            {
+                // El gestor de ventanas del runner ajusta la geometría inicial.
+                // La prueba exige el tamaño real luego de abrir la escena.
+                tree.Root.ContentScaleSize = expectedSize;
+                tree.Root.Size = expectedSize;
+            }
 
             await Frames();
             await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
@@ -61,6 +69,9 @@ public partial class Main
             var clearTarget = Find<Button>("MapClearTarget");
 
             var viewport = GetViewport().GetVisibleRect();
+            if (readability)
+                Need(viewport.Size == new Vector2(expectedSize.X, expectedSize.Y),
+                    $"viewport inesperado: {viewport.Size}, esperado={expectedSize}");
             var disc = _renderer.MapDiscFor(viewport.Size);
             Need(!menu.IsVisibleInTree() && readout.IsVisibleInTree()
                 && close.IsVisibleInTree() && realTime.IsVisibleInTree(), "no abre plegado o faltan los mandos principales");
@@ -269,8 +280,9 @@ public partial class Main
                 Directory.CreateDirectory(output);
                 var path = Path.Combine(output, $"{stem}-{suffix}.png");
                 var image = GetViewport().GetTexture().GetImage();
-                Need(image is not null && !image.IsEmpty() && image.SavePng(path) == Error.Ok,
-                    $"No se pudo guardar la captura nativa {suffix}");
+                Need(image is not null && !image.IsEmpty()
+                    && (!readability || image.GetSize() == expectedSize) && image.SavePng(path) == Error.Ok,
+                    $"No se pudo guardar la captura nativa {suffix}: {image?.GetSize()}, esperado={expectedSize}");
             }
         }
         catch (Exception error)
