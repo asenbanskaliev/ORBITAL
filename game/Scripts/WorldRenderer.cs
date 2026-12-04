@@ -1459,7 +1459,7 @@ public partial class WorldRenderer : Node2D
             points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
         }
 
-        var color = new Color(0.55f, 0.78f, 1f, 0.60f);
+        var color = MapForecastTraceInk;
         if (ReadableOrbitalMap)
             DrawStyledOrbitalTrace(points, color, PredictedMapPattern);
         else

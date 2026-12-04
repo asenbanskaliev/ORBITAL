@@ -15,6 +15,10 @@ public partial class WorldRenderer
     internal Action<List<Rect2>>? MapLabelReservations { get; set; }
     private readonly List<Rect2> _mapLabelReservations = new();
     internal static readonly Color MapFocusColor = new(1f, 0.62f, 0.34f);
+    internal static Color MapCurrentTraceInk => OrbitColor;
+    internal static Color MapManeuverTraceInk => PlannedColor;
+    internal static Color MapTransferTraceInk => TransferColor;
+    internal static readonly Color MapForecastTraceInk = new(0.55f, 0.78f, 1f, 0.60f);
     internal const float FocusMarkerRadius = 7f;
     private static readonly Color ApsisInk = new(0.68f, 0.83f, 0.92f, 0.95f);
     private static readonly Color FocusOutline = new(0.09f, 0.07f, 0.10f, 0.98f);
