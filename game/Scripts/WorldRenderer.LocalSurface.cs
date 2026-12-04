@@ -11,6 +11,7 @@ public partial class WorldRenderer
     private static readonly Color OceanDeep = new("#295578");
     private static readonly Color EarthLit = new("#698470");
     private static readonly Color EarthDark = new("#242e30");
+    private static readonly Color EarthShoreLit = new("#8e9371");
     private static readonly Color MoonSlopeLight = new("#aebcca");
     private static readonly Color MoonSlopeShadow = new("#252735");
 
@@ -145,6 +146,7 @@ public partial class WorldRenderer
                     Vector2 b = edge[Math.Min(last, i + step)];
                     float slope = (b.Y - a.Y) / Math.Max(b.X - a.X, .01f);
                     float light = Mathf.Clamp(.52f + slope * 8f, .20f, .87f);
+                    float shoreExposure = 0f;
                     if (detailWeight > 0)
                     {
                         // La pendiente y la curvatura se miden sobre las
@@ -155,18 +157,22 @@ public partial class WorldRenderer
                         float after = Grade(i, hi);
                         float inclination = Mathf.Clamp((before + after) * .85f, -.55f, .55f);
                         float breakOfSlope = Mathf.Clamp((before - after) * 2.4f, -.55f, .55f);
-                        float coast = moon || profile.WaterRadius is not double sea
-                            ? 0f : 1f - Mathf.SmoothStep(6f, 150f,
+                        shoreExposure = moon || profile.WaterRadius is not double sea
+                            ? 0f : 1f - Mathf.SmoothStep(6f, 145f,
                                 (float)(profile.GroundRadius[i] - sea));
-                        float material = moon
-                            ? Mathf.Clamp(.50f + inclination + breakOfSlope, .16f, .92f)
-                            : Mathf.Clamp(.48f + inclination + breakOfSlope * .6f + coast * .38f, .18f, .91f);
-                        // La costa seca se funde con el suelo existente;
-                        // las facetas lunares mantienen sombras frías.
-                        light = Mathf.Lerp(light, material, detailWeight * .90f);
+
+                        // Conserva la lectura de la pendiente amplia. La
+                        // curvatura radial sólo añade contraste alrededor de
+                        // un quiebre, no reemplaza la iluminación anterior.
+                        float correction = moon
+                            ? inclination * .26f + breakOfSlope * 1.12f
+                            : inclination * .24f + breakOfSlope * .74f + shoreExposure * .12f;
+                        light = Mathf.Clamp(light + detailWeight * correction, .17f, .94f);
                     }
                     Color lit = moon ? MoonSlopeLight : EarthLit;
                     Color dark = moon ? MoonSlopeShadow : EarthDark;
+                    if (shoreExposure > 0)
+                        lit = lit.Lerp(EarthShoreLit, shoreExposure * detailWeight * .72f);
                     float fade = moon || water is null ? 1 : Mathf.Clamp(Math.Abs(Clearance(i)) / (12 * unit), .45f, 1);
                     color[v] = new Color(dark.Lerp(lit, light), .59f * fade * lateral);
                     color[innerIndex] = new Color(dark.Lerp(lit, light * .38f), .10f * fade * lateral);
