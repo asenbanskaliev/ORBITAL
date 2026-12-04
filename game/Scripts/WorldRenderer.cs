@@ -1258,6 +1258,7 @@ public partial class WorldRenderer : Node2D
         // Cuerpo central.
         DrawCircle(center, disc.Radius, Color(body.MapColor));
         DrawMapPlanetVolume(body, center, disc.Radius, size);
+        DrawMapSun(body, center, disc.Radius, size);
 
         if (body.HasAtmosphere)
         {

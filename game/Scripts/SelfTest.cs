@@ -43,6 +43,10 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--map-sun-test"))
+        {
+            return StartMapSunTest();
+        }
         if (HasFlag("--map-planet-volume-backport-test"))
         {
             return StartMapPlanetVolumeBackport();
