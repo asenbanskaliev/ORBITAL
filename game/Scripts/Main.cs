@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 46439)
-Total output lines: 4818
-
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
@@ -2019,7 +2016,691 @@ public partial class Main : Node2D, IFixedKeySink
         _hud.TutorialText = current is null
             ? string.Empty
             : Hud.TutorialLine(
-                _flightTutorial.…6439 tokens truncated…ja en
+                _flightTutorial.CompletedStepIds.Count + 1,
+                _flightTutorial.Steps.Count,
+                current.Title,
+                current.Hint);
+
+        // El progreso se marca una sola vez, al cerrar el último paso: repetirlo
+        // en cada cuadro no cambiaría nada.
+        if (_flightTutorial.IsComplete)
+        {
+            _flightTutorialRecorded = true;
+            GameFlow.CompleteTutorial(FlightTutorial.TutorialId);
+        }
+    }
+
+    private void AnnounceFlightEvents()
+    {
+        bool destroyed = _sim.Mode == FlightMode.Destroyed;
+        bool landed = _sim.Mode == FlightMode.Landed || _sim.Mode == FlightMode.Splashed;
+
+        if (destroyed && !_wasDestroyed)
+        {
+            _audio.PlayCrash();
+        }
+        else if (landed && !_wasLanded)
+        {
+            _audio.PlayLanding();
+        }
+
+        _wasDestroyed = destroyed;
+        _wasLanded = landed;
+
+        // El aterrizaje tambien paga: es la unica via de ingreso de la carrera.
+        // El observador devuelve cero cuando no hubo premio, asi que el aviso y
+        // el guardado solo corren en el aterrizaje que cobra.
+        double reward = _income?.Observe(_sim) ?? 0.0;
+
+        if (reward > 0.0 && _income is not null)
+        {
+            SaveCareer();
+            _hud.ShowMessage(Hud.LandedPaidNotice(reward, _income.Career.Funds));
+        }
+    }
+
+    /// <summary>
+    /// Apaga todos los ejes que el jugador escribe sobre una nave: acelerador,
+    /// giro, traccion de ruedas y traslado del RCS. Son los cuatro que la escena
+    /// copia en <see cref="FlightSimulator"/> cada fotograma, y ninguno tiene
+    /// otro escritor manual.
+    ///
+    /// Se usa siempre que una nave deja de estar al mando. Una nave abandonada
+    /// con el mando a fondo sigue acelerando, girando, rodando o empujando con
+    /// el RCS mientras el jugador pilota la otra: gasta propelente y se va sola,
+    /// y en partida se ve, no en las pruebas, porque el nucleo no sabe quien
+    /// tiene el mando.
+    /// </summary>
+    internal static void ReleaseManualControl(FlightSimulator sim)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+
+        sim.Throttle = 0.0;
+        sim.TurnAxis = 0.0;
+        sim.Drive = 0.0;
+        sim.TranslationAxis = Vec2d.Zero;
+    }
+
+    /// <summary>
+    /// Copia al simulador los cuatro ejes que maneja el jugador. Con un
+    /// tripulante afuera (<paramref name="handsAway"/>) el mando esta en la
+    /// mochila: los ejes se apagan antes de la copia.
+    ///
+    /// Es el unico punto donde la escena escribe esos cuatro ejes, y por eso la
+    /// limpieza va aca y no en la rama que lee las teclas sin EVA: ahi el giro y
+    /// el traslado conservaban el ultimo valor de a bordo y esta copia los
+    /// reaplicaba sobre la nave abandonada, que seguia girando y trasladandose
+    /// mientras el jugador maniobraba a pie.
+    /// </summary>
+    internal static void ApplyManualAxes(
+        FlightSimulator sim,
+        bool handsAway,
+        ref double throttle,
+        ref double turn,
+        ref double drive,
+        ref Vec2d translate)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+
+        if (handsAway)
+        {
+            ForgetManualAxes(ref throttle, ref turn, ref drive, ref translate);
+        }
+
+        sim.Throttle = throttle;
+        sim.TurnAxis = turn;
+        sim.Drive = drive;
+        sim.TranslationAxis = translate;
+    }
+
+    /// <summary>
+    /// Traduce las teclas de traslado al eje del RCS, en el marco local de la
+    /// nave: +Y es el morro y +X el costado derecho. La flecha vertical pide el
+    /// eje del morro y, con Shift, la horizontal pide el lateral. Las opuestas
+    /// se anulan, igual que en el resto de los ejes del jugador.
+    ///
+    /// Es una funcion y no dos sumas en <c>_Process</c> porque la prueba de
+    /// escena tiene que armar el eje por la misma via que el jugador: comprobar
+    /// el signo y el marco aca y no en el simulador es lo que deja al traslado
+    /// lateral cubierto sin abrir una ventana.
+    /// </summary>
+    internal static Vec2d ManualTranslation(bool forward, bool backward, bool left, bool right)
+    {
+        Vec2d axis = Vec2d.Zero;
+
+        if (forward)
+        {
+            axis += Vec2d.Up;
+        }
+
+        if (backward)
+        {
+            axis -= Vec2d.Up;
+        }
+
+        if (right)
+        {
+            axis += Vec2d.Right;
+        }
+
+        if (left)
+        {
+            axis -= Vec2d.Right;
+        }
+
+        return axis;
+    }
+
+    /// <summary>
+    /// Traduce las flechas horizontales a la traccion de ruedas. Con Shift
+    /// apretado ese par le pertenece al RCS lateral y la rueda no recibe
+    /// pedido: sin la guarda, una misma pulsacion empujaria de costado y haria
+    /// rodar la nave sobre el suelo a la vez.
+    ///
+    /// Sin Shift la rueda se comporta como siempre: la guarda solo existe para
+    /// el modificador que la comparte con el RCS.
+    /// </summary>
+    internal static double ManualDrive(bool shiftHeld, bool left, bool right)
+    {
+        if (shiftHeld)
+        {
+            return 0.0;
+        }
+
+        double drive = 0.0;
+
+        if (right)
+        {
+            drive += 1.0;
+        }
+
+        if (left)
+        {
+            drive -= 1.0;
+        }
+
+        return drive;
+    }
+
+    /// <summary>
+    /// Teclas de la escala de tiempo: <c>T</c> sube un escalon, <c>Coma</c> baja
+    /// un escalon y <c>R</c> vuelve a tiempo real. Devuelve si la tecla era de
+    /// esta tabla.
+    ///
+    /// Es una funcion y no tres casos del <c>switch</c> de <c>_UnhandledInput</c>
+    /// porque la prueba de escena tiene que apretar las mismas teclas que el
+    /// jugador: comprobando la tabla y no el controlador, bajar un escalon no
+    /// puede volver a quedar sin llamador, que es como estaba
+    /// <see cref="TimeWarpController.Decrease"/>.
+    /// </summary>
+    internal static bool ApplyTimeWarpKey(TimeWarpController warp, Key keycode)
+    {
+        System.ArgumentNullException.ThrowIfNull(warp);
+
+        switch (KeyMap.ActionFor(keycode))
+        {
+            case KeyAction.TimeWarpUp:
+                warp.Increase();
+                return true;
+
+            case KeyAction.TimeWarpDown:
+                warp.Decrease();
+                return true;
+
+            case KeyAction.TimeWarpReset:
+                warp.Reset();
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Teclas de reversion: <c>F4</c> devuelve el vuelo a la foto del
+    /// lanzamiento. Devuelve si la tecla era de esta tabla y deja el vuelo
+    /// restaurado en <paramref name="restored"/>; ahi adentro viene <c>null</c>
+    /// cuando no hay foto, que es el caso en que la escena avisa que no hay un
+    /// lanzamiento guardado.
+    ///
+    /// No hay una segunda tecla para los dos cortes del nucleo (30 s y 3 min) y
+    /// es a proposito. La pila guarda una sola foto, la del lanzamiento, y
+    /// <see cref="RevertStack.RevertTo"/> devuelve esa misma foto: una tecla
+    /// atada al corte corto haria lo mismo que <c>F4</c> despues de 30 s y lo
+    /// prohibiria antes, o sea que solo agregaria una negativa al jugador. Para
+    /// que un retroceso de 30 s signifique algo habria que guardar historia, y
+    /// esta pila no la guarda: la profundidad detras del instante actual es de
+    /// 0 s contra los 30 s del corte corto y los 180 s del largo.
+    ///
+    /// Es una funcion y no un caso del <c>switch</c> de <c>_UnhandledInput</c>
+    /// por la misma razon que <see cref="ApplyTimeWarpKey"/>: la prueba de
+    /// escena tiene que apretar la misma tecla que el jugador, y asi la tecla no
+    /// puede volver a quedar sin llamador sin que el autotest lo note.
+    /// </summary>
+    internal static bool ApplyRevertKey(
+        RevertStack revert,
+        Key keycode,
+        SolarSystem system,
+        out FlightSimulator? restored)
+    {
+        System.ArgumentNullException.ThrowIfNull(revert);
+        System.ArgumentNullException.ThrowIfNull(system);
+
+        restored = null;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Revert)
+        {
+            return false;
+        }
+
+        // La tecla no consulta CanRevertTo: volver al lanzamiento nunca se
+        // deshabilita, ni siquiera en los primeros 30 s de vuelo.
+        if (revert.CanRevertToLaunch)
+        {
+            restored = revert.RevertToLaunch(system);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Partida leida por <c>F9</c>: las naves y el mundo en el que se jugaron.
+    ///
+    /// Viajan juntos porque no son independientes: cada nave quedo construida
+    /// sobre <see cref="SolarSystem"/>, y una escena que reemplazara el vuelo sin
+    /// reemplazar el mundo dejaria los planetas de la sesion bajo naves cargadas
+    /// en otro sistema (item 490). <see cref="World"/> es el mismo mundo que
+    /// <see cref="SolarSystem"/> declara, para que el perfil de vuelo y el
+    /// sistema no puedan discrepar.
+    ///
+    /// El sistema se llama <c>SolarSystem</c> y no <c>System</c> a proposito: un
+    /// miembro con ese nombre tapa el namespace y rompe todo <c>System.X</c> del
+    /// bloque, que es la trampa que ya costo una tanda de errores.
+    /// </summary>
+    internal sealed class LoadedSave
+    {
+        public LoadedSave(
+            List<FlightSimulator> vessels,
+            SolarSystem solarSystem,
+            WorldSettings world,
+            int? careerMissions)
+        {
+            System.ArgumentNullException.ThrowIfNull(vessels);
+            System.ArgumentNullException.ThrowIfNull(solarSystem);
+            System.ArgumentNullException.ThrowIfNull(world);
+
+            Vessels = vessels;
+            SolarSystem = solarSystem;
+            World = world;
+            CareerMissions = careerMissions;
+        }
+
+        /// <summary>Naves del archivo, ya construidas en <see cref="SolarSystem"/>.</summary>
+        public List<FlightSimulator> Vessels { get; }
+
+        /// <summary>Sistema solar del mundo del archivo.</summary>
+        public SolarSystem SolarSystem { get; }
+
+        /// <summary>Mundo de la partida: el que dicta el archivo.</summary>
+        public WorldSettings World { get; }
+
+        /// <summary>
+        /// Misiones completadas que la carrera tenía al guardar la partida, o
+        /// nulo si el archivo es anterior al campo. La escena la compara con la
+        /// carrera viva para no cobrar dos veces el aterrizaje que ya se pagó
+        /// después de ese archivo (item 712).
+        /// </summary>
+        public int? CareerMissions { get; }
+    }
+
+    /// <summary>
+    /// Teclas de la partida en vuelo: <c>F5</c> guarda el vuelo y <c>F9</c> lo
+    /// devuelve desde el archivo. Devuelve si la tecla era de esta tabla; deja
+    /// en <paramref name="loaded"/> la partida cargada (null cuando la tecla
+    /// guardo), en <paramref name="ok"/> si la operacion salio bien y en
+    /// <paramref name="message"/> el aviso ya redactado para el HUD.
+    ///
+    /// La carga respeta el mundo del archivo (item 490). <paramref name="system"/>
+    /// es el sistema de la sesion y <paramref name="systemPath"/> el archivo del
+    /// sistema propio del jugador: el mundo se lee con el mismo lector que el
+    /// arranque (<see cref="WorldForStart"/>) y, cuando difiere del de la sesion,
+    /// las naves se construyen en el sistema de la partida. Cargarlas en el
+    /// sistema de la sesion dejaba los planetas de otra dificultad y el
+    /// siguiente <c>F5</c> reescribia la dificultad del archivo con la de la
+    /// sesion.
+    ///
+    /// El mundo viaja con las naves (<see cref="LoadedSave"/>) porque las naves
+    /// ya estan construidas sobre el: devolver solo la lista dejaba a la escena
+    /// sin el sistema que las sostiene, que es el defecto que este tramo cierra.
+    ///
+    /// Es una funcion y no dos casos del <c>switch</c> de <c>_UnhandledInput</c>
+    /// por la misma razon que <see cref="ApplyTimeWarpKey"/> y
+    /// <see cref="ApplyRevertKey"/>: la prueba de escena aprieta las teclas del
+    /// jugador contra esta tabla, asi que <c>F5</c> y <c>F9</c> no pueden
+    /// quedar sin llamador sin que el autotest lo note. El archivo llega por
+    /// parametro para que la prueba escriba en una carpeta temporal y no pise la
+    /// partida del jugador (<see cref="GameFlow.SavePath"/>).
+    ///
+    /// La tabla no lanza: los errores de disco y de formato salen como aviso,
+    /// que es el mismo texto que la escena mostraba cuando cada tecla tenia su
+    /// propio metodo.
+    ///
+    /// La lista de la carga incluye <see cref="FleetSaveException"/> porque el
+    /// archivo de una flota danada no lanza <see cref="SaveGameException"/>:
+    /// <see cref="FleetSaveService.LoadFile"/> rechaza el sobre roto con su
+    /// propia excepcion. Sin ese caso la excepcion salia de
+    /// <c>_UnhandledInput</c> y la partida quedaba a medias, y como la tabla no
+    /// entrega naves cuando falla, la escena tampoco reemplaza el vuelo.
+    /// </summary>
+    /// <param name="tutorials">
+    /// Progreso de tutoriales que viaja con el guardado. Es opcional: sin él la
+    /// partida se guarda como antes, sin el bloque, y el tutorial abre de
+    /// fábrica al cargarla.
+    /// </param>
+    /// <param name="careerMissions">
+    /// Misiones completadas de la carrera al guardar. Viajan en la partida para
+    /// que la carga sepa si la economía pagó un aterrizaje después del archivo
+    /// (item 712). Es opcional: sin ella la partida no escribe el campo.
+    /// </param>
+    internal static bool ApplySaveKey(
+        Key keycode,
+        FlightSimulator sim,
+        VesselFleet? fleet,
+        SolarSystem system,
+        string systemPath,
+        string path,
+        out LoadedSave? loaded,
+        out bool ok,
+        out string message,
+        TutorialProgress? tutorials = null,
+        int? careerMissions = null)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+        System.ArgumentNullException.ThrowIfNull(system);
+        System.ArgumentNullException.ThrowIfNull(systemPath);
+        System.ArgumentNullException.ThrowIfNull(path);
+
+        loaded = null;
+        ok = false;
+        message = string.Empty;
+
+        switch (KeyMap.ActionFor(keycode))
+        {
+            case KeyAction.Save:
+                try
+                {
+                    // Se guarda la flota completa: si el jugador dejo dos naves
+                    // en vuelo, perder una al cargar seria perder progreso sin
+                    // avisar.
+                    SaveSlotService.Save(sim, fleet, path, tutorials, careerMissions);
+
+                    ok = true;
+                    message = $"Partida guardada en {path}";
+                }
+                catch (System.Exception error)
+                {
+                    message = $"No se pudo guardar: {error.Message}";
+                }
+
+                return true;
+
+            case KeyAction.Load:
+                if (!System.IO.File.Exists(path))
+                {
+                    message = "Todavia no hay ninguna partida guardada (F5 para guardar).";
+                    return true;
+                }
+
+                try
+                {
+                    // El mundo del archivo manda tambien por esta puerta: es el
+                    // mismo lector que usa el arranque al continuar, asi que las
+                    // dos formas del archivo (partida individual y sobre de
+                    // flota) se aceptan igual y un archivo ilegible cae en el
+                    // mundo de la sesion, que es lo que hacia antes.
+                    WorldSettings fileWorld = WorldForStart(path, wantsSave: true, system.Settings);
+                    bool worldChanged = fileWorld != system.Settings;
+
+                    SolarSystem loadSystem = system;
+                    string? systemNotice = null;
+
+                    if (worldChanged)
+                    {
+                        loadSystem = LoadSolarSystem(systemPath, fileWorld, out systemNotice);
+                    }
+
+                    List<FlightSimulator> vessels = FleetSaveService.LoadFile(
+                        path, loadSystem, out _, out int? missionsAtSave);
+
+                    if (vessels.Count == 0)
+                    {
+                        message = "La partida no tiene ninguna nave.";
+                        return true;
+                    }
+
+                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave);
+                    ok = true;
+                    message = LoadMessage(worldChanged, systemNotice);
+                }
+                catch (System.Exception error) when (
+                    error is SaveGameException or FleetSaveException or System.IO.IOException)
+                {
+                    message = $"No se pudo cargar: {error.Message}";
+                }
+
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Aviso de una carga que salio bien, con el mundo y el sistema propio que
+    /// cambiaron. Se compone aca y no en la escena porque el estado que lo
+    /// decide (si el mundo del archivo difiere del de la sesion y si el sistema
+    /// propio se pudo leer) vive en la tabla.
+    ///
+    /// El aviso del sistema propio repite el texto del arranque: un archivo roto
+    /// no impide jugar, se sigue con el de fabrica y el jugador sabe por que.
+    /// </summary>
+    private static string LoadMessage(bool worldChanged, string? systemNotice)
+    {
+        string message = "Partida cargada.";
+
+        if (worldChanged)
+        {
+            message += " Se abrio el mundo de la partida.";
+        }
+
+        if (systemNotice is not null)
+        {
+            message += $" Sistema propio invalido, se usa el de fabrica: {systemNotice}";
+        }
+
+        return message;
+    }
+
+    /// <summary>
+    /// Tecla de pausa: <c>Esc</c> abre el menu de pausa y lo vuelve a cerrar.
+    /// Devuelve si la tecla era de esta tabla y deja en
+    /// <paramref name="pausedAfter"/> el estado que la escena tiene que aplicar.
+    ///
+    /// Es una funcion y no un caso del <c>switch</c> de <c>_UnhandledInput</c>
+    /// por la misma razon que <see cref="ApplyTimeWarpKey"/>: la prueba de escena
+    /// aprieta la misma tecla que el jugador, asi que <c>Esc</c> no puede quedar
+    /// sin llamador ni dejar de alternar sin que el autotest lo note. El panel lo
+    /// abre la escena; la tabla solo decide el estado.
+    /// </summary>
+    internal static bool ApplyPauseKey(Key keycode, bool paused, out bool pausedAfter)
+    {
+        pausedAfter = paused;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Pause)
+        {
+            return false;
+        }
+
+        pausedAfter = !paused;
+        return true;
+    }
+
+    /// <summary>
+    /// Tecla de la bitacora: <c>F1</c> abre el panel del historial y lo vuelve
+    /// a cerrar. Devuelve si la tecla era de esta tabla y deja en
+    /// <paramref name="openAfter"/> el estado que la escena tiene que aplicar.
+    ///
+    /// Es una funcion y no un caso del <c>switch</c> de <c>_UnhandledInput</c>
+    /// por la misma razon que <see cref="ApplyPauseKey"/>: la prueba de escena
+    /// aprieta la misma tecla que el jugador, asi que <c>F1</c> no puede quedar
+    /// sin llamador ni dejar de alternar el panel sin que el autotest lo note.
+    /// El panel lo abre el HUD; la tabla solo decide el estado.
+    /// </summary>
+    internal static bool ApplyLogKey(Key keycode, bool open, out bool openAfter)
+    {
+        openAfter = open;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Log)
+        {
+            return false;
+        }
+
+        openAfter = !open;
+        return true;
+    }
+
+    /// <summary>
+    /// Tecla de destino: <c>Tab</c> recorre los cuerpos que orbitan el cuerpo
+    /// actual y vuelve a "sin destino" despues del ultimo. Devuelve si la tecla
+    /// era de esta tabla, deja en <paramref name="selected"/> el destino que
+    /// queda elegido y en <paramref name="message"/> el aviso cuando no hay
+    /// ninguno.
+    ///
+    /// Los candidatos son los hijos directos del cuerpo actual, en el orden en
+    /// que el sistema solar los declara: es el orden que ya usaba la escena, y
+    /// cambiarlo cambiaria cual destino aparece primero. El plan de
+    /// transferencia no se calcula aca porque depende de la orbita del destino y
+    /// del vuelo; la tabla solo elige.
+    ///
+    /// Es una funcion y no un caso del <c>switch</c> de <c>_UnhandledInput</c>
+    /// por la misma razon que <see cref="ApplyTimeWarpKey"/>: sin destino no hay
+    /// transferencia, asi que <c>Tab</c> es la puerta de todo el flujo de viaje
+    /// y no puede quedar sin llamador sin que el autotest lo note.
+    /// </summary>
+    internal static bool ApplyTargetKey(
+        Key keycode,
+        FlightSimulator sim,
+        CelestialBody? current,
+        out CelestialBody? selected,
+        out string message)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+
+        selected = current;
+        message = string.Empty;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Target)
+        {
+            return false;
+        }
+
+        return NextMapTarget(sim, current, out selected, out message);
+    }
+
+    private static bool NextMapTarget(FlightSimulator sim, CelestialBody? current,
+        out CelestialBody? selected, out string message)
+    {
+        message = string.Empty;
+        var candidates = sim.World.Bodies
+            .Where(body => body.Parent == sim.CurrentBody)
+            .ToList();
+
+        if (candidates.Count == 0)
+        {
+            selected = null;
+            message = $"{sim.CurrentBody.DisplayName} no tiene destinos en orbita.";
+            return true;
+        }
+
+        int index = current is null ? 0 : candidates.IndexOf(current) + 1;
+
+        if (index >= candidates.Count)
+        {
+            selected = null;
+            message = "Sin destino seleccionado.";
+            return true;
+        }
+
+        selected = candidates[index];
+        return true;
+    }
+
+    /// <summary>
+    /// Tecla de ejecucion del nodo: <c>X</c> pone al piloto a quemar el nodo
+    /// planificado. Devuelve si la tecla era de esta tabla, deja en
+    /// <paramref name="pilot"/> el piloto nuevo (null cuando no hay nodo o no
+    /// hay motor) y en <paramref name="message"/> el aviso ya redactado.
+    ///
+    /// El encendido del motor va aca y no en la escena porque
+    /// <see cref="Vessel.MassFlow"/> suma solo motores encendidos: sin encender
+    /// primero, la duracion de la quema sale infinita y la tecla se rechazaria a
+    /// si misma. Es el mismo orden que tenia el caso del <c>switch</c>.
+    /// </summary>
+    internal static bool ApplyManoeuvreKey(
+        Key keycode,
+        FlightSimulator sim,
+        Vessel vessel,
+        ManoeuvreNode? node,
+        out BurnAutopilot? pilot,
+        out string message)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+        System.ArgumentNullException.ThrowIfNull(vessel);
+
+        pilot = null;
+        message = string.Empty;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Manoeuvre)
+        {
+            return false;
+        }
+
+        if (node is null)
+        {
+            message = "No hay ningun nodo planificado (N para crear uno).";
+            return true;
+        }
+
+        vessel.SetEngines(true);
+
+        double burn = node.BurnDuration(vessel.EffectiveIsp, vessel.MassFlow, vessel.TotalMass);
+
+        if (double.IsInfinity(burn))
+        {
+            message = "Sin motor en la etapa activa no hay quema posible.";
+            return true;
+        }
+
+        pilot = new BurnAutopilot(node, burn);
+        message = $"Ejecutando {node.TotalDeltaV:0} m/s: quema de {burn:0.0} s en {node.TimeUntil(sim.Time):0} s";
+        return true;
+    }
+
+    /// <summary>
+    /// Tecla de transferencia: <c>G</c> arranca el viaje al destino elegido con
+    /// <c>Tab</c>. Devuelve si la tecla era de esta tabla, deja en
+    /// <paramref name="pilot"/> el piloto nuevo (null cuando falta el destino, el
+    /// plan o la orbita) y en <paramref name="message"/> el aviso ya redactado.
+    ///
+    /// La tabla no calcula el plan: lo recibe de la escena, que lo refresca como
+    /// mucho cada dos segundos porque la busqueda de ventana recorre miles de
+    /// posiciones.
+    /// </summary>
+    internal static bool ApplyTransferKey(
+        Key keycode,
+        FlightSimulator sim,
+        Vessel vessel,
+        CelestialBody? target,
+        TransferPlan? plan,
+        out TransferAutopilot? pilot,
+        out string message)
+    {
+        System.ArgumentNullException.ThrowIfNull(sim);
+        System.ArgumentNullException.ThrowIfNull(vessel);
+
+        pilot = null;
+        message = string.Empty;
+
+        if (KeyMap.ActionFor(keycode) != KeyAction.Transfer)
+        {
+            return false;
+        }
+
+        if (target is null || plan is null)
+        {
+            message = "Elegi un destino con Tab y estate en orbita para transferir.";
+            return true;
+        }
+
+        ConicOrbit? orbit = sim.CurrentOrbit;
+
+        if (orbit is null)
+        {
+            message = "Hace falta estar en orbita para transferir.";
+            return true;
+        }
+
+        vessel.SetEngines(true);
+
+        pilot = new TransferAutopilot(plan, orbit, vessel, target);
+        message = $"Transferencia a {target.DisplayName} iniciada.";
+        return true;
+    }
+
+    /// <summary>
+    /// Tecla del salto a la ventana: <c>Shift + G</c> mueve el vuelo al instante
+    /// de salida del plan activo, el mismo que el HUD ya anuncia como "ventana
+    /// en N h". Devuelve si la tecla era de esta tabla, deja en
     /// <paramref name="jumpedSeconds"/> el tiempo que se adelanto de verdad y en
     /// <paramref name="message"/> el aviso ya redactado para el HUD.
     ///
