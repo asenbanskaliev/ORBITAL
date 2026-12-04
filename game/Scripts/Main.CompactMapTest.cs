@@ -56,14 +56,32 @@ public partial class Main
                 "el aviso no quedó debajo de las lecturas");
             _hud.ShowMessage(string.Empty);
             await Frames();
+            if (!string.IsNullOrWhiteSpace(output))
+            {
+                Need(disc.Radius >= WorldRenderer.MapPlanetVolumeMinRadius,
+                    "la vista para la captura quedó demasiado lejos para mostrar volumen");
+                for (int i = 0; i < 30 && _renderer.MapPlanetVolumeCompleted == 0; i++)
+                    await Frames();
+                Need(_renderer.MapPlanetVolumeCompleted > 0 && !_renderer.MapPlanetVolumePending,
+                    "el mapa compacto no llegó a mostrar el volumen antes de la captura");
+            }
             await Capture("plegado");
+            var discBeforeMenu = _renderer.MapDiscFor(viewport.Size);
+            var activeBody = _sim.CurrentBody;
+            var zoomBeforeMenu = _renderer.Zoom;
 
             await Click(options);
             Need(menu.IsVisibleInTree() && !clearTarget.IsVisibleInTree()
                 && viewport.Encloses(menu.GetGlobalRect())
                 && !menu.GetGlobalRect().HasPoint(viewport.GetCenter()),
                 "el menú no cabe o muestra Quitar sin destino");
-            Need(_renderer.MapDiscFor(viewport.Size).Equals(disc), "el menú alteró la proyección");
+            // La simulación sigue avanzando entre clics: la apoapsis
+            // osculante puede cambiar sin que se haya tocado el encuadre.
+            var discAfterMenu = _renderer.MapDiscFor(viewport.Size);
+            Need(ReferenceEquals(activeBody, _sim.CurrentBody) && _renderer.Zoom == zoomBeforeMenu
+                 && discBeforeMenu.Center.DistanceTo(discAfterMenu.Center) <= 0.25f
+                 && System.Math.Abs(discBeforeMenu.Radius - discAfterMenu.Radius) <= 0.25f,
+                $"el menú alteró la proyección: {discBeforeMenu} → {discAfterMenu}");
             await Click(nextTarget);
             Need(_target is not null && clearTarget.IsVisibleInTree(), "no se eligió el destino mediante el mando");
             await Capture("menu");

@@ -2752,7 +2752,7 @@ public partial class Editor : Node2D
     public override void _Draw()
     {
         var size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
+        DrawEditorBackdrop(size);
 
         DrawGrid();
         DrawVessel();
