@@ -1458,12 +1458,14 @@ public partial class Main : Node2D, IFixedKeySink
     private void PauseGame()
     {
         _paused = true;
+        if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
     }
 
     private void ResumeGame()
     {
         _paused = false;
+        if (_renderer is not null) _renderer.MapPlanetMotionPaused = false;
         _pause.Close();
         _sandboxPanel.Close();
     }
