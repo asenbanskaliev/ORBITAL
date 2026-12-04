@@ -42,6 +42,17 @@ public static class NamedVesselDesignStore
     public static Vessel OpenCopy(string directory, Guid id)
         => VesselDesignStore.LoadFile(PathFor(directory, id));
 
+    // La miniatura nunca activa la recuperación del archivo; solo Abrir copia puede hacerlo.
+    public static Vessel OpenPreview(string directory, Guid id)
+    {
+        string path = PathFor(directory, id);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (stream.Length > PlayerFile.MaxFileBytes)
+            throw new PlayerFileTooLargeException(path, stream.Length, PlayerFile.MaxFileBytes);
+        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return VesselDesignStore.FromJson(reader.ReadToEnd());
+    }
+
     public static NamedVesselDesignList List(string directory)
     {
         var entries = new List<NamedVesselDesign>();
