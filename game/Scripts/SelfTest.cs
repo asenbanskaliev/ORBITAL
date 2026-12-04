@@ -43,6 +43,15 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--mision-lunar-integral-test"))
+        {
+            if (!TryPrepareMissionAudit())
+                return true;
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMissionAudit();
+            return false;
+        }
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-estaticos-test"))

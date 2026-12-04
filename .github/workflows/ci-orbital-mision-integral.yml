@@ -1,0 +1,94 @@
+name: ORBITAL · Misión Tierra Luna Tierra · Windows
+on:
+  push:
+    branches: [candidate/orbital-mision-verificacion-integral-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-mision-integral-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  comprobar:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-mision-export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          "ORS_MISSION_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Ejecutar los hitos consecutivos sin recargar la partida
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'orbital-mision-evidencia').FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ("ors-mision-" + [guid]::NewGuid().ToString()))).FullName
+          $hostProfile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-mision-host-" + [guid]::NewGuid().ToString()))).FullName
+          $exec = Split-Path -Parent $env:ORS_MISSION_EXE
+          function BinaryManifest {
+            Get-ChildItem -LiteralPath $exec -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($exec.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+            }
+          }
+          $before = @(BinaryManifest)
+          "SHA=$env:GITHUB_SHA" | Set-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          $log = Join-Path $out 'mision.log'
+          $i = [Diagnostics.ProcessStartInfo]::new($env:ORS_MISSION_EXE)
+          $i.WorkingDirectory = $exec
+          $i.UseShellExecute = $false
+          $i.Environment['APPDATA'] = $hostProfile
+          $i.Environment['LOCALAPPDATA'] = $hostProfile
+          $i.Environment['ORS_MISSION_PROFILE'] = $profile
+          $i.Environment['ORS_CI_MOON_STAGE_CHECKPOINT'] = 'fly'
+          foreach ($flag in @('ORS_CI_FIRST_MOON_LEG','ORS_CI_MOON_LANDING','ORS_CI_MOON_MANUAL_PARKING','ORS_CI_MOON_EARTH_FROM_PARKING','ORS_CI_MOON_EARTH_TOUCHDOWN','ORS_CI_MOON_EARTH_THIRD_CHUTE')) {
+            $i.Environment[$flag] = '1'
+          }
+          foreach ($arg in @('--headless','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--','--mision-lunar-integral-test')) { $i.ArgumentList.Add($arg) }
+          $proc = [Diagnostics.Process]::Start($i)
+          try {
+            if (!$proc.WaitForExit(900000)) { throw 'Tiempo agotado; se conserva el último hito' }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MISSIONAUDIT FALLO)') { throw "Misión incompleta; salida $($proc.ExitCode)" }
+            $previous = -1
+            $marks = @('MISSIONAUDIT PREPARADO','MOONSTAGETST EARTH ORBIT OK','MOONLEGTST PLAN target=Moon','MOONLEGTST ENCOUNTER OK body=Moon','MOONLEGTST CAPTURE OK','MOONSTAGETST SEPARATION OK sameFlight=True retained=10 detached=10 active=1 isolatedFuel=9','MOONLANDTST RESERVE OK','MOONLANDTST DEORBIT OK','MOONSTAGETST TOUCHDOWN RESERVE OK','MOONLANDTST CONTACT OK body=Moon','MOONMANUALTST LIFTOFF OK','MOONMANUALTST COAST OK','MOONMANUALTST PARKING OK body=Moon','MOONRETURNTST MAP DEPARTURE OK','MOONRETURNTST EARTH SOI OK','MOONRETURNTST EARTH APPROACH OK','MOONROUNDTRIPTST CAPSULE SEPARATION OK','MOONROUNDTRIPTST ATMOSPHERE OK','MOONROUNDTRIPTST THREE CHUTES OK','MOONROUNDTRIPTST FULL CHUTES OK count=3 area=18.0','MOONROUNDTRIPTST EARTH CONTACT OK body=Earth contact=water',"MISSIONAUDIT OK PID=$($proc.Id) mismaEscena=True mismoSim=True mismoCohete=True piezasOriginales=5 recarga=False")
+            foreach ($m in $marks) {
+              $matches = [regex]::Matches($trace, ('(?m)^' + [regex]::Escape($m) + '(?:\s|$)'))
+              if ($matches.Count -ne 1 -or $matches[0].Index -le $previous) { throw "Falta el hito ordenado y único: $m" }
+              $previous = $matches[0].Index
+            }
+            if (Compare-Object $before @(BinaryManifest)) { throw 'Cambió la exportación durante el vuelo' }
+          } finally {
+            if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+            $proc.Dispose()
+            Remove-Item -LiteralPath $profile,$hostProfile -Recurse -Force
+          }
+      - name: Conservar trazas, hitos y manifiesto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mision-integral-evidencia
+          path: orbital-mision-evidencia/
+          if-no-files-found: warn
+          retention-days: 7
