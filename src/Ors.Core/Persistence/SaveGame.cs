@@ -557,6 +557,17 @@ public static class SaveGameService
     internal static bool IsCheckpointVersion(int version)
         => version is CurrentVersion or ReflectionVersion;
 
+    // Used both by the compatibility intake gate and single-vessel reader.
+    // A numeric v7 alone does not identify a valid opt-in document.
+    internal static bool HasCompatibleReflectionFields(SaveGame save)
+    {
+        List<PartSave>? parts = save.Vessel?.Parts;
+        bool containsFlags = parts is not null && parts.Any(part => part?.VisualReflection is not null);
+        return (save.Version == ReflectionVersion) == containsFlags &&
+            (parts is null || parts.All(part => part is null ||
+                ReflectionFields.TryDecode(part.VisualReflection, save.Version, ReflectionVersion, part.DefinitionId, out _)));
+    }
+
     /// <summary>
     /// Version mas vieja que se puede leer: la que existia antes del mapa de
     /// recursos. Se acepta porque hay partidas ya escritas en disco.
@@ -1116,8 +1127,8 @@ public static class SaveGameService
             throw new SaveGameException("La partida no tiene lista de piezas.");
         }
 
-        if (save.Version == ReflectionVersion && !save.Vessel.Parts.Any(p => p?.VisualReflection is not null))
-            throw new SaveGameException("El formato optativo no incluye ninguna reflexión visual.");
+        if (!HasCompatibleReflectionFields(save))
+            throw new SaveGameException($"Versión {save.Version} sin marcas de reflexión visual válidas para su formato.");
 
         var vessel = new Vessel(save.Vessel.Name);
 

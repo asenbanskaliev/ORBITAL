@@ -84,6 +84,9 @@ public static partial class VesselDesignStore
             return null;
         }
 
+        if (!containsStageFields)
+            throw new DesignException($"Version de disenio {design.Version} no soportada sin una propuesta.");
+
         if (!vessel.Validate().IsValid || vessel.Stages.Count < 2)
             throw new DesignException("La propuesta necesita un plano válido con más de una etapa.");
         if (design.NextBlueprintPartId is not int next || next < 1 || design.StageDraft is not { Count: > 0 } rows)
