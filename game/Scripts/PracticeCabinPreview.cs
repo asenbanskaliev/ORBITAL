@@ -59,7 +59,7 @@ public partial class PracticeCabinPreview : Control
 
         _clock = Deck();
         Inside(_clock, Tr("TIEMPO", "TIME"), 12, Soft, new Rect2(10, 5, 88, 19));
-        Inside(_clock, "×1", 23, Cyan, new Rect2(10, 23, 55, 32));
+        Inside(_clock, "×1", 23, Cyan, new Rect2(10, 27, 55, 32));
         Inside(_clock, Tr("REAL", "REAL"), 11, Soft, new Rect2(68, 31, 70, 19));
 
         Resized += Arrange;
@@ -221,7 +221,8 @@ public partial class PracticeCabinPreview : Control
                     && item.GetMinimumSize().X <= item.Size.X, "texto cortado o fuera de su grupo");
                 for (int j = 0; j < i; j++)
                     if (_elements[j].Owner == owner)
-                        Require(!bounds.Intersects(_elements[j].Item.GetGlobalRect()), "dos elementos se solapan");
+                        Require(!bounds.Intersects(_elements[j].Item.GetGlobalRect()),
+                            $"dos elementos se solapan: {Describe(item)} {bounds}, {Describe(_elements[j].Item)} {_elements[j].Item.GetGlobalRect()}");
             }
             Require(_mockButtons.TrueForAll(x => x.Disabled && x.FocusMode == FocusModeEnum.None),
                 "la maqueta aparenta recibir mandos");
@@ -241,6 +242,13 @@ public partial class PracticeCabinPreview : Control
             tree.Quit(1);
         }
     }
+
+    private static string Describe(Control control) => control switch
+    {
+        Label label => label.Text,
+        Button button => button.Text,
+        _ => control.GetType().Name
+    };
 
     private static void Require(bool result, string message)
     {
