@@ -184,7 +184,7 @@ public partial class Editor
         Rect2 view = GetViewportRect();
         // La ficha no ocupa la rejilla, ni la explicación, ni las etapas.
         float x = Math.Max(Origin.X + (float)(GridHalfWidth * PixelsPerUnit) + 18, view.Size.X - 310);
-        float y = Math.Max(152, _status.GetGlobalRect().End.Y + 12);
+        float y = Math.Max(152, _buildDeck.GetGlobalRect().End.Y + 12);
         var card = new Rect2(x, y, view.Size.X - x - 12, height);
         if (card.Size.X < minimumWidth || !view.Encloses(card)
             || (_stageDraftPanel.IsVisibleInTree() && card.Intersects(_stageDraftPanel.GetGlobalRect()))

@@ -2338,8 +2338,12 @@ public partial class Editor : Node2D
     }
 
     private void BuildStatus()
-    {        _status = new Label
+    {
+        // El texto reunido alimenta los bancos de traducción y de estado;
+        // el jugador ve la versión compacta y abre el resto a demanda.
+        _status = new Label
         {
+            Visible = false,
             // La columna de estado arranca donde termina la paleta mas 12 px de
             // aire: con la paleta en 240 (12..252) el margen derecho sigue en
             // 12 px al ancho del viewport.
@@ -2352,6 +2356,7 @@ public partial class Editor : Node2D
         _status.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
         _status.AddThemeConstantOverride("outline_size", 4);
         AddChild(_status);
+        BuildClearDeck();
     }
 
     /// <summary>
@@ -2462,8 +2467,7 @@ public partial class Editor : Node2D
         // imprime en pantalla entre el aviso y la primera linea de estado.
         // Una reselección de paleta puede limpiar _notice al soltar Enter.
         string notice = _launchSaveRefused ? Localization.Get("editor.notice.launchSaveRetry") : _notice;
-        _status.Text = (notice.Length > 0 ? notice + "\n" : string.Empty) +
-            string.Format(
+        string selectedInfo = string.Format(
                 Localization.Get("editor.status.part"),
                 _selected.DisplayName,
                 _rotation * 90,
@@ -2471,7 +2475,11 @@ public partial class Editor : Node2D
                 unlock) +
             familyNote +
             $"{PartDeltaVText(_selected)}\n" +
-            SelectedFuelPreview(report) +
+            SelectedFuelPreview(report);
+        string keys = WorkshopActive ? WorkshopText("F5 guardar taller · F9 reabrir · Salir del taller vuelve al plano normal.",
+                "F5 save workshop · F9 reopen · Leave workshop returns to the regular blueprint.")
+                : Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
+        _status.Text = (notice.Length > 0 ? notice + "\n" : string.Empty) + selectedInfo +
             string.Format(
                 Localization.Get("editor.status.funds"), _career.Funds, _career.CompletedMissions) + "\n" +
             string.Format(Localization.Get("editor.status.upgrades"), PurchasedUpgradesLine()) + "\n" +
@@ -2485,9 +2493,10 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             (_cornerJoins.Count == 0 ? string.Empty :
                 string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
-            (WorkshopActive ? WorkshopText("F5 guardar taller · F9 reabrir · Salir del taller vuelve al plano normal.",
-                "F5 save workshop · F9 reopen · Leave workshop returns to the regular blueprint.")
-                : Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip"));
+            keys;
+
+        RefreshClearDeck(report, state, details, notice, tutorial, selectedInfo, keys);
+        LayoutMountedContext();
 
         if (report.IsValid && !_launchSaveRefused)
         {
@@ -2580,6 +2589,14 @@ public partial class Editor : Node2D
 
             switch (key.Keycode)
             {
+                case Key.F1:
+                    ToggleBuildPopover(BuildPopover.Help);
+                    return;
+
+                case Key.F2:
+                    ToggleBuildPopover(BuildPopover.Details);
+                    return;
+
                 case Key.R:
                     _rotation = (_rotation + 1) % 4;
                     UpdateStatus();

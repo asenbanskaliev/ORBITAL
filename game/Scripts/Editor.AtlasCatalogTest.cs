@@ -56,6 +56,10 @@ public partial class Editor
                  !_atlasInspection.GetGlobalRect().Intersects(_mountedSelectButton.GetGlobalRect()),
                 "Atlas incompleto o con controles solapados.");
 
+            bool clearDeckQa = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CLEAR_DECK_QA") == "1";
+            if (clearDeckQa)
+                await VerifyClearDeck();
+
             bool widthQa = System.Environment.GetEnvironmentVariable("ORS_EDITOR_WIDTH_QA") == "1";
             if (widthQa)
                 await VerifyWidths();
@@ -138,6 +142,93 @@ public partial class Editor
                 await VerifyPlacement();
             GD.Print($"ATLASCATALOG OK {size.X}x{size.Y} {(es ? "es" : "en")} keyboard_focus=1 category=1 empty=1 inspect_no_write=1 explicit_purchase=1 placed=1");
             tree.Quit();
+
+            async System.Threading.Tasks.Task VerifyClearDeck()
+            {
+                var stage = tree.CurrentScene;
+                byte[] original = File.ReadAllBytes(_designPath);
+                byte[] career = File.ReadAllBytes(_careerPath);
+                CheckCornerTest(!_status.Visible && !_buildPopover.Visible && _buildLaunch.Visible &&
+                    _buildHeading.Text == (es ? "Resumen de la nave" : "Ship summary") &&
+                    _buildLaunch.Text == (es ? "Lanzar" : "Launch") &&
+                    _buildHelp.Text == (es ? "Ayuda" : "Help") &&
+                    _buildDetails.Text == (es ? "Detalles" : "Details") &&
+                    _buildMetrics.Text.Contains(es ? "1 pieza" : "1 part") &&
+                    _buildState.Text == Localization.Get("editor.state.valid") &&
+                    _buildMessage.Text.StartsWith(LaunchNotice(), StringComparison.Ordinal) && Fits(), "El estado resumido es falso, queda fuera o tapa el lienzo.");
+                await Capture("atlas-clean");
+                _status.Show();
+                _buildDeck.Hide();
+                await Wait();
+                await Capture("atlas-before");
+                _status.Hide();
+                _buildDeck.Show();
+                await Wait();
+
+                Click(_buildHelp.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Help &&
+                    _buildPopoverText.Text.Contains(Localization.Get("editor.keys.strip")) &&
+                    GetViewportRect().Encloses(_buildPopover.GetGlobalRect()) &&
+                    !_buildPopover.GetGlobalRect().Intersects(_buildDeck.GetGlobalRect()), "Ayuda sin los atajos, recortada o superpuesta.");
+                await Capture("atlas-help");
+                Press(Key.Escape);
+                await Wait();
+                CheckCornerTest(!_buildPopover.Visible && tree.CurrentScene == stage, "Escape abandonó el editor con la ayuda abierta.");
+                Press(Key.F2);
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Details &&
+                    _buildPopoverText.Text.Contains(Localization.Get("editor.state.valid")), "F2 no mostró el estado en la ficha.");
+                PointOutside();
+                await Wait();
+                CheckCornerTest(!_buildPopover.Visible && _vessel.Parts.Count == 1, "Cerrar sobre la rejilla colocó una pieza.");
+                Press(Key.F1);
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Help, "F1 no abrió la ayuda.");
+                Click(_buildPopoverClose.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(!_buildPopover.Visible, "El botón Cerrar no cerró la ayuda.");
+
+                // Un clic en Lanzar no salta la validación ni guarda un plano vacío.
+                Press(Key.Delete);
+                await Wait();
+                CheckCornerTest(_buildState.Text == Localization.Get("editor.state.invalid") &&
+                    _buildMessage.Text.Length > 0 && _buildLaunch.Visible, "Falta un motivo visible para el plano inválido.");
+                Click(_buildLaunch.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(tree.CurrentScene == stage && _vessel.Parts.Count == 0 &&
+                    original.SequenceEqual(File.ReadAllBytes(_designPath)) && !File.Exists(GameFlow.SavePath),
+                    "Lanzar con el ratón ignoró la validación o escribió datos.");
+                await Capture("atlas-invalid");
+                Press(Key.F9);
+                await Wait();
+                CheckCornerTest(_vessel.Parts.Count == 1 && career.SequenceEqual(File.ReadAllBytes(_careerPath)),
+                    "Los paneles cambiaron el plano o la carrera.");
+
+                var reduced = new Vector2I(960, 540);
+                tree.Root.ContentScaleSize = reduced;
+                tree.Root.Size = reduced;
+                await Wait();
+                CheckCornerTest(GetViewportRect().Size == new Vector2(960, 540) && Fits() &&
+                    !UseEditorHangar(GetViewportRect().Size), "El estado reducido tapa la rejilla o no conservó el fondo plano.");
+                var reducedImage = tree.Root.GetTexture().GetImage();
+                CheckCornerTest(reducedImage.GetSize() == reduced &&
+                    reducedImage.SavePng(Path.Combine(evidence!, $"{size.Y}-atlas-reduced.png")) == Error.Ok,
+                    "No se guardó una captura de 960×540.");
+                tree.Root.ContentScaleSize = size;
+                tree.Root.Size = size;
+                await Wait();
+                CheckCornerTest(Fits() && !_buildPopover.Visible && !_status.Visible,
+                    "El estado perdió su encuadre al restaurar la ventana.");
+                GD.Print($"ATLASDECK OK {size.X}x{size.Y} {(es ? "es" : "en")} launch_guard=1 keyboard=1 outside_no_write=1 reduced=1");
+                bool Fits()
+                {
+                    var box = _buildDeck.GetGlobalRect();
+                    return GetViewportRect().Encloses(box) && box.Encloses(_buildLaunch.GetGlobalRect()) &&
+                        box.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit;
+                }
+                void PointOutside() => Click(ToScreen(.5, 2.5));
+            }
 
             async System.Threading.Tasks.Task VerifyPlacement()
             {
