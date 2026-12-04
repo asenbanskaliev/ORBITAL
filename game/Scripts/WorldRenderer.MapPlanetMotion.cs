@@ -11,6 +11,23 @@ public partial class WorldRenderer
     private const double MaxMarsMotionWarp = 2_500.0;
     private readonly bool _marsMotionEnabled =
         System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_MOTION_OFF") != "1";
+    private readonly bool _rockyMotionEnabled =
+        System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_ROCKY_MOTION") == "1";
+    private int _rockyMotionOwner = -1;
+    private static readonly MapPlanetPaint EarthLivePaint = new(
+        "res://Shaders/map_planet_observatory.gdshader",
+        "res://Assets/PlanetMaps/earth-surface.jpg", "res://Assets/PlanetMaps/earth-detail.jpg",
+        new Color(.035f, .081f, .123f));
+
+    private int RockySlot => Sim?.CurrentBody.CodeName switch
+    {
+        "Mars" when _marsMotionEnabled => MarsMotionSlot,
+        "Mercury" when _rockyMotionEnabled => 3,
+        "Earth" when _rockyMotionEnabled => 0,
+        _ => -1,
+    };
+
+    private bool UseRockyMotion(int slot) => slot >= 0 && slot == RockySlot;
     private MarsMotionFrame? _marsLastFrame;
     private double? _marsLastSeenTime;
     private ulong _marsLastSeenWall;
@@ -34,10 +51,10 @@ public partial class WorldRenderer
     private readonly record struct MarsMotionFrame(Vector3 Sun, float Longitude);
     private ulong MarsMotionIntervalMs => _marsMotionLastCpu > 20.0 ? 1000UL : 500UL;
 
-    private bool CanAnimateMars()
+    private bool CanAnimateRocky(int slot)
     {
-        if (!_marsMotionEnabled || _marsGpuUnavailable || !MayBakeMapPlanet() || MapPlanetMotionPaused
-            || !MapMode || SystemView || Sim?.CurrentBody.CodeName != "Mars"
+        if (!UseRockyMotion(slot) || (_rockyMotionOwner == slot && _marsGpuUnavailable)
+            || !MayBakeMapPlanet() || MapPlanetMotionPaused || !MapMode || SystemView
             || Sim.Warp.Speed > MaxMarsMotionWarp)
             return false;
         Vector2 size = GetViewportRect().Size;
@@ -47,10 +64,18 @@ public partial class WorldRenderer
                 Vector2.One * (disc.Radius * 2f)));
     }
 
-    private MarsMotionFrame? ReadMarsMotion(CelestialBody body, Vector2 size)
+    private MarsMotionFrame? ReadRockyMotion(int slot, CelestialBody body, Vector2 size)
     {
-        if (!ReferenceEquals(body, Sim.CurrentBody) || !CanAnimateMars())
+        if (!ReferenceEquals(body, Sim.CurrentBody) || !CanAnimateRocky(slot))
             return null;
+        if (_rockyMotionOwner != slot)
+        {
+            // Si aún se presenta un buffer del cuerpo anterior, deja terminar
+            // ese ticket antes de liberar sus recursos. Nunca se muestra en el nuevo.
+            if (_rockyMotionOwner >= 0 && _mapPlanetPending[_rockyMotionOwner])
+                return null;
+            ResetRockyMotion(slot);
+        }
         double now = Sim.Time;
         // Resulta de la proyección real, que permuta X/Y en el mapa cercano;
         // invertir sólo Y de pantalla para el shader. Z=0 es el propio plano
@@ -100,6 +125,25 @@ public partial class WorldRenderer
                 return null;
         }
         return sample;
+    }
+
+    private void ResetRockyMotion(int slot)
+    {
+        for (int i = 0; i < _marsGpuBuffers.Length; ++i)
+        {
+            if (_marsGpuBuffers[i] is { } buffer && GodotObject.IsInstanceValid(buffer.View))
+                buffer.View.QueueFree();
+            _marsGpuBuffers[i] = null;
+        }
+        _marsGpuFront = -1;
+        _rockyMotionOwner = slot;
+        _marsGpuUnavailable = false;
+        MapRockyMeasuredReliefBound = false;
+        _marsLastFrame = null;
+        _marsLastSeenTime = null;
+        _marsStableMarks = 0;
+        _marsMotionSubmitted = false;
+        _marsMotionLastCpu = 0;
     }
 
     private void MarkMarsMotionRequest()

@@ -1,0 +1,131 @@
+name: ORBITAL · Rocosos · luz, relieve y giro en GPU
+on:
+  push:
+    branches: [candidate/orbital-rocosos-movimiento-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: rocosos-movimiento-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar .NET 8, probar el núcleo y exportar
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-map-readability')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-readability.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Comparar ambos acabados planetarios sin alterar la geometría
+        shell: pwsh
+        run: |
+          $null = New-Item -ItemType Directory -Path 'orbital-map-observatory-evidence'
+          foreach ($variant in @('anterior','nuevo')) {
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+          if ($variant -eq 'anterior') { $env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK='1' }
+          $variantFolder = (New-Item -ItemType Directory -Path "orbital-map-observatory-evidence/$variant").FullName
+          $native = (New-Item -ItemType Directory -Path "$variantFolder/renderer").FullName
+          $env:ORS_CI_MAP_PLANET_VOLUME_OUT=$native
+          $log = Join-Path $native 'renderer.log'
+          $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--map-planet-volume-backport-test')
+          if (!$p.WaitForExit(120000)) { $p.Kill($true); throw "Tiempo agotado en el renderer $variant" }
+          $p.Refresh()
+          $trace = Get-Content -LiteralPath $log -Raw
+          Write-Host $trace
+          if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAPPLANETBACKPORT OK pairs=4 outside=0 cache=2 farIdle=True hiddenIdle=True flatFallback=True trajectory=True' -or
+              $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|MAPPLANETBACKPORT FAILED)' -or
+              (Get-ChildItem -LiteralPath $native -Filter '*.png').Count -ne 8) { throw "Renderer incompleto: $variant" }
+          }
+          $old = 'orbital-map-observatory-evidence/anterior/renderer'
+          $new = 'orbital-map-observatory-evidence/nuevo/renderer'
+          foreach ($name in @('720p-es-earth','720p-es-moon','1080p-en-earth','1080p-en-moon')) {
+          if ((Get-FileHash "$old/$name-flat.png").Hash -ne (Get-FileHash "$new/$name-flat.png").Hash -or
+                (Get-FileHash "$old/$name-volume.png").Hash -eq (Get-FileHash "$new/$name-volume.png").Hash) {
+              throw "Las vistas no comparan la misma escena plana y acabados distintos: $name"
+            }
+          }
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+      - name: Medir luz, giro, presupuesto y pausa en el mapa real
+        shell: pwsh
+        run: |
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+          $null = New-Item -ItemType Directory -Path 'orbital-map-rocky-motion-evidence'
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'}, @{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+          foreach ($body in @('Mercury','Mars','Earth')) {
+            $folder = (New-Item -ItemType Directory -Path "orbital-map-rocky-motion-evidence/$($case.Label)-$body").FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-rocky-$($case.Label)-$body")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+            $env:ORS_MAIN_MAP_CAPTURE_NAME=$case.Label
+            $env:ORS_MAIN_MAP_ENGLISH=$case.English
+            $env:ORS_MAIN_MAP_READABILITY='1'
+            $env:ORS_MAIN_MAP_MARS_VISUAL='1'
+            $env:ORS_MAIN_MAP_MARS_MOTION='1'
+            $env:ORS_MAIN_MAP_BODY=$body
+            $env:ORS_MAIN_MAP_ROCKY_VISUAL='1'
+            $env:ORS_DIAG_MAP_ROCKY_MOTION='1'
+            $log = Join-Path $folder 'map.log'
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado en el mapa $($case.Label)" }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            $ok = if ($body -eq 'Mars') { "MAINMAPMARSMOTION OK $($case.Label)" } else { "MAINMAPROCKYMOTION OK $($case.Label) body=$body" }
+            if ($p.ExitCode -ne 0 -or $trace -notmatch "$ok sun=True rotation=True pause=True hidden=True zoom=True highWarp=True outside=0 mouse=True" -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) { throw "A/B de roca incompleto en $($case.Label)" }
+          }
+          }
+          if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
+      - name: Comprobar la integridad del ejecutable compartido
+        shell: pwsh
+        run: |
+          $out = 'orbital-map-rocky-motion-evidence'
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-readability.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'El binario o sus datos cambiaron' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar trazas crudas y manifiesto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-rocky-motion-win
+          path: |
+            orbital-map-rocky-motion-evidence/
+            orbital-map-observatory-evidence/
+          if-no-files-found: warn
+          retention-days: 7
