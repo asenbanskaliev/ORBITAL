@@ -22,7 +22,9 @@ internal partial class FlightAtlasDial
     private Control _lever = null!;
     private FlightAtlasDeck _deck = null!;
     private Button _clockDown = null!, _clockRealTime = null!, _clockUp = null!;
-    private bool _leverOwnsRelease;
+    private bool _leverOwnsRelease, _leverHover;
+    internal AtlasControlPaint PaintedClockUp => _deck.ClockUpPaint;
+    internal AtlasControlPaint PaintedClockRealTime => _deck.ClockRealTimePaint;
     private object? _leverOwner;
     private float _leverStart;
     private double _leverThrottle;
@@ -40,6 +42,8 @@ internal partial class FlightAtlasDial
             MouseDefaultCursorShape = CursorShape.Vsize,
             MouseForcePassScrollEvents = false
         };
+        _lever.MouseEntered += () => _leverHover = true;
+        _lever.MouseExited += () => _leverHover = false;
         _lever.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false } click &&
@@ -122,6 +126,7 @@ internal partial class FlightAtlasDial
     {
         CancelThrottleLever();
         _leverOwnsRelease = false;
+        _leverHover = false;
     }
 
     private void LayoutDeck()
@@ -175,9 +180,10 @@ internal partial class FlightAtlasDial
         _deck.AppliedTier = applied;
         _deck.Tiers = tiers;
         _deck.ClockLocked = clockLocked;
-        _deck.ThrottleHeld = LeverActive;
-        _deck.LeftHeld = Left.ButtonPressed;
-        _deck.RightHeld = Right.ButtonPressed;
+        _deck.ThrottlePaint = LeverActive ? AtlasControlPaint.Pressed
+            : _leverHover && CanGrabThrottle() ? AtlasControlPaint.Hover : AtlasControlPaint.Idle;
+        _deck.LeftPaint = PaintButton(Left, steering.Held && Left.ButtonPressed);
+        _deck.RightPaint = PaintButton(Right, steering.Held && Right.ButtonPressed);
         _deck.MotionOffset = steering.Motion;
         _deck.PreviewOffset = steering.Preview;
         _deck.PreviewExpired = steering.Remaining is <= 0;
@@ -186,12 +192,19 @@ internal partial class FlightAtlasDial
         _clockDown.Disabled = clockLocked || requested <= 0;
         _clockRealTime.Disabled = _clockDown.Disabled;
         _clockUp.Disabled = clockLocked || requested >= tiers - 1;
+        _deck.ClockDownPaint = PaintButton(_clockDown, _clockDown.ButtonPressed);
+        _deck.ClockRealTimePaint = PaintButton(_clockRealTime, _clockRealTime.ButtonPressed);
+        _deck.ClockUpPaint = PaintButton(_clockUp, _clockUp.ButtonPressed);
         _clockDown.TooltipText = LunarPracticeGuide.Text("Reducir multiplicador", "Decrease time multiplier");
         _clockRealTime.Text = FlightAtlasDeck.RealTimeActionLabel(_deck.Spanish);
         _clockRealTime.TooltipText = LunarPracticeGuide.Text("Volver a tiempo real (×1)", "Return to real time (×1)");
         _clockUp.TooltipText = LunarPracticeGuide.Text("Aumentar multiplicador", "Increase time multiplier");
         _deck.QueueRedraw();
     }
+
+    private static AtlasControlPaint PaintButton(Button button, bool acceptedPress)
+        => button.Disabled ? AtlasControlPaint.Disabled : acceptedPress ? AtlasControlPaint.Pressed
+            : button.IsHovered() ? AtlasControlPaint.Hover : AtlasControlPaint.Idle;
 
     private static void Place(Control control, Rect2 target)
     {
