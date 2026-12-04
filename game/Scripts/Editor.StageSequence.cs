@@ -9,7 +9,7 @@ public partial class Editor
 {
     // Datos inmutables de presentación. No ejecutan órdenes sobre Vessel,
     // no cambian Attached/EngineOn y no escriben ningún guardado.
-    private readonly record struct StagePicture(int Index, int[] Parts, int[] Engines, int[] Separators);
+    private readonly record struct StagePicture(int Index, int[] Parts, int[] Engines, int[] Released, int[] Lit);
     private StagePicture[] _sequencePicture = System.Array.Empty<StagePicture>();
     private readonly Dictionary<int, Button> _sequencePartRows = new();
     private readonly Dictionary<int, Button> _sequenceTargets = new();
@@ -105,7 +105,7 @@ public partial class Editor
         // Leer IDs una sola vez. La simulación es el recorrido de esa copia,
         // incluyendo el acoplamiento real de separar y arrancar la siguiente.
         if (rehearsal)
-            _sequencePicture = CaptureStagePicture();
+            _sequencePicture = CaptureRehearsalPicture();
         UpdateStageDraft(_vessel.Validate());
         QueueRedraw();
     }
@@ -116,8 +116,33 @@ public partial class Editor
             var attached = stage.Parts.Where(part => part.Attached).ToArray();
             return new StagePicture(stage.Index, attached.Select(part => part.Id).ToArray(),
                 attached.Where(part => part.IsEngine).Select(part => part.Id).ToArray(),
-                attached.Where(part => part.Definition.IsDecoupler).Select(part => part.Id).ToArray());
+                System.Array.Empty<int>(), System.Array.Empty<int>());
         }).ToArray();
+
+    private StagePicture[] CaptureRehearsalPicture()
+    {
+        if (!_vessel.Validate().IsValid)
+            return System.Array.Empty<StagePicture>();
+        Vessel copy = _vessel.Clone();
+        var frames = new List<StagePicture>();
+        var released = new HashSet<int>();
+        int count = copy.Stages.Count;
+        for (int step = 0; step < count; ++step)
+        {
+            // La física del vuelo no se ejecuta. Usar las operaciones
+            // estructurales del juego solo en la copia evita falsear el orden,
+            // el grupo liberado o el encendido bloqueado por cobertura.
+            if (step == 0)
+                copy.SetEngines(true);
+            else
+                released.UnionWith(copy.SeparateStage().Parts.Select(part => part.Id));
+            var active = copy.Stages[step].Parts.Where(part => part.Attached).ToArray();
+            frames.Add(new StagePicture(step, active.Select(part => part.Id).ToArray(),
+                active.Where(part => part.IsEngine).Select(part => part.Id).ToArray(),
+                released.ToArray(), active.Where(part => part.IsEngine && part.EngineOn).Select(part => part.Id).ToArray()));
+        }
+        return frames.ToArray();
+    }
 
     private void ChangeSequenceStep(int amount)
     {
@@ -163,12 +188,11 @@ public partial class Editor
         _sequenceNext.Disabled = !report.IsValid || _sequenceStep >= _sequencePicture.Length - 1;
         _sequenceReset.Disabled = _sequenceStep < 0;
 
-        var liveGroups = CaptureStagePicture();
-        var groups = _sequenceIsRehearsal ? _sequencePicture : liveGroups;
+        var groups = _sequenceIsRehearsal ? _sequencePicture : CaptureStagePicture();
         var entries = _vessel.Parts.Where(part => part.Attached && (part.IsEngine || part.Definition.IsDecoupler))
             .OrderBy(part => part.Id).ToArray();
         _sequenceDash.Text = _sequenceIsRehearsal
-            ? StageText("Vuelo automático · vista sin guardado", "Automatic flight · no-save preview")
+            ? StageText("Orden automático · copia sin guardado", "Automatic order · no-save copy")
             : StageDraftActive ? StageText("Borrador · no se aplica en vuelo", "Draft · not applied in flight")
             : _savedStageDraft is not null ? StageText("Borrador guardado · no se aplica en vuelo", "Saved draft · not applied in flight")
             : StageText("Automático · orden de arriba a abajo", "Automatic · top to bottom");
@@ -264,9 +288,17 @@ public partial class Editor
                 ? StageText("Permanece: nave completa. Se intenta encender el motor inicial.", "Remains: entire craft. The first stage attempts ignition.")
                 : StageText($"Se suelta: etapa {_sequenceStep}. Sigue unida: etapa {_sequenceStep + 1} y superiores.",
                     $"Drops: stage {_sequenceStep}. Remains attached: stage {_sequenceStep + 1} and above.");
+            if (active.Engines.Length > 0)
+                _sequenceStatus.Text += StageText($"\nEncendido en la copia: {active.Lit.Length}/{active.Engines.Length} motores.",
+                    $"Ignition on copy: {active.Lit.Length}/{active.Engines.Length} engines.");
             if (active.Engines.Length == 0)
             {
                 _sequenceStatus.Text += StageText("\nEsta etapa no tiene motor.", "\nThis stage has no engine.");
+                _sequenceStatus.AddThemeColorOverride("font_color", StageAmber);
+            }
+            else if (active.Lit.Length < active.Engines.Length)
+            {
+                _sequenceStatus.Text += StageText("\nRevisa la cobertura o el estado del motor.", "\nCheck engine coverage or state.");
                 _sequenceStatus.AddThemeColorOverride("font_color", StageAmber);
             }
         }
@@ -349,7 +381,8 @@ public partial class Editor
         if (input is InputEventMouseMotion motion && _sequenceDragId is not null)
         {
             _sequencePointer = motion.Position;
-            _sequenceMoving |= motion.Position.DistanceTo(_sequencePress) >= 8f;
+            bool began = !_sequenceMoving && motion.Position.DistanceTo(_sequencePress) >= 8f;
+            _sequenceMoving |= began;
             var range = _stageDraftScroll.GetGlobalRect();
             if (_sequenceMoving && range.HasPoint(motion.Position))
             {
@@ -359,12 +392,13 @@ public partial class Editor
                     _stageDraftScroll.ScrollVertical += 10;
             }
             int? next = _sequenceMoving ? PickSequenceDrop(motion.Position) : null;
-            if (next != _sequenceDropIndex || _sequenceMoving)
+            if (next != _sequenceDropIndex || began)
             {
                 _sequenceDropIndex = next;
-                QueueRedraw();
                 RefreshStageSequence(_vessel.Validate());
             }
+            if (_sequenceMoving)
+                QueueRedraw();
             return true;
         }
         return false;
@@ -421,7 +455,7 @@ public partial class Editor
         }
         if (_sequenceStep < 0 || _sequenceStep >= _sequencePicture.Length)
             return;
-        if (_sequenceStep > 0 && _sequencePicture.Take(_sequenceStep).Any(group => group.Parts.Contains(partId)))
+        if (_sequencePicture[_sequenceStep].Released.Contains(partId))
         {
             for (int i = 0; i < 4; i++)
                 DrawDashedLine(outline[i], outline[i + 1], StageAmber, 3f, 7f);

@@ -224,7 +224,7 @@ public partial class Editor
         _stageDraftInfo.Visible = eligible && StageDraftActive && !_sequenceIsRehearsal;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
         _stageDraftStep.Visible = false;
-        _stageDraftFlyPractice.Visible = false;
+        _stageDraftFlyPractice.Visible = _sequenceIsRehearsal && StageDraftActive;
         _stageDraftFreeFlight.Visible = _sequenceIsRehearsal && !StageDraftActive && (eligible || workshopFlight) && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
         _stageDraftFreeFlight.Text = Localization.Get(_savedStageDraft is not null && !WorkshopActive
             ? "editor.stageDraft.testSavedOrder" : "editor.stageDraft.freeFlight");
@@ -233,7 +233,7 @@ public partial class Editor
         _stageLaunchModes.Text = Localization.Get("editor.stageDraft.normalScope") + "\n" +
             Localization.Get(_savedStageDraft is null ? "editor.stageDraft.freeAutomaticScope" : "editor.stageDraft.freeSavedScope");
         _stageDraftFlyPractice.Text = Localization.Current == Language.English
-            ? "Open flight practice" : "Abrir práctica de vuelo";
+            ? "Practice the draft (isolated)" : "Practicar el borrador (aislado)";
         _stageDraftStepResult.Visible = false;
         _stageDraftStep.Text = Localization.Get(_stageDraftStepIndex == _vessel.Stages.Count - 1
             ? "editor.stageDraft.restartSteps" : "editor.stageDraft.step");

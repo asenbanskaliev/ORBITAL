@@ -294,8 +294,8 @@ public partial class Editor
                     await Wait();
                     CheckCornerTest(_drawnPlacement == kind && _drawnPlacementCard.Size.X >= 200 &&
                         GetViewportRect().Encloses(_drawnPlacementCard) &&
-                        !_drawnPlacementCard.Intersects(_stageDraftPanel.GetGlobalRect()) &&
-                        !_drawnPlacementCard.Intersects(_stagePreviewPanel.GetGlobalRect()),
+                        (!_stageDraftPanel.IsVisibleInTree() || !_drawnPlacementCard.Intersects(_stageDraftPanel.GetGlobalRect())) &&
+                        (!_stagePreviewPanel.IsVisibleInTree() || !_drawnPlacementCard.Intersects(_stagePreviewPanel.GetGlobalRect())),
                         $"Vista de colocación: esperado {kind}, real {_drawnPlacement}, tarjeta {_drawnPlacementCard}.");
                     await Capture(capture);
                 }

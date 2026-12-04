@@ -194,9 +194,11 @@ public partial class Editor
                 Click(_stageDraftUndo.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(StageAssignment(lower) == initial && _stageDraftPrevious is null, "Deshacer no restauró el borrador.");
+                var state = _vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel, p.StageIndex)).ToArray();
+                string backupPath = _designPath + ".bak";
+                byte[]? backupBefore = File.Exists(backupPath) ? File.ReadAllBytes(backupPath) : null;
                 Click(_sequenceRehearse.GetGlobalRect().GetCenter());
                 await Wait();
-                var state = _vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel, p.StageIndex)).ToArray();
                 CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled && StageShelfFits(),
                     "El ensayo no empieza en reposo.");
                 Click(_sequenceNext.GetGlobalRect().GetCenter());
@@ -206,7 +208,9 @@ public partial class Editor
                 await Wait();
                 CheckCornerTest(_sequenceStep == 1 && _sequenceStatus.Text.Contains(es ? "Se suelta" : "Drops") &&
                     _sequenceTargets[1].Text.Contains(es ? "Separar 1" : "Separate 1") &&
-                    _sequenceTargets[1].Text.Contains(es ? "encender 2" : "start 2"),
+                    _sequenceTargets[1].Text.Contains(es ? "encender 2" : "start 2") &&
+                    _sequencePicture[1].Released.Contains(lower.Id) && !_sequencePicture[1].Parts.Contains(lower.Id) &&
+                    _sequencePicture[1].Lit.Length > 0,
                     "El ensayo no muestra separación y encendido combinado.");
                 await Capture("compact-rehearsal");
                 Click(_sequenceBack.GetGlobalRect().GetCenter());
@@ -217,7 +221,9 @@ public partial class Editor
                 Click(_sequenceReset.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled &&
-                    originalContext.SequenceEqual(File.ReadAllBytes(_designPath)), "Reiniciar escribió o no restauró inicio.");
+                    originalContext.SequenceEqual(File.ReadAllBytes(_designPath)) &&
+                    (backupBefore is null ? !File.Exists(backupPath) : File.Exists(backupPath) && backupBefore.SequenceEqual(File.ReadAllBytes(backupPath))),
+                    "Reiniciar escribió el plano/respaldo o no restauró el inicio.");
 
                 async System.Threading.Tasks.Task DragPart(int id, Vector2 destination, bool expectMove)
                 {
