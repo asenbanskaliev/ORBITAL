@@ -45,6 +45,12 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_STOCK_DEPARTURE") == "1")
+                {
+                    if (size.Y == 720)
+                        await VerifyLunarMapPreview(prefix, "departure");
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_ALIGNMENT_STATE") == "1")
                 {
                     await VerifyLunarMapPreview(prefix, "alignment");
@@ -2289,6 +2295,8 @@ public partial class Main
                 else
                     Install(moon, parking);
                 var flight = scene._sim;
+                if (handoff == "departure")
+                    flight.Vessel.SetEngines(true); // Part of the declared initial QA setup, before the measured preview.
                 var browser = scene._mapBrowser;
                 var card = browser.PracticeCard;
                 var body = flight.CurrentBody;
@@ -2337,6 +2345,11 @@ public partial class Main
                 NeedMapUi(edits > 0 && ReadProposed() == earthNext
                     && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal),
                     $"los cambios visibles no produjeron un próximo cuerpo real de la predicción: {edits} / {card.Proposal.Text}");
+                if (handoff == "departure")
+                {
+                    await VerifyStockDeparture();
+                    return;
+                }
                 var node = renderer.Node;
                 NeedMapUi(node?.ResultingOrbit is not null && viewportFits(), "el resultado del nodo no cabe en el mapa");
                 C22TapFlightKey(KeyMap.KeyFor(KeyAction.Manoeuvre));
@@ -2367,6 +2380,253 @@ public partial class Main
                 await DrawFrames();
                 RequireUnchanged();
                 GD.Print($"LUNARMAPPREVIEW OK {prefix} earthPrediction=True unchanged=True blocked=True clear=True edits={edits}");
+
+                async Task VerifyStockDeparture()
+                {
+                    var reference = browser.LunarDeparture;
+                    var manual = browser.ManualControls;
+                    var secondsText = new System.Text.RegularExpressions.Regex(
+                        es ? @"Nodo en (-?\d+) s" : @"Node in (-?\d+) s");
+                    var thrustText = new System.Text.RegularExpressions.Regex(
+                        es ? @"Empuje: (\d+)%" : @"Thrust: (\d+)%");
+                    string steady = es ? "nave estable" : "steady";
+                    string almost = es ? "giro casi quieto" : "turn nearly stopped";
+                    string alignedLabel = es ? "Morro alineado con la propuesta." : "Nose aligned with the preview.";
+                    string lostLabel = es ? "Se perdió la alineación del morro." : "Nose alignment lost.";
+                    string escape = es ? "PRONÓSTICO · Escape a Tierra" : "FORECAST · Escape to Earth";
+                    string earthBody = es ? "Cuerpo actual: Tierra" : "Current body: Earth";
+                    string stop = "show-reference";
+                    Vector2? heldAt = null;
+                    await Near(false);
+                    NeedMapUi(reference.Bearing.IsVisibleInTree(), "falta referencia entre el mapa y los mandos");
+                    RequireUnchanged();
+                    await Capture(prefix + "-stock-departure-reference");
+                    scene.SetProcess(true);
+                    try
+                    {
+                        stop = "read-timer";
+                        NeedMapUi(Countdown() is int, "el contador del nodo no se puede leer como jugador");
+
+                        stop = "align-before-wait";
+                        await AlignFromRendered();
+                        GD.Print($"LUNARSTOCKDEPARTURE ALIGNED-BEFORE-WAIT {prefix} countdown={Countdown()} turn={manual.TurnReadout}");
+
+                        stop = "wait-on-visible-clock";
+                        if (Countdown() > 45)
+                        {
+                            await Near(true);
+                            string middleRate = es ? "Ritmo aplicado: ×25" : "Applied rate: ×25";
+                            for (int click = 0; click < 7 && Countdown() > 45
+                                && !card.Clock.Text.Contains(middleRate, StringComparison.Ordinal)
+                                && !card.AdvanceTime.Disabled; click++)
+                                await Click(card.AdvanceTime);
+                            NeedMapUi(Countdown() is int && (Countdown() <= 45 || card.Clock.Text.Contains(middleRate, StringComparison.Ordinal)),
+                                $"el reloj no aplicó el ritmo de espera o el contador dejó de verse: {card.Clock.Text} / {Countdown()}");
+                            for (int frames = 0; frames < 2400 && Countdown() > 45; frames += 3)
+                                await MapUiFrames(tree, 3);
+                            GD.Print($"LUNARSTOCKDEPARTURE WAIT {prefix} countdown={Countdown()} rate={card.Clock.Text.Replace('\n', '|')}");
+                            NeedMapUi(Countdown() is > 1 and <= 45,
+                                $"el contador no alcanzó un momento legible y vigente en el plazo: {Countdown()}");
+                            await Click(card.RealTime);
+                            string normalRate = es ? "Ritmo aplicado: ×1" : "Applied rate: ×1";
+                            NeedMapUi(card.Clock.Text.EndsWith(normalRate, StringComparison.Ordinal),
+                                "no se recuperó el tiempo real antes de los mandos manuales");
+                            await Near(false);
+                        }
+                        NeedMapUi(Countdown() is >= 0 and <= 45 && reference.Bearing.IsVisibleInTree(),
+                            "no volvió la referencia vigente a tiempo real");
+
+                        await Capture(prefix + "-stock-departure-aligned");
+
+                        stop = "monitor-visible-alignment-at-real-time";
+                        int? startCountdown = Countdown();
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        int waitFrames = 0;
+                        int correctionsAfterWait = 0;
+                        // Near the displayed event, the only reason to move either turn
+                        // input again is the label saying the alignment was lost.
+                        while (waitFrames < 3600 && Countdown() > 1)
+                        {
+                            if (Countdown() <= 20 && reference.Alignment.Text == lostLabel)
+                            {
+                                NeedMapUi(correctionsAfterWait < 3, "la alineación no se sostuvo tras tres avisos visibles");
+                                correctionsAfterWait++;
+                                GD.Print($"LUNARSTOCKDEPARTURE LOST {prefix} countdown={Countdown()} correction={correctionsAfterWait} cue={reference.Alignment.Text}");
+                                stop = "recover-visible-alignment";
+                                await AlignFromRendered();
+                                stop = "monitor-visible-alignment-at-real-time";
+                            }
+                            await MapUiFrames(tree, 6);
+                            waitFrames += 6;
+                        }
+                        GD.Print($"LUNARSTOCKDEPARTURE REALTIME {prefix} from={startCountdown} to={Countdown()} frames={waitFrames} wallS={timer.Elapsed.TotalSeconds:F2} recovered={correctionsAfterWait} cue={reference.Alignment.Text}");
+                        NeedMapUi(Countdown() is >= 0 and <= 1 && Aligned(),
+                            "no coincidieron la referencia vigente, la estabilidad y el contador visible");
+
+                        stop = "get-actual-escape";
+                        await SetThrust(PracticeManualCommand.More, 100);
+                        await Near(true);
+                        // Exit the proposal editor: monitor the ordinary forecast, not the hypothetical result.
+                        await Click(card.PreviewClear);
+                        for (int frames = 0; frames < 1800 && !ShowsActualEscape(); frames += 15)
+                            await MapUiFrames(tree, 15);
+                        bool actualEscape = ShowsActualEscape();
+                        await Near(false);
+                        await SetThrust(PracticeManualCommand.Less, 0);
+                        await Near(true);
+                        NeedMapUi(actualEscape && ShowsActualEscape(),
+                            $"no apareció Escape a Tierra en la traza real: {card.Forecast.Text}");
+                        await Capture(prefix + "-stock-departure-escape");
+
+                        stop = "observe-body-transition";
+                        string transferRate = es ? "Ritmo aplicado: ×2500" : "Applied rate: ×2500";
+                        for (int click = 0; click < 13 && !ReadsEarth()
+                            && !card.Clock.Text.Contains(transferRate, StringComparison.Ordinal) && !card.AdvanceTime.Disabled; click++)
+                            await Click(card.AdvanceTime);
+                        for (int frames = 0; frames < 1200 && !ReadsEarth(); frames += 15)
+                            await MapUiFrames(tree, 15);
+                        bool shownEarth = ReadsEarth();
+                        await Click(card.RealTime);
+                        await Capture(prefix + "-stock-departure-body");
+                        NeedMapUi(shownEarth && ReferenceEquals(flight, scene._sim)
+                            && flight.CurrentBody.CodeName == "Earth" && flight.Time > time
+                            && flight.Vessel.FuelMass < fuel && flight.Throttle == 0
+                            && scene.Warp.Index == rate && flight.Warp.Index == appliedRate
+                            && scene._burnPilot is null && scene._transferPilot is null,
+                            "faltó transición física de la misma nave o se perdieron los mandos normales");
+                        GD.Print($"LUNARSTOCKDEPARTURE OK {prefix} actualEscape=True actualEarth=True sameFlight=True usedFuel=True noPilot=True");
+                    }
+                    catch
+                    {
+                        GD.Print($"LUNARSTOCKDEPARTURE STOP {prefix} step={stop} countdown={Countdown()?.ToString() ?? "missing"} turn={manual.TurnReadout} alignment={reference.Alignment.Text} clock={card.Clock.Text.Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')} next={ReadProposed()} fuelChanged={flight.Vessel.FuelMass < fuel}");
+                        await Capture(prefix + "-stock-departure-stop");
+                        throw;
+                    }
+                    finally
+                    {
+                        await Release();
+                        scene.SetProcess(false);
+                    }
+
+                    bool ShowsActualEscape() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
+                    bool ReadsEarth() => browser.Surface.FindChildren("*", "Label", true, false).OfType<Label>()
+                        .Any(label => label.IsVisibleInTree() && label.Text.Contains(earthBody, StringComparison.Ordinal));
+
+                    int? Countdown()
+                    {
+                        foreach (var label in scene._hud.FindChildren("*", "Label", true, false).OfType<Label>())
+                        {
+                            if (!label.IsVisibleInTree()) continue;
+                            var value = secondsText.Match(label.Text);
+                            if (value.Success && int.TryParse(value.Groups[1].Value, out int seen))
+                                return seen;
+                        }
+                        return null;
+                    }
+
+                    async Task AlignFromRendered()
+                    {
+                    for (int attempt = 0; attempt < 6 && !Aligned(); attempt++)
+                    {
+                        NeedMapUi(Countdown() > 1 && reference.Bearing.IsVisibleInTree(),
+                            "la propuesta venció antes de poder igualar las flechas");
+                        var (nose, proposed) = ReadArrows();
+                        bool right = nose.Cross(proposed) < 0;
+                        await Hold(right ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        int frames = Math.Clamp((int)(10 * Math.Sqrt(Gap(nose, proposed))), 20, 92);
+                        await MapUiFrames(tree, frames);
+                        await Release();
+                        for (int brake = 0; brake < 3 && !manual.TurnReadout.Contains(steady, StringComparison.Ordinal); brake++)
+                        {
+                            string cue = manual.TurnReadout;
+                            NeedMapUi(cue.EndsWith("→", StringComparison.Ordinal) || cue.EndsWith("←", StringComparison.Ordinal),
+                                "el mando no muestra cómo detener el giro residual");
+                            await Hold(cue.EndsWith("→", StringComparison.Ordinal) ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                            for (int tick = 0; tick < 110 && manual.ActiveMotionReadout != almost; tick++)
+                                await MapUiFrames(tree, 1);
+                            await Release();
+                        }
+                        await MapUiFrames(tree, 18);
+                    }
+                    NeedMapUi(Aligned(), "no se pudieron igualar las flechas manteniendo la nave estable");
+                    }
+
+                    bool Aligned()
+                    {
+                        if (!reference.Bearing.IsVisibleInTree() || !manual.TurnReadout.Contains(steady, StringComparison.Ordinal)
+                            || reference.Alignment.Text != alignedLabel)
+                            return false;
+                        var (nose, goal) = ReadArrows();
+                        return Gap(nose, goal) < 11;
+                    }
+
+                    float Gap(Vector2 nose, Vector2 goal)
+                        => Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(nose.Dot(goal), -1f, 1f)));
+
+                    (Vector2, Vector2) ReadArrows()
+                    {
+                        Image image = tree.Root.GetTexture().GetImage();
+                        Rect2 rect = reference.Bearing.GetGlobalRect();
+                        return (Read(0.25f, 239, 246, 219), Read(0.75f, 174, 221, 239));
+                        Vector2 Read(float column, int r, int g, int b)
+                        {
+                            Vector2 center = rect.Position + new Vector2(rect.Size.X * column, rect.Size.Y / 2);
+                            Vector2 total = Vector2.Zero;
+                            int count = 0;
+                            for (int row = (int)center.Y - 19; row <= (int)center.Y + 19; row++)
+                            for (int col = (int)center.X - 19; col <= (int)center.X + 19; col++)
+                            {
+                                Color pixel = image.GetPixel(col, row);
+                                if (Math.Abs(pixel.R * 255 - r) <= 2 && Math.Abs(pixel.G * 255 - g) <= 2
+                                    && Math.Abs(pixel.B * 255 - b) <= 2)
+                                {
+                                    total += new Vector2(col, row) - center;
+                                    count++;
+                                }
+                            }
+                            NeedMapUi(count >= 8 && total.LengthSquared() > 25, "no se distinguen ambas flechas en vuelo");
+                            return total.Normalized();
+                        }
+                    }
+
+                    async Task SetThrust(PracticeManualCommand command, int target)
+                    {
+                        await Hold(command);
+                        for (int frame = 0; frame < 110 && !AtLevel(); frame++)
+                            await MapUiFrames(tree, 1);
+                        await Release();
+                        NeedMapUi(AtLevel(), $"no se alcanzó el empuje visible pedido: {manual.ThrustReadout}");
+                        bool AtLevel()
+                        {
+                            var value = thrustText.Match(manual.ThrustReadout);
+                            return value.Success && int.TryParse(value.Groups[1].Value, out int seen)
+                                && (command == PracticeManualCommand.More ? seen >= target : seen <= target);
+                        }
+                    }
+
+                    async Task Hold(PracticeManualCommand command)
+                    {
+                        Button button = manual.ButtonFor(command);
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, "el mando manual no está visible");
+                        Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                        MapUiMouse(point, true);
+                        heldAt = point;
+                        Input.FlushBufferedEvents();
+                    }
+
+                    async Task Release()
+                    {
+                        if (heldAt is not Vector2 point)
+                            return;
+                        MapUiMouse(point, false);
+                        heldAt = null;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 3);
+                    }
+                }
 
                 async Task VerifyFlightHandoff(string scenario)
                 {
