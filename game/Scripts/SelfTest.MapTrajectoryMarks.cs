@@ -801,15 +801,42 @@ public partial class Main
                     await Capture(prefix + "-lunar-return-chutes");
                     string water = Localization.Get("hud.telemetry.mode.splashed");
                     string dry = Localization.Get("hud.telemetry.mode.landed");
-                    for (int frames = 0; frames < 10000
-                        && !scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase); frames += 2)
+                    string mode = es ? "Modo " : "Mode ";
+                    bool oldRender = RenderingServer.RenderLoopEnabled;
+                    bool dryObserved = false;
+                    try
                     {
-                        string mode = es ? "Modo " : "Mode ";
-                        NeedMapUi(!scene._hud.MeasureTelemetry().Text.Contains(mode + dry, StringComparison.OrdinalIgnoreCase),
-                            "contacto en tierra seca; no es un amerizaje");
-                        await MapUiFrames(tree, 2);
+                        // La última fase no requiere pulsar ningún mando.
+                        // Reducir el coste gráfico del banco no pausa el juego
+                        // ni altera reloj, estado, despliegue o contacto.
+                        if (surfaceTrial)
+                            RenderingServer.RenderLoopEnabled = false;
+                        for (int frames = 0; frames < 10000; frames += 6)
+                        {
+                            string telemetry = scene._hud.MeasureTelemetry().Text;
+                            if (telemetry.Contains(mode + water, StringComparison.OrdinalIgnoreCase))
+                                break;
+                            if (telemetry.Contains(mode + dry, StringComparison.OrdinalIgnoreCase))
+                            {
+                                dryObserved = true;
+                                break;
+                            }
+                            if (frames % 600 == 0)
+                                TraceAtlas($"CONTINUOUS DESCENT frame={frames} visible={telemetry.Split('\n')[0]}");
+                            await MapUiFrames(tree, 6);
+                        }
                     }
-                    NeedMapUi(scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase), "no se observó amerizaje");
+                    finally
+                    {
+                        RenderingServer.RenderLoopEnabled = oldRender;
+                    }
+                    await DrawFrames();
+                    if (dryObserved)
+                        await Capture(prefix + "-lunar-return-dry-contact");
+                    NeedMapUi(!dryObserved, "contacto en tierra seca; no es un amerizaje");
+                    NeedMapUi(scene._hud.FindChildren("*", "Label", true, false).OfType<Label>().Any(label =>
+                        label.IsVisibleInTree() && label.Text.Contains(mode + water, StringComparison.OrdinalIgnoreCase)),
+                        "no se vio amerizaje al restablecer el render nativo");
                     TraceAtlas($"CONTINUOUS LANDING passes={passes}");
                     NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.Mode == FlightMode.Splashed
                         && flight.LastImpactSpeed > 0 && flight.CurrentBody.CodeName == "Earth"

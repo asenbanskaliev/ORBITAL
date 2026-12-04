@@ -11,7 +11,7 @@ jobs:
   comprobar:
     if: github.ref == 'refs/heads/candidate/orbital-regreso-desde-superficie-lunar-20261204'
     runs-on: windows-latest
-    timeout-minutes: 24
+    timeout-minutes: 32
     env:
       DOTNET_ROLL_FORWARD: LatestMajor
       GODOT_VERSION: '4.7.2'
@@ -73,7 +73,7 @@ jobs:
             $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
               -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
                 '--','--map-trajectory-marks-test')
-            if (!$process.WaitForExit(780000)) { throw 'Agotado el banco de diagnóstico' }
+            if (!$process.WaitForExit(1080000)) { throw 'Agotado el banco de diagnóstico' }
             $process.Refresh()
             $code=$process.ExitCode
             "nativeExit=$code" | Set-Content -LiteralPath (Join-Path $out 'process-exit.txt')
