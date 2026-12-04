@@ -48,6 +48,30 @@ public class SeparationAndRcsTests
     }
 
     [Fact]
+    public void DesacopleManual_MismoImpulsoSinArrancarLaSiguienteEtapa()
+    {
+        Vessel automatic = TestVessels.TwoStage();
+        Vessel manual = TestVessels.TwoStage();
+        FlightSimulator autoSim = InOrbit(automatic, out _);
+        FlightSimulator manualSim = InOrbit(manual, out _);
+
+        StageSeparation automaticResult = autoSim.SeparateStage();
+        StageSeparation manualResult = manualSim.SeparateStage(igniteNextStage: false);
+
+        Assert.True(automaticResult.Separated && manualResult.Separated);
+        Assert.Equal(automaticResult.DeltaV, manualResult.DeltaV, 9);
+        Assert.Equal(automaticResult.RemainingMass, manualResult.RemainingMass, 9);
+        Assert.Equal(automaticResult.Parts.Count, manualResult.Parts.Count);
+        Assert.Equal(autoSim.RigidBody.Velocity, manualSim.RigidBody.Velocity);
+        Assert.True(automatic.ActiveThrust > 0);
+        Assert.Equal(0, manual.ActiveThrust);
+        Assert.Equal(automatic.FuelMass, manual.FuelMass, 9);
+
+        manual.SetEngines(true);
+        Assert.Equal(automatic.ActiveThrust, manual.ActiveThrust, 9);
+    }
+
+    [Fact]
     public void ElImpulso_DependeDeLasMasas()
     {
         var vessel = TestVessels.TwoStage();

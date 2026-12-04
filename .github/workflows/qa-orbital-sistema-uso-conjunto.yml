@@ -1,17 +1,17 @@
-name: ORBITAL · Auditoría conjunta de sistema, planos y mandos
+name: ORBITAL · Auditoría de mapa, editor y vuelo
 on:
   push:
-    branches: [candidate/orbital-sistema-uso-conjunto-20261204]
+    branches: [candidate/orbital-entrega-integrada-20261204]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: qa-sistema-uso-conjunto-${{ github.ref }}
+  group: qa-entrega-integrada-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   visual-windows:
     runs-on: windows-latest
-    timeout-minutes: 38
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -218,7 +218,8 @@ jobs:
                 $trace = Get-Content -LiteralPath $log -Raw
                 Write-Host $trace
                 if ($trace -match 'MAINMAPNODE OK [^\r\n]* nearbyAccess=True') { $nearbyNodeAccess = $true }
-                if ($body -eq 'Earth' -and !$trace.Contains('MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True atWindowCardPinned=True')) {
+                if ($body -eq 'Earth' -and (!$trace.Contains('MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True atWindowCardPinned=True') -or
+                    !$trace.Contains('ETAPAS TRANSFERENCIA OK avanzar=True asistenciaBloqueada=True'))) {
                   throw "No se verificó la transferencia en $($case.Label)"
                 }
                 if ($p.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAINCOMPACTMAP FAIL)' -or
@@ -353,6 +354,197 @@ jobs:
             }
           }
           Remove-Item Env:ORS_DIAG_SATURN_RING_OFF -ErrorAction SilentlyContinue
+      - name: Despegar y separar la misma nave con clics en español e inglés
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:ORS_STAGE_EXE = $env:ORS_VISUAL_EXE
+          $env:ORS_STAGE_ROOT = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $env:ORS_STAGE_LOG_ROOT = (New-Item -ItemType Directory -Path 'orbital-stage-mouse-evidence').FullName
+          foreach ($case in @(@{Size='1280x720'; Locale='es'; English='0'},@{Size='1920x1080'; Locale='en'; English='1'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_STAGE_LOG_ROOT $case.Locale)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-gate-etapas-" + [guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'vuelo.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_STAGE_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $env:ORS_STAGE_ROOT
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_STAGE_ENGLISH'] = $case.English
+            $info.Environment['ORS_STAGE_EVIDENCE'] = $folder
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--manual-flight-staging-test')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(170000)) { throw 'El banco de etapas agotó su tiempo' }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              $expected = "MANUALSTAGING OK size=$($case.Size) lang=$($case.Locale) contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True keyboardMenu=True shortcutsBlocked=True"
+              if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or
+                  !$trace.Contains('ETAPAS PILOTAR OK bloquea=True conservaCombustible=True') -or
+                  @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) {
+                throw "No se verificó la secuencia completa: $($case.Locale)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+      - name: Validar las cuatro pantallas con una exportación
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows')).FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          function BinaryManifest {
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            }
+          }
+          $before = @(BinaryManifest)
+          "BASE=9accd23fac535702b2cdd8bb81f762122c738ea0" | Set-Content (Join-Path $out 'manifiesto.txt')
+          "SHA=$env:GITHUB_SHA" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          $scenarios = @(
+            @{Label='carrera'; Marker='CAREERVISUAL OK'; Count=6; Claims='empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True'},
+            @{Label='menu'; Marker='MENUMODAL OK'; Count=4; Claims='inline=True opaque=True clickShield=True focusCycle=True muteSave=True back=True narrow=True'},
+            @{Label='cabina'; Marker='VISUALSCREENS OK'; Count=16; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True'},
+            @{Label='pausa'; Marker='PAUSEVISUAL OK'; Count=12; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True pauseActions=True saveLoad=True narrow=True sameSurfaceHeight=True'}
+          )
+          $failures = [System.Collections.Generic.List[string]]::new()
+          foreach ($mode in $scenarios) {
+            foreach ($case in @(@{Size='1280x720'; Label='720-es'; Lang='es'; English='0'},@{Size='1920x1080'; Label='1080-en'; Lang='en'; English='1'})) {
+              $folder = (New-Item -ItemType Directory -Path (Join-Path $out ($mode.Label + '-' + $case.Label))).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-qa-" + [guid]::NewGuid().ToString()))).FullName
+              $saveScope = (New-Item -ItemType Directory -Path (Join-Path $profile 'partida-aislada')).FullName
+              $log = Join-Path $folder 'escenario.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_COMBINED_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_SCREEN_PROFILE'] = $saveScope
+              $info.Environment['ORS_SCREEN_OUT'] = $folder
+              $info.Environment['ORS_SCREEN_CASE'] = $mode.Label
+              $info.Environment['ORS_SCREEN_ENGLISH'] = $case.English
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--','--visual-screen-audit')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $p = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$p.WaitForExit(170000)) { throw "Tiempo agotado: $($case.Label)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $expected = "$($mode.Marker) $($case.Size) lang=$($case.Lang) captures=$($mode.Count) $($mode.Claims)"
+                $count = @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count
+                $errorInTrace = $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)'
+                if ($p.ExitCode -ne 0 -or $errorInTrace -or !$trace.Contains($expected) -or $count -ne $mode.Count) {
+                  throw "Evidencia incompleta para $($case.Label)"
+                }
+              } catch {
+                $failures.Add("$($mode.Label)/$($case.Label): $($_.Exception.Message)")
+              } finally {
+                if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+                $p.Dispose()
+                Remove-Item -LiteralPath $profile -Recurse -Force
+              }
+            }
+          }
+          if (Compare-Object $before @(BinaryManifest)) { throw 'El banco cambió el binario, el PCK o las bibliotecas.' }
+          'Exportación intacta tras los ocho perfiles.' | Add-Content (Join-Path $out 'manifiesto.txt')
+          if ($failures.Count -gt 0) { throw ($failures -join '; ') }
+      - name: Ejecutar contratos heredados de Carrera, menú y pausa
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $contracts = @(@{Key='hub'; Marker='HUBTEST OK'},@{Key='menu'; Marker='MENUTEST OK'},@{Key='pause'; Marker='PAUSATEST OK'})
+          foreach ($contract in $contracts) {
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-carrera-" + [guid]::NewGuid().ToString()))).FullName
+          $out = Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows'
+          $log = Join-Path $out ("contrato-" + $contract.Key + ".log")
+          $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_COMBINED_EXE)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--',("--" + $contract.Key + "-test"))) {
+            $info.ArgumentList.Add($arg)
+          }
+          $p = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$p.WaitForExit(170000)) { throw "Tiempo agotado en el contrato heredado" }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or !$trace.Contains($contract.Marker)) { throw "No pasó el contrato previo de $($contract.Key)" }
+          } finally {
+            if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+            $p.Dispose()
+            Remove-Item -LiteralPath $profile -Recurse -Force
+          }
+          }
+      - name: Capturar antes y después en dos tamaños con el mismo ejecutable
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $env:ORS_VISUAL_ROOT = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-profiles-arte')).FullName
+          $env:ORS_VISUAL_OUT = (New-Item -ItemType Directory -Path 'orbital-arte-piezas-evidence').FullName
+          $recovery = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-escudo-paracaidas-20261204'
+          $tanks = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-cuatro-tanques-20261204'
+          $command = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-dos-mandos-20261204'
+          $largeStructure = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-estructuras-20261204'
+          $largeStructureCase = @{ Label='estructuras'; Subjects='estructuraLarga=True tuberia=True anillo=True'; Recovery='0'; Tanks='0'; Command='0'; Structure='1' }
+          $aero = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-aerodinamica-20261204'
+          $aeroCase = @{ Label='aerodinamica'; Subjects='carenado=True cono=True aleta=True'; Recovery='0'; Tanks='0'; Command='0'; Aero='1' }
+          $propulsion = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-propulsion-20261204'
+          $propulsionCase = @{ Label='propulsion'; Subjects='propulsion=7'; Recovery='0'; Tanks='0'; Command='0'; Propulsion='1' }
+          $service = $true  # La candidata completa incluye los ocho grupos.
+          $serviceCase = @{ Label='servicio'; Subjects='servicio=7'; Recovery='0'; Tanks='0'; Command='0'; Service='1' }
+          $structureCase = @{ Label='estructura'; Subjects='soporte=True separador=True'; Recovery='0'; Tanks='0'; Command='0' }
+          $recoveryCase = @{ Label='recuperacion'; Subjects='escudo=True paracaidas=True'; Recovery='1'; Tanks='0'; Command='0' }
+          $tanksCase = @{ Label='depositos'; Subjects='tanques=4'; Recovery='0'; Tanks='1'; Command='0' }
+          $commandCase = @{ Label='mando'; Subjects='capsula=True sonda=True'; Recovery='0'; Tanks='0'; Command='1' }
+          $checks = if ($service) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase, $propulsionCase, $serviceCase) } elseif ($propulsion) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase, $propulsionCase) } elseif ($aero) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase) } elseif ($largeStructure) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase) } elseif ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
+          foreach ($check in $checks) {
+            foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+              $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+              $log = Join-Path $folder 'editor.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+              $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
+              $info.Environment['ORS_EDITOR_ART_RECOVERY'] = $check.Recovery
+              $info.Environment['ORS_EDITOR_ART_TANKS'] = $check.Tanks
+              $info.Environment['ORS_EDITOR_ART_COMMAND'] = $check.Command
+              $info.Environment['ORS_EDITOR_ART_STRUCTURE'] = if ($check.Structure) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_AERO'] = if ($check.Aero) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_PROPULSION'] = if ($check.Propulsion) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_SERVICE'] = if ($check.Service) { '1' } else { '0' }
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORARTE OK size=$($case.Size) $($check.Subjects) giro=True catalogo=True sinCambios=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                  throw "Falló el escenario $($case.Label)"
+                }
+                $files = if ($check.Service) { @('antes.png','despues.png','antes-1.png','despues-1.png','antes-2.png','despues-2.png') } elseif ($check.Propulsion) { @('antes.png','despues.png','antes-rcs.png','despues-rcs.png') } else { @('antes.png','despues.png') }
+                foreach ($file in $files) {
+                  if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
+                }
+              } finally {
+                if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+                $proc.Dispose()
+              }
+            }
+          }
       - name: Confirmar el mismo ejecutable y los mismos archivos exportados
         if: always() && steps.export.outcome == 'success'
         shell: pwsh
@@ -380,5 +572,8 @@ jobs:
             evidencia/
             map-pilot-evidence/
             orbital-map-backdrop-evidence/
+            orbital-stage-mouse-evidence/
+            pantallas-windows/
+            orbital-arte-piezas-evidence/
           if-no-files-found: warn
           retention-days: 7

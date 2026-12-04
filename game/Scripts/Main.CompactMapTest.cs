@@ -874,6 +874,24 @@ public partial class Main
                 }
                 Need(found, "no se encontró caso lunar de ventana visible y encuentro previsto real");
                 await Capture("ventana-marca");
+                _manualStageIgnition = true;
+                _stageAwaitingIgnition = true;
+                try
+                {
+                    var assisted = ReadMapTransferWindow(viewport.Size, false);
+                    Need(assisted is { CanJump: true, CanAssist: false }
+                        && assisted.Value.Reason == StageAssistanceBlock(),
+                        "el modo de etapas mezcló avance sin empuje con transferencia asistida");
+                    StartMapAssistedTransfer();
+                    Need(_transferPilot is null && _stageAwaitingIgnition,
+                        "la transferencia asistida se saltó la confirmación de etapa");
+                    _hud.ShowMessage(string.Empty);
+                    GD.Print("ETAPAS TRANSFERENCIA OK avanzar=True asistenciaBloqueada=True");
+                }
+                finally
+                {
+                    _manualStageIgnition = _stageAwaitingIgnition = false;
+                }
                 var reference = ReadMapTransferWindow(viewport.Size, true)!.Value;
                 var route = _renderer.MapWindowRoute ?? throw new InvalidOperationException("sin tramo real desde la ventana");
                 var departurePoint = _renderer.MapPointFor(viewport.Size, route.PositionAtFraction(0));

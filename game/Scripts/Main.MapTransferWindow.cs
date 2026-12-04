@@ -95,6 +95,7 @@ public partial class Main
 
         var rule = WindowJump.TryPlan(plan, _sim.Time, WindowJump.MaxJumpSeconds);
         string? blocked = MapWindowBlocked(es);
+        string? assistBlocked = StageAssistanceBlock();
         if (why.Length == 0 && wait is not null && !rule.CanJump && !arrived)
             why = es ? "La ventana está fuera del alcance del salto." : "Window is beyond jump range.";
         if (why.Length == 0 && wait is not null && unstableApproach)
@@ -104,8 +105,8 @@ public partial class Main
             arrived ? _mapWindowArrivalEncounter : !unstableApproach && ReferenceEquals(_mapWindowForecastPlan, plan)
                 ? _mapWindowEncounter : null,
             wait is not null && rule.CanJump && blocked is null,
-            (wait is not null || arrived) && blocked is null && !unstableApproach, arrived,
-            wait is null && !arrived && why.Length > 0 ? why : blocked ?? why);
+            (wait is not null || arrived) && blocked is null && assistBlocked is null && !unstableApproach, arrived,
+            wait is null && !arrived && why.Length > 0 ? why : blocked ?? assistBlocked ?? why);
     }
 
     private OrbitalState? _mapDepartureState;
@@ -212,6 +213,11 @@ public partial class Main
 
     private void StartMapAssistedTransfer()
     {
+        if (StageAssistanceBlock() is { } stageBlock)
+        {
+            _hud.ShowMessage(stageBlock);
+            return;
+        }
         if (ReadMapTransferWindow(GetViewport().GetVisibleRect().Size, false)?.CanAssist != true) return;
         var plan = IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan;
         if (ApplyTransferKey(KeyMap.KeyFor(KeyAction.Transfer), _sim, _vessel, _target, plan, out var pilot, out string message))

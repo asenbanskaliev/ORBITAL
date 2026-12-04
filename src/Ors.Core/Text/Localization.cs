@@ -372,7 +372,7 @@ public static class Localization
         ["hud.telemetry.challenge.done"] = "completado",
         ["hud.telemetry.challenge.failed"] = "fallido",
         ["hud.telemetry.tutorial"] = "\nTutorial {0}/{1}: {2} - {3}",
-        ["hud.pause.status"] = "Altura {0:0} m   velocidad {1:0} m/s   {2}",
+        ["hud.pause.status"] = "Altura {0}   velocidad {1:0} m/s   {2}",
         ["hud.pause.status.orbit"] = "apoapsis {0} m",
         ["hud.notice.stepDone"] = "{0} — listo.",
         ["hud.notice.audioOn"] = "Audio activado",
@@ -421,6 +421,7 @@ public static class Localization
         ["tutorial.build.valid.help"] =
             "Cierra la nave para que la validación no reporte piezas sueltas ni superpuestas.",
         ["ship.service"] = "Nave de servicio",
+        ["ship.service.purpose"] = "Para probar sistemas. Sin motor de despegue.",
         ["ship.heavyLift"] = "Carga pesada",
         ["difficulty.title"] = "DIFICULTAD",
         ["difficulty.help"] = "La dificultad escala las piezas nuevas del editor y el sistema solar al construirlo.",
@@ -842,7 +843,7 @@ public static class Localization
         ["hud.telemetry.challenge.done"] = "complete",
         ["hud.telemetry.challenge.failed"] = "failed",
         ["hud.telemetry.tutorial"] = "\nTutorial {0}/{1}: {2} - {3}",
-        ["hud.pause.status"] = "Altitude {0:0} m   speed {1:0} m/s   {2}",
+        ["hud.pause.status"] = "Altitude {0}   speed {1:0} m/s   {2}",
         ["hud.pause.status.orbit"] = "apoapsis {0} m",
         ["hud.notice.stepDone"] = "{0} — ready.",
         ["hud.notice.audioOn"] = "Audio on",
@@ -891,6 +892,7 @@ public static class Localization
         ["tutorial.build.valid.help"] =
             "Close the ship so validation reports no loose or overlapping parts.",
         ["ship.service"] = "Service ship",
+        ["ship.service.purpose"] = "For testing systems. No launch engine.",
         ["ship.heavyLift"] = "Heavy lift",
         ["difficulty.title"] = "DIFFICULTY",
         ["difficulty.help"] = "Difficulty scales the new parts of the editor and the solar system when it is built.",

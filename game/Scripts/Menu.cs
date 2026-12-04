@@ -15,6 +15,8 @@ namespace Ors.Game;
 public partial class Menu : Control
 {
     private Label _status = null!;
+    private Button _settingsButton = null!;
+    private SettingsPanel? _openSettings;
 
     /// <summary>Clave del aviso que muestra la linea de estado, si hay uno.</summary>
     private string? _statusKey;
@@ -35,6 +37,14 @@ public partial class Menu : Control
             return;
         }
 
+        // El banco se activa exclusivamente con su argumento y un perfil aislado.
+        switch (System.Environment.GetEnvironmentVariable("ORS_SCREEN_CASE"))
+        {
+            case "cabina": CockpitScreenAudit.Install(this); break;
+            case "menu": MenuScreenAudit.Install(this); break;
+            case "pausa": PauseScreenAudit.Install(this); break;
+            case "carrera": VisualScreenAudit.Install(this); break;
+        }
         GameFlow.EnsureKeyBindingsLoaded();
 
         // El menu es la escena de arranque, asi que aca se aplica lo guardado:
@@ -101,14 +111,30 @@ public partial class Menu : Control
         var column = new VBoxContainer
         {
             Position = new Vector2(size.X * 0.5f - 130, rowsTop),
+            Name = "MenuMainActions",
             CustomMinimumSize = new Vector2(260, 0),
         };
+        column.AddThemeConstantOverride("separation", 5);
 
         column.AddChild(MakeButton("menu.build", OnBuild));
         column.AddChild(MakeButton("menu.quick", OnQuickStart));
-        column.AddChild(MakeButton("menu.continue", OnContinue));
+        var resume = MakeButton("menu.continue", OnContinue);
+        resume.Name = "MenuContinue";
+        column.AddChild(resume);
+        _status = new Label
+        {
+            Name = "MenuContinueNotice", Visible = false, MouseFilter = MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(260, 0),
+        };
+        _status.AddThemeFontSizeOverride("font_size", 14);
+        _status.AddThemeColorOverride("font_color", new Color(1f, .84f, .53f));
+        _status.AddThemeStyleboxOverride("normal", MenuSurface(new Color(.107f, .121f, .142f), new Color(.57f, .48f, .30f), 7, 5));
+        column.AddChild(_status);
         column.AddChild(MakeButton("menu.career", OnCareer));
-        column.AddChild(MakeButton("menu.settings", OnSettings));
+        _settingsButton = MakeButton("menu.settings", OnSettings);
+        _settingsButton.Name = "MenuOpenSettings";
+        column.AddChild(_settingsButton);
         column.AddChild(MakeButton("menu.difficulty", OnDifficulty));
         column.AddChild(MakeButton("menu.quit", OnQuit));
 
@@ -118,6 +144,7 @@ public partial class Menu : Control
         // columna aparte para no alargar el menu principal.
         var examples = new VBoxContainer
         {
+            Name = "MenuExampleActions",
             Position = new Vector2(size.X * 0.5f + 150, rowsTop),
             CustomMinimumSize = new Vector2(260, 0),
         };
@@ -134,36 +161,51 @@ public partial class Menu : Control
             // jugador lo lee y tiene que seguir el idioma, que es lo que
             // `Remember` logra al reescribirlo cuando se cambia en los ajustes.
             examples.AddChild(MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship)));
+            if (ship.Id == ExampleVessels.ServiceId)
+            {
+                const string noteKey = "ship.service.purpose";
+                var note = new Label
+                {
+                    Text = Localization.Get(noteKey),
+                    CustomMinimumSize = new Vector2(260, 0),
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                note.AddThemeFontSizeOverride("font_size", 13);
+                note.Modulate = new Color(.73f, .8f, .89f);
+                Remember(note, noteKey);
+                examples.AddChild(note);
+            }
         }
 
         AddChild(examples);
 
-        // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
-        // dentro de la banda de botones (302,4..586,4) y tapaba "Dificultad" y
-        // "Salir" al pulsar Continuar sin partida. Se apoya sobre el alto que la
-        // columna pide, que es la unica cifra que no envejece si el menu suma un
-        // boton, y deja 16 px: 4 px de contorno por cada caja (2 x 4) mas 8 px
-        // de aire para que el texto no quede pegado al borde del boton.
-        const float statusSeparation = 16;
-        _status = new Label
+        examples.AddThemeConstantOverride("separation", 5);
+
+        void LayoutMenu()
         {
-            Position = new Vector2(
-                size.X * 0.5f - 200,
-                rowsTop + column.GetCombinedMinimumSize().Y + statusSeparation),
-            Size = new Vector2(400, 60),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        };
-        _status.AddThemeFontSizeOverride("font_size", 14);
-        _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
-        AddChild(_status);
+            Vector2 view = GetViewportRect().Size;
+            background.Size = view;
+            bool shortWindow = view.Y < 620;
+            float top = shortWindow ? 32 : view.Y * .15f;
+            float safeRows = shortWindow ? 144 : view.Y * .33f;
+            title.Position = new Vector2(view.X * .5f - 330, top);
+            subtitle.Position = new Vector2(view.X * .5f - 200, top + 56);
+            tagline.Position = new Vector2(view.X * .5f - 280, top + 84);
+            column.Position = new Vector2(view.X * .5f - 130, safeRows);
+            examples.Position = new Vector2(view.X * .5f + 150, safeRows);
+        }
+        GetViewport().SizeChanged += LayoutMenu;
+        TreeExiting += () => GetViewport().SizeChanged -= LayoutMenu;
+        LayoutMenu();
 
         // Autotest del menu: comprueba que la escena construye su interfaz y
         // que cada nave de ejemplo se puede armar y lanzar sin error.
         if (SelfTest.HasFlag("--menu-test"))
         {
-            // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 1;
+            int shipButtons = 0;
+            foreach (Node child in examples.GetChildren())
+                if (child is Button) shipButtons++;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
@@ -189,7 +231,7 @@ public partial class Menu : Control
                                 $"esperadas={expected} piezas_ok={piecesOk}");
             }
 
-            GD.Print($"MENUTEST botones={column.GetChildCount()} titulo=\"{title.Text}\" naves={shipButtons} " +
+            GD.Print($"MENUTEST botones={column.GetChildCount() - 1} titulo=\"{title.Text}\" naves={shipButtons} " +
                      $"idioma_arranque={Localization.Current} lema=\"{subtitle.Text}\"");
             GD.Print($"MENUTEST naves_ejemplo={string.Join(",", shipReports)}");
 
@@ -203,8 +245,7 @@ public partial class Menu : Control
                 .Merge(SelfTest.OccupiedRect(subtitle))
                 .Merge(SelfTest.OccupiedRect(tagline))
                 .Merge(SelfTest.OccupiedRect(column))
-                .Merge(SelfTest.OccupiedRect(examples))
-                .Merge(SelfTest.OccupiedRect(_status));
+                .Merge(SelfTest.OccupiedRect(examples));
             int menuMargin = SelfTest.SmallestMargin(occupied, viewport);
             bool menuFits = SelfTest.InsideScreen(occupied, viewport);
 
@@ -212,30 +253,15 @@ public partial class Menu : Control
                      $"alto={SelfTest.Measure(occupied.Size.Y)}/{SelfTest.Measure(viewport.Y)} " +
                      $"margen={menuMargin} entra={menuFits}");
 
-            // El aviso no puede tapar un boton: `menu.noSave` se dibujaba encima
-            // de los dos ultimos botones porque estaba en un `y` fijo. Los
-            // botones todavia no estan distribuidos dentro de `_Ready` (el
-            // contenedor ordena en el frame siguiente), asi que se mide la banda
-            // de cada columna: el rectangulo del contenedor cubre sus botones y
-            // las separaciones, y cruzarlo de mas es la forma conservadora de
-            // cruzar un boton. La linea imprime los rectangulos, la separacion
-            // y el veredicto, y no solo un `False`.
-            Rect2 statusRect = SelfTest.OccupiedRect(_status);
-            Rect2 columnRect = SelfTest.OccupiedRect(column);
-            Rect2 examplesRect = SelfTest.OccupiedRect(examples);
-
-            // Separacion minima contra la columna: 4 px de contorno por cada
-            // caja (2 x 4) mas 8 px de aire real. Con menos, los contornos se
-            // tocan aunque las cajas no se crucen.
-            const int requiredGap = 16;
-            int statusGap = SelfTest.Measure(
-                statusRect.Position.Y - (columnRect.Position.Y + columnRect.Size.Y));
-            bool statusTouches = statusRect.Intersects(columnRect) || statusRect.Intersects(examplesRect);
-            bool statusClear = !statusTouches && statusGap >= requiredGap;
-
-            GD.Print($"MENUTEST aviso {Edges(statusRect)} columna {Edges(columnRect)} " +
-                     $"ejemplos {Edges(examplesRect)} separacion={statusGap} " +
-                     $"toca={statusTouches} sin_tocar={statusClear}");
+            // El contenedor coloca el aviso inmediatamente después de su
+            // control, antes de Carrera. La prueba nativa mide los rectángulos
+            // tras dibujar; aquí se verifica también la relación estructural.
+            bool statusInitiallyHidden = !_status.Visible;
+            var career = _texts.Find(entry => entry.Key == "menu.career").Control;
+            bool statusClear = ReferenceEquals(_status.GetParent(), column) && statusInitiallyHidden
+                && _status.GetIndex() == resume.GetIndex() + 1
+                && career.GetIndex() == _status.GetIndex() + 1;
+            GD.Print($"MENUTEST aviso contiguo={statusClear} sin_tocar={statusClear}");
 
             // Las dos pantallas de estado del menu se abren por el mismo camino
             // que el boton del jugador y se manejan desde la escena. Dejan el
@@ -262,13 +288,36 @@ public partial class Menu : Control
         var button = new Button
         {
             Text = Localization.Get(key),
-            CustomMinimumSize = new Vector2(260, 44),
+            CustomMinimumSize = new Vector2(260, 40),
         };
 
-        button.AddThemeFontSizeOverride("font_size", 18);
+        button.AddThemeFontSizeOverride("font_size", 16);
+        StylePanelButton(button);
         button.Pressed += onPressed;
         Remember(button, key);
         return button;
+    }
+
+    // Variantes locales de las placas de mapa/editor; no se instala un tema.
+    internal static StyleBoxFlat MenuSurface(Color color, Color border, int horizontal = 9, int vertical = 5)
+    {
+        var box = new StyleBoxFlat { BgColor = color, BorderColor = border };
+        box.SetBorderWidthAll(1);
+        box.SetCornerRadiusAll(6);
+        box.ContentMarginLeft = box.ContentMarginRight = horizontal;
+        box.ContentMarginTop = box.ContentMarginBottom = vertical;
+        return box;
+    }
+
+    internal static void StylePanelButton(Button button)
+    {
+        var edge = new Color(.29f, .49f, .69f, .87f);
+        button.AddThemeStyleboxOverride("normal", MenuSurface(new Color(.077f, .13f, .22f), edge));
+        button.AddThemeStyleboxOverride("hover", MenuSurface(new Color(.12f, .23f, .36f), edge));
+        button.AddThemeStyleboxOverride("pressed", MenuSurface(new Color(.15f, .29f, .42f), edge));
+        var ring = MenuSurface(Colors.Transparent, new Color(.69f, .85f, 1f), 0, 0);
+        ring.SetBorderWidthAll(2);
+        button.AddThemeStyleboxOverride("focus", ring);
     }
 
     /// <summary>Anota un control para reescribirlo cuando cambie el idioma.</summary>
@@ -330,6 +379,7 @@ public partial class Menu : Control
         {
             _statusKey = "menu.noSave";
             _status.Text = Localization.Get(_statusKey);
+            _status.Show();
             return;
         }
 
@@ -342,7 +392,19 @@ public partial class Menu : Control
 
     private void OnSettings()
     {
+        if (_openSettings is not null) return;
         var panel = new SettingsPanel();
+        _openSettings = panel;
+        foreach (var (control, _) in _texts)
+            if (control is Button button) button.FocusMode = FocusModeEnum.None;
+        panel.TreeExited += () =>
+        {
+            _openSettings = null;
+            if (!IsInsideTree() || IsQueuedForDeletion()) return;
+            foreach (var (control, _) in _texts)
+                if (control is Button button) button.FocusMode = FocusModeEnum.All;
+            _settingsButton.CallDeferred(Control.MethodName.GrabFocus);
+        };
         AddChild(panel);
     }
 

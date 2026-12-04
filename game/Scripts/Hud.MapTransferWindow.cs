@@ -174,7 +174,8 @@ public partial class Hud
             : $"Advances time only (Shift+{key}); does not fire engines";
         _mapWindowJump.Disabled = !window.CanJump;
         _mapWindowAssist.Text = es ? "Iniciar transferencia asistida" : "Start assisted transfer";
-        _mapWindowAssist.TooltipText = es ? $"El piloto toma el control ({key}); es una acción distinta del avance"
+        _mapWindowAssist.TooltipText = !window.CanAssist && window.Reason.Length != 0 ? window.Reason
+            : es ? $"El piloto toma el control ({key}); es una acción distinta del avance"
             : $"Autopilot takes control ({key}); separate from advancing time";
         _mapWindowAssist.Disabled = !window.CanAssist;
         Vector2 size = _mapWindowCard.GetCombinedMinimumSize();

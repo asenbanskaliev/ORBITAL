@@ -40,6 +40,7 @@ public partial class SaturnOrbitContrastAudit : Node
         var flight = Seed("Saturn");
         var renderer = new WorldRenderer { MapMode = true, Zoom = .1, Visible = false, Sim = flight, Fleet = new[] { flight } };
         AddChild(renderer);
+        var cadenceFailures = new List<string>();
         foreach (var size in new[] { new Vector2I(1280,720), new Vector2I(1920,1080) })
         {
             string name = size.Y == 720 ? "720p-es" : "1080p-en";
@@ -133,6 +134,13 @@ public partial class SaturnOrbitContrastAudit : Node
                 && originalCore > 50 && blueCore == originalCore,
                 $"Revisar máscara, línea original o contraste: dentro={inside} fuera={outside} oscurece={darker} aclara={brighter} núcleo={blueCore}/{originalCore}.");
 
+            await EqualMeshes("normal", outlined);
+            renderer.Zoom = 1.125;
+            await Draw(4);
+            await EqualMeshes("zoom", await Capture(null, size));
+            renderer.Zoom = 1;
+            await Draw(4);
+
             renderer.SaturnRingEnabled = false;
             await EqualSwitch("Saturno sin corona");
             renderer.SaturnRingEnabled = true;
@@ -153,20 +161,44 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.Sim = flight;
             renderer.Fleet = new[] {flight};
 
-            // Tres cruces pareados del mismo ejecutable: un control sin cambios,
-            // el coste del contorno sin cielo y el coste real con cielo.
-            await MeasureFrames("A/A", (false,false), (false,false));
-            await MeasureFrames("plano", (false,false), (false,true));
-            var skyFrames = await MeasureFrames("estelar", (true,false), (true,true));
-            // Medición complementaria que varía sólo el cielo, con el contorno activo.
-            await MeasureFrames("solo-cielo", (false,true), (true,true));
+            // Un mismo ejecutable con orden ABBA: control A/A, sin filete,
+            // filete histórico y compacto. Un cruce aísla el coste del cielo.
+            await MeasureFrames("A/A", (false,0), (false,0));
+            await MeasureFrames("plano", (false,0), (false,1));
+            var skyFrames = await MeasureFrames("estelar", (true,0), (true,1));
+            await MeasureFrames("solo-cielo", (false,1), (true,1));
+            await MeasureFrames("histórico-plano", (false,2), (false,1));
+            await MeasureFrames("histórico-estelar", (true,2), (true,1));
             renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Production;
+            renderer.SaturnRingOrbitContrastDenseForAudit = false;
             GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={skyFrames.A:F2}ms p95B={skyFrames.B:F2}ms lentosA={skyFrames.SlowA} lentosB={skyFrames.SlowB}");
-            Need(skyFrames.B <= skyFrames.A+2 && skyFrames.SlowB <= skyFrames.SlowA+2,
-                "Regresión pareada de cuadro.");
+            if (skyFrames.B > skyFrames.A+2 || skyFrames.SlowB > skyFrames.SlowA+2)
+                cadenceFailures.Add($"{name}: p95 {skyFrames.A:F2}→{skyFrames.B:F2} ms, lentos {skyFrames.SlowA}→{skyFrames.SlowB}");
+
+            async Task EqualMeshes(string camera, byte[] compact)
+            {
+                int sparseVertices = renderer.SaturnRingOrbitContrastVertices;
+                int sparseTriangles = renderer.SaturnRingOrbitContrastTriangles;
+                int hits = renderer.SaturnRingOrbitContrastCacheHits;
+                renderer.SaturnRingOrbitContrastDenseForAudit = true;
+                var dense = await Capture(null, size);
+                int denseVertices = renderer.SaturnRingOrbitContrastVertices;
+                int denseTriangles = renderer.SaturnRingOrbitContrastTriangles;
+                renderer.SaturnRingOrbitContrastDenseForAudit = false;
+                var reused = await Capture(null, size);
+                Need(compact.AsSpan().SequenceEqual(dense) && compact.AsSpan().SequenceEqual(reused)
+                    && renderer.SaturnRingOrbitContrastOrdersInCurrentDraw == 1
+                    && renderer.SaturnRingOrbitContrastCacheHits > hits
+                    && denseVertices == 1536 && denseTriangles == 2040
+                    && sparseVertices > 0 && sparseVertices < denseVertices
+                    && sparseTriangles > 0 && sparseTriangles < denseTriangles,
+                    $"La malla compacta cambió píxeles, no reduce geometría o no se reutiliza en {name}/{camera}.");
+                GD.Print($"CONTRASTE SATURNO MALLA {name} {camera} pixeles=True cache=True "
+                    + $"vertices={denseVertices}->{sparseVertices} triangulos={denseTriangles}->{sparseTriangles}");
+            }
 
             async Task<(double A, double B, int SlowA, int SlowB)> MeasureFrames(
-                string label, (bool Sky, bool Outline) a, (bool Sky, bool Outline) b)
+                string label, (bool Sky, int Outline) a, (bool Sky, int Outline) b)
             {
                 var times = new[] {new List<double>(), new List<double>()};
                 foreach (int side in new[] {0,1,1,0})
@@ -174,7 +206,8 @@ public partial class SaturnOrbitContrastAudit : Node
                     var mode = side == 0 ? a : b;
                     renderer.MapSkyBenchmark = mode.Sky ? WorldRenderer.MapSkyMeasureMode.Replace
                         : WorldRenderer.MapSkyMeasureMode.Flat;
-                    renderer.SaturnRingOrbitContrastEnabled = mode.Outline;
+                    renderer.SaturnRingOrbitContrastEnabled = mode.Outline != 0;
+                    renderer.SaturnRingOrbitContrastDenseForAudit = mode.Outline == 2;
                     await Draw(12);
                     var w = Stopwatch.StartNew();
                     double prev = 0;
@@ -204,6 +237,7 @@ public partial class SaturnOrbitContrastAudit : Node
                     "Se aplicó el contorno en " + test);
             }
         }
+        Need(cadenceFailures.Count == 0, "Regresión pareada de cuadro: " + string.Join("; ", cadenceFailures));
         GD.Print("CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True io=True europa=True");
 
         (CelestialBody, double, Ors.Core.Numerics.Vec2d, Ors.Core.Numerics.Vec2d) Snapshot()

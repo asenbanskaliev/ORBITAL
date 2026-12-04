@@ -299,6 +299,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
+        _hud.InstallCompactFlight(startsOnPad: loaded is null);
         InstallCompactMapHud();
         InstallMapPilot();
         InstallSystemExplorer();
@@ -324,6 +325,7 @@ public partial class Main : Node2D, IFixedKeySink
         _sandboxPanel = new SandboxPanel();
         AddChild(_sandboxPanel);
         InstallSandboxScreen(_sandboxPanel, _pause, _hud);
+        InstallStageControls();
 
         // La carrera se lee una sola vez (item 477): de ese estado salen la
         // tolerancia de aterrizaje que hereda la flota y la economia que paga
@@ -358,6 +360,8 @@ public partial class Main : Node2D, IFixedKeySink
             CallDeferred(nameof(RunMainCompactMapTest));
         if (SelfTest.HasFlag("--map-flight-controls-test"))
             CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--manual-flight-staging-test"))
+            CallDeferred(nameof(RunManualFlightStagingTest));
     }
 
     /// <summary>
@@ -914,6 +918,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Process(double delta)
     {
+        RefreshStageControls();
         if (_renderer is null || _paused)
         {
             return;
@@ -1128,6 +1133,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleStageShelfKey(key.Keycode))
+            return;
+
         if (ApplyPauseKey(key.Keycode, _paused, out bool pausedAfter))
         {
             if (pausedAfter)
@@ -1219,6 +1227,11 @@ public partial class Main : Node2D, IFixedKeySink
                 out string nodeKeyMessage))
         {
             HandleNodeOutcome(nodePlan, nodeCancelled, nodeKeyMessage);
+            return;
+        }
+
+        if (HandleManualStagingKey(key))
+        {
             return;
         }
 
@@ -1457,6 +1470,12 @@ public partial class Main : Node2D, IFixedKeySink
         ActivationZone? zone = ActivationZones.Zones(_vessel, _sim, _fleet!)
             .FirstOrDefault(candidate => ReferenceEquals(candidate.Part, picked));
 
+        if (BlockUnscheduledEngineClick(picked))
+        {
+            _hud.ShowMessage(StageDirectIgnitionHint());
+            return;
+        }
+
         if (!ActivationZones.TryActivate(_vessel, picked, _sim, _fleet!, out string reason))
         {
             _hud.ShowMessage($"{picked.Definition.DisplayName}: {reason}");
@@ -1563,15 +1582,22 @@ public partial class Main : Node2D, IFixedKeySink
             : Localization.Get("sandbox.refilledNone"));
     }
 
+    // Misma referencia que la lectura principal de cabina: altura sobre
+    // el terreno o el agua local, no sobre el radio medio del cuerpo.
     private string DescribeStatus()
         => Hud.PauseStatusLine(
-            _sim.AltitudeAboveSeaLevel,
+            _sim.Altitude,
             _sim.Speed,
             _sim.CurrentOrbit,
             _sim.CurrentBody.Radius);
 
     private void ToggleAutopilot()
     {
+        if (StageAssistanceBlock() is { } stageBlock)
+        {
+            _hud.ShowMessage(stageBlock);
+            return;
+        }
         _guidance = _guidance is null ? new AscentGuidance() : null;
         _hud.Guidance = _guidance;
 
@@ -2909,6 +2935,12 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        ExecuteLaunch(sim, vessel, revert);
+        return true;
+    }
+
+    private static void ExecuteLaunch(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
@@ -2916,7 +2948,6 @@ public partial class Main : Node2D, IFixedKeySink
 
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
     }
 
     /// <summary>
@@ -3972,6 +4003,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void ActivateFlight(FlightSimulator sim)
     {
+        if (!ReferenceEquals(_sim, sim))
+            ResetManualStageControls();
         _sim = sim;
         _vessel = sim.Vessel;
 
@@ -4613,7 +4646,7 @@ public partial class Main : Node2D, IFixedKeySink
             GameFlow.Tutorials,
             _income?.Career.CompletedMissions);
 
-        HandleSaveOutcome(loaded, ok, message);
+        HandleSaveOutcome(loaded, ok, message, action);
     }
 
     /// <summary>
@@ -4626,7 +4659,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
     /// guardado salio bien.
     /// </summary>
-    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
+    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message, KeyAction? action = null)
     {
         if (loaded is not null)
         {
@@ -4646,6 +4679,22 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
+        if (_pause?.IsOpen == true)
+        {
+            // El HUD conserva el detalle original. La pausa muestra un
+            // resultado breve, sin convertir la ruta del fichero en un rótulo.
+            bool english = Localization.Current == Language.English;
+            string summary = !ok ? message
+                : loaded is null ? (english ? "Game saved." : "Partida guardada.")
+                : (english ? "Game loaded." : "Partida cargada.");
+            if (!ok && action == KeyAction.Load && !System.IO.File.Exists(GameFlow.SavePath))
+            {
+                string key = KeyMap.Label(KeyAction.Save);
+                summary = english ? $"No saved game yet. Use Save ({key})."
+                    : $"Todavía no hay una partida guardada. Usa Guardar ({key}).";
+            }
+            _pause.ShowFileResult(summary, ok, DescribeStatus());
+        }
 
         if (ok && loaded is null)
         {

@@ -44,13 +44,13 @@ public partial class Main
             : "";
         var stage = _vessel.ActiveStageIndex;
         bool engineOn = _vessel.Parts.Any(p => p.Attached && p.StageIndex == stage && p.IsEngine && !p.Definition.SolidFuel && p.EngineOn);
-        string engineBlock = _vessel.Parts.Any(p => p.Attached && p.StageIndex == stage && p.IsEngine && p.Definition.SolidFuel)
+        string engineBlock = MapStageIgnitionInstruction() ?? (_vessel.Parts.Any(p => p.Attached && p.StageIndex == stage && p.IsEngine && p.Definition.SolidFuel)
             ? Text("Etapa con motor sólido; el panel no lo enciende.", "Solid motor in this stage; this panel does not ignite it.")
             : !_vessel.Parts.Any(p => p.Attached && p.StageIndex == stage && p.IsEngine && !p.Definition.SolidFuel)
                 ? Text("Sin motor líquido en la etapa activa.", "No liquid engine in the active stage.")
             : !engineOn && _throttle > 0.0001
                 ? Text("Baja el acelerador a cero antes de encender.", "Lower throttle to zero before starting the engine.")
-            : "";
+            : "");
         return new(_sim, _renderer.MapMode || _renderer.SystemView, block, _throttle, _sim.RigidBody.Angle, engineOn, engineBlock);
     }
 

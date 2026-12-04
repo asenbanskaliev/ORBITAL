@@ -65,7 +65,7 @@ public static partial class SelfTest
             return StartMapPlanetVolumeBackport();
         }
 
-        if (HasFlag("--editor-test"))
+        if (HasFlag("--editor-test") || HasFlag("--editor-pieza-arte-test"))
         {
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
         }
@@ -162,7 +162,7 @@ public static partial class SelfTest
             return true;
         }
 
-        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test"))
+        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test") || HasFlag("--manual-flight-staging-test"))
         {
             return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }

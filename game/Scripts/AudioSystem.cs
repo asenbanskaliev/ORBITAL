@@ -20,6 +20,7 @@ public partial class AudioSystem : Node
     private AudioStreamPlayer _engine = null!;
     private readonly List<AudioStreamPlayer> _oneShots = new();
 
+    private AudioStreamWav _engineLoop = null!;
     private AudioStreamWav _thump = null!;
     private AudioStreamWav _explosion = null!;
     private AudioStreamWav _clunk = null!;
@@ -46,9 +47,10 @@ public partial class AudioSystem : Node
         _clunk = ToStream(SoundBank.Clunk(), loop: false);
         _beep = ToStream(SoundBank.Beep(frequency: 740), loop: false);
 
+        _engineLoop = ToStream(SoundBank.EngineLoop(), loop: true);
         _engine = new AudioStreamPlayer
         {
-            Stream = ToStream(SoundBank.EngineLoop(), loop: true),
+            Stream = _engineLoop,
             VolumeDb = SilentDb,
         };
 
@@ -61,6 +63,32 @@ public partial class AudioSystem : Node
             AddChild(player);
             _oneShots.Add(player);
         }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_engine is null)
+            return;
+
+        // Cerrar durante un bucle activo no debe dejar su reproducción viva
+        // en el servidor de audio. Los cinco PCM los posee exclusivamente este nodo.
+        StopAndDetach(_engine);
+        foreach (var player in _oneShots)
+            StopAndDetach(player);
+        _oneShots.Clear();
+        _engine = null!;
+
+        _engineLoop.Dispose();
+        _thump.Dispose();
+        _explosion.Dispose();
+        _clunk.Dispose();
+        _beep.Dispose();
+    }
+
+    private static void StopAndDetach(AudioStreamPlayer player)
+    {
+        player.Stop();
+        player.Stream = null;
     }
 
     /// <summary>Sigue el estado del vuelo: motor y alarma termica.</summary>
