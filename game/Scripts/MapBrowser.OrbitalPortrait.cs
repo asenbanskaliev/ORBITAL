@@ -82,6 +82,7 @@ public partial class MapBrowser
         };
         _orbitalPortraitCard.AddChild(_orbitalPortraitImage);
         _orbitalPortraitStatus = Readout(_orbitalPortraitCard);
+        InstallOrbitalMotion(_orbitalPortraitCard);
     }
 
     private static bool SupportsPortrait(string? name) => name is "Earth" or "Moon";
@@ -149,6 +150,7 @@ public partial class MapBrowser
     {
         _orbitalPortraitCard!.Hide();
         _orbitalPortraitImage!.Hide();
+        if (_orbitalMotionSource is not null) ResetOrbitalMotion();
         if (_orbitalPortraitDisplayed is null) return;
         CancelPortraitDraw(_orbitalPortraitDisplayed);
         _orbitalPortraitDisplayed = null;
