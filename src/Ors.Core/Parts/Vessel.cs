@@ -1489,7 +1489,10 @@ public sealed class Vessel
     /// separador de la etapa y el delta-v depende de las masas: descartar mucho
     /// peso empuja mas.
     /// </summary>
-    public StageSeparation SeparateStage()
+    public StageSeparation SeparateStage() => SeparateStage(igniteNextStage: true);
+
+    /// <summary>Separa el mismo grupo físico con o sin encendido inmediato.</summary>
+    public StageSeparation SeparateStage(bool igniteNextStage)
     {
         if (ActiveStageIndex >= _stages.Count)
         {
@@ -1506,7 +1509,7 @@ public sealed class Vessel
             .DefaultIfEmpty(0.0)
             .Max();
 
-        var jettisoned = AdvanceStage();
+        var jettisoned = AdvanceStage(igniteNextStage);
 
         double remainingMass = TotalMass;
         double deltaV = remainingMass > 0 && separationSpeed > 0
@@ -1523,7 +1526,9 @@ public sealed class Vessel
     /// <see cref="SetEngines"/>, asi que un motor tapado por una pieza tampoco
     /// enciende al cambiar de etapa.
     /// </summary>
-    public IReadOnlyList<PartInstance> AdvanceStage()
+    public IReadOnlyList<PartInstance> AdvanceStage() => AdvanceStage(igniteNextStage: true);
+
+    private IReadOnlyList<PartInstance> AdvanceStage(bool igniteNextStage)
     {
         if (ActiveStageIndex >= _stages.Count)
         {
@@ -1552,7 +1557,8 @@ public sealed class Vessel
         // tenga que hacerlo a mano despues de cada separacion. El encendido pasa
         // por SetEngines, el mismo camino que el mando manual: un motor tapado
         // por una pieza tampoco enciende al cambiar de etapa.
-        SetEngines(true);
+        if (igniteNextStage)
+            SetEngines(true);
 
         RecalculateMassProperties();
         return jettisoned;
