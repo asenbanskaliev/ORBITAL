@@ -1152,12 +1152,16 @@ public partial class WorldRenderer : Node2D
     /// centro, y la comparacion es contra el viewport recibido, no contra una
     /// constante.
     /// </summary>
-    private static Rect2 ClampMapLabel(Vector2 anchor, Vector2 textSize, Vector2 size)
-        => new(
-            new Vector2(
-                Mathf.Clamp(anchor.X, 0.0f, Mathf.Max(0.0f, size.X - textSize.X)),
-                Mathf.Clamp(anchor.Y - textSize.Y * 0.5f, 0.0f, Mathf.Max(0.0f, size.Y - textSize.Y))),
+    private Rect2 ClampMapLabel(Vector2 anchor, Vector2 textSize, Vector2 size)
+    {
+        // El contorno de un nombre remoto también debe quedar en pantalla.
+        // Evita depender de la representación exacta del último subpíxel.
+        float inset = ReadableOrbitalMap ? MapLabelOutlineSize + 2f : 0f;
+        return new Rect2(new Vector2(
+            Mathf.Clamp(anchor.X, inset, Mathf.Max(inset, size.X - textSize.X - inset)),
+            Mathf.Clamp(anchor.Y - textSize.Y * .5f, inset, Mathf.Max(inset, size.Y - textSize.Y - inset))),
             textSize);
+    }
 
     /// <summary>
     /// Indica si un rectangulo queda a menos de <see cref="MapLabelMargin"/> de

@@ -150,6 +150,9 @@ public partial class Main
                 await Click(options);
                 Need(Find<Button>("MapWarp25").Disabled && Find<Button>("MapWarp100").Disabled
                     && Find<Label>("MapWarpReason").IsVisibleInTree(), "el menú ofrece rieles cerca del suelo");
+                var disabled = Find<Button>("MapWarp100");
+                await Click(disabled);
+                Need(Warp.Index == 0 && _sim.Warp.Index == 0, "un botón deshabilitado aceleró el reloj");
                 if (!lunar)
                     Need(_sim.CurrentBody.IsInsideAtmosphere(_sim.RigidBody.Position), "el caso de Tierra no cruzó el guardia atmosférico");
                 Need(_renderer.BuildMapLabels(viewport.Size).All(label => !label.Text.StartsWith("Ap ")
@@ -218,7 +221,10 @@ public partial class Main
                     "faltan las dos alturas reales");
                 Need(labels.Any(label => label.Text.StartsWith(english ? "Your ship" : "Tu nave")), "falta etiqueta localizada");
                 Need(labels.All(label => viewport.Encloses(label.Rect)
-                    && reservations.All(rect => !rect.Intersects(label.Rect))), "hay etiquetas fuera o sobre mandos");
+                    && reservations.All(rect => !rect.Intersects(label.Rect))),
+                    $"etiquetas fuera o sobre mandos: viewport={viewport}, "
+                    + $"etiquetas={string.Join("; ", labels.Select(x => $"{x.Text} {x.Rect}"))}, "
+                    + $"reservas={string.Join("; ", reservations)}");
                 for (int i = 0; i < labels.Length; i++)
                     for (int j = i + 1; j < labels.Length; j++)
                         Need(!labels[i].Rect.Intersects(labels[j].Rect), "se solapan las etiquetas orbitales");

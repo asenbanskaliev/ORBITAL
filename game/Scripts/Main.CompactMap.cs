@@ -52,6 +52,8 @@ public partial class Main
         bool es = Localization.Current != Language.English;
         if (_paused) return new(false, es ? "Vuelo en pausa" : "Flight paused");
         if (rate == 1) return new(true, string.Empty);
+        if (_sim.Mode == FlightMode.Destroyed)
+            return new(false, es ? "La nave está destruida" : "The vessel is destroyed");
         if (Piloting) return new(false, es ? "El piloto controla el tiempo" : "The pilot controls time");
 
         var candidate = FindCompactMapWarp(rate);
