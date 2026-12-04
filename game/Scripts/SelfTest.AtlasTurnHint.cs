@@ -706,7 +706,8 @@ public partial class Main
                 && labelWidth <= FlightAtlasDeck.ClockTarget(1).Size.X - 8
                 && !realRect.Intersects(deck.ClockDown.GetGlobalRect())
                 && !realRect.Intersects(deck.ClockUp.GetGlobalRect()),
-                "el botón Tiempo real no cabe o se mezcla con +/−");
+                $"Tiempo real desbordó: texto='{deck.ClockRealTime.Text}', ancho={labelWidth:F1}, "
+                + $"real={realRect}, menos={deck.ClockDown.GetGlobalRect()}, más={deck.ClockUp.GetGlobalRect()}");
             double missionClockBeforeReset = shot.Time;
             await Tap(deck.ClockRealTime);
             NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained

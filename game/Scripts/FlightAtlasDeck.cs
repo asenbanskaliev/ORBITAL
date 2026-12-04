@@ -42,9 +42,9 @@ internal partial class FlightAtlasDeck : Control
     internal static string RealTimeActionLabel(bool spanish) => spanish ? "Tiempo real" : "Real time";
     internal static Rect2 ClockTarget(int index) => index switch
     {
-        0 => new Rect2(680, 78, 54, 44),
-        1 => new Rect2(743, 78, 84, 44),
-        _ => new Rect2(836, 78, 54, 44),
+        0 => new Rect2(680, 78, 48, 44),
+        1 => new Rect2(736, 78, 98, 44),
+        _ => new Rect2(842, 78, 48, 44),
     };
 
     private static readonly Color Ink = new("#f0f7fe");

@@ -62,6 +62,9 @@ internal partial class FlightAtlasDial
         AddChild(_lever);
         _clockDown = DeckClockButton("AtlasClockDown", KeyAction.TimeWarpDown);
         _clockRealTime = DeckClockButton("AtlasClockRealTime", KeyAction.TimeWarpReset);
+        // El rótulo se pinta en la cabina; su réplica semántica no cambia la zona pulsable.
+        _clockRealTime.ClipText = true;
+        _clockRealTime.AddThemeFontSizeOverride("font_size", FlightAtlasDeck.RealTimeFontSize);
         _clockUp = DeckClockButton("AtlasClockUp", KeyAction.TimeWarpUp);
     }
 
