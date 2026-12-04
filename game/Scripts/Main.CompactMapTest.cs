@@ -134,6 +134,8 @@ public partial class Main
                 await VerifyWarpStepButtons();
 
             await Capture("menu");
+            if (!lunar && readability)
+                await VerifyTransferWindow();
             if (!lunar)
                 await Click(clearTarget);
             Need(_target is null && !clearTarget.IsVisibleInTree(), "no se quitó el destino o el mando quedó visible");
@@ -165,11 +167,21 @@ public partial class Main
                 await Press(FixedKey(KeyBindings.Fixed.SurfaceJump));
                 await Press(FixedKey(KeyBindings.Fixed.Map));
                 await Click(options);
-                Need(Find<Button>("MapWarp25").Disabled && Find<Button>("MapWarp100").Disabled
-                    && Find<Label>("MapWarpReason").IsVisibleInTree(), "el menú ofrece rieles cerca del suelo");
-                var disabled = Find<Button>("MapWarp100");
-                await Click(disabled);
-                Need(Warp.Index == 0 && _sim.Warp.Index == 0, "un botón deshabilitado aceleró el reloj");
+                Need(_hud.FindChild("MapWarpRates", true, false) is null,
+                    "Opciones conserva accesos duplicados de velocidad");
+                Need(Warp.Index == 0 && _sim.Warp.Index == 0, "la nave no empezó a tiempo real");
+                if (!lunar)
+                {
+                    await Click(nextTarget);
+                    await Click(Find<Button>("MapWindowAccess"));
+                    Need(Find<Button>("MapWindowJump").Disabled && !Find<Button>("MapWindowMarker").IsVisibleInTree()
+                        && Find<Label>("MapWindowResult").Text.Contains(english ? "orbit" : "órbita"),
+                        "un destino sin plan mostró una salida falsa o no explicó cómo planificar");
+                    await Capture("ventana-sin-plan");
+                    await Click(Find<Button>("MapWindowClose"));
+                    await Click(options);
+                    await Click(clearTarget);
+                }
                 if (warpSteps)
                 {
                     var moreWarp = Find<Button>("MapWarpIncrease");
@@ -198,7 +210,7 @@ public partial class Main
                     && !label.Text.StartsWith("Pe ")), "una nave sin órbita estable tiene Ap/Pe falsos");
                 await Capture("superficie");
                 GD.Print($"MAINMAPREADABLE OK body={_sim.CurrentBody.CodeName} active=True apsides=True "
-                    + "bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" + (lunar ? "False" : "True"));
+                    + "bounds=True warpStepButtons=True nearSurfaceBlocked=True atmosphere=" + (lunar ? "False" : "True"));
             }
 
             GD.Print($"MAINCOMPACTMAP OK {viewport.Size.X:0}x{viewport.Size.Y:0} lang={(english ? "en" : "es")} "
@@ -287,20 +299,8 @@ public partial class Main
                     _sim.RigidBody.Velocity = before;
                 }
 
-                // Con límite de altura de cada cuerpo, las cuatro opciones
-                // se prueban mientras la nave está por encima de esa cota.
-                foreach (int rate in new[] { 5, 25, 100, 1 })
-                {
-                    var button = Find<Button>("MapWarp" + rate);
-                    Need(!button.Disabled, $"×{rate} no es seleccionable en órbita: {button.TooltipText}");
-                    double beforeTime = _sim.Time;
-                    double previousRate = _sim.Warp.Speed;
-                    await Click(button);
-                    Need(_sim.Warp.Speed == rate && button.ButtonPressed && ReferenceEquals(_sim, original)
-                        && _sim.Time >= beforeTime && _sim.Time - beforeTime < previousRate + rate + 1,
-                        $"×{rate} no refleja el estado o saltó a otro instante: real={_sim.Warp.Speed}");
-                }
-
+                Need(_hud.FindChild("MapWarpRates", true, false) is null,
+                    "Opciones conserva una fila de acceso directo al tiempo");
                 await Click(options);
                 Need(_renderer.ShowOrbitalApsides && !menu.IsVisibleInTree(), "las marcas opcionales no se sostienen al plegar");
                 await Capture("apsides");
@@ -312,13 +312,13 @@ public partial class Main
                 var decrease = Find<Button>("MapWarpDecrease");
                 var increase = Find<Button>("MapWarpIncrease");
                 var clock = Find<Label>("MapClock");
-                var plain = Find<Label>("MapApsidesExplanation");
+                var plain = Find<Button>("MapApsides");
                 Need(clock.Text == "×1" && decrease.Disabled && !increase.Disabled
                     && decrease.GetGlobalRect().End.X <= clock.GetGlobalRect().Position.X
                     && clock.GetGlobalRect().End.X <= increase.GetGlobalRect().Position.X,
                     "los mandos no flanquean el factor visible");
-                Need(plain.IsVisibleInTree() && plain.Text.Contains(english ? "Highest point (Ap):" : "Punto más alto (Ap):")
-                    && plain.Text.Contains(english ? "Lowest point (Pe):" : "Punto más bajo (Pe):")
+                Need(plain.IsVisibleInTree() && plain.TooltipText.Contains(english ? "Highest point (Ap):" : "Punto más alto (Ap):")
+                    && plain.TooltipText.Contains(english ? "Lowest point (Pe):" : "Punto más bajo (Pe):")
                     && viewport.Encloses(plain.GetGlobalRect()),
                     "faltan nombres claros en el detalle o quedaron fuera de pantalla");
 
@@ -379,6 +379,11 @@ public partial class Main
                     && ReferenceEquals(_node, _renderer.Node) && ReferenceEquals(_sim, original)
                     && _burnPilot is null && _sim.Vessel.FuelMass == fuelBefore,
                     "el nodo no se preparó por la ruta real o la vista previa consumió combustible");
+                Need(!card.IsVisibleInTree(), "la ficha se abrió sin seleccionar su nodo");
+                await Click(Find<Button>("MapNodeHit"));
+                Need(card.IsVisibleInTree() && !Find<Label>("MapPlannedTraceLegend").IsVisibleInTree(),
+                    "la ficha no parte con el resumen plegado");
+                await Click(Find<Button>("MapNodeDetail"));
                 bool future = _renderer.Prediction is { Count: > 1 };
                 var resulting = _node?.ResultingOrbit ?? throw new InvalidOperationException("sin resultado orbital");
                 string result = Find<Label>("MapManeuverResult").Text;
@@ -414,6 +419,68 @@ public partial class Main
                     "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");
                 _hud.ShowMessage(string.Empty);
                 GD.Print($"MAINMAPNODE OK body={_sim.CurrentBody.CodeName} actual=True preview=True independentFuture={future} noBurn=True closedResult={resulting.IsClosed}");
+            }
+
+            async Task VerifyTransferWindow()
+            {
+                var marker = Find<Button>("MapWindowMarker");
+                var card = Find<PanelContainer>("MapWindowCard");
+                var jump = Find<Button>("MapWindowJump");
+                var assist = Find<Button>("MapWindowAssist");
+                var exit = Find<Button>("MapWindowClose");
+                var status = Find<Label>("MapWindowResult");
+                _hud.ShowMessage(string.Empty);
+                await Click(options);
+                _sim.SetOrbit(100_000);
+                Warp.Reset();
+                var start = _sim.RigidBody.Position;
+                var velocity = _sim.RigidBody.Velocity;
+                bool found = false;
+                for (int step = 0; step < 72; step++)
+                {
+                    double angle = step * (Math.PI / 36);
+                    _sim.RigidBody.Position = start.Rotate(angle);
+                    _sim.RigidBody.Velocity = velocity.Rotate(angle);
+                    _plan = null;
+                    UpdateTransferPlan();
+                    await Frames();
+                    var candidate = ReadMapTransferWindow(viewport.Size, true);
+                    if (marker.IsVisibleInTree() && candidate is { CanJump: true, Wait: > 45, Encounter: not null })
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                Need(found, "no se encontró caso lunar de ventana visible y encuentro previsto real");
+                await Capture("ventana-marca");
+                var reference = ReadMapTransferWindow(viewport.Size, true)!.Value;
+                Need(reference.Marker.HasValue && marker.GetGlobalRect().GetCenter().DistanceTo(reference.Marker.Value) < 3,
+                    "el marcador no está en la posición calculada de salida");
+                await Click(marker);
+                Need(card.IsVisibleInTree() && !menu.IsVisibleInTree() && !jump.Disabled && !assist.Disabled
+                    && !card.GetGlobalRect().HasPoint(reference.Ship)
+                    && status.Text.Contains(english ? "Encounter predicted" : "Encuentro previsto")
+                    && Find<Label>("MapWindowData").Text.Contains("Δv"),
+                    "no apareció la ficha contextual, tapó la nave o no usó la previsión");
+                await Capture("ventana-ficha");
+                var fuel = _sim.Vessel.FuelMass;
+                var engines = _sim.Vessel.Parts.Select(p => p.EngineOn).ToArray();
+                double beforeClose = _sim.Time;
+                await Click(exit);
+                Need(!card.IsVisibleInTree() && !Piloting && _sim.Time - beforeClose < 1,
+                    "cerrar la ventana debía dejar intactos el plan y el tiempo");
+                await Click(marker);
+                await Click(Find<Button>("MapWarpIncrease"));
+                double intendedTime = _plan!.NextWindowTime;
+                await Click(jump);
+                Need(_mapWindowArrived && _sim.Time >= intendedTime && _sim.Time - intendedTime < 1
+                    && Warp.Index == 0 && _sim.Warp.Index == 0 && !Piloting && _sim.Throttle == 0
+                    && fuel == _sim.Vessel.FuelMass && engines.SequenceEqual(_sim.Vessel.Parts.Select(p => p.EngineOn)),
+                    "el ratón no adelantó hasta la ventana, no volvió a tiempo real o hubo un encendido");
+                await Capture("ventana-llegada");
+                await Click(exit);
+                await Click(options);
+                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True");
             }
 
             async Task Capture(string suffix, bool verifyTraces = false)

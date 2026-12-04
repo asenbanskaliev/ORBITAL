@@ -1,3 +1,4 @@
+using Godot;
 using Ors.Core.Physics;
 using Ors.Core.Settings;
 using Ors.Core.Text;
@@ -44,15 +45,12 @@ public partial class Main
                 if (!_paused && _renderer.MapMode)
                     _renderer.ShowOrbitalApsides = !_renderer.ShowOrbitalApsides;
             },
-            readWarpChoice: ReadCompactMapWarp,
-            selectWarp: SelectCompactMapWarp,
             hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 },
             readWarpStep: ReadCompactMapWarpStep,
             selectWarpStep: SelectCompactMapWarpStep);
+        InstallMapTransferWindow();
+        _hud.ConnectMapManeuverProjection((viewport, position) => _renderer.MapPointFor(viewport, position));
     }
-
-    private Hud.MapWarpChoice ReadCompactMapWarp(int rate)
-        => ValidateCompactMapWarp(FindCompactMapWarp(rate));
 
     private Hud.MapWarpChoice ReadCompactMapWarpStep(int direction)
     {
@@ -116,21 +114,6 @@ public partial class Main
             return es ? "No hay trayectoria válida" : "No valid trajectory";
         return null;
     }
-
-    private TimeWarpController? FindCompactMapWarp(int rate)
-    {
-        // Si hay dos pasos ×5, prefiere el de física. Se recorre la escalera
-        // pública sin fijar el índice ni apurar artificialmente el reloj.
-        var candidate = new TimeWarpController(Warp.MaxPhysicsIndex);
-        do
-        {
-            if (candidate.Speed == rate) return candidate;
-        } while (candidate.Increase());
-        return null;
-    }
-
-    private void SelectCompactMapWarp(int rate)
-        => ApplyCompactMapWarp(FindCompactMapWarp(rate));
 
     private void SelectCompactMapWarpStep(int direction)
         => ApplyCompactMapWarp(CompactMapStep(direction));

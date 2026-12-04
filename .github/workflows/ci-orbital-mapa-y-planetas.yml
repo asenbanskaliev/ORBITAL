@@ -1,5 +1,10 @@
 name: ORBITAL · Mapa y planetas · verificación final Windows
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'game/Scripts/Hud.MapTransferWindow.cs'
+      - 'game/Scripts/Main.MapTransferWindow.cs'
   push:
     branches: [candidate/orbital-mapa-y-planetas-final-20261204, main]
     paths:
@@ -72,7 +77,7 @@ jobs:
           Write-Host $trace
           if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAPPLANETBACKPORT OK pairs=4 outside=0 cache=2 farIdle=True hiddenIdle=True flatFallback=True trajectory=True' -or
               $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|MAPPLANETBACKPORT FAILED)' -or
-              (Get-ChildItem -LiteralPath $native -Filter '*.png').Count -ne 8) { throw "Renderer incompleto: $variant" }
+              (Get-ChildItem -LiteralPath $native -Filter '*.png').Count -ne $expectedPictures) { throw "Renderer incompleto: $variant" }
           }
           $old = 'orbital-map-observatory-evidence/anterior/renderer'
           $new = 'orbital-map-observatory-evidence/nuevo/renderer'
@@ -107,12 +112,16 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
+            $expectedPictures = if ($body -eq 'Earth') { 12 } else { 8 }
+            if ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True') {
+              throw "No se verificó la ventana de transferencia en $($case.Label)"
+            }
             if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
-                $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
+                $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warpStepButtons=True nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
                 $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True" -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
+                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne $expectedPictures) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
           }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }

@@ -1217,17 +1217,8 @@ public partial class Main : Node2D, IFixedKeySink
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
-        {
-            _hud.ShowMessage(windowMessage);
+        if (HandleMapTransferJump(key.Keycode, key.ShiftPressed))
             return;
-        }
 
         if (ApplyTransferKey(
                 key.Keycode,
