@@ -221,6 +221,8 @@ public partial class Main
                 Vector2? heldAt = null;
                 bool freshPredictionTrial = controlTrial == "atlas"
                     && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FRESH_PREDICTION") == "1";
+                bool verifyPostBurnRefresh = freshPredictionTrial
+                    && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_VERIFY_PREDICTION_FIX") == "1";
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -298,6 +300,7 @@ public partial class Main
                     }
                     string atStop = card.Forecast.Text.Replace('\n', '|');
                     bool observed = ReadyToCut();
+                    double preCutCacheEpoch = scene._predictionTime;
                     if (freshPredictionTrial)
                         ObservePrediction("before-cut");
                     TraceAtlas($"before-cut ready={observed} forecast={atStop}");
@@ -309,7 +312,7 @@ public partial class Main
                     await Near(true);
                     if (freshPredictionTrial)
                     {
-                        await VerifyPredictionWindow();
+                        await VerifyPredictionWindow(preCutCacheEpoch);
                         return;
                     }
                     await Capture(prefix + "-lunar-next-result");
@@ -382,13 +385,16 @@ public partial class Main
                         $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
                 }
 
-                async Task VerifyPredictionWindow()
+                async Task VerifyPredictionWindow(double preCutCacheEpoch)
                 {
                     double begin = scene._sim.Time;
                     double lastCacheEpoch = scene._predictionTime;
                     int updates = 0;
                     int cachedOnly = 0;
                     int freshOnly = 0;
+                    bool firstFresh = lastCacheEpoch > preCutCacheEpoch && begin - lastCacheEpoch <= 0.25;
+                    if (verifyPostBurnRefresh)
+                        NeedMapUi(firstFresh, "al reabrir el mapa quedó la traza anterior al corte");
                     for (int sample = 0; sample <= 12; sample++)
                     {
                         var flight = scene._sim;
@@ -400,8 +406,15 @@ public partial class Main
                         var (cached, fresh) = ObservePrediction($"window-{sample:00}");
                         if (cached && !fresh) cachedOnly++;
                         if (!cached && fresh) freshOnly++;
+                        if (verifyPostBurnRefresh)
+                            NeedMapUi(!cached && !fresh && card.Forecast.Text.Contains(missing, StringComparison.Ordinal),
+                                "el mapa publicó un cruce que no existe en la lectura fresca del banco");
                         if (scene._predictionTime > lastCacheEpoch)
                         {
+                            double interval = scene._predictionTime - lastCacheEpoch;
+                            if (verifyPostBurnRefresh)
+                                NeedMapUi(interval >= 2.0 && interval < 2.26,
+                                    $"la renovación forzada se repitió en vuelo estable: {interval:R}");
                             updates++;
                             lastCacheEpoch = scene._predictionTime;
                         }
@@ -416,6 +429,13 @@ public partial class Main
                         $"PREDICTIONWINDOW END samples=13 span={elapsed:R} updates={updates} cachedOnly={cachedOnly} freshOnly={freshOnly} sameShip=True clock=1");
                     TraceAtlas(result);
                     GD.Print(result);
+                    if (verifyPostBurnRefresh)
+                    {
+                        NeedMapUi(updates == 1, $"la ventana estable esperaba una renovación normal, no {updates}");
+                        const string fix = "PREDICTIONPOSTBURN OK freshOnOpen=True noFalseCross=True steadyRefreshes=1 sameShip=True";
+                        TraceAtlas(fix);
+                        GD.Print(fix);
+                    }
                 }
 
                 (bool Cached, bool Fresh) ObservePrediction(string phase)
