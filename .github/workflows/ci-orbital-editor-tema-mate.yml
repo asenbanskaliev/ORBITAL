@@ -93,12 +93,12 @@ jobs:
                   if ($a.GetPixel($x, $y).ToArgb() -ne $b.GetPixel($x, $y).ToArgb()) { throw "La rejilla o la nave cambió en $size a $x,$y" }
                   $same++
                 }
-                foreach ($x in @(20,55,96,135,182,$mid-220,$mid+220,$mid)) {
+                foreach ($x in @(20,55,96,135,182,($mid-220),($mid+220))) {
                   if ($a.GetPixel($x,$y).ToArgb() -ne $b.GetPixel($x,$y).ToArgb()) { $ui++ }
                 }
               }
-              foreach ($x in @($mid-222,$mid-180,$mid,$mid+180,$mid+222)) {
-                if ($a.GetPixel($x,$a.Height-10).ToArgb() -ne $b.GetPixel($x,$a.Height-10).ToArgb()) { throw "El fondo A/B cambió en $size" }
+              foreach ($x in @(($mid-222),($mid-180),$mid,($mid+180),($mid+222))) {
+                if ($a.GetPixel($x,($a.Height-10)).ToArgb() -ne $b.GetPixel($x,$a.Height-10).ToArgb()) { throw "El fondo A/B cambió en $size" }
               }
               if ($ui -lt 100) { throw "Faltan cambios visuales de los mandos en $size" }
               "$size grid_samples_unchanged=$same ui_samples_changed=$ui floor_samples_unchanged=5" | Tee-Object -Append -FilePath (Join-Path $out 'comparison.txt')
