@@ -715,12 +715,20 @@ public partial class Main
                                                     {
                                                         string probeInsideAtmosphere = es ? "Periapsis dentro de la atmósfera." : "Periapsis within the atmosphere.";
                                                         string probeInsideHeading = es ? "TIERRA · EN ATMÓSFERA" : "EARTH · IN ATMOSPHERE";
-                                                        string probeCloser = es ? "más cerca de la banda" : "closer to the band";
+                                                        string closer = es ? "más cerca de la banda" : "closer to the band";
                                                         string probeStop = "alignment";
                                                         bool probeWitnessedAir = false;
                                                         int probePulses = 0;
                                                         double probeFuelAtStart = live.Vessel.FuelMass; // cotejo, no manda nada
                                                         string probeInitialPath = earthPanel.Approach.Text.Replace('\n', '|');
+                                                        string gapLabel = es ? "Brecha cerrada: " : "Gap closed: ";
+                                                        string notApplied = es ? "propuesta no aplicada" : "preview not applied";
+                                                        bool useCue = System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PROGRESS_CUE") == "1";
+                                                        int bestVisible = 0;
+                                                        if (useCue)
+                                                            NeedMapUi(CuePercent() == 0 && earthPanel.PreviewProgress.Text.Contains(notApplied, StringComparison.Ordinal)
+                                                                && tree.Root.GetVisibleRect().Encloses(earthPanel.GetGlobalRect()),
+                                                                "la comparación inicial no es visible o parece ejecutar la propuesta");
                                                         if (stableAlignment)
                                                         {
                                                             for (; probePulses < 3;)
@@ -737,6 +745,21 @@ public partial class Main
                                                                 probePulses++;
                                                                 string probeObserved = earthPanel.Approach.Text.Replace('\n', '|');
                                                                 GD.Print($"REENTRYPROBETST STEP {prefix} pulse={probePulses} path={probeObserved} feedback={earthPanel.Flow.Text}");
+                                                                if (useCue)
+                                                                {
+                                                                    int visible = CuePercent();
+                                                                    if (visible >= 0)
+                                                                    {
+                                                                        NeedMapUi(tree.Root.GetVisibleRect().Encloses(earthPanel.GetGlobalRect()),
+                                                                            "la comparación de avance queda fuera del cuadro");
+                                                                        if (visible <= bestVisible)
+                                                                        {
+                                                                            probeStop = "cue-no-visible-progress";
+                                                                            break;
+                                                                        }
+                                                                        bestVisible = visible;
+                                                                    }
+                                                                }
                                                                 if (earthPanel.Approach.Text.Contains(probeInsideAtmosphere, StringComparison.Ordinal)
                                                                     || earthPanel.Heading.Text == probeInsideHeading)
                                                                 {
@@ -763,8 +786,24 @@ public partial class Main
                                                         if (probeWitnessedAir)
                                                             NeedMapUi(live.CurrentBody.CodeName == "Earth" && live.AirDensity > 0,
                                                                 "la atmósfera indicada no coincide con la simulación del juego");
-                                                        await Capture(prefix + "-reentry-probe");
+                                                        await Capture(prefix + (useCue ? "-alignment-progress-cue" : "-reentry-probe"));
                                                         GD.Print($"REENTRYPROBETST RESULT {prefix} sameFlight=True physicalPulse={probePhysicalPulse} visibleEntry={probeWitnessedAir} pulses={probePulses} stop={probeStop} initial={probeInitialPath} final={earthPanel.Approach.Text.Replace('\n', '|')} / {earthPanel.Flow.Text}");
+                                                        if (useCue)
+                                                        {
+                                                            NeedMapUi(bestVisible >= 1 && probePhysicalPulse,
+                                                                "la comparación no mostró un avance verificable mediante el mando visible");
+                                                            GD.Print($"PROGRESSCUETST RESULT {prefix} sameFlight=True progress=True percent={bestVisible} visibleEntry={probeWitnessedAir} cue={earthPanel.PreviewProgress.Text}");
+                                                        }
+
+                                                        int CuePercent()
+                                                        {
+                                                            string seen = earthPanel.PreviewProgress.Text;
+                                                            if (!earthPanel.PreviewProgress.IsVisibleInTree() || !seen.StartsWith(gapLabel, StringComparison.Ordinal))
+                                                                return -1;
+                                                            int mark = seen.IndexOf('%', gapLabel.Length);
+                                                            return mark > gapLabel.Length
+                                                                && int.TryParse(seen.Substring(gapLabel.Length, mark - gapLabel.Length), out int n) ? n : -1;
+                                                        }
                                                     }
                                                 }
                                             }
