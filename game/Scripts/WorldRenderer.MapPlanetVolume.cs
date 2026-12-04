@@ -14,7 +14,7 @@ public partial class WorldRenderer
     private const int ObservatoryPlanetTextureSize = 512;
     private readonly bool _mapPlanetLegacyLook
         = System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_LEGACY_LOOK") == "1";
-    private const int MapPlanetSlots = 11;
+    private const int MapPlanetSlots = 13;
     private readonly Texture2D?[] _mapPlanetTextures = new Texture2D?[MapPlanetSlots];
     private readonly bool[] _mapPlanetPending = new bool[MapPlanetSlots];
     private readonly bool[] _mapPlanetUnavailable = new bool[MapPlanetSlots];
@@ -32,6 +32,7 @@ public partial class WorldRenderer
     // implementado deja el mismo disco plano y no genera una textura.
     private sealed record MapPlanetPaint(string ShaderPath, string SurfacePath, string? DetailPath, Color Night);
     static partial void GetMarsPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
+    static partial void GetGalileanMoonPaint(string bodyCode, ref MapPlanetPaint? paint);
     static partial void GetDwarfPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
     static partial void GetInnerPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
     static partial void GetGiantPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
@@ -43,6 +44,7 @@ public partial class WorldRenderer
         {
             case "Mars": GetMarsPlanetPaint(code, ref paint); break;
             case "Ceres": case "Pluto": GetDwarfPlanetPaint(code, ref paint); break;
+            case "Io": case "Europa": GetGalileanMoonPaint(code, ref paint); break;
             case "Mercury": case "Venus": GetInnerPlanetPaint(code, ref paint); break;
             case "Jupiter": case "Saturn": case "Uranus": case "Neptune":
                 GetGiantPlanetPaint(code, ref paint); break;
@@ -59,7 +61,8 @@ public partial class WorldRenderer
         {
             "Earth" => 0, "Moon" => 1, "Mars" => 2, "Mercury" => 3, "Venus" => 4,
             "Jupiter" => 5, "Saturn" => 6, "Uranus" => 7, "Neptune" => 8,
-            "Ceres" => 9, "Pluto" => 10, _ => -1,
+            "Ceres" => 9, "Pluto" => 10,
+            "Io" => 11, "Europa" => 12, _ => -1,
         };
         if (slot < 0 || !MapPlanetVolumeEnabled || MapPlanetVolumeForceUnavailableForTest
             || !center.IsFinite() || !float.IsFinite(radius) || radius < MapPlanetVolumeMinRadius

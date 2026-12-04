@@ -88,10 +88,12 @@ jobs:
         shell: pwsh
         run: |
           $null = New-Item -ItemType Directory -Path 'orbital-estaticos'
+          Remove-Item Env:ORS_DIAG_MAP_SUN_OFF -ErrorAction SilentlyContinue
           $cases = @(
-            @{Name='catalogo'; Variable='ORS_STATIC_PLANET_EVIDENCE'; Flag='--catalogo-planetas-estaticos-test'; Count=28; Tag='CATALOGO OK pares=14 fuera=0 cache=5 retratos=2 respaldo=True geometria=True'},
+            @{Name='catalogo'; Variable='ORS_STATIC_PLANET_EVIDENCE'; Flag='--catalogo-planetas-estaticos-test'; Count=36; Tag='CATALOGO OK pares=18 fuera=0 cache=7 retratos=2 respaldo=True geometria=True'},
             @{Name='gigantes'; Variable='ORS_GIANT_AUDIT_DIR'; Flag='--gigantes-estaticos-test'; Count=16; Tag='GIGANTES OK pares=8 fuera=0 cache=4 lejano=True oculto=True respaldo=True geometria=True'},
-            @{Name='saturno'; Variable='ORS_SATURNO_AUDIT_DIR'; Flag='--saturno-anillos-estaticos-test'; Count=8; Tag='SATURNO OK pares=2 fuera=0 cache=1 nave=True global=True fallback=True oclusion=True'}
+            @{Name='saturno'; Variable='ORS_SATURNO_AUDIT_DIR'; Flag='--saturno-anillos-estaticos-test'; Count=8; Tag='SATURNO OK pares=2 fuera=0 cache=1 nave=True global=True fallback=True oclusion=True'},
+            @{Name='sol'; Variable='ORS_CI_MAP_SUN_OUT'; Flag='--map-sun-test'; Count=6; Tag='MAPSUN OK pairs=2 outside=0 pause=True warp=True near=True farIdle=True cache=1 orbit=True'}
           )
           foreach ($case in $cases) {
             $folder = (New-Item -ItemType Directory -Path "orbital-estaticos/$($case.Name)").FullName

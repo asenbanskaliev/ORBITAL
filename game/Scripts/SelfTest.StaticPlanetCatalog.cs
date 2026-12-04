@@ -48,7 +48,7 @@ public static partial class SelfTest
                 tree.Root.ContentScaleSize = size;
                 tree.Root.Size = size;
                 await Frames(7);
-                foreach (string code in new[] { "Mercury", "Venus", "Mars", "Phobos", "Deimos", "Ceres", "Pluto" })
+                foreach (string code in new[] { "Mercury", "Venus", "Mars", "Phobos", "Deimos", "Ceres", "Pluto", "Io", "Europa" })
                 {
                     var body = bodies.Require(code);
                     var sim = Flight(body);
@@ -108,10 +108,10 @@ public static partial class SelfTest
                 }
             }
 
-            Need(map.MapPlanetVolumeRequested == 5 && map.MapPlanetVolumeCompleted == 5
+            Need(map.MapPlanetVolumeRequested == 7 && map.MapPlanetVolumeCompleted == 7
                 && map.MapMarsMoonPortraitLoads == 2 && !map.MapPlanetVolumePending,
                 "No se reutilizó el catálogo estático.");
-            GD.Print($"CATALOGO OK pares={count} fuera=0 cache=5 retratos=2 respaldo=True geometria=True");
+            GD.Print($"CATALOGO OK pares={count} fuera=0 cache=7 retratos=2 respaldo=True geometria=True");
             tree.Quit(0);
 
             async Task Frames(int n)
