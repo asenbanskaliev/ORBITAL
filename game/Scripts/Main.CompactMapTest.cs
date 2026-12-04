@@ -390,7 +390,7 @@ public partial class Main
 
                 submitted = _renderer.MapPlanetVolumeRequested;
                 double zoomBeforeNegative = _renderer.Zoom;
-                _renderer.Zoom = .1;
+                _renderer.Zoom = .04;
                 Need(_renderer.MapDiscFor(viewport.Size).Radius < WorldRenderer.MapPlanetVolumeMinRadius,
                     "la prueba no cruzó el umbral de zoom");
                 RestoreClock(otherSideTime + 2200, same.Item5);
