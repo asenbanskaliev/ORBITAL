@@ -300,6 +300,8 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        InstallMapPilot();
+        InstallSystemExplorer();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -354,6 +356,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--map-flight-controls-test"))
+            CallDeferred(nameof(RunMapFlightControlsTest));
     }
 
     /// <summary>
@@ -929,7 +933,13 @@ public partial class Main : Node2D, IFixedKeySink
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
 
-        if (evaActive)
+        bool readOnlyMap = _hud.MapNamedPlansVisible;
+        if (readOnlyMap)
+        {
+            _turn = 0;
+            _translate = Vec2d.Zero;
+        }
+        else if (evaActive)
         {
             DriveEva(delta);
         }
@@ -956,6 +966,8 @@ public partial class Main : Node2D, IFixedKeySink
                 _turn -= 1;
             }
 
+            ApplyMapPilotInput(delta);
+
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
             // en la referencia comparte el mando con el giro; aca las flechas
@@ -972,7 +984,7 @@ public partial class Main : Node2D, IFixedKeySink
         // Traccion de ruedas: solo actua con la nave apoyada y con ruedas
         // (el nucleo lo decide). Las flechas no chocan con el giro, y con Shift
         // pasan al RCS lateral: la misma pulsacion no puede pedir las dos cosas.
-        _drive = ManualDrive(
+        _drive = readOnlyMap ? 0 : ManualDrive(
             shiftHeld,
             left: Input.IsKeyPressed(Key.Left),
             right: Input.IsKeyPressed(Key.Right));
@@ -1073,8 +1085,18 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_renderer is not null && _hud.ConsumeMapNamedPlanInput(@event))
+            return;
+
         if (_renderer is null)
         {
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
+            && TrySelectSystemBody(systemClick.Position))
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1217,24 +1239,15 @@ public partial class Main : Node2D, IFixedKeySink
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
-        {
-            _hud.ShowMessage(windowMessage);
+        if (HandleMapTransferJump(key.Keycode, key.ShiftPressed))
             return;
-        }
 
         if (ApplyTransferKey(
                 key.Keycode,
                 _sim,
                 _vessel,
                 _target,
-                _plan,
+                IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan,
                 out TransferAutopilot? transferPilot,
                 out string transferMessage))
         {
@@ -1457,6 +1470,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapPilot?.CancelInteraction();
         _paused = true;
         _pause.Open(DescribeStatus());
     }
@@ -3732,7 +3746,10 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _renderer.MapMode = mapAfter;
+        if (!mapAfter)
+            _mapPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
+        _renderer.QueueRedraw();
 
         if (message.Length > 0)
         {
@@ -4287,7 +4304,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void UpdateTransferPlan()
     {
-        if (_target is null)
+        if (_target is null || _target.Parent != _sim.CurrentBody)
         {
             _plan = null;
             ApplyTarget();
@@ -4314,6 +4331,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.Transfer = _plan;
         _hud.Target = _target;
         _hud.Transfer = _plan;
+        ApplyMapWindowRoute();
     }
 
     /// <summary>

@@ -1,0 +1,169 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Settings;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Main
+{
+    private async Task TestNavigableSystem()
+    {
+        var tree = GetTree();
+        string mode = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_RUN") ?? "720es";
+        string output = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_OUT")
+            ?? throw new InvalidOperationException("Falta directorio de capturas.");
+        bool es = mode != "1080en";
+        var size = mode switch
+        {
+            "1080en" => new Vector2I(1920, 1080),
+            "960es" => new Vector2I(960, 540),
+            _ => new Vector2I(1280, 720)
+        };
+        Localization.SetLanguage(es ? Language.Spanish : Language.English);
+        tree.Root.ContentScaleSize = size;
+        tree.Root.Size = size;
+        tree.Root.GrabFocus();
+        // Main avanza el vuelo en _Process; HUD y entrada de ratón siguen activos.
+        SetProcess(false);
+        var flight = _sim;
+        var body = _sim.CurrentBody;
+        var time = _sim.Time;
+        var warp = _sim.Warp.Index;
+        var throttle = _sim.Throttle;
+        Need(body.CodeName == "Earth", "La nave debe partir de Tierra.");
+        await Frames();
+
+        var key = FixedKey(KeyBindings.Fixed.Map);
+        foreach (bool down in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = down });
+            Input.FlushBufferedEvents();
+            await Frames();
+        }
+
+        var options = FindButton("MapOptions");
+        await Click(options);
+        await Click(FindButton("MapSwitchView"));
+        if (options.ButtonPressed) await Click(options);
+        Need(_renderer.SystemView, "No se abrió el sistema.");
+        var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
+        var labels = planets.Select(name => FindButton("Explore" + name)).ToArray();
+        for (int i = 0; i < labels.Length; i++)
+        {
+            Need(labels[i].IsVisibleInTree(), "Invisible: " + labels[i].Name);
+            Rect2 rect = labels[i].GetGlobalRect();
+            Need(GetViewport().GetVisibleRect().Encloses(rect), "Fuera del mapa: " + labels[i].Name);
+            Need(!labels.Skip(i + 1).Any(b => b.GetGlobalRect().Intersects(rect)), "Etiquetas solapadas.");
+        }
+
+        Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
+            "La vista raíz no dibujó al Sol y las ocho órbitas.");
+        await Capture("sistema");
+        Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
+        if (size.X <= 960)
+            Need(_renderer.LastSuppressedSystemGuideCount > 0, "No se separaron las guías densas en vista compacta.");
+        var target = _target;
+        await Click(FindButton("ExploreSaturn"));
+        Need(_target == target && _renderer.SystemFocus is null, "Seleccionar cambió foco o destino.");
+        await Click(FindButton("SystemCenter"));
+        Need(_renderer.SystemFocus?.CodeName == "Saturn" && _target == target, "Centrar cambió el destino.");
+        await Click(FindButton("ExploreTitan"));
+        Need(_systemSelection?.CodeName == "Titan" && _target == target, "Titán alteró el destino al solo inspeccionar.");
+        Need(_renderer.LastDrawnSystemFocus == "Saturn" && _renderer.LastDrawnSystemOrbits.Contains("Titan"),
+            "El foco Saturno no dibujó la órbita de Titán.");
+        if (!es)
+            foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
+                Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
+        await Capture("saturno-titan");
+        await Click(options);
+        await Click(FindButton("MapBlueprints"));
+        var overlay = _hud.FindChild("MapBlueprintsOverlay", true, false) as Control;
+        Need(overlay?.IsVisibleInTree() == true, "No se abrió Mis planos desde la vista del sistema.");
+        await Click(FindButton("ExploreIapetus"));
+        Need(overlay?.IsVisibleInTree() == true && _systemSelection?.CodeName == "Titan"
+            && _renderer.SystemFocus?.CodeName == "Saturn" && _target == target && _sim.Time == time,
+            "Un clic atravesó Mis planos y alteró el mapa subyacente.");
+        await Capture("mis-planos-sistema");
+        await Click(FindButton("MapBlueprintsClose"));
+        Need(overlay?.IsVisibleInTree() == false && _systemSelection?.CodeName == "Titan"
+            && _renderer.SystemFocus?.CodeName == "Saturn" && _renderer.SystemView,
+            "Cerrar Mis planos no conservó la vista del sistema.");
+        Need(_renderer.LastDrawnSystemGuideSelection == "Titan", "No se dibujó la guía de Titán al seleccionarlo.");
+        foreach (var moon in new[] { "Titan", "Enceladus", "Tethys", "Rhea", "Iapetus" })
+        {
+            await Click(FindButton("Explore" + moon));
+            Need(_systemSelection?.CodeName == moon && _target == target, "La etiqueta no seleccionó su satélite: " + moon);
+        }
+        await Click(FindButton("ExploreTitan"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target?.CodeName == "Titan" && _plan is null && _renderer.SystemView,
+            "No se distingue el destino remoto de una transferencia.");
+        await Click(FindButton("SystemTarget"));
+        Need(_target is null, "No se quitó el destino.");
+        await Click(FindButton("SystemCenter"));
+        Need(_renderer.SystemFocus?.CodeName == "Titan", "No se centró Titán.");
+        await Click(FindButton("SystemHome"));
+        Need(_renderer.SystemFocus is null && ReferenceEquals(flight, _sim) && _sim.CurrentBody == body
+            && _sim.Time == time && _sim.Warp.Index == warp && _sim.Throttle == throttle && _target is null, "La exploración cambió el vuelo.");
+        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True");
+        tree.Quit(0);
+
+        Button FindButton(string name) => _hud.FindChild(name, true, false) as Button
+            ?? throw new InvalidOperationException("Mando no encontrado: " + name);
+
+        async Task Frames()
+        {
+            for (int i = 0; i < 5; i++)
+                await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        }
+
+        async Task Click(Button button)
+        {
+            Need(button.IsVisibleInTree() && !button.Disabled, "Mando no disponible: " + button.Name);
+            Vector2 point = GetViewport().GetFinalTransform() * button.GetGlobalRect().GetCenter();
+            foreach (bool pressed in new[] { true, false })
+            {
+                Input.ParseInputEvent(new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = pressed, Position = point, GlobalPosition = point });
+                Input.FlushBufferedEvents();
+                await Frames();
+            }
+        }
+
+        async Task Capture(string name)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = GetViewport().GetTexture().GetImage();
+            Need(image is not null && image.GetSize() == size, "La captura no tiene el tamaño real.");
+            if (name == "sistema")
+            {
+                // Dos esquinas vacías descartan el cielo y suelo de la plataforma,
+                // y el centro debe tener un disco cálido, no la nave de arranque.
+                var sky = image!.GetPixel(24, size.Y / 3);
+                var ground = image.GetPixel(24, size.Y * 4 / 5);
+                var center = new Vector2I(size.X / 2, (size.Y - 32) / 2);
+                int warm = 0;
+                for (int dy = -9; dy <= 9; dy++)
+                for (int dx = -9; dx <= 9; dx++)
+                {
+                    var sun = image.GetPixel(center.X + dx, center.Y + dy);
+                    if (sun.R > .45f && sun.R - sun.B > .20f) warm++;
+                }
+                Need(sky.R < .08f && sky.G < .08f && sky.B < .12f
+                    && ground.R < .08f && ground.G < .08f && ground.B < .12f && warm >= 32,
+                    $"La captura no muestra fondo espacial y disco solar: {sky}/{ground}, píxeles cálidos={warm}");
+            }
+            Need(image!.SavePng(Path.Combine(output, $"{mode}-{name}.png")) == Error.Ok,
+                "No se guardó el PNG nativo.");
+        }
+
+        static void Need(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+    }
+}

@@ -12,17 +12,10 @@ public partial class Hud
     internal enum MapHudView { Flight, Orbital, System }
 
     internal readonly record struct MapWarpChoice(bool Available, string Reason);
-    private static readonly int[] MapWarpRates = { 1, 5, 25, 100 };
-    private readonly Button[] _compactWarpButtons = new Button[MapWarpRates.Length];
-    private Func<int, MapWarpChoice>? _readMapWarpChoice;
-    private Label _compactWarpReason = null!;
-
-
     private Func<(MapHudView View, double Clock, bool Physics)>? _mapPresentation;
     private Func<int, MapWarpChoice>? _readMapWarpStep;
     private Button _compactWarpDecrease = null!;
     private Button _compactWarpIncrease = null!;
-    private Label _compactApsidesPlain = null!;
     private Control _compactMapControls = null!;
     private PanelContainer _compactMapReadout = null!;
     private PanelContainer _compactMapMenu = null!;
@@ -30,7 +23,7 @@ public partial class Hud
     private Label _compactMapFuel = null!;
     private Label _compactMapClock = null!;
     private Label _compactMapStatus = null!;
-    private Label _compactMapTarget = null!;
+    private Container _compactMapMenuActions = null!;
     private Button _compactMapClose = null!;
     private Button _compactMapRealTime = null!;
     private Button _compactMapOptions = null!;
@@ -47,15 +40,14 @@ public partial class Hud
     internal void ConnectCompactMap(
         Func<(MapHudView View, double Clock, bool Physics)> readPresentation, Action close,
         Action realTime, Action switchView, Action nextTarget, Action clearTarget,
-        Func<bool> apsidesVisible, Action toggleApsides, Func<int, MapWarpChoice> readWarpChoice,
-        Action<int> selectWarp, Func<bool> hasProjectedTrace, Func<int, MapWarpChoice> readWarpStep,
+        Func<bool> apsidesVisible, Action toggleApsides,
+        Func<bool> hasProjectedTrace, Func<int, MapWarpChoice> readWarpStep,
         Action<int> selectWarpStep)
     {
         _hasProjectedTrace = hasProjectedTrace;
         _readMapWarpStep = readWarpStep;
         _mapPresentation = readPresentation;
         _apsidesVisible = apsidesVisible;
-        _readMapWarpChoice = readWarpChoice;
         _compactMapControls = new Control
         {
             Name = "CompactMapHud",
@@ -84,6 +76,8 @@ public partial class Hud
         _compactMapClock.CustomMinimumSize = new Vector2(30, 0);
         readings.AddChild(_compactMapClock);
         _compactWarpIncrease = MapStepButton(readings, "MapWarpIncrease", "+", () => selectWarpStep(1));
+        _compactMapMore = MapStepButton(readings, "MapMore", "ⓘ", () => _mapDetailsOpen = !_mapDetailsOpen);
+        _compactMapMore.ToggleMode = true;
 
         var actions = new VBoxContainer { Name = "MapActions", MouseFilter = Control.MouseFilterEnum.Ignore };
         actions.AddThemeConstantOverride("separation", 5);
@@ -109,37 +103,14 @@ public partial class Hud
         var detail = new VBoxContainer();
         detail.AddThemeConstantOverride("separation", 6);
         _compactMapMenu.AddChild(detail);
-        var warp = new HBoxContainer { Name = "MapWarpRates" };
-        warp.AddThemeConstantOverride("separation", 4);
-        detail.AddChild(warp);
-        for (int i = 0; i < MapWarpRates.Length; i++)
-        {
-            int rate = MapWarpRates[i];
-            var button = MapButton(warp, "MapWarp" + rate, () => selectWarp(rate));
-            button.Text = "×" + rate.ToString(CultureInfo.InvariantCulture);
-            button.ToggleMode = true;
-            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-            _compactWarpButtons[i] = button;
-        }
-        _compactWarpReason = MapLabel("MapWarpReason");
-        _compactWarpReason.AddThemeFontSizeOverride("font_size", 12);
-        _compactWarpReason.AddThemeColorOverride("font_color", new Color(.73f, .8f, .89f));
-        detail.AddChild(_compactWarpReason);
-        _compactMapTarget = MapLabel("MapTarget");
-        detail.AddChild(_compactMapTarget);
-        InstallMapManeuverCard(detail);
+        _compactMapMenuActions = detail;
+        InstallMapManeuverCard();
         _compactMapSwitchView = MapButton(detail, "MapSwitchView", switchView);
         _compactMapNextTarget = MapButton(detail, "MapNextTarget", nextTarget);
         _compactMapClearTarget = MapButton(detail, "MapClearTarget", clearTarget);
         _compactMapApsides = MapButton(detail, "MapApsides", toggleApsides);
         _compactMapApsides.ToggleMode = true;
-        _compactApsidesPlain = MapLabel("MapApsidesExplanation");
-        _compactApsidesPlain.AddThemeFontSizeOverride("font_size", 12);
-        _compactApsidesPlain.AddThemeColorOverride("font_color", new Color(.73f, .8f, .89f));
-        detail.AddChild(_compactApsidesPlain);
-        _compactMapMore = MapButton(detail, "MapMore", () => _mapDetailsOpen = !_mapDetailsOpen);
-        _compactMapMore.ToggleMode = true;
-
+        BuildMapNamedPlans(detail);
         _compactMapStatus = MapLabel("MapAlert");
         _compactMapStatus.AddThemeColorOverride("font_color", new Color(1f, 0.80f, 0.43f));
         _compactMapStatus.AddThemeColorOverride("font_outline_color", Colors.Black);
@@ -162,6 +133,7 @@ public partial class Hud
     {
         if (_mapPresentation is null) return;
         var (view, clock, physics) = _mapPresentation();
+        RefreshSystemExplorer(viewport, view == MapHudView.System, Localization.Current != Language.English);
         _mapHudActive = view != MapHudView.Flight;
         _compactMapControls.Visible = _mapHudActive;
 
@@ -169,11 +141,17 @@ public partial class Hud
         {
             _mapMenuOpen = false;
             _mapDetailsOpen = false;
+            HideMapNamedPlans();
         }
 
         bool full = !_mapHudActive || _mapDetailsOpen;
         _telemetry.Visible = _strip.Visible = _controls.Visible = full;
-        if (!_mapHudActive) return;
+        if (!_mapHudActive)
+        {
+            RefreshMapTransferWindow(view, viewport, true, CultureInfo.InvariantCulture);
+            _pickedMapNode = null;
+            return;
+        }
 
         _compactMapMenu.Visible = _mapMenuOpen;
         PlaceCompactMapActions((Control)_compactMapClose.GetParent().GetParent());
@@ -182,7 +160,7 @@ public partial class Hud
         bool es = Localization.Current != Language.English;
         var culture = CultureInfo.GetCultureInfo(es ? "es-ES" : "en-US");
         static string Number(double value, CultureInfo format)
-            => double.IsFinite(value) ? value.ToString("0.#", format) : "—";
+            => double.IsFinite(value) ? (Math.Round(value, 1) == 0 ? 0 : value).ToString("0.#", format) : "—";
 
         double alt = Sim.Altitude;
         double fuel = Vessel.FuelMass;
@@ -208,28 +186,14 @@ public partial class Hud
 
         if (_mapMenuOpen)
         {
-            string reason = string.Empty;
-            for (int i = 0; i < MapWarpRates.Length; i++)
-            {
-                var choice = _readMapWarpChoice!(MapWarpRates[i]);
-                var button = _compactWarpButtons[i];
-                button.Disabled = !choice.Available;
-                button.SetPressedNoSignal(clock == MapWarpRates[i]);
-                button.TooltipText = choice.Available
-                    ? (es ? "Aceleración temporal " : "Time acceleration ") + button.Text
-                    : choice.Reason;
-                if (!choice.Available && reason.Length == 0) reason = choice.Reason;
-            }
-            _compactWarpReason.Text = reason;
-            _compactWarpReason.Visible = reason.Length > 0;
-            _compactMapTarget.Text = Target is null ? (es ? "Sin destino" : "No destination")
-                : FitText(_compactMapTarget, (es ? "Destino: " : "Destination: ") + Target.DisplayName, 225);
-            RefreshMapManeuverCard(view, es, culture);
+            RefreshMapNamedPlansText(es);
             _compactMapSwitchView.Text = view == MapHudView.Orbital
                 ? (es ? "Vista del sistema" : "System view")
                 : (es ? "Mapa orbital" : "Orbital map");
-            _compactMapNextTarget.Text = es ? "Siguiente destino" : "Next destination";
-            _compactMapNextTarget.Visible = Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody);
+            _compactMapNextTarget.Text = Target is null
+                ? (es ? "Elegir destino" : "Choose destination")
+                : (es ? "Cambiar destino" : "Change destination");
+            _compactMapNextTarget.Visible = view == MapHudView.Orbital && Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody && body != Target);
             _compactMapClearTarget.Text = es ? "Quitar destino" : "Clear destination";
             _compactMapClearTarget.Visible = Target is not null;
             bool showApsides = _apsidesVisible?.Invoke() == true;
@@ -241,15 +205,15 @@ public partial class Hud
             _compactMapApsides.TooltipText = es
                 ? "Ap: punto más alto · Pe: punto más bajo"
                 : "Ap: highest point · Pe: lowest point";
-            var apsides = showApsides && view == MapHudView.Orbital
-                ? WorldRenderer.MapApsides(Sim.CurrentOrbit, Sim.CurrentBody.Radius) : null;
-            _compactApsidesPlain.Visible = apsides is not null;
-            if (apsides is { } points)
-                _compactApsidesPlain.Text = PlainMapApsides(points, es, culture);
-            _compactMapMore.Text = _mapDetailsOpen
-                ? (es ? "Ocultar datos y atajos" : "Hide data and shortcuts")
-                : (es ? "Datos y atajos" : "Data and shortcuts");
+            if (showApsides && WorldRenderer.MapApsides(Sim.CurrentOrbit, Sim.CurrentBody.Radius) is { } points)
+                _compactMapApsides.TooltipText = PlainMapApsides(points, es, culture);
         }
+
+        _compactMapMore.TooltipText = _mapDetailsOpen
+            ? (es ? "Ocultar datos y atajos" : "Hide data and shortcuts")
+            : (es ? "Datos y atajos" : "Data and shortcuts");
+        RefreshMapTransferWindow(view, viewport, es, culture);
+        RefreshContextualMapManeuver(view, viewport, es, culture);
 
         string alert = string.Empty;
         if (!full)
@@ -309,6 +273,9 @@ public partial class Hud
     }
 
     internal void CopyMapLabelReservations(System.Collections.Generic.List<Rect2> destination)
+        => ReserveMapSpace(destination, true);
+
+    private void ReserveMapSpace(System.Collections.Generic.List<Rect2> destination, bool includeCards)
     {
         if (!_mapHudActive) return;
         Add(_compactMapReadout);
@@ -317,7 +284,14 @@ public partial class Hud
         Add(_compactMapOptions);
         Add(_compactMapMenu);
         Add(_compactMapStatus);
+        if (includeCards)
+        {
+            ReserveMapWindowControls(destination);
+            Add(_mapManeuver);
+            Add(_mapNodeAccess);
+        }
         Add(_strip);
+        if (_telemetry.Visible) destination.Add(new Rect2(_telemetry.Position, _telemetry.GetMinimumSize()));
         if (_controls.Visible) destination.Add(new Rect2(_controls.Position, _controls.GetMinimumSize()));
         if (_message.Text.Length > 0) destination.Add(new Rect2(_message.Position, _message.GetMinimumSize()));
         if (LogOpen) destination.Add(new Rect2(_log.Position, _log.GetMinimumSize()));

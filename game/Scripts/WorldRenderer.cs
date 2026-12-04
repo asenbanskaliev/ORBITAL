@@ -690,8 +690,10 @@ public partial class WorldRenderer : Node2D
     /// </summary>
     private void DrawSystemView(Vector2 size)
     {
-        var frame = new SystemMapFrame(Sim.World, Sim.Time, size.X, size.Y, focus: Sim.CurrentBody);
-        Vector2 center = size * 0.5f;
+        var frame = GetSystemFrame(size);
+        LastDrawnSystemFocus = frame.Focus.CodeName;
+        _lastDrawnSystemOrbits.Clear();
+        Vector2 center = SystemCenter(size);
 
         // Orbitas de los hijos directos, congeladas respecto del padre. El
         // recorrido sale de la consulta del mundo y no del orden de insercion:
@@ -719,6 +721,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawPolyline(points, new Color(0.32f, 0.42f, 0.58f, 0.5f), 1.0f, true);
+            _lastDrawnSystemOrbits.Add(body.CodeName);
         }
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
@@ -735,6 +738,7 @@ public partial class WorldRenderer : Node2D
 
             Vector2 point = Project(frame.PositionOf(body), center, frame.Scale);
             float radius = SystemMapFrame.PixelRadius(body);
+            if (SystemExplorerEnabled && !isFocus) radius = Mathf.Min(radius, 5);
 
             // Los anillos van antes del disco para que el cuerpo los tape en el
             // centro: son datos del nucleo y hasta ahora no los dibujaba nadie.
@@ -813,6 +817,8 @@ public partial class WorldRenderer : Node2D
                 DrawArc(point, radius + 6.0f, 0, Mathf.Tau, 32, TargetColor, 2.0f, true);
             }
         }
+
+        if (SystemExplorerEnabled) PaintSystemGuides(GetSystemMarkers(size));
 
         // Naves: la flota entera, no solo la activa. El item 440 encontro que la
         // vista del sistema dibujaba una sola nave: con dos naves en vuelo, la
@@ -1308,10 +1314,10 @@ public partial class WorldRenderer : Node2D
             DrawTarget(Target, center, mapScale);
         }
 
-        if (Transfer is not null)
-        {
+        if (ReadableOrbitalMap)
+            DrawMapTransferRoute(center, mapScale, body);
+        else if (Transfer is not null)
             DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time);
-        }
 
         if (ReadableOrbitalMap && ShowOrbitalApsides && MapApsides(orbit, body.Radius) is { } apsides)
         {
