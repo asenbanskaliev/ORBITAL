@@ -15,7 +15,7 @@ namespace Ors.Game;
 
 public partial class Main
 {
-    private sealed record NearReliefFrame(byte[] Pixels, double MedianUs, int Batches, int DetailStops, Vector2[]? Profile);
+    private sealed record NearReliefFrame(byte[] Pixels, double MedianUs, int Batches, int BackdropBatches, int DetailStops, Vector2[]? Profile);
 
     internal async Task CheckNearReliefProof(SceneTree tree)
     {
@@ -66,7 +66,8 @@ public partial class Main
             if (!near)
             {
                 HorizonVisualAudit.Require(baseline.Pixels.AsSpan().SequenceEqual(detailed.Pixels)
-                    && baseline.Batches == detailed.Batches && detailed.DetailStops == 0,
+                    && baseline.Batches == detailed.Batches && baseline.BackdropBatches == detailed.BackdropBatches
+                    && detailed.DetailStops == 0,
                     "La vista lejana no debe gastar paradas ni cambiar píxeles.");
             }
             else
@@ -100,12 +101,13 @@ public partial class Main
                 HorizonVisualAudit.Require(outside == 0 && legible >= 400 && peak <= 58,
                     "El detalle no se lee, domina el encuadre o invade la silueta.");
                 HorizonVisualAudit.Require(baseline.DetailStops == 0 && detailed.DetailStops > 0
-                    && detailed.DetailStops <= 72 && detailed.Batches == baseline.Batches,
+                    && detailed.DetailStops <= 72 && detailed.Batches == baseline.Batches
+                    && detailed.BackdropBatches == baseline.BackdropBatches,
                     "El detalle añade lotes o cuesta demasiadas paradas.");
                 HorizonVisualAudit.Require(detailed.MedianUs <= baseline.MedianUs + 650,
                     "Presupuesto CPU de dibujo superado.");
             }
-            GD.Print(FormattableString.Invariant($"PLANETRELIEF COST {label} cpuMedianUs={baseline.MedianUs:F1}/{detailed.MedianUs:F1} batches={baseline.Batches}/{detailed.Batches} detailStops={detailed.DetailStops}"));
+            GD.Print(FormattableString.Invariant($"PLANETRELIEF COST {label} cpuMedianUs={baseline.MedianUs:F1}/{detailed.MedianUs:F1} surfaceBatches={baseline.Batches}/{detailed.Batches} backdropBatches={baseline.BackdropBatches}/{detailed.BackdropBatches} detailStops={detailed.DetailStops}"));
         }
 
         FlightSimulator Place(CelestialBody body, double angle, double height)
@@ -146,7 +148,8 @@ public partial class Main
                 "Falta framebuffer nativo.");
             image!.Convert(Image.Format.Rgba8);
             HorizonVisualAudit.Require(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se guardó PNG.");
-            return new(image.GetData(), median, _renderer.LocalSurfaceProbeBatches, _renderer.NearReliefProbeStops,
+            return new(image.GetData(), median, _renderer.LocalSurfaceProbeBatches, _renderer.PlanetMotionBatches,
+                _renderer.NearReliefProbeStops,
                 _renderer.ReliefProbeSurface);
         }
 

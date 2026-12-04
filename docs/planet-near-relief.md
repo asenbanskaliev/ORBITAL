@@ -3,7 +3,7 @@
 Este borrador amplía el sombreado local de Tierra y Luna de #198, sobre el paralaje validado de #210. Toma de [TerraBrush](https://godotengine.org/asset-library/asset/2700) únicamente la idea de adaptar el detalle a la distancia y mezclar material por la forma del terreno. No incorpora código, complementos, alturas ni texturas de terceros.
 
 - Tierra: un tono más claro junto al lado seco de la costa se mezcla con la pendiente y los cambios de pendiente del terreno real. No cambia el mar ni añade espuma.
-- Luna: la pendiente y la curvatura del perfil radial refinan las facetas de sombra locales. No añade nubes, halo, cráteres ficticios ni nuevos obstáculos.
+- Luna: se conserva la luz base de las franjas; pendiente y curvatura refuerzan la luz y la sombra en las facetas existentes. No añade nubes, halo, cráteres ficticios ni nuevos obstáculos.
 - Cerca: duplica a lo sumo las paradas de tono dentro de las mismas franjas, no sus bordes ni lotes. La escala proyectada gobierna un fundido suave. Lejos: conserva exactamente las franjas anteriores, con el mismo coste de paradas. No se toca la vista orbital, altura física, colisiones, simulación ni guardados.
 - Diagnóstico reversible: arrancar con `ORS_DIAG_PLANET_RELIEF_OFF=1` recupera el acabado local anterior sin desactivar el paralaje de #210.
 

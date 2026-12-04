@@ -32,6 +32,11 @@ public partial class WorldRenderer
         ReliefProbeSurface = null;
     }
 
+    private float NearReliefWeight(float unit)
+        => NearReliefEnabled
+            ? Mathf.SmoothStep(0f, 1f, ((float)_flightScale - .052f * unit) / (.050f * unit))
+            : 0f;
+
     private void DrawLocalSurfaceShading(CelestialBody body, SurfaceProfile profile,
         Vector2[] surface, Vector2[]? water, bool onWater)
     {
@@ -55,9 +60,7 @@ public partial class WorldRenderer
         // Cuanto menos terreno cubre cada píxel, más paradas de tono merece
         // la franja. Un fundido conserva el aspecto al alejar la cámara.
         // Nunca afecta a la capa de agua ni al atlas orbital.
-        float detailWeight = NearReliefEnabled && !onWater
-            ? Mathf.SmoothStep(0f, 1f, ((float)_flightScale - .052f * unit) / (.050f * unit))
-            : 0f;
+        float detailWeight = onWater ? 0f : NearReliefWeight(unit);
         bool moon = body.CodeName == "Moon";
         int visibleStart = 0, visibleEnd = n - 1;
         while (visibleStart + 1 < visibleEnd && edge[visibleStart + 1].X < 0) visibleStart++;
