@@ -155,14 +155,7 @@ public partial class Editor
         if (plan.Mirror is GridRect mirrored)
             DrawTarget(mirrored, plan, ink);
 
-        Rect2 view = GetViewportRect();
-        // La tarjeta no ocupa el lienzo ni se monta sobre los pasos/etapas.
-        float x = Math.Max(Origin.X + (float)(GridHalfWidth * PixelsPerUnit) + 18, view.Size.X - 310);
-        float y = Math.Max(152, _status.GetGlobalRect().End.Y + 12);
-        var card = new Rect2(x, y, view.Size.X - x - 12, 72);
-        if (card.Size.X < 200 || !view.Encloses(card)
-            || (_stageDraftPanel.IsVisibleInTree() && card.Intersects(_stageDraftPanel.GetGlobalRect()))
-            || (_stagePreviewPanel.IsVisibleInTree() && card.Intersects(_stagePreviewPanel.GetGlobalRect())))
+        if (FindEditorContextRect(72, 200) is not Rect2 card)
             return; // En ventanas estrechas el símbolo permanece en la huella.
         _drawnPlacementCard = card;
         DrawStyleBox(_placementCardSkin, card);
@@ -184,6 +177,21 @@ public partial class Editor
             HorizontalAlignment.Left, card.Size.X - 28, 16, ink);
         DrawString(font, card.Position + new Vector2(14, 63), Localization.Get("editor.place." + detail),
             HorizontalAlignment.Left, card.Size.X - 28, 12, new Color("#e8f1f8"));
+    }
+
+    private Rect2? FindEditorContextRect(float height, float minimumWidth)
+    {
+        Rect2 view = GetViewportRect();
+        // La ficha no ocupa la rejilla, ni la explicación, ni las etapas.
+        float x = Math.Max(Origin.X + (float)(GridHalfWidth * PixelsPerUnit) + 18, view.Size.X - 310);
+        float y = Math.Max(152, _status.GetGlobalRect().End.Y + 12);
+        var card = new Rect2(x, y, view.Size.X - x - 12, height);
+        if (card.Size.X < minimumWidth || !view.Encloses(card)
+            || (_stageDraftPanel.IsVisibleInTree() && card.Intersects(_stageDraftPanel.GetGlobalRect()))
+            || (_stagePreviewPanel.IsVisibleInTree() && card.Intersects(_stagePreviewPanel.GetGlobalRect()))
+            || (_constructionUndoButton.IsVisibleInTree() && card.Intersects(_constructionUndoButton.GetGlobalRect())))
+            return null;
+        return card;
     }
 
     private void DrawTarget(GridRect footprint, PlacementPreview plan, Color ink)
