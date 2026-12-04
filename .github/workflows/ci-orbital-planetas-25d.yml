@@ -1,0 +1,75 @@
+name: ORBITAL - estudio de planetas 2.5D
+on:
+  push:
+    branches: [qa/orbital-planetas-25d-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-planet25d-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/qa/orbital-planetas-25d-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y renderizar el estudio con Godot nativo
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Debug --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló el estudio.' }
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'No importó el proyecto.' }
+          $out = (New-Item -ItemType Directory -Path 'planet25d-evidence').FullName
+          $engine = & $godot --version
+          "commit=$env:GITHUB_SHA renderer=gl_compatibility version=$engine" | Set-Content (Join-Path $out 'provenance.txt')
+          foreach ($h in @(720,1080)) {
+            $w = $h * 16 / 9
+            $imagePath = Join-Path $out "orbital-planets-25d-$h.png"
+            $log = Join-Path $out "planet25d-$h.log"
+            $info = [Diagnostics.ProcessStartInfo]::new($godot)
+            $info.UseShellExecute = $false
+            $info.Environment['ORS_QA_PLANETS_3D_PNG'] = $imagePath
+            $info.Environment['ORS_QA_PLANETS_HEIGHT'] = "$h"
+            foreach ($arg in @('--path', (Resolve-Path game).Path, '--rendering-method', 'gl_compatibility',
+                '--audio-driver', 'Dummy', '--resolution', "$($w)x$h", '--log-file', $log, 'res://Scenes/QaPlanetLook.tscn')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(90000)) { $proc.Kill($true); $proc.WaitForExit(); throw "Agotado el render $h" }
+              $lines = Get-Content -LiteralPath $log -Raw
+              Write-Host $lines
+              $marked = ($lines -match "PLANET25D OK $($w)x$h .*identical=True verifiedRefreshes=8" -and
+                         $lines -match 'PLANET25D PERF cached_composition frames=40' -and
+                         $lines -match 'PLANET25D PERF live_viewports frames=40' -and
+                         $lines -match 'PLANET25D PERF requested_refresh_readback frames=8')
+              $failed = $lines -match 'PLANET25D FAIL|SHADER ERROR|SCRIPT ERROR|ERROR:.*shader'
+              $saved = Test-Path -LiteralPath $imagePath -PathType Leaf
+              if ($proc.ExitCode -ne 0 -or !$marked -or $failed -or !$saved) { throw "Sin evidencia nativa válida $h" }
+            } finally { $proc.Dispose() }
+          }
+      - name: Conservar PNG nativos y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-planet25d-evidence
+          path: planet25d-evidence/
+          if-no-files-found: warn
+          retention-days: 7
