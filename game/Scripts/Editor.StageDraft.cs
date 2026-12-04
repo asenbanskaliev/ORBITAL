@@ -26,6 +26,7 @@ public partial class Editor
     private Button _stageDraftFreeFlight = null!;
     private PracticeVirtualStageFlight? _stageDraftFlight;
     private Label _stageDraftStepResult = null!;
+    private Label _stageLaunchModes = null!;
     private int _stageDraftStepIndex = -1;
     private HashSet<int> _stageDraftCuedParts = new();
     private Button _stageDraftAutomatic = null!;
@@ -68,6 +69,14 @@ public partial class Editor
         _stageDraftStepResult.AddThemeFontSizeOverride("font_size", 14);
         _stageDraftStepResult.AddThemeColorOverride("font_color", new Color(0.39f, 0.96f, 0.74f));
         _stageDraftAutomatic = DraftButton("StageDraftAutomatic", KeepAutomaticPlan);
+        _stageLaunchModes = new Label
+        {
+            Name = "StageLaunchModes",
+            Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+        };
+        _stageLaunchModes.AddThemeFontSizeOverride("font_size", 13);
         _stageDraftActions.AddChild(_stageDraftEarlier);
         _stageDraftActions.AddChild(_stageDraftLater);
         _stageDraftActions.AddChild(_stageDraftUndo);
@@ -79,6 +88,7 @@ public partial class Editor
         column.AddChild(_stageDraftFlyPractice);
         column.AddChild(_stageDraftKeep);
         column.AddChild(_stageDraftAutomatic);
+        column.AddChild(_stageLaunchModes);
         column.AddChild(_stageDraftFreeFlight);
         _stageDraftPanel.AddChild(column);
         AddChild(_stageDraftPanel);
@@ -94,7 +104,7 @@ public partial class Editor
     private void LayoutStageDraft(Vector2 viewport)
     {
         float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 260f, 375f);
-        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 432f : _savedStageDraft is null ? 226f : 280f));
+        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 448f : _savedStageDraft is null ? 325f : 375f));
         _stageDraftPanel.Size = new Vector2(width, 0f);
     }
 
@@ -177,11 +187,12 @@ public partial class Editor
         _stageDraftStep.Visible = _stageDraftInfo.Visible;
         _stageDraftFlyPractice.Visible = _stageDraftInfo.Visible;
         _stageDraftFreeFlight.Visible = !StageDraftActive && (eligible || workshopFlight) && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
-        _stageDraftFreeFlight.Text = Localization.Current == Language.English
-            ? "Free flight without saves" : "Vuelo libre sin guardar";
-        _stageDraftFreeFlight.TooltipText = Localization.Current == Language.English
-            ? "Starts at idle. Uses the saved engine actions, or the automatic order."
-            : "Empieza sin empuje. Usa las acciones de motor guardadas o el orden automático.";
+        _stageDraftFreeFlight.Text = Localization.Get(_savedStageDraft is not null && !WorkshopActive
+            ? "editor.stageDraft.testSavedOrder" : "editor.stageDraft.freeFlight");
+        _stageDraftFreeFlight.TooltipText = Localization.Get("editor.stageDraft.freeFlightHint");
+        _stageLaunchModes.Visible = !StageDraftActive && eligible && !WorkshopActive;
+        _stageLaunchModes.Text = Localization.Get("editor.stageDraft.normalScope") + "\n" +
+            Localization.Get(_savedStageDraft is null ? "editor.stageDraft.freeAutomaticScope" : "editor.stageDraft.freeSavedScope");
         _stageDraftFlyPractice.Text = Localization.Current == Language.English
             ? "Open flight practice" : "Abrir práctica de vuelo";
         _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
@@ -320,8 +331,8 @@ public partial class Editor
             return;
         try
         {
-            // Explicitly write a standard v2 blueprint; PlayerFile retains the
-            // previous v3 generation if the player needs to recover the proposal.
+            // Drop only the proposal; visual opt-ins remain in the ordinary writer.
+            // PlayerFile retains the preceding generation.
             VesselDesignStore.Save(_vessel, _designPath);
             _savedStageDraft = null;
             _constructionUndo = null;
