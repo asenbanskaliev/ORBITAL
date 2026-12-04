@@ -279,8 +279,8 @@ public partial class SettingsPanel : CanvasLayer
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             Text = Localization.Get(_statusKey),
-            Name = "SettingsSavedNotice", CustomMinimumSize = new Vector2(0, 24),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Name = "SettingsSavedNotice", CustomMinimumSize = new Vector2(520, 24),
+            Size = new Vector2(536, 24), AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         _status.AddThemeFontSizeOverride("font_size", 13);
         _status.Modulate = new Color(1, 1, 1, 0.5f);
