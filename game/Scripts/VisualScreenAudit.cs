@@ -109,7 +109,35 @@ public partial class VisualScreenAudit : Node
             await KeyPress(Key.Tab);
             Need(GetViewport().GuiGetFocusOwner() == build && SameFiles(),
                 "Tab no llegó a Construir o se escribieron los datos al abrir");
-            await Capture("05-carrera-con-progreso", "Guardado real de vuelo; progreso, 4321 créditos y mejora conocida sembrados en perfil QA.");
+            var challengeCard = FindNamed<PanelContainer>("Challenges");
+            var upgradesCard = FindNamed<PanelContainer>("Upgrades");
+            var details = Controls<Button>(Current)
+                .Where(button => button.Name.ToString().StartsWith("CareerChallenge", StringComparison.Ordinal)
+                    || button.Name.ToString().StartsWith("CareerUpgrade", StringComparison.Ordinal)).ToArray();
+            Need(details.Length == 9 && details.All(button => button.Icon is not null
+                && button.Size.X >= 90 && button.Size.Y >= 36
+                && GetViewport().GetVisibleRect().Encloses(button.GetGlobalRect())),
+                "faltan pictogramas o la zona enlazada es demasiado pequeña");
+            var labels = Controls<Label>(challengeCard).Concat(Controls<Label>(upgradesCard)).ToArray();
+            int rows = labels.Sum(label => label.GetLineCount());
+            int chars = labels.Sum(label => label.Text.Length) + details.Sum(button => button.Text.Length);
+            Need(rows <= 16 && chars <= 380 && !Controls<Label>(upgradesCard)
+                .Any(label => label.Text.Contains("250", StringComparison.Ordinal)),
+                $"la vista plegada vuelve a mostrar texto de detalle: {rows} líneas, {chars} caracteres");
+            GD.Print($"CAREERCARDS visibleLabelLines={rows} visibleChars={chars} targets={details.Length} minTarget={details.Min(b => b.Size.X):0}x{details.Min(b => b.Size.Y):0}");
+            await Capture("05-carrera-con-progreso", $"Guardado real de vuelo; progreso y 4321 créditos sembrados. {rows} líneas de etiqueta, {chars} caracteres en tarjetas.");
+            await KeyPress(Key.Tab);
+            Need(GetViewport().GuiGetFocusOwner() == FindNamed<Button>("CareerChallenge0"), "el teclado no alcanza la primera tarjeta");
+            await KeyPress(Key.Enter);
+            Need(Controls<Label>(challengeCard).Any(label => label.Text.Contains(_english ? "of 2 steps" : "de 2 pasos")),
+                "el detalle de desafío no se abre desde teclado");
+            await Capture("08-desafio-detalle", "Primer desafío abierto con teclado; el porcentaje visual corresponde a los pasos guardados.");
+            await ClickPoint(FindNamed<Button>("CareerUpgrade0").GetGlobalRect().GetCenter());
+            Need(Controls<Label>(upgradesCard).Any(label => label.Text.Contains("250", StringComparison.Ordinal))
+                && !Controls<Label>(challengeCard).Any(label => label.Text.Contains(_english ? "of 2 steps" : "de 2 pasos"))
+                && SameFiles(), "la mejora no muestra su costo bajo demanda, no cerró el otro detalle o escribió");
+            await Capture("09-mejora-detalle", "Mejora abierta por ratón; muestra precio y estado real, sin ofrecer comprar aquí.");
+            await ClickPoint(FindNamed<Button>("CareerUpgrade0").GetGlobalRect().GetCenter());
             await Click("hub.action.build");
             var editor = await Screen<Editor>();
             await ClickPoint(FindNamed<Button>("EditorMenu").GetGlobalRect().GetCenter());
@@ -137,7 +165,7 @@ public partial class VisualScreenAudit : Node
             await Click("hub.action.resume");
             var resumed = await Screen<Main>();
             Need(resumed.AuditAltitude > 90_000, "Reanudar no cargó el vuelo realmente guardado");
-            GD.Print($"CAREERVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures=4 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True");
+            GD.Print($"CAREERVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures=4 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True");
 
             bool SameFiles() => paths.Select(path => Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))).SequenceEqual(fingerprints);

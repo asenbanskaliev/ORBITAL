@@ -81,10 +81,10 @@ jobs:
               if (!$p.WaitForExit(170000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              $expected = "CAREERVISUAL OK $($case.Size) lang=$($case.Lang) captures=4 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True"
+              $expected = "CAREERVISUAL OK $($case.Size) lang=$($case.Lang) captures=6 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True"
               $count = @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count
               $errorInTrace = $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)'
-              if ($p.ExitCode -ne 0 -or $errorInTrace -or !$trace.Contains($expected) -or $count -ne 4) {
+              if ($p.ExitCode -ne 0 -or $errorInTrace -or !$trace.Contains($expected) -or $count -ne 6) {
                 throw "Evidencia incompleta para $($case.Label)"
               }
             } finally {
