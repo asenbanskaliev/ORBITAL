@@ -255,6 +255,7 @@ public partial class Main
                 Need(_renderer.MapBackdropBuilds == 1, "el cielo no usa una sola textura");
                 var tex = _renderer.MapBackdropTextureForTest ?? throw new InvalidOperationException("sin cielo");
                 using var sky = tex.GetImage();
+                sky.Convert(Image.Format.Rgb8);
                 var rgb = sky.GetData();
                 byte[] gutter = new byte[rgb.Length];
                 int idx = 0;

@@ -83,7 +83,7 @@ jobs:
               $prior=$pairs[$id]
               if ($prior[0] -ne $m[0] -or $prior[1] -ne $m[1] -or $prior[2] -eq $m[2] -or $m[3] -lt 550000 -or
                   $prior[4]-$m[4] -lt 1 -or $m[5] -gt (50+2*$prior[5])) {
-                throw "A/B falló en $id: anterior $prior vs nuevo $m"
+                throw "A/B falló en ${id}: anterior $prior vs nuevo $m"
               }
               Write-Host "CIELOAB OK $id protegidos=$($m[3]) centroAzul=$($prior[4])->$($m[4]) ms=$($prior[5])->$($m[5])"
             }
