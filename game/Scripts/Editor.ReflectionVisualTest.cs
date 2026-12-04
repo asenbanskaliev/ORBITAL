@@ -28,6 +28,9 @@ public partial class Editor
                 Directory.Exists(profile) && !File.Exists(Path.Combine(profile, "diseno.json")) &&
                 !File.Exists(Path.Combine(profile, "carrera.json")) && !File.Exists(Path.Combine(profile, "partida.json")),
                 "Perfil de marcas no aislado.");
+            string? hangarMode = System.Environment.GetEnvironmentVariable("ORS_HANGAR_VARIANT");
+            CheckCornerTest(hangarMode is null or "original" or "hangar", "Modo de auditoría de hangar desconocido.");
+            _suppressHangarBackdropForTest = hangarMode == "original";
             GameFlow.UseUserDataDir(profile!);
             _careerPath = GameFlow.CareerPath;
             _designPath = GameFlow.DesignPath;
@@ -65,6 +68,8 @@ public partial class Editor
                 !_reflectHorizontal.GetGlobalRect().Intersects(_mountedReadout.GetGlobalRect()) &&
                 !_reflectVertical.GetGlobalRect().Intersects(_workshopOpen.GetGlobalRect()), "Controles reflejo no claros o solapados.");
             VerifyEditor(VisualReflection.None, 0, "original", true);
+            if (hangarMode is not null)
+                await AuditAppliedHangar(tree, size, output!, hangarMode == "hangar");
             GridRect bounds = GridRect.Of(Strut(_vessel));
             double inertia = _vessel.Inertia;
             Click(_reflectHorizontal.GetGlobalRect().GetCenter());
