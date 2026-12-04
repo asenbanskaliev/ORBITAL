@@ -106,6 +106,12 @@ public partial class Main
             bool depthProbe = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_DEPTH_PROBE") == "1";
             if (depthProbe)
                 ProbeMapBackdrop();
+            if (System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_DEPTH_PERF") == "1")
+            {
+                await MeasureBackdrop();
+                tree.Quit(0);
+                return;
+            }
             if (exterior && depthProbe)
             {
                 Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor)
@@ -287,6 +293,76 @@ public partial class Main
                 string hud = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(button.GetData()));
                 string all = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgb));
                 GD.Print(FormattableString.Invariant($"MAINMAPDEPTH METRIC body={_sim.CurrentBody.CodeName} edge={edge} hud={hud} all={all} protected={idx / 3} blue={centerBlue / (double)corePixels:F2} buildMs={_renderer.MapBackdropBuildMs:F2} builds={_renderer.MapBackdropBuilds}"));
+            }
+
+            async Task MeasureBackdrop()
+            {
+                var oldVsync = DisplayServer.WindowGetVsyncMode();
+                bool oldPause = tree.Paused;
+                int oldLimit = Engine.MaxFps;
+                const int samples = 240;
+                try
+                {
+                    DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+                    Need(DisplayServer.WindowGetVsyncMode() == DisplayServer.VSyncMode.Disabled,
+                        "el modo de ventana no permite medir sin sincronización vertical");
+                    Engine.MaxFps = 0;
+                    tree.Paused = true;
+                    // Los seis tramos se ejecutan sin recargar texturas/órbitas.
+                    // Lectura en espejo: plano, doble, reemplazo, reemplazo, doble, plano.
+                    var sequence = new[] { WorldRenderer.MapSkyMeasureMode.Flat,
+                        WorldRenderer.MapSkyMeasureMode.Overlay, WorldRenderer.MapSkyMeasureMode.Replace,
+                        WorldRenderer.MapSkyMeasureMode.Replace, WorldRenderer.MapSkyMeasureMode.Overlay,
+                        WorldRenderer.MapSkyMeasureMode.Flat };
+                    var times = new Dictionary<WorldRenderer.MapSkyMeasureMode, List<double>>();
+                    for (int pair = 0; pair < sequence.Length; pair++)
+                    {
+                        var mode = sequence[pair];
+                        _renderer.MapSkyBenchmark = mode;
+                        for (int i = 0; i < 32; i++) await Redraw();
+                        if (!times.TryGetValue(mode, out var runs))
+                            times[mode] = runs = new List<double>(2 * samples);
+                        var segment = new double[samples];
+                        ulong previous = Godot.Time.GetTicksUsec();
+                        for (int i = 0; i < samples; i++)
+                        {
+                            await Redraw();
+                            ulong now = Godot.Time.GetTicksUsec();
+                            double ms = (now - previous) / 1000d;
+                            previous = now;
+                            runs.Add(ms);
+                            segment[i] = ms;
+                        }
+                        GD.Print(FormattableString.Invariant($"MAINMAPDEPTH FRAME pair={pair + 1} mode={mode} frames={samples} p50={P(segment, .50):F2} p99={P(segment, .99):F2} slow={segment.Count(x => x > 33.3)}"));
+                    }
+                    var flat = times[WorldRenderer.MapSkyMeasureMode.Flat].ToArray();
+                    var overlay = times[WorldRenderer.MapSkyMeasureMode.Overlay].ToArray();
+                    var replace = times[WorldRenderer.MapSkyMeasureMode.Replace].ToArray();
+                    double a = P(flat, .99), b = P(overlay, .99), c = P(replace, .99);
+                    int slowFlat = flat.Count(x => x > 33.3), slowReplace = replace.Count(x => x > 33.3);
+                    bool accepted = c <= 33.3 && c <= a + 4.0 && slowReplace <= slowFlat + 10;
+                    GD.Print(FormattableString.Invariant($"MAINMAPDEPTH PERF samples=480 flatP99={a:F2} overlayP99={b:F2} replaceP99={c:F2} flatSlow={slowFlat} replaceSlow={slowReplace} withinBudget={accepted}"));
+                    Need(_renderer.MapBackdropBuilds == 1, "el banco no reutilizó la textura");
+                }
+                finally
+                {
+                    _renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Production;
+                    tree.Paused = oldPause;
+                    Engine.MaxFps = oldLimit;
+                    DisplayServer.WindowSetVsyncMode(oldVsync);
+                }
+
+                async Task Redraw()
+                {
+                    _renderer.QueueRedraw();
+                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                }
+
+                static double P(double[] values, double percentile)
+                {
+                    Array.Sort(values);
+                    return values[Math.Clamp((int)Math.Ceiling(values.Length * percentile) - 1, 0, values.Length - 1)];
+                }
             }
 
             byte[] SampleSky()

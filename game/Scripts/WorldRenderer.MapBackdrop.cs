@@ -19,10 +19,17 @@ public partial class WorldRenderer
     internal int MapBackdropBuilds { get; private set; }
     internal ImageTexture? MapBackdropTextureForTest => _mapBackdrop;
 
-    private void DrawMapBackdrop(Vector2 size)
+    internal enum MapSkyMeasureMode { Production, Flat, Replace, Overlay }
+    internal MapSkyMeasureMode MapSkyBenchmark { get; set; }
+    
+    // RGB8 es opaco y cubre todo el lienzo: sustituye el color plano, no se suma
+    // otra pasada de pantalla completa. El banco puede restaurar esa pasada.
+    private bool DrawMapBackdrop(Vector2 size)
     {
-        if (MapBackdropDisabled || size.X <= 0f || size.Y <= 0f)
-            return;
+        if (MapSkyBenchmark == MapSkyMeasureMode.Flat
+            || MapBackdropDisabled && MapSkyBenchmark == MapSkyMeasureMode.Production
+            || size.X <= 0f || size.Y <= 0f)
+            return false;
 
         if (_mapBackdrop is null)
         {
@@ -31,7 +38,10 @@ public partial class WorldRenderer
             MapBackdropBuildMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             MapBackdropBuilds++;
         }
+        if (MapSkyBenchmark == MapSkyMeasureMode.Overlay)
+            DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
         DrawTextureRect(_mapBackdrop, new Rect2(Vector2.Zero, size), false);
+        return true;
     }
 
     private static ImageTexture CreateFirstMapBackdrop()

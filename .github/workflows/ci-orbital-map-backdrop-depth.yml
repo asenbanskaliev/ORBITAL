@@ -1,7 +1,7 @@
 name: ORBITAL · Profundidad del cielo · comparación Windows
 on:
   push:
-    branches: [candidate/orbital-entorno-fondo-profundidad-20261204]
+    branches: [candidate/orbital-entorno-fondo-coste-20261204]
 permissions:
   contents: read
 concurrency:
@@ -114,6 +114,31 @@ jobs:
           if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre bancos' }
           "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
           $after | Add-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
+      - name: Medir cadencia real con andamiajes de fondo en seis tramos espejo
+        if: always()
+        shell: pwsh
+        run: |
+          if (!$env:ORS_VISUAL_EXE) { throw 'Falta la exportación para medir' }
+          Remove-Item Env:ORS_MAIN_MAP_DEPTH_PROBE,Env:ORS_MAIN_MAP_DEPTH_PERF,Env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK,Env:ORS_DIAG_MAP_BACKDROP_OFF -ErrorAction SilentlyContinue
+          $folder = (New-Item -ItemType Directory -Force -Path 'orbital-map-backdrop-evidence/medicion-1080p-Earth').FullName
+          $profile = (New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'ors-map-depth-perf')).FullName
+          $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+          $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+          $env:ORS_MAIN_MAP_CAPTURE_NAME='1080p'
+          $env:ORS_MAIN_MAP_ENGLISH='1'
+          $env:ORS_MAIN_MAP_BODY='Earth'
+          $env:ORS_MAIN_MAP_READABILITY='1'
+          $env:ORS_MAIN_MAP_DEPTH_PERF='1'
+          $env:ORS_DIAG_MAP_BACKDROP_DEPTH='1'
+          $log = Join-Path $folder 'perf.log'
+          $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1920x1080','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+          if (!$p.WaitForExit(150000)) { $p.Kill($true); throw 'Tiempo agotado en la medición de cadencia' }
+          $p.Refresh()
+          $trace = Get-Content -LiteralPath $log -Raw
+          Write-Host $trace
+          if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPDEPTH PERF samples=480' -or
+              [regex]::Matches($trace,'MAINMAPDEPTH FRAME pair=').Count -ne 6) { throw 'Banco de cuadros incompleto' }
       - name: Conservar evidencia nativa en español
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
