@@ -241,6 +241,7 @@ public partial class WorldRenderer : Node2D
         if (BackdropProbeEnabled)
         {
             PlanetMotionBatches = 0;
+            ResetLocalSurfaceProbe();
             long tick = System.Diagnostics.Stopwatch.GetTimestamp();
             DrawTerrain(body, ship, center, scale);
             if (PlanetMotionFrames < PlanetMotionTicks.Length)
@@ -364,11 +365,11 @@ public partial class WorldRenderer : Node2D
             {
                 case SurfaceLayer.Water when water is not null:
                     DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);
-                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, true);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, profile, surface, water, true);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);
-                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, false);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, profile, surface, water, false);
                     break;
             }
         }

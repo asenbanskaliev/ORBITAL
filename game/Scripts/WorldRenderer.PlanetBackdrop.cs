@@ -18,6 +18,8 @@ public partial class WorldRenderer
 
     private static readonly Color FarCloud = new("#7ca5bd");
     private static readonly Color NearCloud = new("#a5c4d2");
+    private static readonly Color MoonReliefLight = new("#949eac");
+    private static readonly Color MoonReliefShade = new("#171d26");
 
     private void PaintEarthMotionClouds(CelestialBody body, double angle, double scale, Vector2[] surface)
     {
@@ -93,6 +95,7 @@ public partial class WorldRenderer
         if (right - left is < 2 or > 12)
             return false;
         float unit = size.Y / 720;
+        float detailWeight = NearReliefWeight(unit);
         int segment = 0;
         for (int i = (int)Math.Ceiling(left); i < right; i++)
         {
@@ -106,13 +109,29 @@ public partial class WorldRenderer
             // Los vértices laterales se limitan localmente para no pintar 
             // sobre una faceta de relieve muy abrupta.
             float xl = x - width, xr = x + width;
-            float spanY = Math.Max(y, Math.Max(ProfileY(xl), ProfileY(xr)));
+            float leftY = ProfileY(xl), rightY = ProfileY(xr);
+            float spanY = Math.Max(y, Math.Max(leftY, rightY));
+            Color light = MoonLit, dark = MoonShade;
+            float brightAlpha = .82f, darkAlpha = .75f;
+            if (detailWeight > 0)
+            {
+                // Refuerza las facetas que ya existen: ni su forma ni su
+                // posición cambian. La pendiente modula la luz lateral y
+                // la curvatura del perfil refuerza el quiebre cercano.
+                float grade = (rightY - leftY) / (2 * width);
+                float bend = Math.Abs(leftY + rightY - 2 * y) / width;
+                float mix = detailWeight * Mathf.Clamp(.81f + grade * 2.5f + bend * 1.8f, .52f, 1f);
+                light = light.Lerp(MoonReliefLight, mix);
+                dark = dark.Lerp(MoonReliefShade, mix);
+                brightAlpha += mix * .09f;
+                darkAlpha += mix * .11f;
+            }
             Vector2 ridge = new(x, spanY + depth);
             Vector2 edgeLeft = new(xl, spanY + depth * 1.53f);
             Vector2 edgeRight = new(xr, spanY + depth * 1.45f);
             Vector2 lower = new(x + width * .18f, spanY + depth * 2);
-            DrawPolygon([edgeLeft, ridge, lower], [new Color(MoonLit, .05f), new Color(MoonLit, .82f), new Color(MoonLit, 0)]);
-            DrawPolygon([ridge, edgeRight, lower], [new Color(MoonShade, .75f), new Color(MoonShade, .04f), new Color(MoonShade, 0)]);
+            DrawPolygon([edgeLeft, ridge, lower], [new Color(light, .05f), new Color(light, brightAlpha), new Color(light, 0)]);
+            DrawPolygon([ridge, edgeRight, lower], [new Color(dark, darkAlpha), new Color(dark, .04f), new Color(dark, 0)]);
             if (BackdropProbeEnabled) PlanetMotionBatches += 2;
         }
         return true;
