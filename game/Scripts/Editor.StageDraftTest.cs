@@ -59,6 +59,7 @@ public partial class Editor
                         var info = FindChild("StageDraftInfo", true, false) as Label;
                         CheckCornerTest(toggle is not null && later is not null && undo is not null && info is not null,
                             "falta un control de ensayo manual en el editor real");
+                        await OpenStageTools();
                         Click(toggle!.GetGlobalRect().GetCenter());
                         await Wait();
                         CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(es ? "No se aplica en vuelo" : "Not applied in flight"),
@@ -101,6 +102,7 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(!info.IsVisibleInTree() && State() == baseline, "Escape no canceló la sesión sin cambios");
 
+                        await OpenStageTools();
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -121,6 +123,8 @@ public partial class Editor
                             originalInfo.Text.Contains(PartCatalog.Require("engine_kolibri").DisplayName),
                             "la vista oficial ya no muestra el motor original");
 
+                        Press(Key.Escape);
+                        await Wait();
                         Press(Key.F9);
                         await Wait();
                         CheckCornerTest(State() == baseline && System.IO.File.ReadAllBytes(_designPath).SequenceEqual(bytes),
@@ -130,6 +134,13 @@ public partial class Editor
                 }
             }
             tree.Quit();
+            async System.Threading.Tasks.Task OpenStageTools()
+            {
+                if (_stageShelfOpen) return;
+                Click(_buildStages.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_stageShelfOpen && _stageDraftPanel.IsVisibleInTree(), "no se abrió Ensayar desde Etapas");
+            }
             string State() => VesselDesignStore.ToJson(_vessel) + ":" + _vessel.ActiveStageIndex + ":" +
                 string.Join(",", _vessel.Parts.Select(p => $"{p.Id}/{p.StageIndex}/{p.EngineOn}/{p.Attached}/{p.Fuel}"));
             static void Press(Key key)

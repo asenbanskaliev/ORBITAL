@@ -67,6 +67,7 @@ public partial class Editor
                         var automatic = FindChild("StageDraftAutomatic", true, false) as Button;
                         var info = FindChild("StageDraftInfo", true, false) as Label;
                         CheckCornerTest(toggle is not null && later is not null && info is not null, "falta el ensayo existente");
+                        await OpenStageTools();
                         Click(toggle!.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -120,6 +121,7 @@ public partial class Editor
                             _vessel.ActiveStageIndex == 0, "leer v3 aplicó etapas en vuelo");
                         if (checkFreeFlight)
                             await CheckFreeFlight(true, capture && version == 1, $"{size.Y}p-{language}");
+                        await OpenStageTools();
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -142,6 +144,11 @@ public partial class Editor
                         // Removing and replacing an unrelated tank changes its ordinal
                         // and runtime ID. The identities of surviving parts cannot drift.
                         var orig = StableIds(Read());
+                        if (_stageShelfOpen)
+                        {
+                            Click(_buildStages.GetGlobalRect().GetCenter());
+                            await Wait();
+                        }
                         if (_symmetry) Press(Key.X);
                         RightClick(ToScreen(0.5, 1.5));
                         await Wait();
@@ -167,6 +174,7 @@ public partial class Editor
                         Press(Key.F9);
                         await Wait();
 
+                        await OpenStageTools();
                         Click(automatic!.GetGlobalRect().GetCenter());
                         await Wait();
                         var back = Read();
@@ -179,6 +187,7 @@ public partial class Editor
                             await CheckFreeFlight(false, false, "");
                             GD.Print($"EDITORFREEFLIGHT OK {size.X}x{size.Y} {language} v{version}");
                         }
+                        await OpenStageTools();
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -309,6 +318,7 @@ public partial class Editor
             }
             async System.Threading.Tasks.Task CheckFreeFlight(bool manual, bool image, string suffix)
             {
+                await OpenStageTools();
                 var open = FindChild("StageDraftFreeFlight", true, false) as Button;
                 CheckCornerTest(open is not null && open.IsVisibleInTree() && !StageDraftActive,
                     "falta el acceso directo a vuelo libre");
@@ -365,6 +375,14 @@ public partial class Editor
             JsonObject Read() => JsonNode.Parse(File.ReadAllText(_designPath))!.AsObject();
             static System.Collections.Generic.Dictionary<string,int> StableIds(JsonObject doc) =>
                 doc["Parts"]!.AsArray().ToDictionary(p => p!["DefinitionId"]!.GetValue<string>(), p => p!["BlueprintPartId"]!.GetValue<int>());
+            async System.Threading.Tasks.Task OpenStageTools()
+            {
+                if (_stageShelfOpen) return;
+                Click(_buildStages.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_stageShelfOpen && _stageDraftPanel.IsVisibleInTree(), "no se abrió la propuesta desde Etapas");
+            }
+
             void RightClick(Vector2 canvas)
             {
                 MoveMouse(canvas);

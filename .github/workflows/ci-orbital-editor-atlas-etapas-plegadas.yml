@@ -1,0 +1,94 @@
+name: ORBITAL · regresión de vista, ensayo y propuesta de etapas
+on:
+  push:
+    branches: [qa/orbital-editor-atlas-etapas-plegadas-20261204]
+
+permissions:
+  contents: read
+concurrency:
+  group: orbital-editor-regresion-etapas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  atlas-placement-windows:
+    runs-on: windows-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Repetir bancos históricos desde el icono de Etapas
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+          DOTNET_NOLOGO: 'true'
+          DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('atlas-stage-' + [guid]::NewGuid().ToString('N')))).FullName
+          $out = (New-Item -ItemType Directory -Path 'atlas-stage-regression-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación de Godot' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+            "exe sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Set-Content (Join-Path $out 'export-sha256.txt')
+            $cases = @(
+              @{ Id='vista'; Prefix='stage'; Environment='STAGE'; Flag='--editor-stage-preview-test'; Mark='EDITORSTAGETST'; Count=12; Png=12 },
+              @{ Id='ensayo'; Prefix='draft'; Environment='DRAFT'; Flag='--editor-stage-draft-test'; Mark='EDITORSTAGEDRAFTTST'; Count=8; Png=4 },
+              @{ Id='propuesta'; Prefix='persist'; Environment='PERSIST'; Flag='--editor-persist-stage-draft-test'; Mark='EDITORPERSISTTST'; Count=8; Png=4 }
+            )
+            foreach ($case in $cases) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch "ors-ci-editor-$($case.Prefix)-exacto")).FullName
+              $proof = (New-Item -ItemType Directory -Path (Join-Path $out $case.Id)).FullName
+              $log = Join-Path $proof 'registro.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment["ORS_EDITOR_$($case.Environment)_PROFILE"] = $profile
+              $info.Environment["ORS_EDITOR_$($case.Environment)_EVIDENCE"] = $proof
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--',$case.Flag)) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(120000)) { throw "Se agotó el tiempo de $($case.Id)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $passed = [regex]::Matches($trace, "(?m)^$($case.Mark) OK ").Count
+                $png = @(Get-ChildItem -LiteralPath $proof -Filter '*.png').Count
+                if ($proc.ExitCode -ne 0 -or $passed -ne $case.Count -or $png -ne $case.Png -or
+                    $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|EDITORSTAGE\w* FAIL|EDITORPERSISTTST FAIL)') {
+                  throw "Evidencia incompleta en $($case.Id): casos=$passed, capturas=$png"
+                }
+                if ($case.Id -eq 'vista' -and [regex]::Matches($trace, '(?m)^EDITORSTAGETST CLEAR OK ').Count -ne 4) {
+                  throw 'No se retiró la vista al vaciar el plano'
+                }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar evidencia nativa
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-etapas-plegadas-regresion
+          path: atlas-stage-regression-evidence/
+          if-no-files-found: warn
+          retention-days: 7
