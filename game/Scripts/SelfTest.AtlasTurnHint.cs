@@ -115,6 +115,10 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
+        NeedMapUi(atlas.TurnTitle.IsVisibleInTree() && atlas.TurnTitle.Text == (es ? "Giro" : "Turn")
+            && bounds.Encloses(atlas.TurnTitle.GetGlobalRect())
+            && !atlas.TurnTitle.GetGlobalRect().Intersects(atlas.Left.GetGlobalRect())
+            && !atlas.TurnTitle.GetGlobalRect().Intersects(atlas.Right.GetGlobalRect()), "el giro normal no se distingue de sus botones");
         if (endpoints)
         {
             await VerifyThrottleEndpoints();
@@ -133,7 +137,11 @@ public partial class Main
             return;
         }
 
-        NeedMapUi(!GameFlow.Settings.AtlasDialUsed && atlas.Hint.IsVisibleInTree(), "perfil nuevo sin la ayuda inicial");
+        NeedMapUi(!GameFlow.Settings.AtlasDialUsed && atlas.Hint.IsVisibleInTree()
+            && atlas.Hint.Text == (es ? "Mantén pulsada una flecha para girar" : "Hold an arrow to turn")
+            && atlas.Hint.GetThemeFont("font").GetStringSize(atlas.Hint.Text, HorizontalAlignment.Left, -1,
+                atlas.Hint.GetThemeFontSize("font_size")).X <= atlas.Hint.Size.X,
+            "la instrucción del primer giro no distingue las flechas o no cabe");
         await Capture("before");
         Vector2 p = (es ? atlas.Left : atlas.Right).GetGlobalRect().GetCenter();
         await MovePoint(p, false);
@@ -250,6 +258,8 @@ public partial class Main
                 await Fine();
                 return;
             }
+            NeedMapUi(!atlas.TurnTitle.IsVisibleInTree() && atlas.VisiblePreview is not null,
+                "la guía de regreso no sustituyó la vista normal del giro");
             var beforeCue = await Cue("preview", " s");
             double fuelBefore = fixture.Vessel.FuelMass, throttleBefore = fixture.Throttle, timeBefore = fixture.Time;
             var turnPoint = atlas.Left.GetGlobalRect().GetCenter();

@@ -1,0 +1,146 @@
+name: ORBITAL - giro Atlas claro
+on:
+  push:
+    branches: [ux/orbital-atlas-giro-claro-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-atlas-giro-claro-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/ux/orbital-atlas-giro-claro-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Ejecutar todo el núcleo y exportar Windows una vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'La suite completa del núcleo no pasó.' }
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-composite-export')).FullName
+          $bin = Join-Path $export 'OrbitalRocketSimulator.exe'
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'No importó Godot.' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $bin
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $bin -PathType Leaf)) { throw 'No exportó Windows.' }
+          $out = (New-Item -ItemType Directory -Path 'atlas-integrated-evidence').FullName
+          $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
+          "commit=$env:GITHUB_SHA exe_sha256=$digest" | Set-Content (Join-Path $out 'export.txt')
+          "ORS_COMBINED_EXE=$bin" >> $env:GITHUB_ENV
+          "ORS_ATLAS_OUTPUT=$out" >> $env:GITHUB_ENV
+      - name: Dial, reloj, empuje y reapertura (576/720/1080 · ES/EN)
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'dial')).FullName
+          foreach ($h in @('576','720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh','reopen')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = if ($state -eq 'fresh') {
+                      "ATLASTURN OK ${h}p $lang hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True"
+                    } else { "ATLASTURN OK ${h}p $lang reopen=True dialVisible=True hintHidden=True" }
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 18) { throw 'Faltan capturas.' }
+      - name: Separar alineación, giro residual y referencia caducada
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'feedback')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_FEEDBACK'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASFEEDBACK OK ${h}p $lang preview=True held=True residual=True expiry=True noThrust=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
+      - name: Conservar sólo la evidencia verificable
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-atlas-giro-claro-evidence
+          path: atlas-integrated-evidence/
+          if-no-files-found: error
+          retention-days: 7
