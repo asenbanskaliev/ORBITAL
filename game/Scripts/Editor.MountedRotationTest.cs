@@ -62,7 +62,9 @@ public partial class Editor
                 rotate.Text == (es ? "Girar pieza colocada" : "Rotate mounted part") &&
                 viewport.Encloses(rotate.GetGlobalRect()) && viewport.Encloses(_mountedReadout.GetGlobalRect()) &&
                 !_catalogScroll.GetGlobalRect().Intersects(select.GetGlobalRect()) &&
-                !rotate.GetGlobalRect().Intersects(_mountedReadout.GetGlobalRect()), "El selector no está listo o tapa un control.");
+                !rotate.GetGlobalRect().Intersects(_mountedReadout.GetGlobalRect()) &&
+                !rotate.GetGlobalRect().Intersects(_workshopOpen.GetGlobalRect()) &&
+                !_mountedReadout.GetGlobalRect().Intersects(_workshopOpen.GetGlobalRect()), "El selector no está listo o tapa un control.");
             Press(Key.R);
             CheckCornerTest(_rotation == 1 && _mounted!.Rotation == 0, "R no quedó separado del giro montado.");
             Click(rotate.GetGlobalRect().GetCenter());
@@ -70,7 +72,7 @@ public partial class Editor
             CheckCornerTest(_mounted!.Rotation == 0 && undo.Disabled &&
                 _notice == Localization.Get("editor.mounted.overlap") &&
                 File.ReadAllBytes(_designPath).SequenceEqual(original),
-                "El solape alteró la pieza, el historial o el plano.");
+                $"Solape: giro={_mounted!.Rotation} deshacerDeshabilitado={undo.Disabled} aviso={_notice} planoIgual={File.ReadAllBytes(_designPath).SequenceEqual(original)} tallerAbierto={_workshopModal.Visible}");
             await Capture("blocked");
 
             Click(ToScreen(-1.5, 1.5));

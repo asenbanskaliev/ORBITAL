@@ -45,12 +45,12 @@ public partial class Editor
 
     private void LayoutMountedRotation(Vector2 viewport)
     {
-        var height = System.Math.Max(0f, viewport.Y - 114f);
+        var height = System.Math.Max(0f, viewport.Y - 153f);
         _catalogScroll.CustomMinimumSize = new Vector2(240, height);
         _catalogScroll.Size = new Vector2(240, height);
-        _mountedSelectButton.Position = new Vector2(12, viewport.Y - 91);
-        _mountedRotateButton.Position = new Vector2(12, viewport.Y - 59);
-        _mountedReadout.Position = new Vector2(12, viewport.Y - 26);
+        _mountedSelectButton.Position = new Vector2(12, viewport.Y - 131);
+        _mountedRotateButton.Position = new Vector2(12, viewport.Y - 99);
+        _mountedReadout.Position = new Vector2(12, viewport.Y - 66);
         _mountedSelectButton.Size = _mountedRotateButton.Size = new Vector2(240, 30);
         _mountedReadout.Size = new Vector2(240, 20);
     }

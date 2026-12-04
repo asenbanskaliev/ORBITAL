@@ -1954,8 +1954,8 @@ public partial class Editor : Node2D
             // `analisis/C08-VENTANA-RESULTADO.md`; lo mide `EDITORTEST
             // medidas_pantalla`). La barra de estado arranca en 264 para dejar
             // 12 px entre los dos bloques.
-            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 114),
-            Size = new Vector2(240, GetViewportRect().Size.Y - 114),
+            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 153),
+            Size = new Vector2(240, GetViewportRect().Size.Y - 153),
 
             // Sin barra horizontal: la columna mide lo que el boton y no hay
             // nada que desplazar a lo ancho. Con la barra permitida, la caja le
