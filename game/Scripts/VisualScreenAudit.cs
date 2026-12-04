@@ -81,27 +81,35 @@ public partial class VisualScreenAudit : Node
             await Screen<Menu>();
             await Click("ship.service");
             var flight = await Screen<Main>();
-            double pad = flight.AuditAltitude;
             Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
                 && Math.Abs(flight.AuditGroundHeight) <= 8,
                 $"el ejemplo no partió junto a la superficie: {flight.AuditMode}, {flight.AuditGroundHeight:0.00} m");
-            await Capture("05-cabina-en-base", $"Nave de servicio de ejemplo elegida con ratón; a {flight.AuditGroundHeight:0.0} m de la superficie.");
+            await Capture("05-practica-servicio", $"Nave de servicio elegida con ratón; a {flight.AuditGroundHeight:0.0} m de la superficie. No es el vehículo de despegue.");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
+            await Click("pause.menu");
+            await Screen<Menu>();
+            await Click("menu.quick");
+            flight = await Screen<Main>();
+            double pad = flight.AuditAltitude;
+            Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
+                && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no inició cerca de la plataforma");
+            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida en superficie.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
             KeyEvent(Key.W, true);
             for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
                 await Frames(1);
             KeyEvent(Key.W, false);
             Need(flight.AuditAltitude >= pad + 12 && flight.AuditMode == FlightMode.Physics && !flight.AuditMap,
-                "no se observó ascenso físico desde la base");
-            await Capture("06-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
+                $"no se observó ascenso físico: modo={flight.AuditMode}, altura={flight.AuditGroundHeight:0.0}, cambio={flight.AuditAltitude - pad:0.0}");
+            await Capture("07-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             Need(flight.AuditPaused, "no se abrió la pausa");
-            await Capture("07-pausa", "Pausa real desde ascenso; controles de juego detrás.");
+            await Capture("08-pausa", "Pausa real desde ascenso; controles de juego detrás.");
             await Click("pause.resume");
             Need(!flight.AuditPaused, "no se reanudó desde la pausa");
             await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
             Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
-            await Capture("08-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
+            await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             await Click("pause.menu");
             await Screen<Menu>();
@@ -111,7 +119,7 @@ public partial class VisualScreenAudit : Node
             var damaged = await Screen<Main>();
             Need(damaged.AuditMessage.Contains("No se pudo cargar la partida", StringComparison.Ordinal),
                 "la carga corrupta no mostró su aviso de recuperación");
-            await Capture("09-carga-danada", "Guardado JSON roto creado sólo en el perfil QA; se documenta el aviso original sin reescribirlo.");
+            await Capture("10-carga-danada", "Guardado JSON roto creado sólo en el perfil QA; se documenta el aviso original sin reescribirlo.");
             GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
             GetTree().Quit();
         }
