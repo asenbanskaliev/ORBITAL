@@ -66,6 +66,7 @@ public partial class Main
                 if (progress == 1 && firstAltitude == 0)
                 {
                     firstAltitude = flight.Altitude;
+                    if (StockCareerChallengeWriter) ObserveStockCareerNextStep(firstMilestone: true);
                     C22RequireFlight(C22ChallengeStepInMemory(expected: true)
                         && initialFiles.SequenceEqual(C22ProfileSnapshot(profile)),
                         "5 km no activo solamente el primer paso en memoria");
@@ -97,6 +98,8 @@ public partial class Main
                 "Completar el desafio escribio la carrera o pago antes de aterrizar");
             GD.Print(FormattableString.Invariant(
                 $"C22TENKMTST COMPLETE OK height={completionAltitude:F3} next={_challenge.Id} funds={income.Career.Funds:F0} missions={income.Career.CompletedMissions} persisted=False"));
+            if (StockCareerChallengeWriter)
+                await SaveStockCareerChallengeFromPause(tree, flight, initialFunds, initialMissions);
             if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_CRASH_CASE") == "completed")
                 await C22CheckCrashOutcome(tree, flight, income, profile, initialFiles, completedBefore: true);
             if (System.Environment.GetEnvironmentVariable("ORS_CI_C22_ORBIT") == "1")

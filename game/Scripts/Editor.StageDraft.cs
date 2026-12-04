@@ -105,7 +105,7 @@ public partial class Editor
             CancelStageDraft();
             return;
         }
-        if (_shop.IsOpen || _vessel.Stages.Count < 2 || !_vessel.Validate().IsValid)
+        if (WorkshopActive || _shop.IsOpen || _vessel.Stages.Count < 2 || !_vessel.Validate().IsValid)
             return;
 
         _stageDraft = _vessel.Stages
@@ -169,13 +169,14 @@ public partial class Editor
     private void UpdateStageDraft(StructureReport report)
     {
         bool eligible = report.IsValid && _vessel.Stages.Count > 1;
-        _stageDraftPanel.Visible = eligible || _savedStageDraft is not null;
+        bool workshopFlight = WorkshopActive && report.IsValid && _vessel.HasAttachedEngine;
+        _stageDraftPanel.Visible = eligible || workshopFlight || _savedStageDraft is not null;
         _constructionUndoButton.Visible = !StageDraftActive;
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
         _stageDraftStep.Visible = _stageDraftInfo.Visible;
         _stageDraftFlyPractice.Visible = _stageDraftInfo.Visible;
-        _stageDraftFreeFlight.Visible = !StageDraftActive && eligible && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
+        _stageDraftFreeFlight.Visible = !StageDraftActive && (eligible || workshopFlight) && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
         _stageDraftFreeFlight.Text = Localization.Current == Language.English
             ? "Free flight without saves" : "Vuelo libre sin guardar";
         _stageDraftFreeFlight.TooltipText = Localization.Current == Language.English
@@ -186,7 +187,7 @@ public partial class Editor
         _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
         _stageDraftStep.Text = Localization.Get(_stageDraftStepIndex == _vessel.Stages.Count - 1
             ? "editor.stageDraft.restartSteps" : "editor.stageDraft.step");
-        _stageDraftToggle.Visible = eligible;
+        _stageDraftToggle.Visible = eligible && !WorkshopActive;
         _stageDraftToggle.Text = Localization.Get(StageDraftActive ? "editor.stageDraft.cancel" :
             _savedStageDraft is not null ? "editor.stageDraft.reopen" : "editor.stageDraft.open");
         _stageDraftKeep.Text = Localization.Get("editor.stageDraft.keep");
@@ -226,7 +227,7 @@ public partial class Editor
     private void OpenFreeStageFlight()
     {
         if (_stageDraftFlight is not null || StageDraftActive || _shop.IsOpen ||
-            !_vessel.Validate().IsValid || _vessel.Stages.Count < 2)
+            !_vessel.Validate().IsValid || _vessel.Stages.Count < (WorkshopActive ? 1 : 2))
             return;
         var assignments = _vessel.Stages.SelectMany(stage =>
             stage.Parts.Where(p => p.Attached).Select(p => (p.Id, stage.Index)))

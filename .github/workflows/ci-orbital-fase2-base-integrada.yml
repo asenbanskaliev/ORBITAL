@@ -1,0 +1,524 @@
+name: ORBITAL - fase 2 base integrada
+on:
+  push:
+    branches: [test/orbital-fase2-base-integrada-20261204]
+concurrency:
+  group: orbital-fase2-integrated-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/test/orbital-fase2-base-integrada-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        id: export_windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Guardar y continuar en dos procesos del ejecutable Windows
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'checkpoint-pause-evidence').FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = $env:ORS_COMBINED_EXE
+          try {
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            $persistent = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+            try {
+              $launchPids = @()
+              foreach ($phase in @('create','continue','free-flight')) {
+                $log = Join-Path $out "$phase.log"
+                $profileForRun = if ($phase -eq 'free-flight') {
+                  (New-Item -ItemType Directory -Path (Join-Path $profile 'ors-ci-editor-persist-ordinary-control')).FullName
+                } else { $persistent }
+                $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                $info.UseShellExecute = $false
+                $info.WorkingDirectory = $export
+                $info.Environment['APPDATA'] = $profileForRun
+                $info.Environment['LOCALAPPDATA'] = $profileForRun
+                $flag = if ($phase -eq 'free-flight') {
+                  $info.Environment['ORS_EDITOR_PERSIST_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_EDITOR_CHECK_FREE_FLIGHT'] = '1'
+                  '--editor-persist-stage-draft-test'
+                } else {
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_ORDINARY_RECOVERY_PHASE'] = $phase
+                  '--ordinary-recovery-test'
+                }
+                $view = if ($phase -eq 'free-flight') { @('--headless') } else { @('--rendering-method','gl_compatibility') }
+                foreach ($arg in (@($view) + @('--audio-driver','Dummy','--log-file',$log,'--',$flag))) { $info.ArgumentList.Add($arg) }
+                $proc = [Diagnostics.Process]::Start($info)
+                try {
+                  if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $phase." }
+                  if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+                  if ($proc.ExitCode -ne 0) { throw "$phase salió con $($proc.ExitCode)." }
+                  $logText = Get-Content -LiteralPath $log -Raw
+                  if ($logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ORDINARYRECOVERY FAILED)') { throw "$phase produjo errores." }
+                  if ($phase -eq 'free-flight') {
+                    if ([regex]::Matches($logText,'(?m)^EDITORFREEFLIGHT OK ').Count -ne 8) { throw 'Faltó recorrido de vuelo libre.' }
+                    continue
+                  }
+                  $menu = [regex]::Match($logText, "(?m)^ORDINARYRECOVERY menu=$phase pid=(\d+)")
+                  if (!$menu.Success -or [int]$menu.Groups[1].Value -ne $proc.Id) { throw "No se verificó el menú/pid de $phase." }
+                  $launchPids += $proc.Id
+                  $required = if ($phase -eq 'create') {
+                    '(?m)^ORDINARYRECOVERY saved=True vessels=2 active=2 progress=True checkpoint=True missions=1 '
+                  } else {
+                    '(?m)^ORDINARYRECOVERY reopened=True vessels=2 active=2 progress=True ordinary_replay_paid=False checkpoint_replay_paid=False files_unchanged=True '
+                  }
+                  if ($logText -notmatch $required) { throw "Falta evidencia $phase." }
+                } finally {
+                  try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                  finally { $proc.Dispose() }
+                }
+              }
+              if (($launchPids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos separados.' }
+              "ORDINARYRECOVERY PIDS $($launchPids -join ',')"
+            } finally { Remove-Item -LiteralPath $persistent -Recurse -Force }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Servir con clic y reabrir en dos resoluciones Windows
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'base-visitor-evidence').FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = $env:ORS_COMBINED_EXE
+          try {
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $pids = @()
+                foreach ($phase in @('serve','continue')) {
+                  $log = Join-Path $out "$height-$phase.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $profileForRun
+                  $info.Environment['LOCALAPPDATA'] = $profileForRun
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_BASE_VISITOR_PHASE'] = $phase
+                  $info.Environment['ORS_BASE_VISITOR_HEIGHT'] = $height
+                  $info.Environment['ORS_BASE_VISITOR_EVIDENCE'] = $out
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--base-visitor-window-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $height $phase" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $required = if ($phase -eq 'serve') {
+                      "(?m)^BASEVISITOR served=True anchored=True saved=True no_reward=True height=$height"
+                    } else {
+                      "(?m)^BASEVISITOR resumed=True anchored=True fuel_preserved=True files_unchanged=True height=$height"
+                    }
+                    if ($proc.ExitCode -ne 0 -or $logText -notmatch $required -or
+                        $logText -notmatch "BASEVISITOR menu=$phase pid=$($proc.Id) height=$height" -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|BASEVISITOR FAILED)') { throw "Faltó evidencia $height $phase" }
+                    $pids += $proc.Id
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+                if (($pids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos.' }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas de la escena.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Atracar por teclas reales y reabrir en dos resoluciones Windows
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'dock-practice-evidence').FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = $env:ORS_COMBINED_EXE
+          try {
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $pids = @()
+                foreach ($phase in @('dock','continue')) {
+                  $log = Join-Path $out "$height-$phase.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $profileForRun
+                  $info.Environment['LOCALAPPDATA'] = $profileForRun
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_DOCK_PHASE'] = $phase
+                  $info.Environment['ORS_DOCK_HEIGHT'] = $height
+                  $info.Environment['ORS_DOCK_EVIDENCE'] = $out
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--dock-station-window-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $height $phase" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $required = if ($phase -eq 'dock') {
+                      "(?m)^DOCKSTATION docked=True initial_separate=True input=True saved=True no_reward=True height=$height"
+                    } else {
+                      "(?m)^DOCKSTATION resumed=True merged=True ports=2 files_unchanged=True height=$height"
+                    }
+                    if ($proc.ExitCode -ne 0 -or $logText -notmatch $required -or
+                        $logText -notmatch "DOCKSTATION menu=$phase pid=$($proc.Id) height=$height" -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|DOCKSTATION FAILED)') { throw "Faltó evidencia $height $phase" }
+                    $pids += $proc.Id
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+                if (($pids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos.' }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 6) { throw 'Faltan capturas de la escena.' }
+            # Reuse the same executable for the neighbouring base objective.
+            $baseProfile = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+            try {
+              $baseOut = (New-Item -ItemType Directory -Path (Join-Path $out 'base')).FullName
+              $log = Join-Path $baseOut '720-serve.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($binary)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $baseProfile
+              $info.Environment['LOCALAPPDATA'] = $baseProfile
+              $info.Environment['ORS_CI_C22_PROFILE'] = $baseProfile
+              $info.Environment['ORS_BASE_VISITOR_PHASE'] = 'serve'
+              $info.Environment['ORS_BASE_VISITOR_HEIGHT'] = '720'
+              $info.Environment['ORS_BASE_VISITOR_EVIDENCE'] = $baseOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--base-visitor-window-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw 'Agotado control de base.' }
+                $logText = Get-Content -LiteralPath $log -Raw
+                Write-Host $logText
+                if ($proc.ExitCode -ne 0 -or $logText -notmatch '(?m)^BASEVISITOR served=True anchored=True saved=True no_reward=True height=720' -or
+                    $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|BASEVISITOR FAILED)') { throw 'Falló la regresión del objetivo de base.' }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            } finally { Remove-Item -LiteralPath $baseProfile -Recurse -Force }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Mostrar cuerpo local y aislar partida normal en Windows
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'world-lab-evidence').FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = $env:ORS_COMBINED_EXE
+          try {
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $log = Join-Path $out "$height.log"
+                $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                $info.UseShellExecute = $false
+                $info.WorkingDirectory = $export
+                $info.Environment['APPDATA'] = $profileForRun
+                $info.Environment['LOCALAPPDATA'] = $profileForRun
+                $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                $info.Environment['ORS_WORLDLAB_HEIGHT'] = $height
+                $info.Environment['ORS_WORLDLAB_EVIDENCE'] = $out
+                foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--world-lab-window-test')) { $info.ArgumentList.Add($arg) }
+                $proc = [Diagnostics.Process]::Start($info)
+                try {
+                  if (!$proc.WaitForExit(90000)) { throw "Agotado el banco $height" }
+                  $logText = Get-Content -LiteralPath $log -Raw
+                  Write-Host $logText
+                  if ($proc.ExitCode -ne 0 -or
+                      $logText -notmatch "(?m)^WORLDLABTEST rendered=True custom_selected=True bad_rejected=True previous_kept=True normal_intact=True height=$height" -or
+                      $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|WORLDLABTEST FAILED)') { throw "Faltó evidencia $height" }
+                } finally {
+                  try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                  finally { $proc.Dispose() }
+                }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas.' }
+            $workshopOut = (New-Item -ItemType Directory -Path (Join-Path $out 'taller')).FullName
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ('ors-ci-c22-editor-' + [guid]::NewGuid().ToString('N')))).FullName
+              try {
+                $pids = @()
+                foreach ($phase in @('create','reopen')) {
+                  $log = Join-Path $workshopOut "$height-$phase.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($binary)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $profileForRun
+                  $info.Environment['LOCALAPPDATA'] = $profileForRun
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $profileForRun
+                  $info.Environment['ORS_WORKSHOP_PHASE'] = $phase
+                  $info.Environment['ORS_WORKSHOP_HEIGHT'] = $height
+                  $info.Environment['ORS_WORKSHOP_EVIDENCE'] = $workshopOut
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--local-workshop-window-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $height $phase" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $required = if ($phase -eq 'create') {
+                      "(?m)^WORKSHOPTEST created=True invalid_rejected=True missing_rejected=True flight=True stock_unchanged=True height=$height"
+                    } else {
+                      "(?m)^WORKSHOPTEST reopened=True original_restored=True flight=True stock_unchanged=True height=$height"
+                    }
+                    if ($proc.ExitCode -ne 0 -or $logText -notmatch $required -or
+                        $logText -notmatch "WORKSHOPTEST menu=$phase pid=$($proc.Id) height=$height" -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|WORKSHOPTEST FAILED)') { throw "Faltó evidencia $height $phase" }
+                    $pids += $proc.Id
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+                if (($pids | Select-Object -Unique).Count -ne 2) { throw 'No fueron dos procesos.' }
+              } finally { Remove-Item -LiteralPath $profileForRun -Force -Recurse }
+            }
+            if (@(Get-ChildItem -LiteralPath $workshopOut -Filter '*.png').Count -ne 6) { throw 'Faltan capturas de la escena.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Medir HUD y bitácora juntos en Windows
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'hud-reference-evidence').FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = $env:ORS_COMBINED_EXE
+          try {
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path $profile "hud-$height")).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($binary)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profileForRun
+              $info.Environment['LOCALAPPDATA'] = $profileForRun
+              $info.Environment['ORS_HUD_REFERENCE_HEIGHT'] = $height
+              $info.Environment['ORS_HUD_REFERENCE_EVIDENCE'] = $out
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--hud-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Agotado el banco $height" }
+                $logText = Get-Content -LiteralPath $log -Raw
+                Write-Host $logText
+                if ($proc.ExitCode -ne 0 -or
+                    ([regex]::Matches($logText,"(?m)^HUDREFERENCE OK ${height}p (Spanish|English) surface=0 logged_nonzero=True summary=True separate=True").Count -ne 2) -or
+                    $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|HUDTEST FALLIDO:)') { throw "Faltó evidencia $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Consultar catálogo en 720p y 1080p sin planificar
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_CATALOGUE_SCREEN_DIR=Join-Path $env:GITHUB_WORKSPACE 'destination-catalogue-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_CI_CATALOGUE_SCREEN_DIR | Out-Null
+          $log = Join-Path $env:ORS_CI_CATALOGUE_SCREEN_DIR 'capture.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--map-destination-catalogue-test')
+            if (!$process.WaitForExit(90000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de catálogo' }
+            $process.Refresh()
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|CATALOGUETST FAIL)') { throw 'Falló catálogo' }
+            foreach ($size in @('720p','1080p')) {
+              if ($output -notmatch "(?m)^CATALOGUETST OK $size optIn=True realScroll=True readOnly=True preserved=True solarEligible=True noTravel=True") { throw "Falta catálogo $size" }
+            }
+            if ($output -notmatch 'CATALOGUETST CAPTURES OK count=4') { throw 'Faltan capturas' }
+            foreach ($f in Get-ChildItem -LiteralPath $env:ORS_CI_CATALOGUE_SCREEN_DIR -Filter '*-crop.png') {
+              "CATALOGPREVIEW $($f.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)))"
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Completar, guardar y reabrir dos veces en Carrera
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $evidence=Join-Path $env:GITHUB_WORKSPACE 'stock-career-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          function Run-Stock($phase, $number, $timeout) {
+            $env:ORS_CI_STOCK_CAREER_PHASE=$phase
+            $log = Join-Path $evidence "$phase-$number.log"
+            $arguments = @('--headless','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--stock-career-challenge-test')
+            if ($phase -eq 'write') {
+              $env:ORS_CI_C22_TEN_KILOMETRES='1'
+              $arguments+='--c22-build-launch-test'
+            } else {
+              Remove-Item Env:ORS_CI_C22_TEN_KILOMETRES -ErrorAction SilentlyContinue
+            }
+            $p = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru -ArgumentList $arguments
+            if (!$p.WaitForExit($timeout)) { $p.Kill($true); $p.WaitForExit(); throw "Agotado el proceso $phase" }
+            $p.Refresh()
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($p.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|STOCKCAREERTST FAIL|C22BUILDTST FAILED)') { throw "Falló $phase" }
+            return @{ Log = $output; Pid = $p.Id }
+          }
+          try {
+            $write = Run-Stock 'write' 1 240000
+            foreach ($m in @("STOCKCAREERTST HUB mode=write phase=initial visibleSteps=0/2 pid=$($write.Pid)",
+               'STOCKCAREERTST HUD first', 'STOCKCAREERTST HUD rotated',
+               "STOCKCAREERTST SAVE OK pauseClick=True completed=2 next=orbit funds=635 missions=0 pid=$($write.Pid)")) {
+              if ($write.Log -notmatch ("(?m)^"+[regex]::Escape($m)+"(?:\s|$)")) { throw "Falta $m" }
+            }
+            $pids=@($write.Pid)
+            foreach ($i in 1,2) {
+              $read=Run-Stock 'read' $i 90000
+              if ($pids -contains $read.Pid) { throw 'Faltan procesos separados' }
+              $pids+=$read.Pid
+              foreach ($m in @("STOCKCAREERTST HUB mode=read phase=rotated visibleSteps=2/2 pid=$($read.Pid)",
+                  "STOCKCAREERTST CONTINUE OK stockHub=True sameShip=True completed=2 next=orbit noAdvance=True noWrites=True funds=635 missions=0 pid=$($read.Pid)")) {
+                if ($read.Log -notmatch ("(?m)^"+[regex]::Escape($m)+"(?:\s|$)")) { throw "Falta $m" }
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Verificar salida lunar por mandos visibles
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_MARK_EVIDENCE=Join-Path $env:GITHUB_WORKSPACE 'trajectory-mark-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_MARK_EVIDENCE | Out-Null
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$env:ORS_MARK_EVIDENCE
+          $env:ORS_CI_CONTINUOUS_PROTECTED='1'
+          $env:ORS_CI_PRACTICE_PREVIEW='1'
+          $env:ORS_CI_PRACTICE_HANDOFF='1'
+          $env:ORS_CI_PRACTICE_FINE_PREVIEW='1'
+          $env:ORS_CI_PRACTICE_BEARING='1'
+          $env:ORS_CI_PRACTICE_ALIGNMENT='1'
+          $env:ORS_CI_PRACTICE_HELD_BRAKE='1'
+          $log = Join-Path $env:ORS_MARK_EVIDENCE 'capture.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method', 'gl_compatibility', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log),
+                '--', '--map-trajectory-marks-test')
+            if (!$process.WaitForExit(240000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de capturas' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=8' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
+            foreach ($size in @('720p','1080p')) {
+              if ($output -notmatch "(?m)^HELDBRAKETST OK $size sameFlight=True noBurn=True heldStatus=True" -or
+                  $output -notmatch "(?m)^PRACTICENODETST DEMO $size current=True proposed=True noBurn=True clear=True") { throw "Falta comparación $size" }
+            }
+            foreach ($f in Get-ChildItem -LiteralPath $env:ORS_MARK_EVIDENCE -Filter '*-alignment-*-preview.png') {
+              "MAPMARKPREVIEW $($f.Name) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)))"
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar trazas y capturas, no ejecutables
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-fase2-integrada-evidence
+          if-no-files-found: warn
+          path: |
+            hud-reference-evidence/**/*.log
+            hud-reference-evidence/**/*.png
+            world-lab-evidence/**/*.log
+            world-lab-evidence/**/*.png
+            destination-catalogue-evidence/**/*.log
+            destination-catalogue-evidence/**/*.png
+            stock-career-evidence/**/*.log
+            stock-career-evidence/**/*.png
+            trajectory-mark-evidence/**/*.log
+            trajectory-mark-evidence/**/*.png
+            checkpoint-pause-evidence/**/*.log
+            checkpoint-pause-evidence/**/*.png
+            base-visitor-evidence/**/*.log
+            base-visitor-evidence/**/*.png
+            dock-practice-evidence/**/*.log
+            dock-practice-evidence/**/*.png
+          retention-days: 7
