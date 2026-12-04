@@ -8,7 +8,7 @@ namespace Ors.Game;
 public partial class Editor
 {
     private readonly record struct ReviewStep(string Code, string Reason, string Action);
-    private PanelContainer _editorReview = null!;
+    private Panel _editorReview = null!;
     private Label _reviewTitle = null!, _reviewAction = null!, _reviewPosition = null!;
     private HBoxContainer _reviewNavigation = null!;
     private Button _reviewPrevious = null!, _reviewNext = null!;
@@ -17,10 +17,22 @@ public partial class Editor
 
     private void BuildQuickReview()
     {
-        _editorReview = DeckPanel("EditorQuickReview");
-        _editorReview.Visible = false;
+        // Un Panel fija el contorno incluso antes de que Godot mida el texto. Un
+        // PanelContainer podía heredar el alto provisional de las etiquetas con ancho cero.
+        _editorReview = new Panel
+        {
+            Name = "EditorQuickReview",
+            Visible = false,
+            ClipContents = true,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        _editorReview.AddThemeStyleboxOverride("panel", _editorDetails.GetThemeStylebox("panel"));
+        AddChild(_editorReview);
         var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _editorReview.AddChild(stack);
+        stack.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        stack.OffsetLeft = stack.OffsetTop = 5;
+        stack.OffsetRight = stack.OffsetBottom = -5;
         stack.AddThemeConstantOverride("separation", 3);
         _reviewTitle = DeckReadout();
         _reviewTitle.Name = "ReviewReason";
@@ -110,6 +122,7 @@ public partial class Editor
     {
         ReviewStep step = _reviewSteps[_reviewIndex];
         _reviewTitle.Text = step.Reason;
+        _reviewTitle.AddThemeColorOverride("font_color", new Color(step.Code == "ready" ? "#ede6d9" : "#ffe4bb"));
         _reviewAction.Text = step.Action;
         _reviewNavigation.Visible = _reviewSteps.Count > 1;
         _reviewPrevious.Disabled = _reviewIndex == 0;
@@ -128,6 +141,19 @@ public partial class Editor
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         float width = Mathf.Clamp(screenWidth - gridRight - 20, 138, 270);
         _editorReview.Position = new Vector2(screenWidth - width - 12, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorReview.Size = new Vector2(width, _reviewNavigation.Visible ? 88 : 48);
+        float available = width - 10;
+        float height = 13 + ReviewLabelHeight(_reviewTitle, available) + ReviewLabelHeight(_reviewAction, available);
+        if (_reviewNavigation.Visible)
+            height += 3 + _reviewNavigation.GetCombinedMinimumSize().Y;
+        _editorReview.Size = new Vector2(width, Mathf.Ceil(height));
+
+        static float ReviewLabelHeight(Label label, float textWidth)
+        {
+            int size = label.GetThemeFontSize("font_size");
+            Font font = label.GetThemeFont("font");
+            int lines = font.GetStringSize(label.Text, fontSize: size).X > textWidth ? 2 : 1;
+            return lines * Mathf.Ceil(font.GetHeight(size))
+                + (lines - 1) * label.GetThemeConstant("line_spacing");
+        }
     }
 }
