@@ -1,0 +1,584 @@
+name: ORBITAL - candidato Atlas consolidado
+on:
+  push:
+    branches: [test/orbital-atlas-consolidado-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-atlas-consolidado-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/test/orbital-atlas-consolidado-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Ejecutar todo el núcleo y exportar Windows una vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'La suite completa del núcleo no pasó.' }
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-composite-export')).FullName
+          $bin = Join-Path $export 'OrbitalRocketSimulator.exe'
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'No importó Godot.' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $bin
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $bin -PathType Leaf)) { throw 'No exportó Windows.' }
+          $out = (New-Item -ItemType Directory -Path 'atlas-integrated-evidence').FullName
+          $digest = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash
+          "commit=$env:GITHUB_SHA exe_sha256=$digest" | Set-Content (Join-Path $out 'export.txt')
+          "ORS_COMBINED_EXE=$bin" >> $env:GITHUB_ENV
+          "ORS_ATLAS_OUTPUT=$out" >> $env:GITHUB_ENV
+      - name: Dial, reloj, empuje y reapertura (576/720/1080 · ES/EN)
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'dial')).FullName
+          foreach ($h in @('576','720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh','reopen')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = if ($state -eq 'fresh') {
+                      "ATLASTURN OK ${h}p $lang hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True"
+                    } else { "ATLASTURN OK ${h}p $lang reopen=True dialVisible=True hintHidden=True" }
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 18) { throw 'Faltan capturas.' }
+      - name: Separar alineación, giro residual y referencia caducada
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'feedback')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_FEEDBACK'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASFEEDBACK OK ${h}p $lang preview=True held=True residual=True expiry=True noThrust=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
+      - name: Giro fino voluntario y vuelta a normal
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'fine')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_FINE'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASFINE OK ${h}p $lang normal=1.00 fine=0.25 aligned120=True modeReset=True noThrust=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
+      - name: Catálogo y giro montado del editor (720 ES/1080 EN)
+        shell: pwsh
+        run: |
+          $exe = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $exe
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'editor')).FullName
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('ors-integrated-' + [guid]::NewGuid().ToString('N')))).FullName
+          try {
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-atlas-$height"))).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_ATLAS_PROFILE'] = $profile
+              $info.Environment['ORS_ATLAS_HEIGHT'] = $height
+              $info.Environment['ORS_ATLAS_EVIDENCE'] = $out
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-atlas-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Timeout $height" }
+                $text = Get-Content -LiteralPath $log -Raw
+                Write-Host $text
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch "ATLASCATALOG MENU BUILD OK" -or $text -notmatch "ATLASCATALOG OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ATLASCATALOG FAIL)') { throw "Failed evidence $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 8) { throw 'Missing snapshots' }
+            $rotationOut = (New-Item -ItemType Directory -Path (Join-Path $out 'rotation-regression')).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-rotation-$height"))).FullName
+              $log = Join-Path $rotationOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
+              $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $rotationOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Rotation timeout $height" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "MOUNTEDROTATION OK $label " -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Failed rotation regression $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $rotationOut -Filter '*.png').Count -ne 8) { throw 'Missing rotation snapshots' }
+
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Insignia del refuerzo, guardado individual y recarga (720 ES/1080 EN)
+        shell: pwsh
+        run: |
+          $exe = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $exe
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'reflection')).FullName
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('ors-integrated-' + [guid]::NewGuid().ToString('N')))).FullName
+          try {
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-reflection-$height"))).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_REFLECTION_PROFILE'] = $profile
+              $info.Environment['ORS_REFLECTION_HEIGHT'] = $height
+              $info.Environment['ORS_REFLECTION_EVIDENCE'] = $out
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-reflection-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Timeout $height" }
+                $text = Get-Content -LiteralPath $log -Raw
+                Write-Host $text
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch "REFLECTION MENU BUILD OK" -or $text -notmatch "REFLECTION OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|REFLECTION FAIL)') { throw "Failed evidence $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 16) { throw 'Missing snapshots' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Verificar encuentro, ausencia y vista no disponible
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_MARK_EVIDENCE=Join-Path $env:ORS_ATLAS_OUTPUT 'map'
+          New-Item -ItemType Directory -Path $env:ORS_MARK_EVIDENCE | Out-Null
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$env:ORS_MARK_EVIDENCE
+          $env:ORS_CI_MAP_ENCOUNTER_EXPLANATION='1'
+          $log = Join-Path $env:ORS_MARK_EVIDENCE 'capture.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method', 'gl_compatibility', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log),
+                '--', '--map-trajectory-marks-test')
+            if (!$process.WaitForExit(360000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de capturas' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=12' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
+            foreach ($size in @('720p','1080p')) {
+              if ($output -notmatch "(?m)^MAPENCOUNTEREXPLAINTST OK $size selectedNegative=ES\+EN encounter=ES\+EN noFalseMarker=True unavailable=True") { throw "Falta la verificación del encuentro $size" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Caducidad durante giro y render al cambiar de nave
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'expiry-render')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_EXPIRY'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(180000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $kind = if ($lang -eq 'es') { 'clear' } else { 'switch' }
+                    $expected = "ATLASEXPIRY OK ${h}p $lang live=True expiredDuringHeld=True sameCraft=True mode=$kind noThrust=True"
+                    if ($lang -eq 'en') {
+                      Add-Type -AssemblyName System.Drawing
+                      $frame = Join-Path $output "${h}p-en-cleared.png"
+                      $img = [Drawing.Bitmap]::new($frame)
+                      try {
+                        $cx = [int]($img.Width / 2); $cy = [int]($img.Height / 2)
+                        $ink = 0
+                        for ($dx = -2; $dx -le 2; $dx++) {
+                          for ($dy = -2; $dy -le 2; $dy++) {
+                            $rgb = $img.GetPixel($cx + $dx, $cy + $dy)
+                            if ([Math]::Abs($rgb.R - 230) -le 3 -and [Math]::Abs($rgb.G - 235) -le 3 -and [Math]::Abs($rgb.B - 242) -le 3) { $ink++ }
+                          }
+                        }
+                        if ($ink -lt 1) { throw "No hay marcador de la nave seleccionada en el centro en ${h}p." }
+                        Write-Host "Marcador visible de nave seleccionada ${h}p: $ink píxeles"
+                      } finally { $img.Dispose() }
+                    }
+                    $errors = @($logText -split "`n" | Where-Object { $_ -match '(?i)triangulation failed' }).Count
+                    if ($errors -ne 0) { throw "Triangulación inesperada $h $lang ($errors)" }
+                    Write-Host "ATLAS RENDER OK $h $lang errors=$errors"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
+      - name: "Empuje visible: extremos reales y órdenes parciales"
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'endpoints')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_ENDPOINTS'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(180000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $value = if ($lang -eq 'es') { 'near=EMPUJE 1% exact=EMPUJE 0%' } else { 'near=THRUST 99% exact=THRUST 100%' }
+                    $expected = "ATLASENDPOINT OK ${h}p $lang $value native=True noThrust=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 8) { throw 'Faltan capturas.' }
+      - name: Fino voluntario durante la caducidad y cancelación por foco
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'stale-fine')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_STALE_FINE'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(180000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASSTALEFINE OK ${h}p $lang ownedFineThroughExpiry=True returnedNormal=True focusCancels=True historicalOnly=True noThrust=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
+      - name: Distinguir el lanzamiento normal de la práctica guardada
+        shell: pwsh
+        run: |
+          $exe = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $exe
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'stage-scope')).FullName
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('ors-integrated-' + [guid]::NewGuid().ToString('N')))).FullName
+          try {
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-stage-scope-$height"))).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_STAGE_SCOPE_PROFILE'] = $profile
+              $info.Environment['ORS_STAGE_SCOPE_HEIGHT'] = $height
+              $info.Environment['ORS_STAGE_SCOPE_EVIDENCE'] = $out
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-stage-scope-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Timeout $height" }
+                $text = Get-Content -LiteralPath $log -Raw
+                Write-Host $text
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch "STAGESCOPE MENU BUILD OK" -or $text -notmatch "STAGESCOPE OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|STAGESCOPE FAIL)') { throw "Failed evidence $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 6) { throw 'Missing snapshots' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Probar el encuadre de vuelo con ratón
+        shell: pwsh
+        run: |
+          $bin = $env:ORS_COMBINED_EXE
+          $export = Split-Path -Parent $bin
+          $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_ATLAS_OUTPUT 'camera')).FullName
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_CAMERA'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASCAMERA OK ${h}p $lang mouse=True limit=64 roundtripMap=True isolated=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 8) { throw 'Faltan capturas.' }
+      - name: Verificar vista previa lunar sin cambiar el vuelo
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_MARK_EVIDENCE=Join-Path $env:ORS_ATLAS_OUTPUT 'earth-pass'
+          New-Item -ItemType Directory -Path $env:ORS_MARK_EVIDENCE | Out-Null
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$env:ORS_MARK_EVIDENCE
+          $env:ORS_CI_LUNAR_MAP_PREVIEW='1'
+          $log = Join-Path $env:ORS_MARK_EVIDENCE 'capture.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method', 'gl_compatibility', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log),
+                '--', '--map-trajectory-marks-test')
+            if (!$process.WaitForExit(360000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de capturas' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=4' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
+            foreach ($size in @('720p','1080p')) {
+              if ($output -notmatch "(?m)^LUNARMAPPREVIEW OK $size earthPrediction=True unchanged=True blocked=True clear=True") { throw "Falta vista previa $size" }
+              if ($output -notmatch "(?m)^LUNARMAPPASS OK $size fits=True readout=") { throw "Falta periapsis $size" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo la evidencia verificable
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-atlas-candidato-integrado
+          path: atlas-integrated-evidence/
+          if-no-files-found: error
+          retention-days: 7
