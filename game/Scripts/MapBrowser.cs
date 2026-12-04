@@ -33,6 +33,9 @@ public partial class MapBrowser : CanvasLayer
     internal PracticeManualControls ManualControls { get; private set; } = null!;
     internal Func<bool> CanPracticeLiftoff { get; set; } = null!;
     internal Action PracticeLiftoff { get; set; } = null!;
+    internal Func<string?> ReadPracticeAscent { get; set; } = () => null;
+    internal Action PracticeAscent { get; set; } = static () => { };
+    internal Button PracticeAscentButton { get; private set; } = null!;
     internal Button LiftoffButton { get; private set; } = null!;
     internal Action ToggleMap { get; set; } = null!;
     internal Action ToggleSystemView { get; set; } = null!;
@@ -100,6 +103,10 @@ public partial class MapBrowser : CanvasLayer
         LiftoffButton.CustomMinimumSize = new Vector2(0, 34);
         LiftoffButton.AddThemeColorOverride("font_color", new Color(0.73f, 0.96f, 1));
         column.AddChild(LiftoffButton);
+        PracticeAscentButton = ButtonFor(PracticeAscent);
+        PracticeAscentButton.Name = "LunarPracticeAscent";
+        PracticeAscentButton.Visible = false;
+        column.AddChild(PracticeAscentButton);
         ManualControls = new PracticeManualControls
         {
             Visible = false,
@@ -215,6 +222,9 @@ public partial class MapBrowser : CanvasLayer
 
         _panel.Visible = mapOpen;
         _routeLegend.Visible = mapOpen && !systemView;
+        string? practiceAscentText = ReadPracticeAscent();
+        PracticeAscentButton.Visible = practiceAscentText is not null;
+        PracticeAscentButton.Text = practiceAscentText ?? "";
         LiftoffButton.Visible = CanPracticeLiftoff();
         if (LiftoffButton.Visible)
             LiftoffButton.Text = LunarPracticeGuide.Text("Despegar de la Luna", "Lift off from the Moon");
