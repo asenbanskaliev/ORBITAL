@@ -67,6 +67,7 @@ public partial class Editor
                         var automatic = FindChild("StageDraftAutomatic", true, false) as Button;
                         var info = FindChild("StageDraftInfo", true, false) as Label;
                         CheckCornerTest(toggle is not null && later is not null && info is not null, "falta el ensayo existente");
+                        await OpenPanel(false);
                         Click(toggle!.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -75,26 +76,16 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(keep is not null && keep.IsVisibleInTree() && !keep.Disabled &&
                             automatic is not null, "no existe guardado voluntario de propuesta");
-                        var step = FindChild("StageDraftStep", true, false) as Button;
-                        var result = FindChild("StageDraftStepResult", true, false) as Label;
-                        CheckCornerTest(step is not null && result is not null, "falta un control de transición del ensayo");
-                        string engine = _vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").Definition.DisplayName;
-                        string prefix = es ? "Ensayo: " : "Draft: ";
-                        Click(step!.GetGlobalRect().GetCenter());
-                        await Wait();
-                        CheckCornerTest(result!.IsVisibleInTree() && !result.Text.Contains(engine)
-                            && result.Text.StartsWith(es ? "Paso 1:" : "Step 1:"), "la propuesta todavía acciona el motor en el paso original");
-                        Click(step.GetGlobalRect().GetCenter());
-                        await Wait();
-                        CheckCornerTest(result.Text.Contains(engine) && result.Text.StartsWith(es ? "Paso 2:" : "Step 2:")
-                            && _stageDraftCuedParts.Contains(_stageDraftSelection!.Id)
-                            && _vessel.Parts.All(p => p.Attached) && _vessel.ActiveStageIndex == 0
-                            && File.ReadAllBytes(_designPath).SequenceEqual(old), "el segundo paso no accionó el motor virtual o tocó la nave/plano");
+                        string prefix = es ? "borrador " : "draft ";
                         CheckCornerTest(info!.Text.Contains(prefix + "2"), "propuesta no seleccionada");
+                        await CheckFlightPractice(true, false, "");
+                        CheckCornerTest(_vessel.Parts.All(p => p.Attached) && _vessel.ActiveStageIndex == 0 &&
+                            File.ReadAllBytes(_designPath).SequenceEqual(old), "la práctica tocó nave o plano antes de guardar");
+                        await OpenPanel(false);
                         if (capture && version == 1)
                         {
                             CheckCornerTest(viewport.Encloses(keep!.GetGlobalRect()) && viewport.Encloses(info.GetGlobalRect())
-                                && viewport.Encloses(result.GetGlobalRect()),
+                                && viewport.Encloses(_sequenceStatus.GetGlobalRect()),
                                 "modal de guardar fuera del viewport");
                             var im = tree.Root.GetTexture().GetImage();
                             CheckCornerTest(im is not null && im.GetSize() == size, "captura incompleta");
@@ -114,27 +105,23 @@ public partial class Editor
                             "faltan identidades durables o el destino correcto");
                         InvalidCopies(v3, _designPath);
 
+                        await ClosePanel();
                         Press(Key.F9);
                         await Wait();
                         CheckCornerTest(_vessel.Parts.Single(p => p.Definition.Id == "engine_kolibri").StageIndex == 0 &&
                             _vessel.ActiveStageIndex == 0, "leer v3 aplicó etapas en vuelo");
                         if (checkFreeFlight)
                             await CheckFreeFlight(true, capture && version == 1, $"{size.Y}p-{language}");
+                        await OpenPanel(false);
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
                         await Wait();
                         CheckCornerTest(info.Text.Contains(prefix + "2"), "reabrir no recuperó la propuesta guardada");
-                        if (checkPractice)
-                            await CheckFlightPractice(true, capture && version == 1, $"{size.Y}p-{language}");
+                        await CheckFlightPractice(true, checkPractice && capture && version == 1, $"{size.Y}p-{language}");
                         if (checkIgnition)
                             await CheckEnginePractice(true, capture && version == 1, $"{size.Y}p-{language}");
-                        Click(step.GetGlobalRect().GetCenter());
-                        await Wait();
-                        CheckCornerTest(result!.IsVisibleInTree() && !result.Text.Contains(engine)
-                            && !_stageDraftCuedParts.Contains(_stageDraftSelection!.Id), "la propuesta recargada perdió el paso virtual");
-                        Click(toggle.GetGlobalRect().GetCenter());
-                        await Wait();
+                        await ClosePanel();
                         Press(Key.F5);
                         await Wait();
                         CheckCornerTest(Read()["Parts"]!.AsArray().Select(p => p!["BlueprintPartId"]!.GetValue<int>()).SequenceEqual(ids),
@@ -167,11 +154,13 @@ public partial class Editor
                         Press(Key.F9);
                         await Wait();
 
+                        await OpenPanel(false);
                         Click(automatic!.GetGlobalRect().GetCenter());
                         await Wait();
                         var back = Read();
                         CheckCornerTest(back["Version"]!.GetValue<int>() == 2 && back["StageDraft"] is null &&
                             back["Parts"]!.AsArray().All(p => p!["BlueprintPartId"] is null), "volver a automático no retiró la propuesta");
+                        await ClosePanel();
                         Press(Key.F9);
                         await Wait();
                         if (checkFreeFlight)
@@ -179,19 +168,15 @@ public partial class Editor
                             await CheckFreeFlight(false, false, "");
                             GD.Print($"EDITORFREEFLIGHT OK {size.X}x{size.Y} {language} v{version}");
                         }
+                        await OpenPanel(false);
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
                         await Wait();
                         CheckCornerTest(info.Text.Contains(prefix + "1"), "automático arrastró una propuesta antigua");
-                        Click(step.GetGlobalRect().GetCenter());
-                        await Wait();
-                        CheckCornerTest(result.IsVisibleInTree() && result.Text.Contains(engine)
-                            && _stageDraftCuedParts.Contains(_stageDraftSelection!.Id)
-                            && result.Text.StartsWith(es ? "Paso 1:" : "Step 1:"), "volver a automático no restauró la acción original");
+                        await CheckFlightPractice(false, false, "");
                         if (checkPractice)
                         {
-                            await CheckFlightPractice(false, false, "");
                             GD.Print($"EDITORPRACTICELAMPS OK {size.X}x{size.Y} {language} v{version}");
                         }
                         if (checkIgnition)
@@ -201,15 +186,39 @@ public partial class Editor
                         }
                         Press(Key.Escape);
                         await Wait();
-                        CheckCornerTest(!result.IsVisibleInTree() && _vessel.Parts.All(p => p.Attached) &&
+                        CheckCornerTest(!_stageDraftPanel.IsVisibleInTree() && _vessel.Parts.All(p => p.Attached) &&
                             _vessel.ActiveStageIndex == 0, "cancelar dejó la acción visible o alteró la nave");
                         GD.Print($"EDITORPERSISTTST OK {size.X}x{size.Y} {language} v{version} v3 ids fallback automatic effective-virtual-transition flight-unmodified");
                     }
                 }
             }
             tree.Quit();
+            async System.Threading.Tasks.Task OpenPanel(bool rehearsal)
+            {
+                if (!_stageShelfOpen)
+                {
+                    Press(Key.F3);
+                    await Wait();
+                }
+                if (_sequenceIsRehearsal != rehearsal)
+                {
+                    Click((rehearsal ? _sequenceRehearse : _sequenceOrder).GetGlobalRect().GetCenter());
+                    await Wait();
+                }
+                CheckCornerTest(_stageShelfOpen && _sequenceIsRehearsal == rehearsal, "no se pudo abrir la pestaña de etapas");
+            }
+            async System.Threading.Tasks.Task ClosePanel()
+            {
+                if (_stageShelfOpen)
+                {
+                    Press(Key.Escape);
+                    await Wait();
+                }
+            }
             async System.Threading.Tasks.Task CheckFlightPractice(bool assigned, bool image, string suffix)
             {
+                await OpenPanel(true);
+
                 var open = FindChild("StageDraftFlyPractice", true, false) as Button;
                 CheckCornerTest(open is not null && open.IsVisibleInTree(), "falta el acceso a la práctica de vuelo");
                 byte[] before = File.ReadAllBytes(_designPath);
@@ -258,6 +267,7 @@ public partial class Editor
             }
             async System.Threading.Tasks.Task CheckEnginePractice(bool assigned, bool image, string suffix)
             {
+                await OpenPanel(true);
                 var open = (Button)FindChild("StageDraftFlyPractice", true, false)!;
                 byte[] before = File.ReadAllBytes(_designPath);
                 var source = _vessel;
@@ -309,6 +319,7 @@ public partial class Editor
             }
             async System.Threading.Tasks.Task CheckFreeFlight(bool manual, bool image, string suffix)
             {
+                await OpenPanel(true);
                 var open = FindChild("StageDraftFreeFlight", true, false) as Button;
                 CheckCornerTest(open is not null && open.IsVisibleInTree() && !StageDraftActive,
                     "falta el acceso directo a vuelo libre");

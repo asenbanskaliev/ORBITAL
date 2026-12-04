@@ -50,49 +50,64 @@ public partial class Editor
                     Press(Key.F9);
                     await Wait();
                     CheckCornerTest(_vessel.Name == design.Name && _vessel.Stages.Count == 3, "F9 no cargó el plano real");
-                    var button = FindChild("StagePreviewNext", true, false) as Button;
-                    var info = FindChild("StagePreviewInfo", true, false) as Label;
-                    CheckCornerTest(button is not null && button.IsVisibleInTree() && info is not null && !info.Visible,
-                        "falta un control real de previsualización cerrado inicialmente");
+                    CheckCornerTest(!_stageDraftPanel.IsVisibleInTree(), "Etapas no inicia plegado.");
+                    Press(Key.F3);
+                    await Wait();
+                    Click(_sequenceRehearse.GetGlobalRect().GetCenter());
+                    await Wait();
+                    CheckCornerTest(_sequenceNext.IsVisibleInTree() && _sequenceStep == -1 &&
+                        _sequencePicture.Length == 3 && _sequenceStatus.Text.StartsWith(es ? "Inicio" : "Start"),
+                        "falta el inicio real del ensayo");
                     string baseline = State();
                     for (int i = 0; i < _vessel.Stages.Count; i++)
                     {
-                        Click(button!.GetGlobalRect().GetCenter());
+                        Click(_sequenceNext.GetGlobalRect().GetCenter());
                         await Wait();
                         var members = _vessel.Stages[i].Parts.Where(p => p.Attached).ToList();
-                        string heading = (es ? "Etapa " : "Stage ") + $"{i + 1}/3";
-                        CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(heading) &&
-                            members.All(p => info.Text.Contains(p.Definition.DisplayName)), "orden o piezas equivocadas: " + info.Text);
-                        CheckCornerTest(viewport.Encloses(button.GetGlobalRect()) && viewport.Encloses(info.GetGlobalRect()),
-                            "previsualización sale del viewport");
+                        var dropped = _vessel.Stages.Take(i).SelectMany(stage => stage.Parts).Where(p => p.Attached).Select(p => p.Id);
+                        string heading = es ? (i == 0 ? "Encender etapa 1" : $"Separar {i}") :
+                            (i == 0 ? "Start stage 1" : $"Separate {i}");
+                        CheckCornerTest(_sequenceStep == i && _sequenceTargets[i].Text.Contains(heading) &&
+                            _sequencePicture[i].Parts.ToHashSet().SetEquals(members.Select(p => p.Id)) &&
+                            _sequencePicture[i].Released.ToHashSet().SetEquals(dropped), "orden o piezas equivocadas: " + _sequenceStatus.Text);
+                        CheckCornerTest(viewport.Encloses(_sequenceNext.GetGlobalRect()) &&
+                            viewport.Encloses(_sequenceStatus.GetGlobalRect()), "previsualización sale del viewport");
                         CheckCornerTest(State() == baseline, "la lectura mutó la nave, índices o propulsión");
                         if (capture)
                         {
-                            var image = tree.Root.GetTexture().GetImage();
+                            using var image = tree.Root.GetTexture().GetImage();
                             CheckCornerTest(image is not null && image.GetSize() == size, $"imagen incompleta {size}");
-                            foreach (var stage in _vessel.Stages)
-                            foreach (var part in stage.Parts)
+                            foreach (var group in _vessel.Stages)
+                            foreach (var part in group.Parts)
                             {
                                 GridRect rect = GridRect.Of(part);
                                 Vector2 p = ToScreen(rect.MaxX, (rect.MinY + rect.MaxY) * 0.5);
                                 Color rgb = image!.GetPixel((int)p.X, (int)p.Y);
-                                bool cyan = rgb.R > 0.24f && rgb.R < 0.41f && rgb.G > 0.78f && rgb.B > 0.94f;
-                                CheckCornerTest(cyan == (stage.Index == i), $"contorno de {part.Definition.Id}: etapa={stage.Index + 1} prevista={i + 1} rgb={rgb}");
+                                bool mint = rgb.R > 0.43f && rgb.R < 0.55f && rgb.G > 0.85f && rgb.B > 0.75f && rgb.B < 0.86f;
+                                CheckCornerTest(mint == (group.Index == i), $"contorno de {part.Definition.Id}: etapa={group.Index + 1} prevista={i + 1} rgb={rgb}");
                             }
                             string name = $"{size.Y}p-stage-{i + 1}-{(es ? "es" : "en")}.png";
                             CheckCornerTest(image!.SavePng(System.IO.Path.Combine(evidence!, name)) == Error.Ok, "no se pudo guardar PNG");
                         }
                         GD.Print($"EDITORSTAGETST OK {size.X}x{size.Y} {language} stage={i + 1} members={members.Count}");
                     }
-                    Click(button!.GetGlobalRect().GetCenter());
+                    CheckCornerTest(_sequenceNext.Disabled &&
+                        _sequenceStatus.Text.Contains(es ? "no tiene motor" : "no engine"), "la última etapa no explicó la falta de motor");
+                    Click(_sequenceReset.GetGlobalRect().GetCenter());
                     await Wait();
-                    CheckCornerTest(!info!.IsVisibleInTree() && State() == baseline, "cerrar vista mutó la nave");
-                    Click(button.GetGlobalRect().GetCenter());
+                    CheckCornerTest(_sequenceStep == -1 && State() == baseline, "reiniciar vista mutó la nave");
+                    Press(Key.Escape);
                     await Wait();
                     Press(Key.Delete);
                     await Wait();
-                    CheckCornerTest(_vessel.Parts.Count == 0 && !button.IsVisibleInTree() && !info.IsVisibleInTree(),
-                        "se muestra una etapa fantasma en un plano vacío");
+                    Press(Key.F3);
+                    await Wait();
+                    Click(_sequenceRehearse.GetGlobalRect().GetCenter());
+                    await Wait();
+                    CheckCornerTest(_vessel.Parts.Count == 0 && _sequenceTargets.Count == 0 && _sequenceNext.Disabled &&
+                        _sequenceStatus.IsVisibleInTree(), "se muestra una etapa fantasma en un plano vacío");
+                    Press(Key.Escape);
+                    await Wait();
                     GD.Print($"EDITORSTAGETST CLEAR OK {size.X}x{size.Y} {language}");
                 }
             }

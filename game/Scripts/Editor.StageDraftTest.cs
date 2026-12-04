@@ -59,15 +59,17 @@ public partial class Editor
                         var info = FindChild("StageDraftInfo", true, false) as Label;
                         CheckCornerTest(toggle is not null && later is not null && undo is not null && info is not null,
                             "falta un control de ensayo manual en el editor real");
+                        Press(Key.F3);
+                        await Wait();
                         Click(toggle!.GetGlobalRect().GetCenter());
                         await Wait();
-                        CheckCornerTest(info!.IsVisibleInTree() && info.Text.Contains(es ? "No se aplica en vuelo" : "Not applied in flight"),
+                        CheckCornerTest(info!.IsVisibleInTree() && _sequenceDash.Text.Contains(es ? "no se aplica en vuelo" : "not applied in flight"),
                             "el ensayo no se distingue del orden aplicado");
                         CheckCornerTest(_status.Text.Contains(es ? "Sal del ensayo para lanzar" : "Exit rehearsal to launch") &&
                             _status.Text.Contains(es ? "Esc cancela" : "Esc cancels"), "la ayuda ofrece un lanzamiento bloqueado");
                         Click(ToScreen(0.5, 0.5)); // Select the real lower engine in the canvas.
                         await Wait();
-                        string draftPrefix = es ? "Ensayo: " : "Draft: ";
+                        string draftPrefix = es ? "borrador " : "draft ";
                         CheckCornerTest(!later!.Disabled && info.Text.Contains(draftPrefix + "1"), "no seleccionó motor de primera etapa");
                         Click(later.GetGlobalRect().GetCenter());
                         await Wait();
@@ -87,7 +89,7 @@ public partial class Editor
                             CheckCornerTest(image is not null && image.GetSize() == size, $"imagen incompleta {size}");
                             Vector2 p = ToScreen(1, 0.5);
                             Color rgb = image!.GetPixel((int)p.X, (int)p.Y);
-                            CheckCornerTest(rgb.R > 0.72f && rgb.G < 0.66f && rgb.B > 0.92f, $"pieza elegida no marcada: {rgb}");
+                            CheckCornerTest(rgb.R > 0.43f && rgb.R < 0.55f && rgb.G > 0.85f && rgb.B > 0.75f && rgb.B < 0.86f, $"pieza elegida no marcada: {rgb}");
                             string name = $"{size.Y}p-draft-{(es ? "es" : "en")}.png";
                             CheckCornerTest(image.SavePng(System.IO.Path.Combine(evidence!, name)) == Error.Ok, "no se pudo guardar PNG");
                         }
@@ -101,6 +103,8 @@ public partial class Editor
                         await Wait();
                         CheckCornerTest(!info.IsVisibleInTree() && State() == baseline, "Escape no canceló la sesión sin cambios");
 
+                        Press(Key.F3);
+                        await Wait();
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
                         Click(ToScreen(0.5, 0.5));
@@ -108,19 +112,17 @@ public partial class Editor
                         CheckCornerTest(info.Text.Contains(draftPrefix + "1"), "reabrir arrastró una asignación cancelada");
                         Click(toggle.GetGlobalRect().GetCenter());
                         await Wait();
-                        var original = FindChild("StagePreviewNext", true, false) as Button;
-                        var originalInfo = FindChild("StagePreviewInfo", true, false) as Label;
-                        CheckCornerTest(original is not null && original.IsVisibleInTree() && !info.IsVisibleInTree(),
-                            "el botón de cancelar no devolvió la vista oficial");
-                        if (!originalInfo!.IsVisibleInTree())
-                        {
-                            Click(original!.GetGlobalRect().GetCenter());
-                            await Wait();
-                        }
-                        CheckCornerTest(originalInfo!.Text.Contains(es ? "Etapa 1/2" : "Stage 1/2") &&
-                            originalInfo.Text.Contains(PartCatalog.Require("engine_kolibri").DisplayName),
-                            "la vista oficial ya no muestra el motor original");
-
+                        CheckCornerTest(!StageDraftActive && !info.IsVisibleInTree(),
+                            "Cancelar no devolvió el orden automático.");
+                        Click(_sequenceRehearse.GetGlobalRect().GetCenter());
+                        await Wait();
+                        Click(_sequenceNext.GetGlobalRect().GetCenter());
+                        await Wait();
+                        int originalEngine = _vessel.Stages[0].Parts.First(p => p.IsEngine).Id;
+                        CheckCornerTest(_sequenceStep == 0 && _sequencePicture[0].Lit.Contains(originalEngine),
+                            "El ensayo automático ya no anticipa el motor original.");
+                        Press(Key.Escape);
+                        await Wait();
                         Press(Key.F9);
                         await Wait();
                         CheckCornerTest(State() == baseline && System.IO.File.ReadAllBytes(_designPath).SequenceEqual(bytes),

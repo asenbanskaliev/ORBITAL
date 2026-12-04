@@ -84,7 +84,8 @@ public partial class Editor
         _previewStageParts.Clear();
         int count = _vessel.Stages.Count;
         bool canPreview = structure.IsValid && count > 1;
-        _stagePreviewPanel.Visible = _stageShelfOpen && canPreview && !StageDraftActive;
+        // Se conserva el banco histórico; el jugador usa una sola ficha de etapas.
+        _stagePreviewPanel.Visible = false;
         if (!canPreview || _previewStageIndex >= count)
             _previewStageIndex = -1;
 
