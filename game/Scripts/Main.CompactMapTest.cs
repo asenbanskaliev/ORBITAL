@@ -28,9 +28,11 @@ public partial class Main
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
             bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
-            if (lunar)
+            string? innerCode = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_INNER_BODY");
+            bool inner = readability && innerCode is "Mercury" or "Venus";
+            if (lunar || inner)
             {
-                var moon = _system.Require("Moon");
+                var moon = _system.Require(inner ? innerCode! : "Moon");
                 var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
                 var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
                 _fleet!.Clear();
@@ -55,7 +57,7 @@ public partial class Main
                 // Caso de la elipse; no sustituye la nave ni cambia el resultado
                 // de los mandos. La altura de cada marca sale del estado real.
                 _sim.RigidBody.Velocity *= 1.0125;
-                Need(_sim.CurrentBody.HasAtmosphere != lunar, "cuerpo atmosférico incorrecto");
+                Need(_sim.CurrentBody.HasAtmosphere == (inner ? innerCode == "Venus" : !lunar), "cuerpo atmosférico incorrecto");
             }
             await Press(FixedKey(KeyBindings.Fixed.Map));
             Need(_renderer.MapMode && !_renderer.SystemView, "la tecla de mapa dejó de funcionar");
@@ -102,6 +104,22 @@ public partial class Main
                     "el mapa compacto no llegó a mostrar el volumen antes de la captura");
             }
             await Capture("plegado");
+            if (inner)
+            {
+                await Click(options);
+                Need(menu.IsVisibleInTree(), "no se abrió el menú con ratón");
+                await Click(switchView);
+                Need(_renderer.SystemView && !_renderer.MapMode, "la vista del sistema no es exclusiva");
+                await Click(switchView);
+                Need(_renderer.MapMode && !_renderer.SystemView, "el ratón no regresó al mapa");
+                await Click(close);
+                Need(!_renderer.MapMode && !_renderer.SystemView && ReferenceEquals(original, _sim),
+                    "Cerrar mapa no restauró el vuelo de la nave original");
+                GD.Print($"MAININNERPLANET OK body={_sim.CurrentBody.CodeName} hud=True mouse=True system=True flightRestored=True");
+                tree.Quit(0);
+                return;
+            }
+
             var discBeforeMenu = _renderer.MapDiscFor(viewport.Size);
             var activeBody = _sim.CurrentBody;
             var zoomBeforeMenu = _renderer.Zoom;
