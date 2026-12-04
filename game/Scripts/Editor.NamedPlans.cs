@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using Ors.Core.Parts;
 using Ors.Core.Persistence;
+using Ors.Core.Tutorials;
 
 namespace Ors.Game;
 
@@ -72,6 +73,7 @@ public partial class Editor
         };
         _namedPlanPreview.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(.07f, .13f, .19f) });
         body.AddChild(_namedPlanPreview);
+        _namedPlanPreview.Resized += DrawNamedPlanPreview;
 
         _namedPlansNotice = UtilityLabel(stack, "PlansNotice");
         _namedPlansNotice.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -81,7 +83,8 @@ public partial class Editor
         _namedPlanName = new LineEdit
         {
             Name = "PlansName",
-            PlaceholderText = DeckText("Nombre de la copia", "Name of the copy"),
+            PlaceholderText = DeckText("Nombre del plano", "Blueprint name"),
+            TooltipText = DeckText("Entre 1 y 48 caracteres, sin saltos de línea.", "1 to 48 characters, without line breaks."),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill
         };
         _namedPlanName.AccessibilityName = _namedPlanName.PlaceholderText;
