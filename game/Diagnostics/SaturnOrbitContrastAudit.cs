@@ -38,7 +38,7 @@ public partial class SaturnOrbitContrastAudit : Node
         }
         var root = tree.Root;
         var flight = Seed("Saturn");
-        var renderer = new WorldRenderer { MapMode = true, Zoom = 1, Sim = flight, Fleet = new[] { flight } };
+        var renderer = new WorldRenderer { MapMode = true, Zoom = .1, Visible = false, Sim = flight, Fleet = new[] { flight } };
         AddChild(renderer);
         foreach (var size in new[] { new Vector2I(1280,720), new Vector2I(1920,1080) })
         {
@@ -50,7 +50,36 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.Sim = flight;
             renderer.Fleet = new[] {flight};
             renderer.SaturnRingOrbitContrastEnabled = false;
-            await Draw(36);
+            // Estabilizar el tamaño nativo antes de solicitar el SubViewport cercano.
+            renderer.Visible = false;
+            renderer.Zoom = .1;
+            await Draw(4);
+            renderer.Visible = true;
+            await Draw(4);
+            int cachedBefore = renderer.MapPlanetVolumeCompleted;
+            int ringLoadsBefore = renderer.SaturnRingLoadAttempts;
+            var warmup = Stopwatch.StartNew();
+            renderer.SaturnRingEnabled = false;
+            renderer.Zoom = 1;
+            await Draw(48);
+            // En el primer tamaño la caché debe hornearse en esta fase. En el
+            // segundo el mismo renderer ya conserva la textura de Saturno.
+            if (size.Y == 720)
+            {
+                Need(cachedBefore == 0 && ringLoadsBefore == 0,
+                    "Saturno no debe hornearse ni solicitar anillos mientras está oculto o lejano.");
+                while (renderer.MapPlanetVolumeCompleted == 0 && warmup.Elapsed < TimeSpan.FromSeconds(8))
+                    await Draw(1);
+                Need(renderer.MapPlanetVolumeRequested == 1 && renderer.MapPlanetVolumeCompleted == 1,
+                    $"Saturno no inicializó la textura antes del A/B: solicitadas={renderer.MapPlanetVolumeRequested} listas={renderer.MapPlanetVolumeCompleted} pendiente={renderer.MapPlanetVolumePending}.");
+            }
+            else
+                Need(renderer.MapPlanetVolumeCompleted == cachedBefore && cachedBefore > 0,
+                    "La caché de Saturno debe conservarse al cambiar de tamaño.");
+            renderer.SaturnRingEnabled = true;
+            await Draw(3);
+            Need(renderer.SaturnRingLoadAttempts == 1, "No se prepararon los anillos antes del A/B.");
+            GD.Print($"CONTRASTE SATURNO CACHE {name} solicitadas={renderer.MapPlanetVolumeRequested} listas={renderer.MapPlanetVolumeCompleted}");
             var baseline = await Capture(name+"-antes", size);
             var view = new Vector2(size.X,size.Y);
             var disc = renderer.MapDiscFor(view);
@@ -59,10 +88,15 @@ public partial class SaturnOrbitContrastAudit : Node
             var labels = renderer.MapLabels.ToArray();
             var marker = markers.Single(m => m.Active).Position;
             int ship = ((int)marker.Y * size.X + (int)marker.X) * 4;
+            Need(renderer.SaturnRingOrbitContrastOrdersInCurrentDraw == 0, "El control no debe emitir el contorno.");
             int outlines = renderer.SaturnRingOrbitContrastDraws;
             renderer.SaturnRingOrbitContrastEnabled = true;
             var outlined = await Capture(name+"-despues", size);
-            Need(outlines + 1 == renderer.SaturnRingOrbitContrastDraws, "Debe ser exactamente una orden añadida.");
+            // Godot puede redibujar el elemento por su cuenta entre los cinco fotogramas
+            // del framebuffer. Medimos órdenes por dibujo, no por intervalo de captura.
+            int drawn = renderer.SaturnRingOrbitContrastDraws - outlines;
+            int orders = renderer.SaturnRingOrbitContrastOrdersInCurrentDraw;
+            Need(drawn > 0 && orders == 1, $"Debe ser exactamente una orden añadida por dibujo: órdenes={orders} total={drawn}.");
             Need(state.Equals(Snapshot()) && disc.Equals(renderer.MapDiscFor(view))
                 && labels.SequenceEqual(renderer.MapLabels) && markers.SequenceEqual(renderer.MapMarkers)
                 && baseline.AsSpan(ship,4).SequenceEqual(outlined.AsSpan(ship,4)),
@@ -119,26 +153,45 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.Sim = flight;
             renderer.Fleet = new[] {flight};
 
-            var times = new[] {new List<double>(), new List<double>()};
-            foreach (bool on in new[] {false,true,true,false})
+            // Tres cruces pareados del mismo ejecutable: un control sin cambios,
+            // el coste del contorno sin cielo y el coste real con cielo.
+            await MeasureFrames("A/A", (false,false), (false,false));
+            await MeasureFrames("plano", (false,false), (false,true));
+            var skyFrames = await MeasureFrames("estelar", (true,false), (true,true));
+            // Medición complementaria que varía sólo el cielo, con el contorno activo.
+            await MeasureFrames("solo-cielo", (false,true), (true,true));
+            renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Production;
+            GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={skyFrames.A:F2}ms p95B={skyFrames.B:F2}ms lentosA={skyFrames.SlowA} lentosB={skyFrames.SlowB}");
+            Need(skyFrames.B <= skyFrames.A+2 && skyFrames.SlowB <= skyFrames.SlowA+2,
+                "Regresión pareada de cuadro.");
+
+            async Task<(double A, double B, int SlowA, int SlowB)> MeasureFrames(
+                string label, (bool Sky, bool Outline) a, (bool Sky, bool Outline) b)
             {
-                renderer.SaturnRingOrbitContrastEnabled = on;
-                await Draw(12);
-                var w = Stopwatch.StartNew();
-                double prev = 0;
-                for (int i=0;i<76;i++)
+                var times = new[] {new List<double>(), new List<double>()};
+                foreach (int side in new[] {0,1,1,0})
                 {
-                    renderer.QueueRedraw();
-                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                    double ms = w.Elapsed.TotalMilliseconds;
-                    if (i>0) times[on?1:0].Add(ms-prev);
-                    prev = ms;
+                    var mode = side == 0 ? a : b;
+                    renderer.MapSkyBenchmark = mode.Sky ? WorldRenderer.MapSkyMeasureMode.Replace
+                        : WorldRenderer.MapSkyMeasureMode.Flat;
+                    renderer.SaturnRingOrbitContrastEnabled = mode.Outline;
+                    await Draw(12);
+                    var w = Stopwatch.StartNew();
+                    double prev = 0;
+                    for (int i=0;i<76;i++)
+                    {
+                        renderer.QueueRedraw();
+                        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                        double ms = w.Elapsed.TotalMilliseconds;
+                        if (i>0) times[side].Add(ms-prev);
+                        prev = ms;
+                    }
                 }
+                var p95 = times.Select(series => series.Order().ElementAt((int)(.95*series.Count))).ToArray();
+                var slow = times.Select(series => series.Count(x=>x>33)).ToArray();
+                GD.Print($"CONTRASTE SATURNO MATRIZ {name} {label} muestras=150 p95A={p95[0]:F2}ms p95B={p95[1]:F2}ms lentosA={slow[0]} lentosB={slow[1]}");
+                return (p95[0],p95[1],slow[0],slow[1]);
             }
-            var p95 = times.Select(series => series.Order().ElementAt((int)(.95*series.Count))).ToArray();
-            var slow = times.Select(series => series.Count(x=>x>33)).ToArray();
-            GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={p95[0]:F2}ms p95B={p95[1]:F2}ms lentosA={slow[0]} lentosB={slow[1]}");
-            Need(p95[1] <= p95[0]+2 && slow[1] <= slow[0]+2, "Regresión pareada de cuadro.");
 
             async Task EqualSwitch(string test)
             {
