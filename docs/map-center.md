@@ -1,6 +1,6 @@
 # Cambiar el centro del mapa orbital
 
-En el mapa orbital, los botones **Normal**, **Nave**, **Tierra** y **Luna**
+En el mapa orbital, fuera del catálogo de consulta, los botones **Normal**, **Nave**, **Tierra** y **Luna**
 cambian exclusivamente el encuadre. No fijan un destino, ni sustituyen la
 opción de inspeccionar un cuerpo, ni aplican una maniobra. Normal restaura la
 proyección habitual. La vista del sistema y la vista de vuelo no cambian.

@@ -53,6 +53,11 @@ public partial class Main
                 await MapUiClick(tree, ui.BodyButton(moon).GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
                 NeedMapUi(scene._target == moon && scene._plan is not null, "falta un destino local y una propuesta real de control");
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
+                {
+                    await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
+                    await VerifyMapCenter(prefix, spanish, earth, moon);
+                }
                 var oldPlan = scene._plan;
                 var oldFlight = scene._sim;
                 var oldMode = scene._renderer.MapMode;
@@ -87,9 +92,6 @@ public partial class Main
                     && scene._renderer.MapMode == oldMode && scene._renderer.SystemView == oldSystem
                     && scene._renderer.Zoom == oldZoom && receiver.Unhandled == events,
                     "la consulta cambió navegación, propuesta, vista o recibió clic a través");
-
-                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
-                    await VerifyMapCenter(prefix, spanish, earth, moon);
 
                 await Capture(prefix + "-earth-catalogue");
                 if (portraitEnabled)

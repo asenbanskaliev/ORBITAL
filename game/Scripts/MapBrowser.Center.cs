@@ -47,19 +47,15 @@ public partial class MapBrowser
         }
     }
 
-    private void RefreshMapCenterControls(bool show)
+    private void RefreshMapCenterControls(bool orbital)
     {
-        if (_mapCenterRow.Visible != show)
-        {
-            _mapCenterRow.Visible = show;
-            // Recupera la altura de una fila para que el catálogo siga
-            // cabiendo con el retrato voluntario en un visor de 720p.
-            ContentScroll.CustomMinimumSize = new Vector2(0, show ? 76 : 108);
-        }
+        // El catálogo conserva todo su espacio y sigue siendo sólo consulta.
+        bool show = orbital && !CatalogOpen;
+        _mapCenterRow.Visible = show;
 
         var sim = ReadState().Sim;
         var active = ReadMapCenter();
-        if (active != OrbitalMapCenter.Normal && (!show || !WorldRenderer.CanCenterMap(sim, active)))
+        if (active != OrbitalMapCenter.Normal && (!orbital || !WorldRenderer.CanCenterMap(sim, active)))
         {
             ChangeMapCenter(OrbitalMapCenter.Normal);
             active = OrbitalMapCenter.Normal;
