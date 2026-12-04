@@ -199,7 +199,12 @@ internal sealed partial class MapFlightControls : PanelContainer
     }
 
     private void GotFocus() { _focused = true; }
-    private void LostFocus() { _focused = false; Cancel(); }
+    private void LostFocus()
+    {
+        _focused = false;
+        _gesture = false; // la liberación puede ocurrir en otra ventana
+        Cancel();
+    }
     private void Cancel()
     {
         var previous = _held;

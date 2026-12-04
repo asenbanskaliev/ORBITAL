@@ -17,8 +17,8 @@ public partial class Main
         try
         {
             SceneTree tree = GetTree();
-            bool english = Environment.GetEnvironmentVariable("ORS_MAP_PILOT_ENGLISH") == "1";
-            string? directory = Environment.GetEnvironmentVariable("ORS_MAP_PILOT_CAPTURES");
+            bool english = System.Environment.GetEnvironmentVariable("ORS_MAP_PILOT_ENGLISH") == "1";
+            string? directory = System.Environment.GetEnvironmentVariable("ORS_MAP_PILOT_CAPTURES");
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             var expected = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
             tree.Root.ContentScaleSize = expected;
