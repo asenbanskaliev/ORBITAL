@@ -1,7 +1,7 @@
 name: ORBITAL · Arte de piezas en Windows
 on:
   push:
-    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204, candidate/orbital-arte-dos-mandos-20261204]
+    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204, candidate/orbital-arte-dos-mandos-20261204, candidate/orbital-arte-estructuras-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,11 +58,13 @@ jobs:
           $recovery = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-escudo-paracaidas-20261204'
           $tanks = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-cuatro-tanques-20261204'
           $command = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-dos-mandos-20261204'
+          $largeStructure = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-estructuras-20261204'
+          $largeStructureCase = @{ Label='estructuras'; Subjects='estructuraLarga=True tuberia=True anillo=True'; Recovery='0'; Tanks='0'; Command='0'; Structure='1' }
           $structureCase = @{ Label='estructura'; Subjects='soporte=True separador=True'; Recovery='0'; Tanks='0'; Command='0' }
           $recoveryCase = @{ Label='recuperacion'; Subjects='escudo=True paracaidas=True'; Recovery='1'; Tanks='0'; Command='0' }
           $tanksCase = @{ Label='depositos'; Subjects='tanques=4'; Recovery='0'; Tanks='1'; Command='0' }
           $commandCase = @{ Label='mando'; Subjects='capsula=True sonda=True'; Recovery='0'; Tanks='0'; Command='1' }
-          $checks = if ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
+          $checks = if ($largeStructure) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase) } elseif ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
           foreach ($check in $checks) {
             foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
               $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
@@ -78,6 +80,7 @@ jobs:
               $info.Environment['ORS_EDITOR_ART_RECOVERY'] = $check.Recovery
               $info.Environment['ORS_EDITOR_ART_TANKS'] = $check.Tanks
               $info.Environment['ORS_EDITOR_ART_COMMAND'] = $check.Command
+              $info.Environment['ORS_EDITOR_ART_STRUCTURE'] = if ($check.Structure) { '1' } else { '0' }
               foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
                 $info.ArgumentList.Add($arg)
               }
