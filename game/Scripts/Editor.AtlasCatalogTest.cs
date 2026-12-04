@@ -115,20 +115,22 @@ public partial class Editor
             var popup = _atlasCategory.GetPopup();
             CheckCornerTest(popup.Visible && popup.Size.X > 10 && popup.Size.Y > 10, "No abrió el selector de categorías.");
             Vector2? command = null;
-            for (int y = 2; y < popup.Size.Y - 2; y += 2)
+            bool embedded = popup.IsEmbedded();
+            int windowId = embedded ? tree.Root.GetWindowId() : popup.GetWindowId();
+            for (int y = 2; y < popup.Size.Y - 2 && command is null; y += 2)
             {
-                Vector2 position = popup.GetFinalTransform().AffineInverse() * new Vector2(popup.Size.X * 0.5f, y);
-                popup.PushInput(new InputEventMouseMotion { Position = position, GlobalPosition = position }, true);
-                if (popup.GetFocusedItem() == 1)
-                {
-                    command = position;
-                    break;
-                }
+                Vector2 local = new(popup.Size.X / 2f, y);
+                Vector2 point = embedded ? tree.Root.GetFinalTransform() * ((Vector2)popup.Position + local) : local;
+                Input.ParseInputEvent(new InputEventMouseMotion { WindowId = windowId, Position = point,
+                    GlobalPosition = point, Relative = new Vector2(0, 2), Velocity = new Vector2(0, 120) });
+                Input.FlushBufferedEvents();
+                if (popup.GetFocusedItem() == 1) command = point;
             }
-            CheckCornerTest(command is not null, $"No se pudo identificar por puntero la fila real del selector: {popup.Size}.");
+            CheckCornerTest(command is not null, $"No se pudo identificar por puntero la fila real del selector: tamaño={popup.Size}; incrustado={embedded}; ventana={windowId}.");
             foreach (bool pressed in new[] { true, false })
-                popup.PushInput(new InputEventMouseButton { Position = command!.Value, GlobalPosition = command.Value,
-                    ButtonIndex = MouseButton.Left, Pressed = pressed }, true);
+                Input.ParseInputEvent(new InputEventMouseButton { WindowId = windowId, Position = command!.Value,
+                    GlobalPosition = command.Value, ButtonIndex = MouseButton.Left, Pressed = pressed });
+            Input.FlushBufferedEvents();
             await Wait();
             CheckCornerTest(tree.CurrentScene is Editor && _atlasCategory.GetSelectedId() > 0 &&
                 Rows() > 0 && Rows() < PartCatalog.All.Count && _atlasRows.Where(r => r.Button.Visible)
