@@ -301,6 +301,8 @@ public partial class Main
                 Need(_renderer.MapPlanetVolumeCompleted > 0 && _sim.CurrentBody.CodeName == code
                     && _renderer.MapMode && Warp.Speed == benchWarp, "benchmark fuera de Marte/tiempo esperado");
                 int firstCount = _renderer.MapMarsMotionCompleted;
+                var settings = _renderer.PlanetMotionTrialSettings(code);
+                GD.Print($"MAINMAPMARSMOTION SETTINGS {stem} size={settings.Size} gap_ms={settings.GapMs}");
                 double clockStart = _sim.Time;
                 _renderer.MapMarsMotionCosts.Clear();
                 _renderer.MapMarsMotionMeasure = true;

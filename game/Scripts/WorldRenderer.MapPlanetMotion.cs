@@ -8,6 +8,15 @@ public partial class WorldRenderer
 {
     private const int MarsMotionSlot = 2;
     private const int MarsMotionTextureSize = 384;
+    // Factores independientes del banco de Júpiter, activos sólo en 1080p.
+    private readonly string? _jupiterMotionTrial = System.Environment.GetEnvironmentVariable("ORS_DIAG_JUPITER_MOTION_TRIAL");
+    private bool Jupiter1080Trial(string code) =>
+        _representativeMotion && code == "Jupiter" && GetViewportRect().Size.Y >= 1000;
+    private int MotionTextureSize(string code) =>
+        Jupiter1080Trial(code) && (_jupiterMotionTrial is "size" or "combined") ? 256 : MarsMotionTextureSize;
+    private ulong MotionMinGap(string code) =>
+        Jupiter1080Trial(code) && (_jupiterMotionTrial is "cadence" or "combined") ? 1000UL : MarsMotionIntervalMs;
+    internal (int Size, ulong GapMs) PlanetMotionTrialSettings(string code) => (MotionTextureSize(code), MotionMinGap(code));
     private const double MaxMarsMotionWarp = 2_500.0;
     private readonly bool _marsMotionEnabled =
         System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_MOTION_OFF") != "1";
@@ -110,7 +119,7 @@ public partial class WorldRenderer
             _marsStableMarks++;
         }
 
-        if (_marsMotionSubmitted && wall - _marsLastSubmission < MarsMotionIntervalMs)
+        if (_marsMotionSubmitted && wall - _marsLastSubmission < MotionMinGap(code))
             return null;
         if (_marsLastFrame is { } previous)
         {

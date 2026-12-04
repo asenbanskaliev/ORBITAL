@@ -9,7 +9,7 @@ public partial class WorldRenderer
     // Se conservan ambos targets: el que se está dibujando no se modifica
     // hasta que el otro presenta un fotograma completo. El mapa toma en ambos
     // casos la misma llamada DrawTextureRect y el mismo margen del disco.
-    private sealed record MarsGpuBuffer(SubViewport View, ShaderMaterial Material);
+    private sealed record MarsGpuBuffer(SubViewport View, ShaderMaterial Material, int Size);
     private readonly MarsGpuBuffer?[] _marsGpuBuffers = new MarsGpuBuffer?[2];
     private int _marsGpuFront = -1;
     private string? _gpuFocusCode;
@@ -40,6 +40,12 @@ public partial class WorldRenderer
                 }
             }
             int next = _marsGpuFront == 0 ? 1 : 0;
+            int size = MotionTextureSize(sample.Code);
+            if (_marsGpuBuffers[next] is { } reused && reused.Size != size)
+            {
+                reused.View.QueueFree();
+                _marsGpuBuffers[next] = null;
+            }
             if (_marsGpuBuffers[next] is null)
             {
                 Shader? shader = GD.Load<Shader>(paint.ShaderPath);
@@ -49,9 +55,9 @@ public partial class WorldRenderer
                     _motionGpuUnavailable.Add(sample.Code);
                     return;
                 }
-                var view = CreateMapPlanetViewport(sample.Slot, shader, MarsMotionTextureSize, surface, null,
+                var view = CreateMapPlanetViewport(sample.Slot, shader, size, surface, null,
                     out ShaderMaterial material);
-                _marsGpuBuffers[next] = new MarsGpuBuffer(view, material);
+                _marsGpuBuffers[next] = new MarsGpuBuffer(view, material, size);
             }
 
             var target = _marsGpuBuffers[next]!;
