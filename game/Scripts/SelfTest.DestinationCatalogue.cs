@@ -25,6 +25,8 @@ public partial class Main
             scene.AddChild(receiver);
             string output = System.Environment.GetEnvironmentVariable("ORS_CI_CATALOGUE_SCREEN_DIR")
                 ?? throw new InvalidOperationException("falta destino temporal de evidencia");
+            bool portraitEnabled = System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT") == "1";
+            NeedMapUi((ui.OrbitalPortraitButton is not null) == portraitEnabled, "la opción no está desactivada de fábrica");
             foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
             {
                 bool spanish = size.Y == 720;
@@ -84,6 +86,11 @@ public partial class Main
                     "la consulta cambió navegación, propuesta, vista o recibió clic a través");
 
                 await Capture(prefix + "-earth-catalogue");
+                if (portraitEnabled)
+                    await VerifyOrbitalPortrait(prefix, spanish, earth, moon, mars);
+                else
+                    NeedMapUi(ui.OrbitalPortraitCount == 0 && ui.OrbitalPortraitRequested == 0,
+                        "el catálogo normal creó recursos 3D");
                 await MapUiClick(tree, ui.CatalogButton.GetGlobalRect().GetCenter());
                 NeedMapUi(!ui.CatalogOpen && !ui.HasBodyRow(mars) && scene._target == moon, "cerrar catálogo alteró el objetivo local");
                 await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
@@ -100,8 +107,112 @@ public partial class Main
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
                 GD.Print($"CATALOGUETST OK {prefix} optIn=True realScroll=True readOnly=True preserved=True solarEligible=True noTravel=True");
             }
-            GD.Print("CATALOGUETST CAPTURES OK count=4");
+            GD.Print($"CATALOGUETST CAPTURES OK count={(portraitEnabled ? 8 : 4)} defaultOff={(!portraitEnabled)}");
             SelfTest.Quit(0);
+
+            async System.Threading.Tasks.Task VerifyOrbitalPortrait(string prefix, bool spanish, CelestialBody earth, CelestialBody moon, CelestialBody mars)
+            {
+                var toggle = ui.OrbitalPortraitButton ?? throw new InvalidOperationException("sin control experimental");
+                var card = ui.OrbitalPortraitCard ?? throw new InvalidOperationException("sin tarjeta experimental");
+                var image = ui.OrbitalPortraitImage ?? throw new InvalidOperationException("sin lienzo experimental");
+                int wanted = ui.OrbitalPortraitRequested;
+                int entries = ui.OrbitalPortraitCount;
+                var flight = scene._sim;
+                var target = scene._target;
+                var plan = scene._plan;
+                double time = flight.Time;
+                double zoom = scene._renderer.Zoom;
+                int warp = scene.Warp.Index;
+                int before = receiver.Unhandled;
+
+                NeedMapUi(!toggle.IsVisibleInTree() && !card.IsVisibleInTree() && ui.OrbitalPortraitAllIdle,
+                    "Marte no debe abrir o renderizar el experimento");
+                await Pick(earth);
+                NeedMapUi(toggle.IsVisibleInTree() && !card.IsVisibleInTree() && ui.OrbitalPortraitRequested == wanted,
+                    "inspeccionar no debe renderizar ni abrir el retrato sin clic explícito");
+                ui.OrbitalPortraitForceUnavailableForTest = true;
+                await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                await MapUiFrames(tree, 4);
+                NeedMapUi(card.IsVisibleInTree() && !image.IsVisibleInTree()
+                    && ui.OrbitalPortraitStatus?.Contains(spanish ? "no disponible" : "unavailable", StringComparison.Ordinal) == true
+                    && ui.Inspected == earth && ui.OrbitalPortraitRequested == wanted && ui.OrbitalPortraitCount == entries,
+                    "el respaldo 2D no conservó la ficha o intentó renderizar");
+                await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                ui.OrbitalPortraitForceUnavailableForTest = false;
+                await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                await MapUiFrames(tree, 12);
+                NeedMapUi(card.IsVisibleInTree() && image.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
+                    && ui.OrbitalPortraitCount == (entries == 0 ? 1 : entries), "la Tierra no queda visible en caché");
+                int earthBlue = BlueSurface();
+                await Capture(prefix + "-portrait-earth");
+                int earthRequests = ui.OrbitalPortraitRequested;
+                await MapUiFrames(tree, 24);
+                NeedMapUi(earthRequests == ui.OrbitalPortraitRequested && ui.OrbitalPortraitAllIdle,
+                    "el lienzo volvió a renderizar con una selección estable");
+                await Pick(moon);
+                await MapUiFrames(tree, 12);
+                NeedMapUi(card.IsVisibleInTree() && image.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
+                    && ui.OrbitalPortraitCount == 2, "la Luna no queda visible en caché");
+                int moonBlue = BlueSurface();
+                NeedMapUi(earthBlue > 10 && moonBlue < earthBlue * 0.2 && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
+                    "los retratos no se distinguen o el catálogo no cabe en pantalla");
+                await Capture(prefix + "-portrait-moon");
+
+                int populated = ui.OrbitalPortraitRequested;
+                NeedMapUi(populated == 2 && ui.OrbitalPortraitCompleted == 2, "la caché excedió dos renderizados");
+                await Pick(mars);
+                await MapUiFrames(tree, 12);
+                NeedMapUi(!card.IsVisibleInTree() && !toggle.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
+                    && ui.OrbitalPortraitRequested == populated, "un cuerpo no compatible renderizó estando oculto");
+                await Pick(earth);
+                NeedMapUi(image.IsVisibleInTree() && ui.OrbitalPortraitRequested == populated, "Tierra no reutilizó la textura");
+                await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                await MapUiFrames(tree, 30);
+                NeedMapUi(!ui.Surface.Visible && !card.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
+                    && ui.OrbitalPortraitRequested == populated, "se renderizó mientras se volaba con el mapa cerrado");
+                await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                await MapUiClick(tree, ui.CatalogButton.GetGlobalRect().GetCenter());
+                await Pick(moon);
+                NeedMapUi(!card.IsVisibleInTree(), "la vista reapareció sin una nueva elección al reabrir el mapa");
+                await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                await MapUiFrames(tree, 12);
+                NeedMapUi(image.IsVisibleInTree() && ui.OrbitalPortraitRequested == populated,
+                    "Luna no reutilizó la textura al reabrir");
+                await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                NeedMapUi(!card.IsVisibleInTree() && ReferenceEquals(scene._sim, flight) && ReferenceEquals(scene._target, target)
+                    && ReferenceEquals(scene._plan, plan) && flight.Time == time && scene.Warp.Index == warp && scene._renderer.Zoom == zoom
+                    && receiver.Unhandled == before, "consultar retrato cambió vuelo o propagó clic");
+                GD.Print($"CATALOGPORTRAIT OK {prefix} requests={populated} completed={ui.OrbitalPortraitCompleted} cached=True hiddenIdle=True fallback=True preserved=True earthBlue={earthBlue} moonBlue={moonBlue}");
+
+                async System.Threading.Tasks.Task Pick(CelestialBody body)
+                {
+                    var row = ui.BodyButton(body);
+                    ui.ContentScroll.EnsureControlVisible(row);
+                    await MapUiFrames(tree, 6);
+                    NeedMapUi(ui.ContentScroll.GetGlobalRect().HasPoint(row.GetGlobalRect().GetCenter()), "fila de retrato fuera del scroll");
+                    await MapUiClick(tree, row.GetGlobalRect().GetCenter());
+                    await MapUiFrames(tree, 4);
+                    NeedMapUi(ReferenceEquals(ui.Inspected, body), "no se inspeccionó el cuerpo por clic");
+                }
+
+                int BlueSurface()
+                {
+                    var photo = image.Texture?.GetImage();
+                    if (photo is null || photo.IsEmpty()) throw new InvalidOperationException("retrato sin píxeles");
+                    NeedMapUi(photo.GetSize() == new Vector2I(160, 160), "se excedió el presupuesto del retrato");
+                    int visible = 0, blue = 0;
+                    for (int y = 0; y < 160; y += 4)
+                    for (int x = 0; x < 160; x += 4)
+                    {
+                        Color c = photo.GetPixel(x, y);
+                        if (c.A <= 0.90f) continue;
+                        visible++;
+                        if (c.B > c.R * 1.33f && c.B > 0.16f) blue++;
+                    }
+                    NeedMapUi(visible > 200 && visible < 1100, "la esfera no es visible o el fondo no es transparente");
+                    return blue;
+                }
+            }
 
             void Install(CelestialBody body, double radius)
             {
