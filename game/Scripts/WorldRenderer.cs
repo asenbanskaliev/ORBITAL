@@ -345,15 +345,18 @@ public partial class WorldRenderer : Node2D
         // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
         // Ese orden evita recortar poligonos a mano; si se invierte, el agua tapa
         // el suelo. Lo fija la prueba `--mar-test`.
+        bool shadeLocalSurface = !orbitalEarth && span <= .10;
         foreach (SurfaceLayer layer in SurfaceOrder)
         {
             switch (layer)
             {
                 case SurfaceLayer.Water when water is not null:
                     DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, true);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, false);
                     break;
             }
         }
