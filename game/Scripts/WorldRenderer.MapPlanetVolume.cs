@@ -50,10 +50,14 @@ public partial class WorldRenderer
                 : slot == 1 ? Mathf.Max(4.5f, radius * .0185f) : Mathf.Max(2f, radius * .024f);
             float extent = (radius - margin) * MapPlanetCameraExtent;
             var square = Vector2.One * extent;
-            // El disco plano sigue siendo respaldo; en la Luna, una base oscura
-            // interior impide que se filtre un halo claro junto al terminador.
-            if (!_mapPlanetLegacyLook && slot == 1)
-                DrawCircle(center, radius - 1.65f, new Color(.087f, .086f, .083f));
+            // El relleno base usa exactamente el círculo que ya dibuja el
+            // mapa, sin ensancharlo. Sus colores anteriores (gris/azul claros)
+            // no deben asomar como un halo alrededor de la parte no iluminada.
+            if (!_mapPlanetLegacyLook)
+            {
+                Color night = slot == 1 ? new Color(.060f, .058f, .055f) : new Color(.035f, .081f, .123f);
+                DrawCircle(center, radius, night, filled: true, antialiased: false);
+            }
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             return;
         }
