@@ -28,11 +28,10 @@ jobs:
           use-dotnet: true
           include-templates: true
       - name: Compilar y exportar el ejecutable Windows
+        id: export
         shell: pwsh
         run: |
           dotnet build Ors.slnx --configuration Release --nologo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test Ors.slnx --configuration Release --no-build --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
@@ -106,3 +105,7 @@ jobs:
           path: lunar-continuous-return-evidence/
           if-no-files-found: warn
           retention-days: 7
+      - name: Verificar la suite completa sin ocultar fallos del vuelo
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: dotnet test Ors.slnx --configuration Release --no-build --nologo
