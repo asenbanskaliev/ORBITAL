@@ -36,7 +36,7 @@ public partial class WorldRenderer
 
     private bool CanAnimateMars()
     {
-        if (!_marsMotionEnabled || !MayBakeMapPlanet() || MapPlanetMotionPaused
+        if (!_marsMotionEnabled || _marsGpuUnavailable || !MayBakeMapPlanet() || MapPlanetMotionPaused
             || !MapMode || SystemView || Sim?.CurrentBody.CodeName != "Mars"
             || Sim.Warp.Speed > MaxMarsMotionWarp)
             return false;
