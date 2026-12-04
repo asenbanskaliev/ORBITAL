@@ -62,10 +62,11 @@ public partial class Main
             await Frames();
             Need(pilot.IsContextual && heldFold == fold.GetGlobalRect() && MarkerClear(),
                 "la pastilla se desplazó bajo el puntero o tapó la nave");
-            _renderer.Zoom = zoom * 80;
+            _renderer.Zoom = zoom * 2.8;
             await Move(new Vector2(70, 90));
             await Frames();
-            Need(!pilot.IsContextual && fold.IsVisibleInTree()
+            Need(!GetViewport().GetVisibleRect().HasPoint(_renderer.MapPointFor(size, _sim.RigidBody.Position))
+                && !pilot.IsContextual && fold.IsVisibleInTree()
                 && fold.GetGlobalRect().GetCenter().Y >= size.Y - 62,
                 "la nave fuera de pantalla no devolvió el acceso inferior");
             await Capture("acceso-inferior");

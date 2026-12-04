@@ -77,10 +77,10 @@ public partial class Main
         if (Fits(upperLeft)) return upperLeft;
         // La nave puede estar junto al borde superior o al aviso de misión.
         // Busca un hueco lateral antes de caer al mando inferior.
-        Vector2 lowerLeft = (marker + new Vector2(-size.X - 8, 21)).Round();
-        if (Fits(lowerLeft)) return lowerLeft;
         Vector2 lowerRight = (marker + new Vector2(17, 21)).Round();
-        return Fits(lowerRight) ? lowerRight : null;
+        if (Fits(lowerRight)) return lowerRight;
+        Vector2 lowerLeft = (marker + new Vector2(-size.X - 8, 21)).Round();
+        return Fits(lowerLeft) ? lowerLeft : null;
 
         static Rect2 KeepClear(Vector2 point, float radius) =>
             new(point - new Vector2(radius, radius), new Vector2(radius * 2, radius * 2));
