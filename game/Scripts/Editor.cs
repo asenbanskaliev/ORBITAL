@@ -143,7 +143,10 @@ public partial class Editor : Node2D
         if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-test") >= 0
             || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
         {
-            RunEditorSelfTest();
+            if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0)
+                RunNamedPlansSelfTest();
+            else
+                RunEditorSelfTest();
         }
     }
 
