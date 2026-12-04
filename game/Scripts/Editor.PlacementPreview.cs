@@ -46,6 +46,8 @@ public partial class Editor
             _placementPointer = position;
             _placementViewport = GetViewportRect().Size;
         }
+        if (_stageDraftFlight is not null)
+            return;
         if (HandleStageSequenceKeys(input) || HandleStageSequencePointer(input))
         {
             GetViewport().SetInputAsHandled();

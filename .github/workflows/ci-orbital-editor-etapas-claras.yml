@@ -128,6 +128,54 @@ jobs:
             }
             if (@(Get-ChildItem -LiteralPath $contextOut -Filter '*.png').Count -ne 16) { throw 'Faltan capturas del inspector y los mandos mínimos' }
 
+            $sequenceRegression = (New-Item -ItemType Directory -Path (Join-Path $out 'stage-regressions')).FullName
+            $cases = @(
+              @{ Id='vista'; Prefix='stage'; Environment='STAGE'; Flag='--editor-stage-preview-test'; Mark='EDITORSTAGETST'; Count=12; Png=12 },
+              @{ Id='ensayo'; Prefix='draft'; Environment='DRAFT'; Flag='--editor-stage-draft-test'; Mark='EDITORSTAGEDRAFTTST'; Count=8; Png=4 },
+              @{ Id='propuesta'; Prefix='persist'; Environment='PERSIST'; Flag='--editor-persist-stage-draft-test'; Mark='EDITORPERSISTTST'; Count=8; Png=16 }
+            )
+            foreach ($case in $cases) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch "ors-ci-editor-$($case.Prefix)-exacto")).FullName
+              $proof = (New-Item -ItemType Directory -Path (Join-Path $sequenceRegression $case.Id)).FullName
+              $log = Join-Path $proof 'registro.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment["ORS_EDITOR_$($case.Environment)_PROFILE"] = $profile
+              $info.Environment["ORS_EDITOR_$($case.Environment)_EVIDENCE"] = $proof
+              if ($case.Prefix -eq 'persist') {
+                $info.Environment['ORS_EDITOR_CHECK_PRACTICE'] = '1'
+                $info.Environment['ORS_EDITOR_CHECK_FREE_FLIGHT'] = '1'
+                $info.Environment['ORS_EDITOR_CHECK_IGNITION'] = '1'
+              }
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--',$case.Flag)) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(120000)) { throw "Se agotó el tiempo de $($case.Id)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $passed = [regex]::Matches($trace, "(?m)^$($case.Mark) OK ").Count
+                $png = @(Get-ChildItem -LiteralPath $proof -Filter '*.png').Count
+                if ($proc.ExitCode -ne 0 -or $passed -ne $case.Count -or $png -ne $case.Png -or
+                    $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|EDITORSTAGE\w* FAIL|EDITORPERSISTTST FAIL)') {
+                  throw "Evidencia incompleta en $($case.Id): casos=$passed, capturas=$png"
+                }
+                if ($case.Id -eq 'vista' -and [regex]::Matches($trace, '(?m)^EDITORSTAGETST CLEAR OK ').Count -ne 4) {
+                  throw 'No se retiró la vista al vaciar el plano'
+                }
+                if ($case.Prefix -eq 'persist') {
+                  foreach ($marker in @('EDITORPRACTICELAMPS','EDITORPRACTICEIGNITION','EDITORFREEFLIGHT')) {
+                    if ([regex]::Matches($trace, "(?m)^$marker OK ").Count -ne 8) { throw "Falta el banco $marker" }
+                  }
+                }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+
             $atlasOut = $out
             $out = (New-Item -ItemType Directory -Path (Join-Path $atlasOut 'hangar')).FullName
             foreach ($variant in @('original','hangar')) {

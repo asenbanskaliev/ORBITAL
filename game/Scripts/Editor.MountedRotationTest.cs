@@ -185,6 +185,17 @@ public partial class Editor
                 await Wait();
                 CheckCornerTest(StageDraftActive && _sequenceDash.Text.Contains(es ? "no se aplica" : "not applied"),
                     "Editar no distinguió el borrador del vuelo real.");
+                Vector2 abortOrigin = _sequencePartRows[lower.Id].GetGlobalRect().GetCenter();
+                Vector2 abortDrop = _sequenceTargets[1].GetGlobalRect().GetCenter();
+                SubmitButton(abortOrigin, true);
+                MoveMouse(abortDrop);
+                await Wait();
+                CheckCornerTest(_sequenceMoving && _sequenceDropIndex == 1, "Falta el destino durante el arrastre.");
+                Press(Key.Escape);
+                await Wait();
+                SubmitButton(abortDrop, false);
+                CheckCornerTest(_sequenceDragId is null && StageDraftActive && StageAssignment(lower) == initial,
+                    "Esc debía cancelar solo el arrastre, sin mover ni cerrar.");
                 await DragPart(lower.Id, ToScreen(-4.5, 6.5), expectMove: false);
                 CheckCornerTest(StageAssignment(lower) == initial && _stageDraftPrevious is null,
                     "Soltar en el lienzo modificó el orden.");
@@ -194,6 +205,12 @@ public partial class Editor
                 Click(_stageDraftUndo.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(StageAssignment(lower) == initial && _stageDraftPrevious is null, "Deshacer no restauró el borrador.");
+                Press(Key.Down);
+                await Wait();
+                CheckCornerTest(StageAssignment(lower) == 1, "Flecha abajo no movió el borrador.");
+                Press(Key.Up);
+                await Wait();
+                CheckCornerTest(StageAssignment(lower) == initial, "Flecha arriba no restauró el orden.");
                 var state = _vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel, p.StageIndex)).ToArray();
                 string backupPath = _designPath + ".bak";
                 byte[]? backupBefore = File.Exists(backupPath) ? File.ReadAllBytes(backupPath) : null;
@@ -304,7 +321,12 @@ public partial class Editor
                 finally
                 {
                     _designPath = fixturePath;
-                    Press(Key.Escape);
+                    // Esc sin panel vuelve al menú y relanza el mismo banco.
+                    if (_stageShelfOpen)
+                    {
+                        Press(Key.Escape);
+                        await Wait();
+                    }
                     Press(Key.F9);
                     await Wait();
                 }
