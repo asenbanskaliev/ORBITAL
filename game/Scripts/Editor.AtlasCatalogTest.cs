@@ -148,8 +148,87 @@ public partial class Editor
                 File.ReadAllBytes(_careerPath).SequenceEqual(after) && File.ReadAllBytes(_designPath).SequenceEqual(savedDesign) &&
                 !File.Exists(GameFlow.SavePath), "No colocó normalmente o hizo una escritura no solicitada.");
             await Capture("placed");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_PLACEMENT_QA") == "1")
+                await VerifyPlacement();
             GD.Print($"ATLASCATALOG OK {size.X}x{size.Y} {(es ? "es" : "en")} keyboard_focus=1 category=1 empty=1 inspect_no_write=1 explicit_purchase=1 placed=1");
             tree.Quit();
+
+            async System.Threading.Tasks.Task VerifyPlacement()
+            {
+                // Toda la interacción usa el lienzo real de Construir: guardar
+                // sólo se hace explícitamente después de una unión aceptada.
+                var current = _vessel.Parts.Select(p => (p.Id, p.GridX, p.GridY, p.Rotation)).ToArray();
+                var undoBefore = _constructionUndo;
+                Press(Key.R);
+                await Wait();
+                CheckCornerTest(_rotation == 1 && !_symmetry, "Falta la huella girada para comprobar el borde.");
+                Vector2 overlap = ToScreen(.5, .5);
+                await See(overlap, PlacementKind.Overlap, "preview-overlap");
+                await Reject(overlap);
+                Vector2 edge = ToScreen(5.5, 6.5);
+                await See(edge, PlacementKind.Outside, "preview-outside");
+                await Reject(edge);
+                Vector2 loose = ToScreen(3.5, 1.5);
+                await See(loose, PlacementKind.Unattached, "preview-loose");
+
+                Press(Key.X);
+                await Wait();
+                Vector2 mirrorCollision = ToScreen(-1.5, .5);
+                await See(mirrorCollision, PlacementKind.Overlap, "preview-mirror-rejected");
+                await Reject(mirrorCollision);
+                Press(Key.X);
+                await Wait();
+
+                Click(_atlasSearch.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_drawnPlacement is null, "Fantasma detrás del catálogo.");
+                Vector2 good = ToScreen(.5, 4.5);
+                await See(good, PlacementKind.Attached, "preview-fit");
+                Click(good);
+                await Wait();
+                var built = _vessel.Parts.Last();
+                CheckCornerTest(_vessel.Parts.Count == current.Length + 1 && built.Rotation == 1 &&
+                    built.GridX == 0 && built.GridY == 4 && _vessel.Validate().IsValid &&
+                    !ReferenceEquals(_constructionUndo, undoBefore), "La unión anunciada no coincide con la pieza colocada.");
+                CheckStillUnwritten();
+                Press(Key.F5);
+                await Wait();
+                byte[] savedAfter = File.ReadAllBytes(_designPath);
+                CheckCornerTest(!savedAfter.SequenceEqual(savedDesign), "La escritura explícita no guardó la pieza.");
+                Press(Key.F9);
+                await Wait();
+                CheckCornerTest(_vessel.Parts.Count == current.Length + 1 &&
+                    _vessel.Parts.Any(p => p.Definition.Id == "tank_1x2" && p.GridX == 0 && p.GridY == 4 && p.Rotation == 1) &&
+                    File.ReadAllBytes(_designPath).SequenceEqual(savedAfter) &&
+                    File.ReadAllBytes(_careerPath).SequenceEqual(after) && !File.Exists(GameFlow.SavePath),
+                    "El guardado previo y la rotación no sobrevivieron F5/F9.");
+                GD.Print($"ATLASPLACEMENT OK {size.X}x{size.Y} {(es ? "es" : "en")} fit=1 outside=1 overlap=1 mirror_atomic=1 writes_guarded=1 loose_advised=1 rotated_reopen=1");
+
+                async System.Threading.Tasks.Task See(Vector2 point, PlacementKind kind, string capture)
+                {
+                    MoveMouse(point);
+                    await Wait();
+                    CheckCornerTest(_drawnPlacement == kind && _drawnPlacementCard.Size.X >= 200 &&
+                        GetViewportRect().Encloses(_drawnPlacementCard) &&
+                        !_drawnPlacementCard.Intersects(_stageDraftPanel.GetGlobalRect()) &&
+                        !_drawnPlacementCard.Intersects(_stagePreviewPanel.GetGlobalRect()),
+                        $"Vista de colocación: esperado {kind}, real {_drawnPlacement}, tarjeta {_drawnPlacementCard}.");
+                    await Capture(capture);
+                }
+
+                async System.Threading.Tasks.Task Reject(Vector2 point)
+                {
+                    Click(point);
+                    await Wait();
+                    CheckCornerTest(_vessel.Parts.Select(p => (p.Id, p.GridX, p.GridY, p.Rotation)).SequenceEqual(current) &&
+                        ReferenceEquals(_constructionUndo, undoBefore), "El rechazo cambió piezas o Deshacer.");
+                    CheckStillUnwritten();
+                }
+
+                void CheckStillUnwritten() => CheckCornerTest(File.ReadAllBytes(_designPath).SequenceEqual(savedDesign) &&
+                    File.ReadAllBytes(_careerPath).SequenceEqual(after) && !File.Exists(GameFlow.SavePath),
+                    "Se escribieron datos antes de guardar voluntariamente.");
+            }
 
             int Rows() => _atlasRows.Count(row => row.Button.Visible);
             Button Row(string id) => _atlasRows.Single(row => row.Part.Id == id).Button;
