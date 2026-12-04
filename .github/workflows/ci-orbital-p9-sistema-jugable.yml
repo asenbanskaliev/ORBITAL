@@ -35,14 +35,25 @@ jobs:
           $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("orbital-p9-" + [guid]::NewGuid().ToString('N')))
           $out = (New-Item -ItemType Directory -Path 'p9-evidence').FullName
           $exe = Join-Path $scratch.FullName 'OrbitalP9.exe'
-          Copy-Item 'tests/Windows/P9SystemFileProbe.gd' 'game/ci_p9_system_probe.gd'
-          & dotnet build Ors.slnx --configuration Debug --nologo
-          if ($LASTEXITCODE -ne 0) { throw 'Build de prueba falló' }
-          & $godot --headless --path game --editor --import
-          if ($LASTEXITCODE -ne 0) { throw 'Importación falló' }
-          # El comando de prueba --script pertenece al export de depuración.
-          & $godot --headless --path game --export-debug 'Windows Desktop' $exe
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Export único falló' }
+          # Copia exacta y desechable; no cambiar archivos versionados del producto.
+          $sourceZip = Join-Path $scratch.FullName 'source.zip'
+          $stage = Join-Path $scratch.FullName 'source'
+          git archive --format=zip --output=$sourceZip HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'No se obtuvo el código exacto' }
+          Expand-Archive -LiteralPath $sourceZip -DestinationPath $stage
+          Push-Location $stage
+          try {
+            Copy-Item 'tests/Windows/P9SystemFileProbe.gd' 'game/ci_p9_system_probe.gd'
+            Add-Content -LiteralPath 'game/project.godot' -Encoding utf8NoBOM -Value @('','[autoload]','P9Probe="*res://ci_p9_system_probe.gd"')
+            & dotnet build Ors.slnx --configuration Debug --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Build de prueba falló' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Importación falló' }
+            & $godot --headless --path game --export-debug 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Export único falló' }
+          } finally {
+            Pop-Location
+          }
           $testSystem = @{
             Version = 1; Name = 'Constelacion Cuaderno de Juego'; Bodies = @(
               @{ Code = 'Earth'; DisplayName = 'Cuaderno P9'; Radius = 500000; Gravity = 5; Color = '#578B93' },
@@ -59,10 +70,14 @@ jobs:
             if ($case -eq 'corrupt') { Set-Content -LiteralPath $system -Value '{"Version": 1, "Bodies": [' -Encoding utf8NoBOM }
             $before = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
             $stdout = Join-Path $out "$case.log"
-            $arglist = @('--resolution', '1280x720', '--fixed-fps', '60', '--audio-driver', 'Dummy', '--log-file', ('"' + $stdout + '"'), '--script', 'res://ci_p9_system_probe.gd',
+            $arglist = @('--resolution', '1280x720', '--fixed-fps', '60', '--audio-driver', 'Dummy', '--log-file', ('"' + $stdout + '"'),
               '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'))
             $p = Start-Process -FilePath $exe -WorkingDirectory $scratch.FullName -ArgumentList $arglist -PassThru
-            if (!$p.WaitForExit(45000)) { $p.Kill($true); throw "Prueba agotada: $case" }
+            if (!$p.WaitForExit(45000)) {
+              $p.Kill($true)
+              if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout }
+              throw "Prueba agotada: $case"
+            }
             $p.WaitForExit()
             Get-Content -LiteralPath $stdout
             if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -LiteralPath $stdout -Pattern ("^P9 PASS " + $case + " authentic-menu=true stock-controls="))) { throw "P9 no confirmado: $case" }

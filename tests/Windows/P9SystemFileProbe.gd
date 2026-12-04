@@ -1,4 +1,7 @@
-extends SceneTree
+extends Node
+
+func _ready() -> void:
+    _probe.call_deferred()
 # QA-only entrypoint copied into a single disposable Windows export.
 # It drives the shipped Menu and Main scenes with ordinary mouse events.
 
@@ -17,12 +20,12 @@ func _require(condition: bool, message: String) -> bool:
         return true
     failure = message
     printerr("P9 FAIL ", scenario, " ", message)
-    quit(1)
+    get_tree().quit(1)
     return false
 
 func _frames(n: int) -> void:
     for i in range(n):
-        await process_frame
+        await get_tree().process_frame
 
 func _children(node: Node) -> Array[Node]:
     var result: Array[Node] = [node]
@@ -31,7 +34,7 @@ func _children(node: Node) -> Array[Node]:
     return result
 
 func _button(words: Array) -> Button:
-    for node in _children(current_scene):
+    for node in _children(get_tree().current_scene):
         if node is Button and node.is_visible_in_tree() and not node.disabled:
             for word in words:
                 if node.text.to_lower().contains(word.to_lower()):
@@ -40,13 +43,13 @@ func _button(words: Array) -> Button:
 
 func _labels() -> String:
     var s := ""
-    for node in _children(current_scene):
+    for node in _children(get_tree().current_scene):
         if node is Label and node.is_visible_in_tree():
             s += node.text + "\n"
     return s
 
 func _label(words: Array) -> Label:
-    for node in _children(current_scene):
+    for node in _children(get_tree().current_scene):
         if node is Label and node.is_visible_in_tree():
             var ok := true
             for word in words:
@@ -57,7 +60,7 @@ func _label(words: Array) -> Label:
     return null
 
 func _inside(control: Control) -> bool:
-    return is_instance_valid(control) and root.get_visible_rect().encloses(control.get_global_rect())
+    return is_instance_valid(control) and get_tree().root.get_visible_rect().encloses(control.get_global_rect())
 
 func _click(button: Button) -> bool:
     if not _require(_inside(button), "button missing or outside viewport"):
@@ -81,7 +84,7 @@ func _click(button: Button) -> bool:
 
 func _capture() -> bool:
     await RenderingServer.frame_post_draw
-    var img := root.get_texture().get_image()
+    var img := get_tree().root.get_texture().get_image()
     if not _require(img != null and not img.is_empty(), "render produced no pixels"):
         return false
     return _require(img.save_png(evidence_dir.path_join(scenario + ".png")) == OK, "could not save render")
@@ -97,13 +100,14 @@ func _probe() -> void:
     if not _require(scenario in ["custom", "corrupt", "stock"] and actual_profile == expected_profile,
             "refuse to use any profile outside the declared disposable user-data directory"):
         return
-    if not _require(change_scene_to_file("res://Scenes/Menu.tscn") == OK, "could not open shipped main menu"):
-        return
     await _frames(22)
+    if not _require(get_tree().current_scene != null and get_tree().current_scene.scene_file_path == "res://Scenes/Menu.tscn",
+            "shipped main menu did not open normally"):
+        return
     if not await _click(_button(["partida rápida", "partida rapida", "quick start"])):
         return
     await _frames(36)
-    if not _require(current_scene.scene_file_path == "res://Scenes/Main.tscn", "normal quick start did not open flight"):
+    if not _require(get_tree().current_scene.scene_file_path == "res://Scenes/Main.tscn", "normal quick start did not open flight"):
         return
     if scenario == "corrupt":
         var notice := _labels().to_lower()
@@ -138,4 +142,4 @@ func _probe() -> void:
         if scenario == "stock" and not await _capture():
             return
     print("P9 PASS ", scenario, " authentic-menu=true stock-controls=", click_count, " isolated-profile=true")
-    quit(0)
+    get_tree().quit(0)
