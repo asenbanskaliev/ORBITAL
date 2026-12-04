@@ -46,6 +46,15 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
           $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
           "INTEGRATION EXE SHA256=$binaryHash"
+          $provenance = (New-Item -ItemType Directory -Path 'build-provenance').FullName
+          $manifest = Join-Path $provenance 'manifest.log'
+          Get-ChildItem -LiteralPath $export -File -Recurse |
+            Sort-Object FullName |
+            ForEach-Object {
+              $rel = [System.IO.Path]::GetRelativePath($export, $_.FullName).Replace('\', '/')
+              "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash )  $rel"
+            } | Set-Content -LiteralPath $manifest -Encoding utf8NoBOM
+          "INTEGRATION EXPORT MANIFEST SHA256=$((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash)"
           "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
           "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
       - name: Guardar y continuar en dos procesos del ejecutable Windows
@@ -498,6 +507,43 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
+      - name: Validar relevo existente y transferencia delegada
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP 'delegated-transfer-profile'
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $exe=$env:ORS_COMBINED_EXE
+          $evidence = (New-Item -ItemType Directory -Force -Path 'p8-integrated-evidence').FullName
+          $log = Join-Path $evidence 'fleet.log'
+          $argsList=@('--headless','--audio-driver','Dummy','--log-file',('"{0}"' -f $log),'--','--fleet-test')
+          $p=Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ArgumentList $argsList
+          if (!$p.WaitForExit(120000)) { $p.Kill($true); $p.WaitForExit(); throw 'Agotado el test de flota' }
+          $p.Refresh()
+          $output=Get-Content -LiteralPath $log -Raw
+          Write-Host $output
+          if ($p.ExitCode -ne 0 -or $output -notmatch 'FLEETTEST P8 fixture: isolation=True cancel=True' -or $output -notmatch 'FLEETTEST P8 input: held=True repressed=True jumpBlocked=True clicks=2 isolated=True cancel=True' -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Fallo de aislamiento o cancelación de flota' }
+      - name: Intento jugable de llegada delegada (sin cambiar el simulador)
+        if: ${{ !cancelled() && steps.export_windows.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $exe=$env:ORS_COMBINED_EXE
+          $evidence = (New-Item -ItemType Directory -Force -Path 'p8-integrated-evidence').FullName
+          $log = Join-Path $evidence 'p8.log'
+          $argsList=@('--headless','--audio-driver','Dummy','--fixed-fps','50','--log-file',('"{0}"' -f $log),'--','--p8-stock-arrival')
+          $p=Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ArgumentList $argsList
+          if (!$p.WaitForExit(175000)) { $p.Kill($true); $p.WaitForExit(); if (Test-Path $log) { Get-Content $log }; throw 'Agotado el playtest P8' }
+          $p.Refresh()
+          $output=Get-Content -LiteralPath $log -Raw
+          Write-Host $output
+          if ($p.ExitCode -ne 0 -or $output -notmatch 'P8STOCK PASS natural-arrival' -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Llegada delegada no confirmada' }
       - name: Conservar trazas y capturas, no ejecutables
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -521,4 +567,6 @@ jobs:
             base-visitor-evidence/**/*.png
             dock-practice-evidence/**/*.log
             dock-practice-evidence/**/*.png
+            p8-integrated-evidence/*.log
+            build-provenance/*.log
           retention-days: 7
