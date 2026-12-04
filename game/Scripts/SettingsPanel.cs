@@ -101,6 +101,10 @@ public partial class SettingsPanel : CanvasLayer
     /// <summary>Accion que espera la proxima tecla, si hay una captura abierta.</summary>
     private KeyAction? _capturing;
     private Button? _captureButton;
+    private VBoxContainer _cardColumn = null!;
+    private Panel _cardFrame = null!;
+    private ScrollContainer _cardBody = null!;
+    private ColorRect _modalShield = null!;
 
     public override void _Ready()
     {
@@ -117,43 +121,64 @@ public partial class SettingsPanel : CanvasLayer
         // pasan por `GameSettings.Clamped`.
         _settings = GameFlow.Settings;
 
-        Vector2 size = GetViewport().GetVisibleRect().Size;
-
-        var dim = new ColorRect
+        // El título de la pantalla anterior no debe competir con Ajustes.
+        // La placa es local; el escudo intercepta ratón y rueda en todo el viewport.
+        _modalShield = new ColorRect
         {
-            Color = new Color(0.03f, 0.05f, 0.09f, 0.96f),
-            Size = size,
+            Name = "SettingsShield",
+            Color = new Color(.028f, .045f, .078f),
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            MouseForcePassScrollEvents = false,
+            ZIndex = -2,
         };
-        AddChild(dim);
+        AddChild(_modalShield);
+        _cardColumn = new VBoxContainer { Name = "SettingsCard", CustomMinimumSize = new Vector2(536, 0) };
+        _cardColumn.AddThemeConstantOverride("separation", 6);
+        AddChild(_cardColumn);
+        _cardFrame = new Panel { Name = "SettingsFrame", MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = -1 };
+        _cardFrame.AddThemeStyleboxOverride("panel", Menu.MenuSurface(new Color(.058f, .095f, .155f, 1),
+            new Color(.29f, .49f, .69f, .87f)));
+        AddChild(_cardFrame);
 
+        var title = new Label
+        {
+            Name = "SettingsTitle", Text = Localization.Get("settings.title"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        title.AddThemeFontSizeOverride("font_size", 25);
+        Remember(title, "settings.title");
+        _cardColumn.AddChild(title);
+        _cardColumn.AddChild(new HSeparator());
+
+        _cardBody = new ScrollContainer
+        {
+            Name = "SettingsBody", FocusMode = Control.FocusModeEnum.None, FollowFocus = true,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            MouseForcePassScrollEvents = false,
+        };
+        _cardColumn.AddChild(_cardBody);
         var column = new VBoxContainer
         {
-            Position = new Vector2(size.X * 0.5f - 260, size.Y * 0.12f),
             CustomMinimumSize = new Vector2(520, 0),
-            Alignment = BoxContainer.AlignmentMode.Center,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
         };
-        AddChild(column);
-
-        var title = new Label { Text = Localization.Get("settings.title"), HorizontalAlignment = HorizontalAlignment.Center };
-        title.AddThemeFontSizeOverride("font_size", 30);
-        Remember(title, "settings.title");
-        column.AddChild(title);
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 16) });
+        column.AddThemeConstantOverride("separation", 5);
+        _cardBody.AddChild(column);
 
         AddLanguageRow(column);
 
         _volume = AddSlider(column, "settings.volume", 0, 100, out _volumeValue);
-        _mute = new CheckButton { Text = Localization.Get("settings.mute") };
+        _mute = new CheckButton { Name = "SettingsMute", Text = Localization.Get("settings.mute") };
         _mute.Toggled += on => { _settings.Muted = on; Persist(); };
         Remember(_mute, "settings.mute");
         column.AddChild(_mute);
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
+        column.AddChild(new HSeparator());
         _heat = AddSlider(column, "settings.heat", 25, 300, out _heatValue);
         _parachute = AddParachuteRow(column);
         _warp = AddSlider(column, "settings.warp", 0, 3, out _warpValue);
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
+        column.AddChild(new HSeparator());
 
         var videoTitle = new Label { Text = Localization.Get("settings.video") };
         videoTitle.AddThemeFontSizeOverride("font_size", 15);
@@ -191,6 +216,7 @@ public partial class SettingsPanel : CanvasLayer
             CustomMinimumSize = new Vector2(240, 0),
         };
         _resolution.AddThemeFontSizeOverride("font_size", 15);
+        Menu.StylePanelButton(_resolution);
 
         foreach (VideoResolution mode in VideoModes.Supported)
         {
@@ -223,47 +249,42 @@ public partial class SettingsPanel : CanvasLayer
         _videoValue.Modulate = new Color(1, 1, 1, 0.6f);
         column.AddChild(_videoValue);
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
+        column.AddChild(new HSeparator());
 
         var keysTitle = new Label { Text = Localization.Get("settings.keys") };
         keysTitle.AddThemeFontSizeOverride("font_size", 15);
         Remember(keysTitle, "settings.keys");
         column.AddChild(keysTitle);
 
-        // La lista de teclas va en una caja con scroll porque son 30 filas y el
-        // panel no puede crecer con la ventana: sin scroll la ultima fila y el
-        // boton de volver se saldrian de la pantalla.
-        var scroll = new ScrollContainer
-        {
-            CustomMinimumSize = new Vector2(520, 110),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-        };
+        // Una sola superficie de desplazamiento evita dejar atrapada la
+        // rueda entre dos listas. El pie y Volver permanecen fijos.
         var keysColumn = new VBoxContainer { CustomMinimumSize = new Vector2(500, 0) };
-        scroll.AddChild(keysColumn);
-        column.AddChild(scroll);
+        column.AddChild(keysColumn);
 
         foreach (KeyAction action in System.Enum.GetValues<KeyAction>())
         {
             AddKeyRow(keysColumn, action);
         }
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 26) });
+        _cardColumn.AddChild(new HSeparator());
 
-        var back = new Button { Text = Localization.Get("settings.back"), CustomMinimumSize = new Vector2(520, 40) };
-        back.AddThemeFontSizeOverride("font_size", 17);
+        var back = new Button { Name = "SettingsBack", Text = Localization.Get("settings.back"), CustomMinimumSize = new Vector2(0, 38) };
+        back.AddThemeFontSizeOverride("font_size", 16);
+        Menu.StylePanelButton(back);
         back.Pressed += Close;
         Remember(back, "settings.back");
-        column.AddChild(back);
+        _cardColumn.AddChild(back);
 
         _status = new Label
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             Text = Localization.Get(_statusKey),
-            CustomMinimumSize = new Vector2(520, 24),
+            Name = "SettingsSavedNotice", CustomMinimumSize = new Vector2(520, 24),
+            Size = new Vector2(536, 24), AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
         _status.AddThemeFontSizeOverride("font_size", 13);
         _status.Modulate = new Color(1, 1, 1, 0.5f);
-        column.AddChild(_status);
+        _cardColumn.AddChild(_status);
 
         // El archivo de teclas se lee al arrancar, mucho antes de que exista
         // esta pantalla: el aviso de lo que la carga movio vive en `KeyMap` y
@@ -281,26 +302,55 @@ public partial class SettingsPanel : CanvasLayer
         if (_window is not null)
         {
             _window.SizeChanged += ShowVideoValue;
+            _window.SizeChanged += LayoutSettingsCard;
         }
 
-        // La columna se centra en el alto real del viewport en vez de arrancar
-        // en un porcentaje fijo. Con 12% quedaba a menos de un pixel del borde
-        // inferior a 720 —el item 435 lo midio como `alto=719/720`— y cualquier
-        // fila nueva la sacaba de pantalla sin que nada se pusiera rojo.
-        // Centrada, el margen es el mismo arriba y abajo; el tope de
-        // MinimumMargin deja libre al menos 8 px. Si el contenido crece mas que
-        // viewport menos dos margenes, el tope mantiene el arranque en 8 px y el
-        // fondo se pasa: la prueba de escena lo mide y falla en vez de quedar
-        // tapado por un recorte.
-        //
-        // No hizo falta scroll: a 720 la columna mide 633 px con las filas de
-        // antes y 671 px con la del paracaidas que agrego el item 446, asi que
-        // centrada deja 24 px libres en cada lado y sigue por encima del minimo
-        // de 8. El ScrollContainer de las 30 filas de teclas sigue siendo el
-        // unico desplazamiento de la pantalla.
-        float needed = column.GetCombinedMinimumSize().Y;
-        float top = System.Math.Max(MinimumMargin, (size.Y - needed) * 0.5f);
-        column.Position = new Vector2(size.X * 0.5f - 260, top);
+        LayoutSettingsCard();
+        _cardColumn.Resized += FrameSettingsCard;
+        CallDeferred(nameof(LayoutSettingsCard));
+        ConfigureFocusCycle();
+        _language.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private void LayoutSettingsCard()
+    {
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        _modalShield.Size = size;
+        // Cabecera y pie fijos; sólo se reduce el área desplazable.
+        _cardBody.CustomMinimumSize = new Vector2(536, Mathf.Clamp(size.Y - 178, 100, 520));
+        Vector2 needed = _cardColumn.GetCombinedMinimumSize();
+        _cardColumn.Size = needed;
+        _cardColumn.Position = new Vector2((size.X - needed.X) * .5f,
+            Mathf.Max(MinimumMargin + 6, (size.Y - needed.Y) * .5f));
+        FrameSettingsCard();
+    }
+
+    private void FrameSettingsCard()
+    {
+        if (!IsInsideTree()) return;
+        _cardFrame.Position = _cardColumn.Position - new Vector2(9, 8);
+        _cardFrame.Size = _cardColumn.Size + new Vector2(18, 16);
+    }
+
+    private void ConfigureFocusCycle()
+    {
+        var items = new System.Collections.Generic.List<Control>();
+        void Visit(Node node)
+        {
+            if (node is Control control && control.FocusMode == Control.FocusModeEnum.All && !items.Contains(control))
+                items.Add(control);
+            if (node is SpinBox spinner && !items.Contains(spinner.GetLineEdit()))
+                items.Add(spinner.GetLineEdit());
+            foreach (Node child in node.GetChildren())
+                Visit(child);
+        }
+        Visit(_cardColumn);
+        for (int i = 0; i < items.Count; i++)
+        {
+            Control here = items[i];
+            here.FocusNext = here.GetPathTo(items[(i + 1) % items.Count]);
+            here.FocusPrevious = here.GetPathTo(items[(i + items.Count - 1) % items.Count]);
+        }
     }
 
     /// <summary>
@@ -322,6 +372,7 @@ public partial class SettingsPanel : CanvasLayer
             CustomMinimumSize = new Vector2(240, 0),
         };
         _language.AddThemeFontSizeOverride("font_size", 15);
+        Menu.StylePanelButton(_language);
 
         for (int i = 0; i < OfferedLanguages.Length; i++)
         {
@@ -533,7 +584,16 @@ public partial class SettingsPanel : CanvasLayer
     /// </summary>
     private void ShowVideoValue()
     {
-        _videoValue.Text = $"{Localization.Get("settings.applied")}: {GameFlow.ActualVideo()}";
+        var actualSize = DisplayServer.WindowGetSize();
+        bool english = Localization.Current == Language.English;
+        string mode = DisplayServer.WindowGetMode() switch
+        {
+            DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen => Localization.Get("settings.fullscreen"),
+            DisplayServer.WindowMode.Maximized => english ? "Maximized" : "Maximizada",
+            DisplayServer.WindowMode.Minimized => english ? "Minimized" : "Minimizada",
+            _ => english ? "Windowed" : "Ventana",
+        };
+        _videoValue.Text = $"{Localization.Get("settings.applied")}: {mode} {actualSize.X}x{actualSize.Y}";
     }
 
     /// <summary>Posicion de la resolucion en la lista ofrecida; 0 si no esta.</summary>
@@ -810,6 +870,7 @@ public partial class SettingsPanel : CanvasLayer
         if (_window is not null && GodotObject.IsInstanceValid(_window))
         {
             _window.SizeChanged -= ShowVideoValue;
+            _window.SizeChanged -= LayoutSettingsCard;
         }
 
         _window = null;
