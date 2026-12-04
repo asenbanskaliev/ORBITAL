@@ -1,4 +1,4 @@
-name: ORBITAL - salida lunar con los tanques centrados
+name: ORBITAL - comprobar la salida lunar con un pulso corto
 on:
   push:
     branches: [qa/orbital-lunar-pulso-corto-20261204]
@@ -80,8 +80,8 @@ jobs:
             if ($native -notmatch '(?m)^ATLASPROTECTEDTST ARRIVAL 720p checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True') {
               throw 'No se acreditó el cambio real a Tierra en la misma nave'
             }
-            foreach ($phase in @('checkpoint','full-thrust','after-cut')) {
-              if ($output -notmatch "(?m)^720p arm=atlas CENTEREDTRIAL phase=$phase tanks=2 ") { throw "Falta el estado del punto inicial centrado: $phase" }
+            foreach ($phase in @('full','burn-4','cut')) {
+              if ($output -notmatch "(?m)^720p arm=atlas DRAINTRIAL SAMPLE phase=$phase order=natural ") { throw "Falta la fase del punto protegido original: $phase" }
             }
             if ($output -notmatch '(?m)^720p arm=atlas DRAINTRIAL END order=natural heldTurn=0 body=Moon same=True .* freshEarth=True ') {
               throw 'Faltó comprobar el corte en la misma nave desde el punto original'
