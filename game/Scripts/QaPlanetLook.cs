@@ -2,6 +2,7 @@ using Godot;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 
 namespace Ors.Game;
 
@@ -31,6 +32,7 @@ public partial class QaPlanetLook : Control
             AddBox(new Rect2(640 * u, 142 * u, u, 494 * u), new Color("#263752"));
             AddLabel("ORBITAL  /  ESTUDIO DE PLANETAS", new Vector2(48, 43) * u, 27, _ink, u);
             AddLabel("Prototipo 2.5D · cámara, tamaño aparente y luz idénticos", new Vector2(48, 81) * u, 16, _muted, u);
+            long startup = Stopwatch.GetTimestamp();
             var earth = AddPlanet(shader, false, new Vector2(88, 140) * u, (int)Math.Round(464 * u));
             var moon = AddPlanet(shader, true, new Vector2(728, 140) * u, (int)Math.Round(464 * u));
             AddLabel("TIERRA", new Vector2(96, 618) * u, 22, _ink, u);
@@ -38,26 +40,41 @@ public partial class QaPlanetLook : Control
             AddLabel("LUNA", new Vector2(736, 618) * u, 22, _ink, u);
             AddLabel("Superficie seca · cráteres · sin atmósfera", new Vector2(736, 653) * u, 15, _muted, u);
 
-            // Medición orientativa de esta escena/renderizador, no FPS del juego.
-            for (int i = 0; i < 10; i++) await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-            var times = new double[40];
-            long previous = Stopwatch.GetTimestamp();
-            for (int i = 0; i < times.Length; i++)
-            {
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                long now = Stopwatch.GetTimestamp();
-                times[i] = (now - previous) * 1000.0 / Stopwatch.Frequency;
-                previous = now;
-            }
-            Array.Sort(times);
+            // Tiempo de pared, incluye sincronización/loop. No es perfil GPU ni FPS de vuelo.
+            await AfterDraw();
+            double firstMs = ElapsedMs(startup);
+            SetMode(SubViewport.UpdateMode.Disabled);
+            if (earth.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled || moon.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
+                throw new InvalidOperationException("No se aislaron los dos viewports de la composición");
+            string earthFirst = Fingerprint(earth), moonFirst = Fingerprint(moon);
 
-            var e = earth.GetTexture().GetImage();
-            var m = moon.GetTexture().GetImage();
-            if (e is null || m is null || e.IsEmpty() || m.IsEmpty())
-                throw new InvalidOperationException("Los viewports no produjeron imagen");
+            await AfterDraw();
+            var cached = await MeasureFrames(40);
+            RequireImages(earthFirst, moonFirst, "caché sin actualización");
+            SetMode(SubViewport.UpdateMode.Always);
+            for (int i = 0; i < 10; i++) await AfterDraw();
+            var live = await MeasureFrames(40);
+            RequireImages(earthFirst, moonFirst, "render en vivo");
+            SetMode(SubViewport.UpdateMode.Disabled);
+            var refresh = new double[8];
+            for (int i = 0; i < refresh.Length; i++)
+            {
+                await AfterDraw();
+                long requested = Stopwatch.GetTimestamp();
+                SetMode(SubViewport.UpdateMode.Once);
+                await AfterDraw();
+                refresh[i] = ElapsedMs(requested);
+                SetMode(SubViewport.UpdateMode.Disabled);
+            }
+            RequireImages(earthFirst, moonFirst, "revalidación bajo demanda");
+            await AfterDraw();
+
+            var e = GetImage(earth);
+            var m = GetImage(moon);
             int earthBlue = 0, moonBlue = 0, earthSeen = 0, moonSeen = 0;
-            for (int y = 0; y < e.GetHeight(); y += 4)
-            for (int x = 0; x < e.GetWidth(); x += 4)
+            var size = e.GetSize();
+            for (int y = 0; y < size.Y; y += 4)
+            for (int x = 0; x < size.X; x += 4)
             {
                 Color ec = e.GetPixel(x, y), mc = m.GetPixel(x, y);
                 if (ec.A > 0.9f) { earthSeen++; if (ec.B > ec.R * 1.33f && ec.B > 0.16f) earthBlue++; }
@@ -71,8 +88,24 @@ public partial class QaPlanetLook : Control
             if (frame is null || frame.GetSize() != new Vector2I(w, h) || frame.SavePng(output) != Error.Ok)
                 throw new InvalidOperationException("No se obtuvo el PNG nativo a resolución exacta");
             GD.Print(FormattableString.Invariant(
-                $"PLANET25D OK {w}x{h} earthVisible={earthSeen} moonVisible={moonSeen} earthBlue={earthBlue} moonBlue={moonBlue} frames={times.Length} medianMs={times[times.Length / 2]:0.00} p95Ms={times[(int)Math.Ceiling(times.Length * 0.95) - 1]:0.00}"));
+                $"PLANET25D OK {w}x{h} earthVisible={earthSeen} moonVisible={moonSeen} earthBlue={earthBlue} moonBlue={moonBlue} identical=True firstMs={firstMs:0.00}"));
+            GD.Print(Stats("cached_composition", cached));
+            GD.Print(Stats("live_viewports", live));
+            GD.Print(Stats("requested_refresh", refresh));
+            GD.Print($"PLANET25D DIGEST earth={earthFirst} moon={moonFirst}");
             GetTree().Quit();
+
+            void SetMode(SubViewport.UpdateMode mode)
+            {
+                earth.RenderTargetUpdateMode = mode;
+                moon.RenderTargetUpdateMode = mode;
+            }
+
+            void RequireImages(string ea, string ma, string pass)
+            {
+                if (Fingerprint(earth) != ea || Fingerprint(moon) != ma)
+                    throw new InvalidOperationException($"La imagen cambió sin cambiar cámara, luz o material en {pass}");
+            }
         }
         catch (Exception ex)
         {
@@ -81,12 +114,47 @@ public partial class QaPlanetLook : Control
         }
     }
 
+    private SignalAwaiter AfterDraw() => ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+    private async System.Threading.Tasks.Task<double[]> MeasureFrames(int count)
+    {
+        var samples = new double[count];
+        long previous = Stopwatch.GetTimestamp();
+        for (int i = 0; i < samples.Length; i++)
+        {
+            await AfterDraw();
+            long now = Stopwatch.GetTimestamp();
+            samples[i] = (now - previous) * 1000.0 / Stopwatch.Frequency;
+            previous = now;
+        }
+        return samples;
+    }
+
+    private static double ElapsedMs(long start) =>
+        (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+
+    private static string Stats(string stage, double[] times)
+    {
+        Array.Sort(times);
+        return FormattableString.Invariant(
+            $"PLANET25D PERF {stage} frames={times.Length} medianMs={times[times.Length / 2]:0.00} p95Ms={times[(int)Math.Ceiling(times.Length * 0.95) - 1]:0.00}");
+    }
+
+    private static Image GetImage(SubViewport view)
+    {
+        var image = view.GetTexture().GetImage();
+        if (image is null || image.IsEmpty()) throw new InvalidOperationException("Viewport sin imagen");
+        return image;
+    }
+
+    private static string Fingerprint(SubViewport view) => Convert.ToHexString(SHA256.HashData(GetImage(view).GetData()));
+
     private SubViewport AddPlanet(Shader shader, bool lunar, Vector2 position, int px)
     {
         var world = new SubViewport
         {
             OwnWorld3D = true, TransparentBg = true, Size = new Vector2I(px, px),
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once, Msaa3D = Viewport.Msaa.Msaa2X,
         };
         AddChild(world);
         var sphere = new MeshInstance3D
