@@ -17,7 +17,8 @@ public partial class Main
     private Button? _backgroundTransferButton;
     private Label? _backgroundTransferWarning;
     private BackgroundTransfer? _warningJob;
-    private bool _encounterChecked;
+    private double _forecastTakenAt = double.NegativeInfinity;
+    private int _forecastReads;
     private double? _predictedEncounter;
     private readonly HashSet<Key> _heldAtHandoff = new();
     private static readonly Key[] HandoffKeys =
@@ -106,22 +107,25 @@ public partial class Main
         if (!ReferenceEquals(_warningJob, job))
         {
             _warningJob = job;
-            _encounterChecked = false;
+            _forecastTakenAt = double.NegativeInfinity;
+            _forecastReads = 0;
             _predictedEncounter = null;
         }
         if (!controlsVisible || job is null || _fleet is null ||
             job.Pilot.Phase != TransferPhase.Coast || job.Owner.CurrentBody == job.Pilot.Target) return;
 
-        if (!_encounterChecked)
+        var owner = job.Owner;
+        if (owner.Time - _forecastTakenAt >= 600.0)
         {
-            // Share the map's prediction once per delegated coast. This is a
-            // readout only; it does not set the fleet clock or command the ship.
-            var owner = job.Owner;
+            // Same prediction as the map, refreshed on a bounded game-time
+            // cadence because an encounter may be outside the first horizon.
+            // Readout only: no clock or command changes.
             var state = new OrbitalState(owner.Time, owner.RigidBody.Position, owner.RigidBody.Velocity);
             var first = TrajectoryPredictor.Predict(owner.World, owner.CurrentBody, state, maxSegments: 1).FirstOrDefault();
             _predictedEncounter = first is not null && ReferenceEquals(first.NextBody, job.Pilot.Target)
                 ? first.EndTime : null;
-            _encounterChecked = true;
+            _forecastTakenAt = owner.Time;
+            _forecastReads++;
         }
 
         // Give each normal decrement a visible lead at the selected rate.

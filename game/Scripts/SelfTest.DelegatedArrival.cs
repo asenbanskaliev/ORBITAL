@@ -148,10 +148,14 @@ public partial class Main
         var lastBody = a.CurrentBody;
         Label warning = _hud.GetNode<Label>("BackgroundTransferApproachWarning");
         int warnedReductions = 0;
+        int forecastReads = 0;
+        bool forecastSeen = false;
         while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < 115)
         {
             await Frames(1);
             Need(ReferenceEquals(_sim, b), "lost B control before A finished");
+            forecastReads = System.Math.Max(forecastReads, _forecastReads);
+            forecastSeen |= _predictedEncounter.HasValue; // Diagnostic only; inputs read the visible label.
             if (warning.IsVisibleInTree())
             {
                 Need(Warp.Index > 0 && (warning.Text.Contains("reduce") || warning.Text.Contains("slow down")),
@@ -173,7 +177,7 @@ public partial class Main
 
         string outcome = $"phase={pilot.Phase} body={a.CurrentBody.CodeName} closed={a.CurrentOrbit?.IsClosed == true} " +
                          $"A_t={a.Time:0} B_t={b.Time:0} focused={_sim.Vessel.Name} warp={Warp.Speed:0} HUD={_hud.MessageText}";
-        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} {outcome}");
+        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} forecastReads={forecastReads} forecastSeen={forecastSeen} {outcome}");
         Need(warnedReductions > 0 && !HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
             a.CurrentBody.CodeName == "Moon" && a.CurrentOrbit?.IsClosed == true &&
             a.Mode != FlightMode.Destroyed && b.Mode != FlightMode.Destroyed, outcome);
