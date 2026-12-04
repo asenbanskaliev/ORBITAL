@@ -226,6 +226,9 @@ public partial class Main
                 string? drainTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_DRAIN_TRIAL");
                 NeedMapUi(drainTrial is null || (atlasDeparture && drainTrial is "natural" or "reversed"),
                     "el banco de drenaje exige el mando Atlas y un orden conocido");
+                bool shortReturnTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_SHORT_RETURN") == "1";
+                NeedMapUi(!shortReturnTrial || drainTrial == "natural",
+                    "el ensayo corto exige el punto protegido original, no el control invertido");
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -430,6 +433,14 @@ public partial class Main
                         $"DRAINTRIAL END order={order} heldTurn=0 body={flight.CurrentBody.CodeName} same=True firstX={first.GridX:R} firstFuel={first.Fuel:R} secondFuel={second.Fuel:R} comX={flight.Vessel.CenterOfMass.X:R} spinAtThrust={moment:R} spinAfterCut={flight.RigidBody.AngularVelocity:R} freshEarth={fresh}");
                     TraceAtlas(result);
                     GD.Print(result);
+                    if (shortReturnTrial)
+                    {
+                        NeedMapUi(ShowsEscape() && card.Proposal.Text.Contains(es ? "Escudo y paracaídas unidos" : "Shield and chutes attached",
+                            StringComparison.Ordinal), "el pulso corto no dejó un cruce en el mapa actual del vuelo protegido");
+                        // El avance reproduce el itinerario de la interfaz. El
+                        // predictor fresco anterior es un cotejo independiente.
+                        await FollowVisibleReturn();
+                    }
 
                     void Sample(string phase, double expectedThrottle)
                     {
