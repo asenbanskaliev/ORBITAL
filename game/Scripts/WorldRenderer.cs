@@ -186,7 +186,8 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         Vector2 size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
+        if (Sim is null || (!SystemView && !MapMode) || !DrawMapBackdrop(size))
+            DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
         {
