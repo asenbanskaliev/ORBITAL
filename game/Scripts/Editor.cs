@@ -2379,7 +2379,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             Localization.Get("editor.keys.strip");
 
-        UpdateCompactDeck(report, state, details);
+        UpdateCompactDeck(report, details);
         if (report.IsValid)
         {
             _status.Modulate = new Color(0.7f, 1.0f, 0.7f);
@@ -2765,38 +2765,7 @@ public partial class Editor : Node2D
         }
     }
 
-    private void DrawGrid()
-    {
-        Vector2 origin = Origin;
-        double height = (GridTop - GridBottom) * PixelsPerUnit;
-        double width = GridHalfWidth * 2 * PixelsPerUnit;
-
-        DrawRect(
-            new Rect2(new Vector2(origin.X - (float)(GridHalfWidth * PixelsPerUnit), origin.Y - (float)(GridTop * PixelsPerUnit)),
-                new Vector2((float)width, (float)height)),
-            new Color(0.10f, 0.13f, 0.19f));
-
-        var lineColor = new Color(0.20f, 0.26f, 0.34f, 0.55f);
-
-        for (double x = -GridHalfWidth; x <= GridHalfWidth; x += 1.0)
-        {
-            Vector2 from = ToScreen(x, GridBottom);
-            Vector2 to = ToScreen(x, GridTop);
-            DrawLine(from, to, lineColor, 1.0f);
-        }
-
-        for (double y = GridBottom; y <= GridTop; y += 1.0)
-        {
-            Vector2 from = ToScreen(-GridHalfWidth, y);
-            Vector2 to = ToScreen(GridHalfWidth, y);
-            DrawLine(from, to, lineColor, 1.0f);
-        }
-
-        // Linea central: es el eje de simetria.
-        DrawLine(ToScreen(0, GridBottom), ToScreen(0, GridTop), new Color(0.45f, 0.70f, 1.0f, 0.8f), 1.5f);
-        // Linea del suelo.
-        DrawLine(ToScreen(-GridHalfWidth, 0), ToScreen(GridHalfWidth, 0), new Color(0.45f, 0.75f, 0.45f, 0.8f), 2.0f);
-    }
+    private void DrawGrid() => DrawIntegratedBuildGrid();
 
     private void DrawVessel()
     {
