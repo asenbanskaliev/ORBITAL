@@ -45,6 +45,34 @@ jobs:
             & $godot --headless --path game --export-release 'Windows Desktop' $exe
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
             "exe sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Set-Content (Join-Path $out 'export-sha256.txt')
+            $contextOut = (New-Item -ItemType Directory -Path (Join-Path $out 'mounted-context')).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-rotation-context-$height"))).FullName
+              $log = Join-Path $contextOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
+              $info.Environment['ORS_MOUNTED_CONTEXT_QA'] = '1'
+              $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
+              $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $contextOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Se agotó el tiempo del inspector $height" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "ATLASCONTEXT OK $label " -or $trace -notmatch "ATLASMINI OK $label " -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Falló la comprobación del inspector $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $contextOut -Filter '*.png').Count -ne 14) { throw 'Faltan capturas del inspector y los mandos mínimos' }
+
             $atlasOut = $out
             $out = (New-Item -ItemType Directory -Path (Join-Path $atlasOut 'hangar')).FullName
             foreach ($variant in @('original','hangar')) {
