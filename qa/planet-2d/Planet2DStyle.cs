@@ -194,7 +194,7 @@ public partial class Main
             break;
         }
         HorizonVisualAudit.Require(height > 0, "No hay encuadre homogéneo de costa, mar y relieve.");
-        string folder = System.Environment.GetEnvironmentVariable("ORS_CI_PLANET2D_OUT")
+        string folder = System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_2D_OUT")
             ?? throw new InvalidOperationException("Falta carpeta de evidencia.");
         Directory.CreateDirectory(folder);
         await Shot(earth, coastAngle, "earth-coast");
