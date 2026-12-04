@@ -37,20 +37,24 @@ public partial class Main
         _mapBrowser.LunarDeparture.Modulate = visible ? new Color(1, 1, 1, 0) : Colors.White;
     }
 
-    private (double? Motion, double? Preview) ReadAtlasDirections()
+    private AtlasDirectionSample ReadAtlasDirections()
     {
         var body = _sim.RigidBody;
         double nose = body.Angle + Math.PI / 2;
         if (!double.IsFinite(nose))
-            return (null, null);
+            return default;
         double? motion = body.Velocity.SqrMagnitude > 0 && double.IsFinite(body.Velocity.SqrMagnitude)
             ? body.Velocity.AngleRadians - nose : null;
         var node = _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim);
         double? preview = node is not null && node.Time > _sim.Time && node.BurnDirection.SqrMagnitude > 0
             && double.IsFinite(node.BurnDirection.SqrMagnitude) ? node.BurnDirection.AngleRadians - nose : null;
-        return (motion, preview);
+        return new(motion, preview, node is null ? null : node.Time - _sim.Time,
+            Math.Abs(_turn) > 0.001, body.AngularVelocity);
     }
 }
+
+internal readonly record struct AtlasDirectionSample(double? Motion, double? Preview,
+    double? Remaining, bool Held, double Spin);
 
 /// <summary>Presentación del rumbo del mismo mando manual ya conectado a la partida.</summary>
 internal partial class FlightAtlasDial : Control
@@ -59,7 +63,7 @@ internal partial class FlightAtlasDial : Control
     internal Action<bool> Present { get; set; } = null!;
     internal Action<InputEvent, PracticeManualCommand, Control> Hold { get; set; } = null!;
     internal Action Cancel { get; set; } = null!;
-    internal Func<(double? Motion, double? Preview)> Read { get; set; } = null!;
+    internal Func<AtlasDirectionSample> Read { get; set; } = null!;
     internal Button Left { get; private set; } = null!;
     internal Button Right { get; private set; } = null!;
     internal Func<(double Throttle, double Altitude, double Speed)> ReadInstruments { get; set; } = null!;
@@ -69,7 +73,8 @@ internal partial class FlightAtlasDial : Control
     private Label _numbers = null!;
     internal Label Hint { get; private set; } = null!;
     private bool _shown;
-    private (double? Motion, double? Preview) _directions;
+    private AtlasDirectionSample _directions;
+    internal double? VisiblePreview => _directions.Preview;
 
     public override void _Ready()
     {
@@ -78,7 +83,7 @@ internal partial class FlightAtlasDial : Control
         Left = Rim("AtlasTurnLeft", new Rect2(13, 16, 68, 66), PracticeManualCommand.Left);
         Right = Rim("AtlasTurnRight", new Rect2(223, 16, 68, 66), PracticeManualCommand.Right);
         Hint = new Label { MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center,
-            Position = new Vector2(57, 67), Size = new Vector2(190, 23) };
+            Position = new Vector2(5, 71), Size = new Vector2(294, 23) };
         Hint.AddThemeFontSizeOverride("font_size", 14);
         Hint.AddThemeColorOverride("font_color", new Color("#edf6f9"));
         AddChild(Hint);
@@ -140,16 +145,37 @@ internal partial class FlightAtlasDial : Control
             + speed.ToString("0") + " m/s";
         ThrustLess.TooltipText = LunarPracticeGuide.Text("Menos empuje", "Less thrust");
         ThrustMore.TooltipText = LunarPracticeGuide.Text("Más empuje", "More thrust");
-        Hint.Text = LunarPracticeGuide.Text("Mantén un lado para girar", "Hold either side to turn");
         Left.TooltipText = LunarPracticeGuide.Text("Mantén para girar a la izquierda", "Hold to turn left");
         Right.TooltipText = LunarPracticeGuide.Text("Mantén para girar a la derecha", "Hold to turn right");
-        Hint.Visible = !GameFlow.Settings.AtlasDialUsed;
         var next = Read();
-        if (next != _directions)
-        {
-            _directions = next;
+        RefreshHint(next);
+        if (next.Motion != _directions.Motion || next.Preview != _directions.Preview)
             QueueRedraw();
+        _directions = next;
+    }
+
+    private void RefreshHint(AtlasDirectionSample sample)
+    {
+        string text;
+        if (sample.Remaining is <= 0)
+            text = LunarPracticeGuide.Text("Vista previa vencida", "Preview expired");
+        else if (sample.Remaining is double remaining && sample.Preview is double preview)
+        {
+            string alignment = PracticePreviewBearing.AlignedDot((float)Math.Cos(preview))
+                ? LunarPracticeGuide.Text("Alineado", "Aligned")
+                : LunarPracticeGuide.Text("Sin alinear", "Not aligned");
+            string turn = sample.Held ? LunarPracticeGuide.Text("Giro pulsado", "Turn held")
+                : !double.IsFinite(sample.Spin) ? LunarPracticeGuide.Text("Giro: —", "Turn: —")
+                : sample.Spin == 0 ? LunarPracticeGuide.Text("Sin giro", "Stopped")
+                : sample.Spin > 0 ? LunarPracticeGuide.Text("Suelto, gira ↻", "Released, turns ↻")
+                : LunarPracticeGuide.Text("Suelto, gira ↺", "Released, turns ↺");
+            text = $"{alignment} · {turn} · {Math.Ceiling(remaining):0} s";
         }
+        else
+            text = GameFlow.Settings.AtlasDialUsed ? string.Empty
+                : LunarPracticeGuide.Text("Mantén un lado para girar", "Hold either side to turn");
+        Hint.Text = text;
+        Hint.Visible = text.Length != 0;
     }
 
     public override void _Draw()

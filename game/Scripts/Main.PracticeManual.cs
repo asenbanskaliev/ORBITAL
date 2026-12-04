@@ -15,7 +15,8 @@ public partial class Main
     {
         // El ratón aporta una orden a los mismos cuatro mandos que las teclas.
         // Soltar mantiene el ajuste de empuje, pero nunca deja un giro latente.
-        var pointer = _mapBrowser?.ManualControls.ReadHeld();
+        var manual = _mapBrowser?.ManualControls;
+        var pointer = manual?.ReadHeld();
         if (PilotKeyDown(Key.W) || pointer == PracticeManualCommand.More)
             _throttle = System.Math.Min(1.0, _throttle + delta * 0.8);
         if (PilotKeyDown(Key.S) || pointer == PracticeManualCommand.Less)
@@ -31,7 +32,7 @@ public partial class Main
 
         bool MathMatchesAtlasTurn()
             => _atlasFlightDial is { Visible: true } && _sim.Mode == FlightMode.Physics
-            && _mapBrowser.ManualControls.HeldOnAtlas
+            && manual is { HeldOnAtlas: true }
             && !Input.IsKeyPressed(Key.A) && !Input.IsKeyPressed(Key.D)
             && ((pointer == PracticeManualCommand.Left && _turn > 0)
                 || (pointer == PracticeManualCommand.Right && _turn < 0));

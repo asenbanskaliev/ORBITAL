@@ -24,6 +24,7 @@ public partial class Main
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
+        bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
         // después de comenzar la interacción.
         var moon = _system.Require("Moon");
@@ -31,7 +32,7 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
-        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + 4_500, moon.Mass, 0, .3).Origin);
+        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world, null, 0, GameFlow.Tutorials));
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
@@ -50,6 +51,11 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
+        if (feedback)
+        {
+            await Feedback();
+            return;
+        }
         if (state == "reopen")
         {
             NeedMapUi(GameFlow.Settings.AtlasDialUsed && !atlas.Hint.Visible, "la reapertura muestra otra vez la ayuda");
@@ -120,6 +126,87 @@ public partial class Main
         NeedMapUi(atlas.IsVisibleInTree() && !atlas.Hint.Visible && _turn == 0,
             "al volver, la ayuda insistió o quedó un giro activo");
         GD.Print($"ATLASTURN OK {h}p {lang} hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True");
+
+        async Task Feedback()
+        {
+            string visibleEarth = es ? "Sigue hacia Tierra" : "Continues to Earth";
+            var card = _mapBrowser.PracticeCard;
+            await Tap(_mapBrowser.ToggleButton);
+            await MapUiFrames(tree, 6);
+            NeedMapUi(card.PreviewBegin.IsVisibleInTree(), "la propuesta lunar no está visible");
+            await Tap(card.PreviewBegin);
+            for (int i = 0; i < 14 && !card.Proposal.Text.Contains(visibleEarth, StringComparison.Ordinal); i++)
+                await Tap(card.PreviewMore);
+            NeedMapUi(card.Proposal.Text.Contains(visibleEarth, StringComparison.Ordinal), "no hay propuesta visible");
+            await Tap(_mapBrowser.ToggleButton);
+            await MapUiFrames(tree, 6);
+            var beforeCue = await Cue("preview", " s");
+            double fuelBefore = fixture.Vessel.FuelMass, throttleBefore = fixture.Throttle, timeBefore = fixture.Time;
+            var turnPoint = atlas.Left.GetGlobalRect().GetCenter();
+            await MovePoint(turnPoint, false);
+            await AtlasButton(turnPoint, true, alt: false);
+            await MapUiFrames(tree, 24);
+            var heldCue = await Cue("held", es ? "Giro pulsado" : "Turn held");
+            double heldCommand = _turn, heldSpin = fixture.RigidBody.AngularVelocity;
+            await AtlasButton(turnPoint, false, alt: false);
+            var releasedCue = await Cue("released", es ? "Suelto, gira" : "Released, turns");
+            double releasedCommand = _turn, releasedSpin = fixture.RigidBody.AngularVelocity;
+            NeedMapUi(heldCommand != 0 && releasedCommand == 0
+                && heldSpin != 0 && releasedSpin != 0 && beforeCue != heldCue
+                && cueMatches(heldCue) && cueMatches(releasedCue),
+                "el dial no distinguió cambio del indicador, mando y giro tras soltar");
+            GD.Print($"ATLASFEEDBACK SAMPLES {h}p {lang} held={heldCommand:F3}/{heldSpin:F6} released={releasedCommand:F3}/{releasedSpin:F6} preview={beforeCue:F4}/{heldCue:F4}/{releasedCue:F4}");
+            await Tap(_mapBrowser.ToggleButton);
+            await MapUiFrames(tree, 6);
+            string expired = es ? "nodo vencido" : "node expired";
+            for (int i = 0; i < 8 && !card.AdvanceTime.Disabled && !card.Proposal.Text.Contains(expired, StringComparison.Ordinal); i++)
+                await Tap(card.AdvanceTime);
+            for (int i = 0; i < 900 && !card.Proposal.Text.Contains(expired, StringComparison.Ordinal); i += 15)
+                await MapUiFrames(tree, 15);
+            NeedMapUi(card.Proposal.Text.Contains(expired, StringComparison.Ordinal), "el reloj visible no venció la vista previa");
+            await Tap(card.RealTime);
+            await Tap(_mapBrowser.ToggleButton);
+            var gone = await Cue("expired", es ? "Vista previa vencida" : "Preview expired");
+            NeedMapUi(gone is null && fixture.Time > timeBefore && ReferenceEquals(fixture, _sim)
+                && fixture.Throttle == throttleBefore && fixture.Vessel.FuelMass == fuelBefore
+                && _turn == 0 && _burnPilot is null && _transferPilot is null,
+                "vencimiento retuvo el indicador, o se alteró la nave o el empuje");
+            GD.Print($"ATLASFEEDBACK OK {h}p {lang} preview=True held=True residual=True expiry=True noThrust=True");
+
+            bool cueMatches(double? sample) => sample is double value && double.IsFinite(value);
+
+            async Task<double?> Cue(string capture, string fragment)
+            {
+                await Capture(capture);
+                var hint = atlas.Hint;
+                string line = hint.Text;
+                var hintRect = hint.GetGlobalRect();
+                float width = hint.GetThemeFont("font").GetStringSize(line, HorizontalAlignment.Left, -1,
+                    hint.GetThemeFontSize("font_size")).X;
+                NeedMapUi(hint.IsVisibleInTree() && line.Contains(fragment, StringComparison.Ordinal)
+                    && bounds.Encloses(hintRect) && width <= hintRect.Size.X,
+                    $"línea contextual ausente o recortada: {line}");
+                double? arrow = atlas.VisiblePreview;
+                var pixels = tree.Root.GetTexture().GetImage();
+                int marker = 0;
+                for (int y = (int)bounds.Position.Y + 24; y < (int)bounds.Position.Y + 72; y++)
+                for (int x = (int)bounds.Position.X + 84; x < (int)bounds.Position.X + 220; x++)
+                {
+                    Color px = pixels.GetPixel(x, y);
+                    if (Math.Abs(px.R - .765f) < .02f && Math.Abs(px.G - .651f) < .02f && Math.Abs(px.B - .937f) < .02f)
+                        marker++;
+                }
+                NeedMapUi(arrow is null ? marker == 0 : marker > 2, $"la marca en pantalla no coincide: {marker} / {line}");
+                if (arrow is double bearing)
+                {
+                    bool aligned = PracticePreviewBearing.AlignedDot((float)Math.Cos(bearing));
+                    string token = aligned ? (es ? "Alineado" : "Aligned") : (es ? "Sin alinear" : "Not aligned");
+                    NeedMapUi(line.StartsWith(token, StringComparison.Ordinal) && line.EndsWith(" s", StringComparison.Ordinal),
+                        $"la muestra de la marca y su lectura no coinciden: {line}");
+                }
+                return arrow;
+            }
+        }
 
         async Task Capture(string name)
         {
