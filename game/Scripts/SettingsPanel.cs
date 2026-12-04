@@ -306,6 +306,8 @@ public partial class SettingsPanel : CanvasLayer
         }
 
         LayoutSettingsCard();
+        _cardColumn.Resized += FrameSettingsCard;
+        CallDeferred(nameof(LayoutSettingsCard));
         ConfigureFocusCycle();
         _language.CallDeferred(Control.MethodName.GrabFocus);
     }
@@ -320,8 +322,14 @@ public partial class SettingsPanel : CanvasLayer
         _cardColumn.Size = needed;
         _cardColumn.Position = new Vector2((size.X - needed.X) * .5f,
             Mathf.Max(MinimumMargin + 6, (size.Y - needed.Y) * .5f));
+        FrameSettingsCard();
+    }
+
+    private void FrameSettingsCard()
+    {
+        if (!IsInsideTree()) return;
         _cardFrame.Position = _cardColumn.Position - new Vector2(9, 8);
-        _cardFrame.Size = needed + new Vector2(18, 16);
+        _cardFrame.Size = _cardColumn.Size + new Vector2(18, 16);
     }
 
     private void ConfigureFocusCycle()
