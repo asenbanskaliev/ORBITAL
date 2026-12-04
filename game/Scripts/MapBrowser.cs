@@ -33,6 +33,8 @@ public partial class MapBrowser : CanvasLayer
     internal PracticeManualControls ManualControls { get; private set; } = null!;
     internal Func<bool> CanPracticeLiftoff { get; set; } = null!;
     internal Action PracticeLiftoff { get; set; } = null!;
+    internal Action ShowGuideSaveFailure { get; set; } = static () => { };
+    internal Button GuideButton { get; private set; } = null!;
     internal Func<string?> ReadPracticeAscent { get; set; } = () => null;
     internal Action PracticeAscent { get; set; } = static () => { };
     internal Button PracticeAscentButton { get; private set; } = null!;
@@ -69,6 +71,7 @@ public partial class MapBrowser : CanvasLayer
 
     internal bool ContainsControlsAt(Vector2 point)
         => (ToggleButton.IsVisibleInTree() && ToggleButton.GetGlobalRect().HasPoint(point))
+        || (GuideButton.IsVisibleInTree() && GuideButton.GetGlobalRect().HasPoint(point))
         || (_panel.IsVisibleInTree() && _panel.GetGlobalRect().HasPoint(point));
 
     internal void TryInspect(CelestialBody body)
@@ -95,8 +98,18 @@ public partial class MapBrowser : CanvasLayer
         column.OffsetRight = -12;
         column.OffsetTop = 12;
 
+        var top = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        column.AddChild(top);
         ToggleButton = ButtonFor(ToggleMap);
-        column.AddChild(ToggleButton);
+        ToggleButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        top.AddChild(ToggleButton);
+        GuideButton = ButtonFor(() =>
+        {
+            if (ReadState().Allowed && !LunarPracticeGuide.ToggleHelp())
+                ShowGuideSaveFailure();
+        });
+        GuideButton.Name = "FlightGuideToggle";
+        top.AddChild(GuideButton);
         LiftoffButton = ButtonFor(PracticeLiftoff);
         LiftoffButton.Name = "LunarPracticeLiftoff";
         LiftoffButton.Visible = false;
@@ -220,6 +233,12 @@ public partial class MapBrowser : CanvasLayer
         if (!allowed)
             return;
 
+        GuideButton.Text = LunarPracticeGuide.HelpVisible
+            ? LunarPracticeGuide.Text("Guía: sí", "Guide: on")
+            : LunarPracticeGuide.Text("Guía: no", "Guide: off");
+        GuideButton.TooltipText = LunarPracticeGuide.Text(
+            "Muestra u oculta las indicaciones. No activa pilotos ni cambia el vuelo.",
+            "Shows or hides hints. It does not activate autopilots or change the flight.");
         _panel.Visible = mapOpen;
         _routeLegend.Visible = mapOpen && !systemView;
         string? practiceAscentText = ReadPracticeAscent();

@@ -73,7 +73,9 @@ internal partial class PracticeLunarDeparturePanel : PanelContainer
         Bearing.Visible = _legend.Visible = !expired;
         if (expired)
         {
-            Alignment.Text = LunarPracticeGuide.Text("Propuesta vencida. Revisa el mapa.", "Preview expired. Check the map.");
+            Alignment.Text = LunarPracticeGuide.HelpVisible
+                ? LunarPracticeGuide.Text("Propuesta vencida. Revisa el mapa.", "Preview expired. Check the map.")
+                : LunarPracticeGuide.Text("Propuesta vencida.", "Preview expired.");
             return;
         }
 

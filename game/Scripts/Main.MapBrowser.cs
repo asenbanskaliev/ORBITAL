@@ -83,6 +83,9 @@ public partial class Main
 
     private void InstallMapBrowser()
     {
+        _hud.IsPracticeMapOpen = () => _renderer.MapMode || _renderer.SystemView;
+        _hud.CanOfferPracticeSeparation = () => ReadPracticeStage() is not null;
+        _hud.HasPracticePanelAction = () => _mapBrowser is not null && _mapBrowser.EarthApproach.HasFlowAction;
         _mapBrowser = new MapBrowser
         {
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),
@@ -109,6 +112,8 @@ public partial class Main
             CanPracticeManual = () => CanUsePracticeManual,
             ReadPracticeAscent = ReadLunarAscentAction,
             PracticeAscent = UseLunarAscentAction,
+            ShowGuideSaveFailure = () => _hud.ShowMessage(LunarPracticeGuide.Text(
+                "No se pudo guardar la preferencia de guía.", "Could not save guide preference.")),
             CanPracticeLiftoff = () => CanUsePracticeLiftoff,
             PracticeLiftoff = () =>
             {
@@ -272,7 +277,7 @@ public partial class Main
     {
         foreach (Rect2 rect in _hud.MapTrajectoryHudBounds())
             yield return rect;
-        foreach (Control control in new Control[] { _mapBrowser.ToggleButton, _mapBrowser.SystemButton, _mapBrowser.Surface })
+        foreach (Control control in new Control[] { _mapBrowser.ToggleButton, _mapBrowser.GuideButton, _mapBrowser.SystemButton, _mapBrowser.Surface })
             if (control.IsVisibleInTree())
                 yield return control.GetGlobalRect();
     }
