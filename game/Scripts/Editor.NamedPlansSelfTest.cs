@@ -40,7 +40,8 @@ public partial class Editor
             CheckNamedPlans(_namedPlanSave.Disabled && _namedPlanOpen.Disabled && _namedPlanItems.ItemCount == 0
                 && _namedPlansNotice.Text.Length > 0, "estado vacío o nombre inválido incorrecto");
 
-            _namedPlanName.Text = "Águila lunar";
+            await CaptureNamedPlansState("vacio");
+            _namedPlanName.Text = "Lince";
             UpdateNamedPlanButtons();
             Click(_namedPlanSave.GetGlobalRect().GetCenter());
             CheckNamedPlans(_namedPlanEntries.Count == 1, "la primera copia no se guardó");
@@ -48,24 +49,52 @@ public partial class Editor
             var savedFirst = _namedPlanEntries[0];
             string copyFile = Path.Combine(folder, $"{savedFirst.Id:N}.json");
             string copyBytes = File.ReadAllText(copyFile);
+            var tall = new Vessel("Demostración alta");
+            int y = 0;
+            foreach (string part in new[] { "engine_hawk", "tank_2x4", "decoupler_2x1", "engine_hawk", "tank_2x4", "capsule_small" })
+            {
+                var definition = PartCatalog.Require(part);
+                tall.AddPart(definition, 0, y);
+                y += (int)definition.Height;
+            }
+            _vessel = tall;
+            _namedPlanName.Text = "Águila lunar";
+            UpdateNamedPlanButtons();
+            Click(_namedPlanSave.GetGlobalRect().GetCenter());
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            CheckNamedPlans(_planPreviewPieces.Length == 6, "la vista alta no tiene todas sus piezas");
+            await CaptureNamedPlansState("alto");
+
             var second = new Vessel("Edición actual");
-            second.AddPart(PartCatalog.Require("capsule_small"), 0, 2);
-            second.AddPart(PartCatalog.Require("tank_1x2"), 0, 0);
+            second.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
+            second.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
+            second.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
+            second.AddPart(PartCatalog.Require("booster_solid_1x2"), -2, 1);
+            second.AddPart(PartCatalog.Require("booster_solid_1x2"), 2, 1);
+            second.AddPart(PartCatalog.Require("strut_1x1"), -1, 3);
+            second.AddPart(PartCatalog.Require("strut_1x1"), 1, 3);
             _vessel = second;
             _namedPlanName.Text = "Águila lunar";
             UpdateNamedPlanButtons();
             Click(_namedPlanSave.GetGlobalRect().GetCenter());
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CheckNamedPlans(_namedPlanEntries.Count == 2, "la copia homónima reemplazó el original");
-            CheckNamedPlans(_namedPlanEntries[0].Name == "Águila lunar" && _namedPlanEntries[1].Name == "Águila lunar",
+            CheckNamedPlans(_namedPlanEntries.Count == 3, "la copia homónima reemplazó el original");
+            CheckNamedPlans(System.Linq.Enumerable.Count(_namedPlanEntries, plan => plan.Name == "Águila lunar") == 2,
                 "el estante no conservó el nombre Unicode");
-            CheckNamedPlans(_namedPlanPreview.GetChildCount() != 0, "la silueta no está visible");
+            CheckNamedPlans(_planPreviewPieces.Length == 7, "la silueta ancha no tiene todas sus piezas");
             CheckNamedPlans(GetViewportRect().Encloses(_namedPlansPanel.GetGlobalRect())
                 && _namedPlansPanel.GetGlobalRect().Encloses(_namedPlanClose.GetGlobalRect()),
                 "el panel se sale de la vista");
 
-            CheckNamedPlans(_namedPlanItems.GetItemText(0) != _namedPlanItems.GetItemText(1),
-                "los homónimos se ven idénticos en el selector");
+            var rows = new[] { _namedPlanItems.GetItemText(0), _namedPlanItems.GetItemText(1), _namedPlanItems.GetItemText(2) };
+            string copyLabel = DeckText("Copia", "Copy");
+            string singular = $"1 {DeckText("pieza", "part")}";
+            string plural = $"6 {DeckText("piezas", "parts")}";
+            CheckNamedPlans(Array.Exists(rows, row => row.Contains($"{copyLabel} 1/2"))
+                && Array.Exists(rows, row => row.Contains($"{copyLabel} 2/2"))
+                && Array.Exists(rows, row => row.EndsWith(singular, StringComparison.Ordinal))
+                && Array.Exists(rows, row => row.EndsWith(plural, StringComparison.Ordinal))
+                && Array.TrueForAll(rows, row => !row.Contains('[')), "rótulos de las copias ilegibles");
             CheckNamedPlans(!_namedPlanOpen.Disabled && _namedPlanOpen.Text == DeckText("Abrir copia", "Open copy"),
                 "la acción de apertura no es clara");
             Rect2 panel = _namedPlansPanel.GetGlobalRect();
@@ -76,7 +105,60 @@ public partial class Editor
                 CheckNamedPlans(rect.HasArea() && panel.Encloses(rect), $"recorte: {control.Name} {rect}");
             }
 
-            string capture = OS.GetEnvironment("ORS_CAPTURA_PLANOS");
+            await CaptureNamedPlansState("");
+
+            Click(_namedPlanClose.GetGlobalRect().GetCenter());
+            CheckNamedPlans(!_namedPlansOverlay.Visible, "no se cerró la biblioteca");
+            Click(_editorMenu.GetGlobalRect().GetCenter());
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Click(_utilityPlans.GetGlobalRect().GetCenter());
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            CheckNamedPlans(_namedPlanEntries.Count == 3, "las copias no persisten al reabrir");
+            int firstIndex = Array.FindIndex(System.Linq.Enumerable.ToArray(_namedPlanEntries), plan => plan.Id == savedFirst.Id);
+            Rect2 item = _namedPlanItems.GetItemRect(firstIndex);
+            Click(_namedPlanItems.GlobalPosition + item.GetCenter());
+            CheckNamedPlans(_namedPlanItems.GetSelectedItems()[0] == firstIndex, "selección con ratón incorrecta");
+            Guid id = _namedPlanEntries[firstIndex].Id;
+            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
+            CheckNamedPlans(_namedPlanPending == id && ReferenceEquals(second, _vessel)
+                && _namedPlanOpen.Text == DeckText("Descartar y abrir", "Discard and open")
+                && _namedPlansNotice.Text.Length > 0, "no apareció el aviso o se reemplazó sin confirmar");
+            await CaptureNamedPlansState("confirmar");
+            Click(_namedPlanClose.GetGlobalRect().GetCenter());
+            CheckNamedPlans(_namedPlansOverlay.Visible && _namedPlanPending is null && ReferenceEquals(second, _vessel),
+                "cancelar cambió la edición");
+            await CaptureNamedPlansState("cancelado");
+            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
+            CheckNamedPlans(!_namedPlansOverlay.Visible && _vessel.Parts.Count == 1
+                && VesselDesignStore.ToJson(_vessel) == copyBytes, "la copia abierta no coincide con los datos guardados");
+            _vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
+            CheckNamedPlans(NamedVesselDesignStore.OpenCopy(folder, id).Parts.Count == 1
+                && File.ReadAllText(copyFile) == copyBytes, "editar la copia cambió el original");
+            CheckNamedPlans(File.ReadAllText(_designPath) == original && _career.Funds == funds,
+                "se alteró el borrador o el presupuesto");
+            GD.Print($"MIS PLANOS OK: vista={GetViewportRect().Size}; {_namedPlanSave.Text}; tres planos, homónimos, Unicode y borrador intacto");
+            GetTree().Quit();
+        }
+        catch (Exception error)
+        {
+            GD.PushError($"MIS PLANOS FALLO: {error}");
+            GetTree().Quit(1);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private async System.Threading.Tasks.Task CaptureNamedPlansState(string state)
+    {
+        string capture = OS.GetEnvironment("ORS_CAPTURA_PLANOS");
+        if (state.Length > 0 && capture.Length > 0)
+            capture = Path.ChangeExtension(capture, null) + "-" + state + ".png";
+        Rect2 panel = _namedPlansPanel.GetGlobalRect();
             if (capture.Length > 0)
             {
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -90,48 +172,6 @@ public partial class Editor
                 CheckNamedPlans(captureImage.SavePng(capture) == Error.Ok, "no se pudo guardar la captura");
             }
 
-            Click(_namedPlanClose.GetGlobalRect().GetCenter());
-            CheckNamedPlans(!_namedPlansOverlay.Visible, "no se cerró la biblioteca");
-            Click(_editorMenu.GetGlobalRect().GetCenter());
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            Click(_utilityPlans.GetGlobalRect().GetCenter());
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            CheckNamedPlans(_namedPlanEntries.Count == 2, "las copias no persisten al reabrir");
-            int firstIndex = _namedPlanEntries[0].PartCount == 1 ? 0 : 1;
-            Rect2 item = _namedPlanItems.GetItemRect(firstIndex);
-            Click(_namedPlanItems.GlobalPosition + item.GetCenter());
-            CheckNamedPlans(_namedPlanItems.GetSelectedItems()[0] == firstIndex, "selección con ratón incorrecta");
-            Guid id = _namedPlanEntries[firstIndex].Id;
-            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
-            CheckNamedPlans(_namedPlanPending == id && ReferenceEquals(second, _vessel)
-                && _namedPlanOpen.Text == DeckText("Descartar y abrir", "Discard and open")
-                && _namedPlansNotice.Text.Length > 0, "no apareció el aviso o se reemplazó sin confirmar");
-            Click(_namedPlanClose.GetGlobalRect().GetCenter());
-            CheckNamedPlans(_namedPlansOverlay.Visible && _namedPlanPending is null && ReferenceEquals(second, _vessel),
-                "cancelar cambió la edición");
-            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            Click(_namedPlanOpen.GetGlobalRect().GetCenter());
-            CheckNamedPlans(!_namedPlansOverlay.Visible && _vessel.Parts.Count == 1
-                && VesselDesignStore.ToJson(_vessel) == copyBytes, "la copia abierta no coincide con los datos guardados");
-            _vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
-            CheckNamedPlans(NamedVesselDesignStore.OpenCopy(folder, id).Parts.Count == 1
-                && File.ReadAllText(copyFile) == copyBytes, "editar la copia cambió el original");
-            CheckNamedPlans(File.ReadAllText(_designPath) == original && _career.Funds == funds,
-                "se alteró el borrador o el presupuesto");
-            GD.Print($"MIS PLANOS OK: vista={GetViewportRect().Size}; {_namedPlanSave.Text}; dos copias, Unicode y borrador intacto");
-            GetTree().Quit();
-        }
-        catch (Exception error)
-        {
-            GD.PushError($"MIS PLANOS FALLO: {error}");
-            GetTree().Quit(1);
-        }
-        finally
-        {
-            if (Directory.Exists(folder))
-                Directory.Delete(folder, recursive: true);
-        }
     }
 
     private static void CheckNamedPlans(bool condition, string message)
