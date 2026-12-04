@@ -65,24 +65,36 @@ public partial class SaturnRingAudit : Node
             Need(disc.Equals(renderer.MapDiscFor(view)) && state.Equals(Snapshot())
                 && labels.SequenceEqual(renderer.MapLabels) && markers.SequenceEqual(renderer.MapMarkers)
                 && flatRing.AsSpan(shipPixel, 4).SequenceEqual(ring.AsSpan(shipPixel,4)), "Cambió la geometría, estado o nave.");
-            int near = 0, far = 0, shadow = 0, outside = 0;
+            renderer.SaturnRingShadowEnabled = false;
+            byte[] noShadow = await Capture(name + "-sin-sombra", size);
+            renderer.SaturnRingShadowEnabled = true;
+            int near = 0, far = 0, shadow = 0, outside = 0, shadowOutside = 0;
             double tolerance = 3.2 / disc.Radius;
             for (int y = 0; y < size.Y; y++)
             for (int x = 0; x < size.X; x++)
             {
-                if (flatRing.AsSpan((y*size.X+x)*4,4).SequenceEqual(ring.AsSpan((y*size.X+x)*4,4))) continue;
+                int index = (y*size.X+x)*4;
+                bool differs = !flatRing.AsSpan(index,4).SequenceEqual(ring.AsSpan(index,4));
+                bool shadowDiffers = !ring.AsSpan(index,4).SequenceEqual(noShadow.AsSpan(index,4));
+                if (!differs && !shadowDiffers) continue;
                 var point = (new Vector2(x+.5f,y+.5f)-disc.Center)/disc.Radius;
                 double length = point.Length();
                 var (r,z,shadowRad,shadowRay,lit) = WorldRenderer.SaturnRingProjection(point);
                 bool physicalRing = r >= 1.2-tolerance && r <= 2.3+tolerance;
+                bool physicalShadow = length <= 1+tolerance && shadowRad >= 1.2-tolerance && shadowRad <= 2.3+tolerance
+                    && shadowRay >= -tolerance && lit >= -tolerance;
+                if (shadowDiffers)
+                {
+                    if (physicalShadow) shadow++;
+                    else shadowOutside++;
+                }
+                if (!differs) continue;
                 if (physicalRing && z >= -tolerance) near++;
                 else if (physicalRing && length >= 1-tolerance) far++;
-                else if (length <= 1+tolerance && shadowRad >= 1.2-tolerance && shadowRad <= 2.3+tolerance
-                    && shadowRay >= -tolerance && lit >= -tolerance) shadow++;
-                else outside++;
+                else if (!physicalShadow) outside++;
             }
-            Need(near > 1000 && far > 1000 && shadow > 100 && outside == 0,
-                $"Silhueta {name}: cerca={near}, lejos={far}, sombra={shadow}, fuera={outside}.");
+            Need(near > 1000 && far > 1000 && shadow > 100 && outside == 0 && shadowOutside == 0,
+                $"Silueta {name}: cerca={near}, lejos={far}, sombra={shadow}, fuera={outside}, sombraFuera={shadowOutside}.");
 
             renderer.SaturnRingForceUnavailableForTest = true;
             var ringMissing = await Capture(null,size);
@@ -102,7 +114,7 @@ public partial class SaturnRingAudit : Node
             Need(global.AsSpan().SequenceEqual(globalWithSwitch), "Cambió el anillo esquemático de sistema.");
             renderer.SystemView = false;
             pairs++;
-            GD.Print($"SATURNO A/B {name} cerca={near} lejos={far} sombra={shadow} fuera={outside} nave=True global=True");
+            GD.Print($"SATURNO A/B {name} cerca={near} lejos={far} sombra={shadow} fuera={outside} sombraFuera={shadowOutside} nave=True global=True");
         }
         Need(pairs == 2 && renderer.SaturnRingLoadAttempts == 1 && renderer.MapPlanetVolumeRequested == 1,
             "No se reutilizaron texturas entre casos.");

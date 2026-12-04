@@ -29,7 +29,7 @@ def smooth(a,b,t):
 def rho(r):
     # Perfil diseñado para el juego. La depresión grande evoca la división de
     # Cassini; la serie de números no representa radios ni albedos observados.
-    grain = .92 + .054 * np.sin(930*r) + .019*np.sin(290*r) + .023*np.cos(177*r)
+    grain = .94 + .020*np.sin(265*r) + .017*np.sin(103*r) + .015*np.cos(53*r)
     return np.interp(r,RADII,DENSITIES,left=0,right=0)*grain
 
 def save(name, c, opacity):
@@ -53,9 +53,14 @@ miss = np.sqrt(np.maximum(r*r-dsun*dsun,0))
 shadow = (1-smooth(.975,1.035,miss)) * (1-smooth(-.04,.02,dsun))
 color = tone[...,None]*np.array([.89,.81,.68])*(1-shadow[...,None]*.72)
 opacity = np.clip(rho(r)*.87,0,.92)
-back = save('anillo-lejano.webp',color,opacity*(z<0))
-front = save('anillo-cercano.webp',color,opacity*(z>=0))
-assert not np.any((front[...,3]>0)&(back[...,3]>0)), 'el ecuador duplica alfa'
+# Suavizar una costura de subpíxel sin duplicar la opacidad. Las dos
+# fracciones solo coinciden sobre el eje común fuera del disco.
+an = opacity * smooth(-.035,.035,z)
+af = (opacity-an) / (1-an)
+assert np.allclose(an + af*(1-an), opacity), 'el ecuador cambia alfa'
+assert not np.any((an>0)&(af>0)&((x*x+y*y)<1)), 'corona ambigua sobre disco'
+back = save('anillo-lejano.webp',color,af)
+front = save('anillo-cercano.webp',color,an)
 assert front[...,3].max()>150 and back[...,3].max()>150
 assert not np.any((front[...,3]>0)&((r<INNER)|(r>OUTER))), 'anillo fuera de rango'
 

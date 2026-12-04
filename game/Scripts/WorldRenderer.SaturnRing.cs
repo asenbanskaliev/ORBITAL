@@ -17,6 +17,7 @@ public partial class WorldRenderer
     internal bool SaturnRingEnabled { get; set; }
         = System.Environment.GetEnvironmentVariable("ORS_DIAG_SATURN_RING_OFF") != "1";
     internal bool SaturnRingForceUnavailableForTest { get; set; }
+    internal bool SaturnRingShadowEnabled { get; set; } = true;
     internal int SaturnRingLoadAttempts { get; private set; }
 
     private SaturnRingLayers? GetSaturnRingLayers(CelestialBody body, Vector2 center, float radius, Vector2 size)
@@ -59,7 +60,8 @@ public partial class WorldRenderer
         if (layers is not { } l) return;
         var disc = Vector2.One * radius;
         var extent = new Vector2(SaturnRingHalfWidth, SaturnRingHalfHeight) * radius;
-        DrawTextureRect(l.Shadow, new Rect2(center - disc, disc * 2f), false);
+        if (SaturnRingShadowEnabled)
+            DrawTextureRect(l.Shadow, new Rect2(center - disc, disc * 2f), false);
         DrawTextureRect(l.Near, new Rect2(center - extent, extent * 2f), false);
     }
 

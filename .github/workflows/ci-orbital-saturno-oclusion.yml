@@ -66,7 +66,7 @@ jobs:
           Write-Host $trace
           if ($p.ExitCode -ne 0 -or $trace -notmatch 'SATURNO OK pares=2 fuera=0 cache=1 nave=True global=True fallback=True oclusion=True' -or
               $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|SATURNO FALLÓ)' -or
-              (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 6) { throw 'Banco de Saturno incompleto' }
+              (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw 'Banco de Saturno incompleto' }
           if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }
           "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
           "PUNTO_ENTRADA=escena de diagnóstico local; mismo WorldRenderer y física" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
