@@ -17,6 +17,19 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (SelfTest.HasFlag("--editor-reflection-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frame = 0; frame < 180 && tree.CurrentScene is not Editor; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor de marcas.");
+                GD.Print("REFLECTION MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunReflectionVisualTest();
+                return;
+            }
+
             if (SelfTest.HasFlag("--editor-atlas-test"))
             {
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);

@@ -91,12 +91,12 @@ public partial class Editor
 
     private void LayoutAtlasCatalog(Vector2 viewport)
     {
-        float height = System.Math.Max(0f, viewport.Y - 361f);
+        float height = System.Math.Max(0f, viewport.Y - 393f);
         _catalogScroll.CustomMinimumSize = new Vector2(240, height);
         _catalogScroll.Size = new Vector2(240, height);
-        _atlasInspection.Position = new Vector2(12, viewport.Y - 247);
+        _atlasInspection.Position = new Vector2(12, viewport.Y - 279);
         _atlasInspection.Size = new Vector2(240, 64);
-        _atlasBuy.Position = new Vector2(12, viewport.Y - 173);
+        _atlasBuy.Position = new Vector2(12, viewport.Y - 205);
         _atlasBuy.Size = new Vector2(240, 29);
     }
 
