@@ -21,11 +21,22 @@ public partial class Editor
     private static Texture2D? _editorNoseConeArt;
     private static Texture2D? _editorFinArt;
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> TankArtCache = new();
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D> PropulsionArtCache = new();
+    private static readonly string[] PropulsionArtIds = { "engine_kolibri", "engine_hawk", "engine_valiant", "engine_frontier", "engine_titan", "rcs_thruster", "booster_solid_1x2" };
 
     private Texture2D? EditorPieceArt(string id)
     {
         if (!_editorPieceArtPreview)
             return null;
+        if (System.Array.IndexOf(PropulsionArtIds, id) >= 0)
+        {
+            if (!PropulsionArtCache.TryGetValue(id, out var propulsion))
+            {
+                propulsion = GD.Load<Texture2D>($"res://Assets/Editor/Parts/{id.Replace('_', '-')}.svg");
+                PropulsionArtCache.Add(id, propulsion);
+            }
+            return propulsion;
+        }
         if (TankRegion(id).HasValue)
         {
             if (!TankArtCache.TryGetValue(id, out var tank))
@@ -76,7 +87,8 @@ public partial class Editor
         Rect2? sourceRegion = part.Definition.Id switch
         {
             "strut_1x4" => new Rect2(48, 0, 32, 128),
-            "fin_small" => new Rect2(32, 0, 64, 128),
+            "fin_small" or "booster_solid_1x2" => new Rect2(32, 0, 64, 128),
+            "engine_frontier" => new Rect2(21, 0, 86, 128),
             "gravity_ring_4x2" => new Rect2(0, 32, 128, 64),
             _ => TankRegion(part.Definition.Id),
         };
@@ -105,6 +117,13 @@ public partial class Editor
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
             {
                 await RunEditorTankArtCase();
+                GetTree().Quit();
+                return;
+            }
+
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_PROPULSION") == "1")
+            {
+                await RunEditorPropulsionArtCase();
                 GetTree().Quit();
                 return;
             }
@@ -291,6 +310,81 @@ public partial class Editor
         if (design != VesselDesignStore.ToJson(_vessel) || funds != _career.Funds || mass != _vessel.TotalMass)
             throw new System.InvalidOperationException("Cambió el plano, la economía o la masa.");
         GD.Print($"EDITORARTE OK size={size.X}x{size.Y} tanques=4 giro=True catalogo=True sinCambios=True");
+
+        PartInstance Add(string id, int x, int y, int rotation = 0) => _vessel.AddPart(PartCatalog.Require(id), x, y, rotation);
+    }
+
+    private async System.Threading.Tasks.Task RunEditorPropulsionArtCase()
+    {
+        bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        var size = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+        GetWindow().ContentScaleSize = size;
+        GetWindow().Size = size;
+        Localization.SetLanguage(english ? Language.English : Language.Spanish);
+        _vessel = new Vessel(DeckText("Muestra de propulsión", "Propulsion assembly sample"));
+        Add("tank_4x8", -2, 5);
+        Add("capsule_small", -1, 13);
+        var parts = new[]
+        {
+            Add("engine_titan", -2, 0), Add("engine_hawk", -4, 7),
+            Add("engine_valiant", 2, 7), Add("engine_frontier", 2, 10),
+            Add("engine_kolibri", -3, 10), Add("rcs_thruster", -3, 11),
+            Add("booster_solid_1x2", 2, 5), Add("engine_frontier", -5, 12, 1),
+        };
+        UpdateStatus();
+        for (int i = 0; i < 10; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (GetWindow().Size != size || GetViewportRect().Size != (Vector2)size || !_vessel.Validate().IsValid)
+            throw new System.InvalidOperationException("No se pudo preparar la muestra de propulsión o su tamaño exacto.");
+
+        var buttons = new System.Collections.Generic.List<(Button Button, string Id)>();
+        Button? rcs = null;
+        foreach (var pair in _editorPartLabels)
+        {
+            if (pair.Value.Id == "rcs_thruster") rcs = pair.Key;
+            else if (System.Array.IndexOf(PropulsionArtIds, pair.Value.Id) >= 0) buttons.Add((pair.Key, pair.Value.Id));
+        }
+        if (buttons.Count != 6 || rcs is null)
+            throw new System.InvalidOperationException("Faltan entradas de propulsión en el catálogo.");
+        _paletteScroll.EnsureControlVisible(buttons[5].Button);
+        MoveMouse(new Vector2(size.X - 12, size.Y - 12));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        string design = VesselDesignStore.ToJson(_vessel);
+        double funds = _career.Funds, mass = _vessel.TotalMass;
+        var bounds = buttons.ConvertAll(entry => entry.Button.GetGlobalRect());
+        _editorPieceArtPreview = false;
+        foreach (var entry in buttons) ApplyEditorPieceIcon(entry.Button, entry.Id);
+        using Image antes = await CaptureEditorPieceArt("antes");
+        _editorPieceArtPreview = true;
+        foreach (var entry in buttons) ApplyEditorPieceIcon(entry.Button, entry.Id);
+        using Image despues = await CaptureEditorPieceArt("despues");
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            var entry = buttons[i];
+            if (entry.Button.Icon is null || bounds[i] != entry.Button.GetGlobalRect()
+                || !_paletteScroll.GetGlobalRect().Intersects(bounds[i]) || Changed(antes, despues, bounds[i]) < 20)
+                throw new System.InvalidOperationException($"Miniatura no visible o cambió el catálogo: {entry.Id}.");
+        }
+        foreach (var part in parts)
+            if (Changed(antes, despues, Area(part)) < 100)
+                throw new System.InvalidOperationException($"El montaje no muestra {part.Definition.Id} con giro {part.Rotation}.");
+
+        _paletteScroll.EnsureControlVisible(rcs);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Rect2 beforeRcs = rcs.GetGlobalRect();
+        _editorPieceArtPreview = false;
+        ApplyEditorPieceIcon(rcs, "rcs_thruster");
+        using Image antesRcs = await CaptureEditorPieceArt("antes-rcs");
+        _editorPieceArtPreview = true;
+        ApplyEditorPieceIcon(rcs, "rcs_thruster");
+        using Image despuesRcs = await CaptureEditorPieceArt("despues-rcs");
+        if (rcs.Icon is null || !_paletteScroll.GetGlobalRect().Intersects(beforeRcs)
+            || beforeRcs != rcs.GetGlobalRect() || Changed(antesRcs, despuesRcs, beforeRcs) < 20)
+            throw new System.InvalidOperationException("No se muestra la miniatura RCS.");
+        if (design != VesselDesignStore.ToJson(_vessel) || funds != _career.Funds || mass != _vessel.TotalMass)
+            throw new System.InvalidOperationException("Cambió el plano, la economía o la masa.");
+        GD.Print($"EDITORARTE OK size={size.X}x{size.Y} propulsion=7 giro=True catalogo=True sinCambios=True");
 
         PartInstance Add(string id, int x, int y, int rotation = 0) => _vessel.AddPart(PartCatalog.Require(id), x, y, rotation);
     }
