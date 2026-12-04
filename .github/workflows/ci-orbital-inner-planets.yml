@@ -1,7 +1,7 @@
 name: ORBITAL · Mercurio y Venus · comparación Windows
 on:
   push:
-    branches: [candidate/orbital-mercurio-venus-20261204]
+    branches: [candidate/orbital-mercurio-venus-20261204, candidate/orbital-mercurio-relieve-medido-20261204]
 permissions:
   contents: read
 concurrency:
