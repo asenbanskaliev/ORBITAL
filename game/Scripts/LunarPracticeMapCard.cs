@@ -425,6 +425,9 @@ internal partial class LunarPracticeMapCard : PanelContainer
             Forecast.Text = Text("PRONÓSTICO · Sin cruce.\nEspera «Escape a Tierra».",
                 "FORECAST · No crossing.\nWait for “Escape to Earth”.");
         }
+        else if (target is not null)
+            Forecast.Text = Text($"No se prevé un encuentro con {BodyName(target)} en el tramo mostrado.\nUn cruce de líneas no confirma un encuentro.",
+                $"No encounter with {BodyName(target)} is predicted on the shown segment.\nCrossing lines do not confirm an encounter.");
         else
             Forecast.Text = Text("PRONÓSTICO · Sin cruce en la traza actual.",
                 "FORECAST · No crossing on current path.");
