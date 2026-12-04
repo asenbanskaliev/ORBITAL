@@ -52,7 +52,31 @@ public partial class Main
             Need(fold.IsVisibleInTree() && !left.IsVisibleInTree() && _throttle == 0 && !EngineOn(),
                 "el panel no abre plegado o cambió el motor");
             Need(!ReferenceEquals(fold, clockMore), "pilotaje y reloj comparten acción");
-            await Capture("plegado");
+            var pilot = Find<MapFlightControls>("MapFlightPilot");
+            Need(pilot.IsContextual && MarkerClear(), "no existe acceso contextual junto a la nave activa");
+            await Capture("acceso-nave");
+            var zoom = _renderer.Zoom;
+            await Move(fold.GetGlobalRect().GetCenter());
+            var heldFold = fold.GetGlobalRect();
+            _renderer.Zoom = zoom * 1.015;
+            await Frames();
+            Need(pilot.IsContextual && heldFold == fold.GetGlobalRect() && MarkerClear(),
+                "la pastilla se desplazó bajo el puntero o tapó la nave");
+            _renderer.Zoom = zoom * 2.8;
+            await Move(new Vector2(70, 90));
+            await Frames();
+            Need(!GetViewport().GetVisibleRect().HasPoint(_renderer.MapPointFor(size, _sim.RigidBody.Position))
+                && !pilot.IsContextual && fold.IsVisibleInTree()
+                && fold.GetGlobalRect().GetCenter().Y >= size.Y - 62,
+                "la nave fuera de pantalla no devolvió el acceso inferior");
+            await Capture("acceso-inferior");
+            await Click(fold);
+            Need(left.IsVisibleInTree() && !EngineOn() && _sim.Throttle == 0,
+                "el acceso inferior no abrió los mismos mandos");
+            await Click(fold);
+            _renderer.Zoom = zoom;
+            await Frames();
+            Need(pilot.IsContextual && MarkerClear(), "volver al zoom original no recuperó la pastilla");
             await Click(fold);
             Need(left.IsVisibleInTree() && !left.Disabled && !motor.Disabled && _sim.Throttle == 0 && !EngineOn()
                 && Find<Label>("MapPilotThrottle").Text.StartsWith(english ? "Throttle " : "Acelerador ", StringComparison.Ordinal)
@@ -212,10 +236,19 @@ public partial class Main
             await Release(right);
             Need(_sim.TurnAxis == 0, "la ventana estrecha dejó un giro activo");
             await Capture("estrecho", narrow);
+            GD.Print("MAPFLIGHTCONTEXT OK marker=True held=True offscreenFallback=True noMotor=True");
             GD.Print("MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True");
             GD.Print($"MAPFLIGHTCONTROL OK {expected.X}x{expected.Y} lang={(english ? "en" : "es")} sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True");
             tree.Quit(0);
 
+            bool MarkerClear()
+            {
+                var place = fold.GetGlobalRect().Grow(4);
+                var marker = _renderer.MapPointFor(size, _sim.RigidBody.Position);
+                return place.GetCenter().DistanceTo(marker) < 85
+                    && !place.HasPoint(marker) && !_renderer.MapLabels.Any(label => place.Intersects(label.Rect));
+            }
+            
             static bool SameRow(Control a, Control b) =>
                 Math.Abs(a.GetGlobalRect().GetCenter().Y - b.GetGlobalRect().GetCenter().Y) <= 1;
 

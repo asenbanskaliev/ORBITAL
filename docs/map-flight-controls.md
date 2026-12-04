@@ -6,4 +6,4 @@ Inspiración visual y de agrupación: [NASA, controles de Orion](https://www.nas
 
 El banco usa ratón nativo de Godot en la exportación de Windows, a 720p ES y 1080p EN. Comprueba comandos de giro, cambio real de actitud, consumo desde el mapa, bloqueo del motor con acelerador no nulo, reloj independiente, sistema, pausa, rieles, bloqueo con piloto activo y recuperación tras la señal de pérdida de foco de la ventana.
 
-En la vista habitual ocupa una sola fila con los colores y bordes de los mandos del mapa. Al estrechar la ventana los mismos grupos se redistribuyen sin reducir las zonas de clic ni mover el reloj: el banco también prueba giro con ratón a 480×540.
+Variante comparativa: en vista orbital, plegado y con espacio libre, «Pilotar» aparece cerca de la marca activa. Al apuntar con el ratón sostiene la posición mientras siga siendo segura. Si sale del mapa, choca con etiquetas/controles o no hay espacio, se conserva el único acceso inferior. La tira abierta siempre queda abajo.
