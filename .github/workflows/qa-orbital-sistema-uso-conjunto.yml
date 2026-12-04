@@ -81,6 +81,42 @@ jobs:
           if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre capturas.' }
           "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
           $after | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Probar biblioteca con ratón, español e inglés
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $exe = $env:ORS_VISUAL_EXE
+          foreach ($case in @(@{Id='720p-es'; Size='1280x720'; English='0'; Copy='Guardar como'}, @{Id='1080p-en'; Size='1920x1080'; English='1'; Copy='Save as'}, @{Id='540p-es'; Size='960x540'; English='0'; Copy='Guardar como'})) {
+            $out = (New-Item -ItemType Directory -Force "evidencia/$($case.Id)").FullName
+            $profile = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $exe
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_PLANOS_INGLES'] = $case.English
+            $info.Environment['ORS_PLANOS_RESOLUCION'] = $case.Size
+            $info.Environment['ORS_CAPTURA_PLANOS'] = Join-Path $out 'mis-planos.png'
+            $log = Join-Path $out 'mis-planos.log'
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--editor-test','--named-plans')) { $info.ArgumentList.Add($arg) }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(60000)) { throw "Tiempo agotado: $($case.Id)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch 'MIS PLANOS OK' -or
+                  !$trace.Contains($case.Copy) -or !(Test-Path $info.Environment['ORS_CAPTURA_PLANOS'])) {
+                throw "Falló $($case.Id)"
+              }
+              $png = [IO.File]::ReadAllBytes($info.Environment['ORS_CAPTURA_PLANOS'])
+              $width = ([int]$png[16] -shl 24) -bor ([int]$png[17] -shl 16) -bor ([int]$png[18] -shl 8) -bor [int]$png[19]
+              $height = ([int]$png[20] -shl 24) -bor ([int]$png[21] -shl 16) -bor ([int]$png[22] -shl 8) -bor [int]$png[23]
+              if ("${width}x${height}" -ne $case.Size) { throw "Dimensiones inesperadas en PNG: $width x $height" }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
       - name: Consultar los planos desde el mapa sin cambiar el vuelo
         if: always() && steps.export.outcome == 'success'
         shell: pwsh
@@ -212,6 +248,7 @@ jobs:
         run: |
           Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF -ErrorAction SilentlyContinue
           $null = New-Item -ItemType Directory -Path 'orbital-map-backdrop-evidence'
+          Remove-Item Env:ORS_QA_SYSTEM_RUN,Env:ORS_MAIN_MAP_NAMED_PLANS,Env:ORS_MAIN_MAP_PLANS_SMALL -ErrorAction SilentlyContinue
           $pairs = @{}
           foreach ($variant in @('anterior','nuevo')) {
           Remove-Item Env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK,Env:ORS_DIAG_MAP_BACKDROP_DEPTH,Env:ORS_DIAG_MAP_BACKDROP_OFF -ErrorAction SilentlyContinue
@@ -236,6 +273,7 @@ jobs:
             if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado en el mapa $($case.Label)" }
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host "CIELOAB CASO $variant $($case.Size) $body; perfil separado"
             Write-Host $trace
             $metric='MAINMAPDEPTH METRIC body=\w+ edge=(\w+) hud=(\w+) all=(\w+) protected=(\d+) blue=([\d.]+) buildMs=([\d.]+) builds=1'
             if ($trace -notmatch $metric) { throw 'Faltan métricas de cielo' }
@@ -256,12 +294,17 @@ jobs:
               continue
             }
             if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
-                $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
+                $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warpStepButtons=True nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
                 $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True" -or
-                $trace -notmatch "MAINMAPBACKDROPZOOM OK body=$body key=True cache=True skyPixels=4096" -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 10) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
+                $trace -notmatch "MAINMAPBACKDROPZOOM OK body=$body key=True cache=True skyPixels=4096") { throw "Prueba de mapa incompleta en $variant $($case.Label) $body" }
+            $required = @('plegado','menu','apsides','tiempo-activo','maniobra','sistema','vuelo','tiempo-bloqueado','superficie','zoom')
+            foreach ($shot in $required) {
+              if (!(Test-Path -LiteralPath (Join-Path $folder "$($case.Label)-$shot.png") -PathType Leaf)) {
+                throw "Falta la captura de cielo $variant $($case.Label) $body $shot"
+              }
+            }
           }
           }
           }
