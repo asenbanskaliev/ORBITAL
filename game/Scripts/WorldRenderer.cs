@@ -238,7 +238,18 @@ public partial class WorldRenderer : Node2D
         _hasFlightFrame = true;
 
         DrawAtmosphereTint(body, scale, size);
-        DrawTerrain(body, ship, center, scale);
+        if (BackdropProbeEnabled)
+        {
+            PlanetMotionBatches = 0;
+            long tick = System.Diagnostics.Stopwatch.GetTimestamp();
+            DrawTerrain(body, ship, center, scale);
+            if (PlanetMotionFrames < PlanetMotionTicks.Length)
+                PlanetMotionTicks[PlanetMotionFrames++] = System.Diagnostics.Stopwatch.GetTimestamp() - tick;
+        }
+        else
+        {
+            DrawTerrain(body, ship, center, scale);
+        }
         DrawLaunchSite(body, ship, center, scale);
         DrawLaunchExhaust(Sim, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
@@ -339,21 +350,25 @@ public partial class WorldRenderer : Node2D
 
         bool chart = TryDrawDistantHorizon(body, shipAngle, surface);
         bool orbitalEarth = TryDrawEarthLimb(body, ship, center, scale, profile, surface);
+        if (!orbitalEarth) PaintEarthMotionClouds(body, shipAngle, scale, surface);
 
         // El orden importa y vive en SurfaceOrder: el mar va primero, como un
         // sector de disco hasta la cota del agua, y el terreno se pinta despues,
         // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
         // Ese orden evita recortar poligonos a mano; si se invierte, el agua tapa
         // el suelo. Lo fija la prueba `--mar-test`.
+        bool shadeLocalSurface = !orbitalEarth && span <= .14;
         foreach (SurfaceLayer layer in SurfaceOrder)
         {
             switch (layer)
             {
                 case SurfaceLayer.Water when water is not null:
                     DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, true);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);
+                    if (shadeLocalSurface) DrawLocalSurfaceShading(body, surface, water, false);
                     break;
             }
         }
