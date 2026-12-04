@@ -88,7 +88,7 @@ public partial class Main
                     && scene._renderer.Zoom == oldZoom && receiver.Unhandled == events,
                     "la consulta cambió navegación, propuesta, vista o recibió clic a través");
 
-                if (Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
                     await VerifyMapCenter(prefix, spanish, earth, moon);
 
                 await Capture(prefix + "-earth-catalogue");
