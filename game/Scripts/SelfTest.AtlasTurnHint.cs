@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Orbital;
@@ -24,7 +26,8 @@ public partial class Main
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
-        bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
+        bool sortie = System.Environment.GetEnvironmentVariable("ORS_ATLAS_SORTIE") == "1";
+        bool fineCheck = sortie || System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
         bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
         // después de comenzar la interacción.
@@ -34,6 +37,8 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
         var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
+        if (sortie)
+            fixture.Vessel.SetEngines(true); // Estado declarado del banco, antes del recorrido medido.
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world, null, 0, GameFlow.Tutorials));
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
@@ -227,6 +232,8 @@ public partial class Main
             double fuel = fixture.Vessel.FuelMass, throttle = fixture.Throttle;
             int rate = fixture.Warp.Index;
             Button? held = null;
+            string step = "alineación inicial";
+            bool enteredFine = false;
             try
             {
                 await Capture("before");
@@ -236,14 +243,48 @@ public partial class Main
                 await Release();
                 await Tap(mode);
                 NeedMapUi(mode.Text == on && fixture.TurnAxis == 0, "activar el modo fino aplicó giro sin pulsar un lado");
+                enteredFine = true;
                 await Capture("armed");
                 await Hold(Spin() is int sign ? Opposite(sign) : Toward());
                 double fineAxis = Math.Abs(fixture.TurnAxis);
                 await Release();
                 NeedMapUi(coarseAxis == 1 && fineAxis == .25, "la misma pulsación no distinguió los dos modos");
+                bool sustained = await Align();
+                NeedMapUi(sustained && fixture.TurnAxis == 0 && fixture.Throttle == throttle
+                    && fixture.Vessel.FuelMass == fuel && ReferenceEquals(_sim, fixture) && fixture.Warp.Index == rate
+                    && _burnPilot is null && _transferPilot is null,
+                    $"el giro fino no sostuvo el margen original: {status.Text}");
+                await Capture("aligned-released");
+                if (sortie)
+                {
+                    await Sortie();
+                    return;
+                }
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(!mode.IsVisibleInTree() && fixture.TurnAxis == 0, "el modo quedó activo en el mapa");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(mode.IsVisibleInTree() && mode.Text == off && fixture.TurnAxis == 0,
+                    "volver del mapa no restableció el modo normal");
+                await Capture("normal-restored");
+                GD.Print($"ATLASFINE OK {h}p {lang} normal={coarseAxis:F2} fine={fineAxis:F2} aligned120=True modeReset=True noThrust=True");
+            }
+            catch when (sortie)
+            {
+                GD.Print($"ATLASSORTIE STOP stage={step} fineEntered={enteredFine} cue={status.Text} clock={_mapBrowser.PracticeCard.Clock.Text.Replace('\n', '|')} forecast={_mapBrowser.PracticeCard.Forecast.Text.Replace('\n', '|')} same={ReferenceEquals(fixture, _sim)} body={fixture.CurrentBody.CodeName} fuelUsed={fixture.Vessel.FuelMass < fuel}");
+                await Capture("sortie-stop");
+                throw;
+            }
+            finally
+            {
+                await Release();
+            }
+
+            async Task<bool> Align()
+            {
                 bool sustained = false;
-                int passes = 0;
-                for (; passes < 10 && !sustained; passes++)
+                for (int passes = 0; passes < 10 && !sustained; passes++)
                 {
                     await Brake();
                     if (!IsAligned())
@@ -267,24 +308,136 @@ public partial class Main
                         }
                     }
                 }
-                NeedMapUi(sustained && fixture.TurnAxis == 0 && fixture.Throttle == throttle
-                    && fixture.Vessel.FuelMass == fuel && ReferenceEquals(_sim, fixture) && fixture.Warp.Index == rate
-                    && _burnPilot is null && _transferPilot is null,
-                    $"el giro fino no sostuvo el margen original: {status.Text}, intentos={passes}");
-                await Capture("aligned-released");
-                await Tap(_mapBrowser.ToggleButton);
-                await MapUiFrames(tree, 6);
-                NeedMapUi(!mode.IsVisibleInTree() && fixture.TurnAxis == 0, "el modo quedó activo en el mapa");
-                await Tap(_mapBrowser.ToggleButton);
-                await MapUiFrames(tree, 6);
-                NeedMapUi(mode.IsVisibleInTree() && mode.Text == off && fixture.TurnAxis == 0,
-                    "volver del mapa no restableció el modo normal");
-                await Capture("normal-restored");
-                GD.Print($"ATLASFINE OK {h}p {lang} normal={coarseAxis:F2} fine={fineAxis:F2} aligned120=True modeReset=True noThrust=True");
+                return sustained;
             }
-            finally
+
+            async Task Sortie()
             {
-                await Release();
+                var card = _mapBrowser.PracticeCard;
+                const string escape = "PRONÓSTICO · Escape a Tierra";
+                const string earthBody = "Cuerpo actual: Tierra";
+                step = "espera por contador visible";
+                NeedMapUi(Seconds() > 0, "Atlas no mostró un contador vigente");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                for (int clicks = 0; clicks < 7 && Seconds() > 45 && !Rate("×25"); clicks++)
+                {
+                    NeedMapUi(!card.AdvanceTime.Disabled, "el reloj visible no permite avanzar");
+                    await Tap(card.AdvanceTime);
+                }
+                NeedMapUi(Rate("×25") || Seconds() is > 1 and <= 45,
+                    $"el reloj no aplica el ritmo visible: {card.Clock.Text} / {Seconds()}");
+                for (int i = 0; i < 3000 && Seconds() > 45; i += 3)
+                    await MapUiFrames(tree, 3);
+                NeedMapUi(Seconds() is > 1 and <= 45, $"no se pudo esperar con el contador visible: {Seconds()}");
+                await Tap(card.RealTime);
+                NeedMapUi(Rate("×1"), "no volvió a tiempo real antes del manejo manual");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(atlas.IsVisibleInTree() && Seconds() is > 1 and <= 45, "el dial no recuperó la referencia en tiempo real");
+                step = "alineación final visible";
+                if (!IsAligned())
+                {
+                    NeedMapUi(mode.IsVisibleInTree() && mode.Text == off, "fino no estaba disponible tras volver del mapa");
+                    await Tap(mode);
+                    NeedMapUi(mode.Text == on, "no se pudo activar fino tras la espera");
+                    NeedMapUi(await Align(), "el dial no conservó la alineación al recuperar la ventana");
+                }
+                bool corrected = false;
+                for (int frames = 0; frames < 3600 && Seconds() > 1; frames += 6)
+                {
+                    if (!IsAligned())
+                    {
+                        NeedMapUi(!corrected, "la marca volvió a perder la alineación antes de la acción");
+                        corrected = true;
+                        if (mode.Text == off)
+                            await Tap(mode);
+                        NeedMapUi(await Align(), "el aviso de alineación perdida no pudo corregirse con el dial");
+                    }
+                    await MapUiFrames(tree, 6);
+                }
+                NeedMapUi(Seconds() is >= 0 and <= 1 && IsAligned(), "el contador y la alineación visible no coincidieron");
+                await Capture("sortie-ready");
+                NeedMapUi(Seconds() is >= 0 and <= 1 && IsAligned(), "la indicación cambió antes del gesto");
+                step = "mando manual de empuje";
+                await Thrust(atlas.ThrustMore, "EMPUJE 100");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(card.PreviewClear.IsVisibleInTree(), "no se pudo distinguir resultado real de propuesta");
+                await Tap(card.PreviewClear);
+                step = "traza actual tras empuje";
+                for (int i = 0; i < 1800 && !Actual() && !ReadsEarth(); i += 15)
+                    await MapUiFrames(tree, 15);
+                bool routeShown = Actual() || ReadsEarth();
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(atlas.IsVisibleInTree(), "faltó mando para cortar el empuje antes de continuar");
+                await Thrust(atlas.ThrustLess, "EMPUJE 0");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(routeShown && (Actual() || ReadsEarth()),
+                    $"no apareció escape en traza actual: {card.Forecast.Text}");
+                await Capture("sortie-actual-route");
+                step = "cambio de región de la misma nave";
+                for (int clicks = 0; clicks < 13 && !ReadsEarth() && !Rate("×2500") && !card.AdvanceTime.Disabled; clicks++)
+                    await Tap(card.AdvanceTime);
+                for (int frames = 0; frames < 1200 && !ReadsEarth(); frames += 15)
+                    await MapUiFrames(tree, 15);
+                bool seenEarth = ReadsEarth();
+                await Tap(card.RealTime);
+                NeedMapUi(seenEarth && fixture.CurrentBody.CodeName == "Earth"
+                    && ReferenceEquals(_sim, fixture) && fixture.Vessel.FuelMass < fuel && fixture.Throttle == 0
+                    && fixture.Warp.Index == rate && _burnPilot is null && _transferPilot is null,
+                    "no se comprobó el cambio de región de la nave real");
+                await Capture("sortie-earth");
+                GD.Print($"ATLASSORTIE DEPARTURE actualEarth=True sameCraft=True spentFuel=True fineEntered={enteredFine}");
+                step = "entrada y recuperación observables";
+                // La nave del banco de salida es la misma de Atlas; no se
+                // equipa retroactivamente para acreditar una recuperación.
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                string[] approach = _hud.FindChildren("*", "Label", true, false).OfType<Label>()
+                    .Where(l => l.IsVisibleInTree() && (l.Text.Contains("atmósfera", StringComparison.OrdinalIgnoreCase)
+                        || l.Text.Contains("escudo", StringComparison.OrdinalIgnoreCase)))
+                    .Select(l => l.Text.Replace('\n', '|')).ToArray();
+                bool observedEntry = approach.Any(line => line == "TIERRA · EN ATMÓSFERA")
+                    && fixture.AirDensity > 0 && ReferenceEquals(_sim, fixture);
+                await Capture("sortie-earth-handoff");
+                GD.Print($"ATLASSORTIE END body={fixture.CurrentBody.CodeName} view={string.Join(" / ", approach)} enteringObserved={observedEntry} waterObserved=False");
+                bool Actual() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
+                bool Rate(string rateText) => card.Clock.Text.Split('\n').Any(line => Regex.IsMatch(
+                    line.Trim(), "^Ritmo aplicado: " + Regex.Escape(rateText) + @"(?: \((?:rieles|física)\))?$"));
+                bool ReadsEarth() => _mapBrowser.Surface.FindChildren("*", "Label", true, false).OfType<Label>()
+                    .Any(label => label.IsVisibleInTree() && label.Text.Contains(earthBody, StringComparison.Ordinal));
+
+                int? Seconds()
+                {
+                    if (atlas.IsVisibleInTree() && status.IsVisibleInTree())
+                    {
+                        var timer = Regex.Match(status.Text, @"· (\d+) s$");
+                        if (timer.Success && int.TryParse(timer.Groups[1].Value, out int shown))
+                            return shown;
+                    }
+                    foreach (var caption in _hud.FindChildren("*", "Label", true, false).OfType<Label>())
+                    {
+                        if (!caption.IsVisibleInTree()) continue;
+                        var timer = Regex.Match(caption.Text, @"Nodo en (-?\d+) s");
+                        if (timer.Success && int.TryParse(timer.Groups[1].Value, out int shown))
+                            return shown;
+                    }
+                    return null;
+                }
+
+                async Task Thrust(Button button, string prefix)
+                {
+                    await Hold(button);
+                    for (int frame = 0; frame < 120 && !Shown(); frame++)
+                        await MapUiFrames(tree, 1);
+                    await Release();
+                    NeedMapUi(Shown(), "el mando no llegó al nivel indicado por el dial");
+                    bool Shown() => atlas.GetChildren().OfType<Label>().Any(l => l.IsVisibleInTree()
+                        && l.Text.StartsWith(prefix, StringComparison.Ordinal));
+                }
             }
 
             bool IsAligned() => status.Text.StartsWith(align + " ·", StringComparison.Ordinal);
