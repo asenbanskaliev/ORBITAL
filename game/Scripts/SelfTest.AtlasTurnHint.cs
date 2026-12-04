@@ -665,11 +665,27 @@ public partial class Main
             NeedMapUi(!deck.LeverActive && Math.Abs(shot.Throttle - targetThrottle) < .02,
                 $"soltar alteró la orden relativa: {shot.Throttle}");
             double retained = shot.Throttle;
+            Vector2 firstTurn = deck.Left.GetGlobalRect().GetCenter();
+            await MovePoint(firstTurn, false);
+            await AtlasButton(firstTurn, true, alt: false);
+            NeedMapUi(GameFlow.Settings.AtlasDialUsed && !deck.Hint.IsVisibleInTree() && shot.TurnAxis < 0,
+                "el primer giro no retiró naturalmente la ayuda");
+            await AtlasButton(firstTurn, false, alt: false);
+
             await Tap(deck.ClockUp);
             NeedMapUi(shot.Warp.Speed == 2 && shot.Throttle == retained && shot.TurnAxis == 0,
                 "el reloj nuevo no seleccionó ×2 o contaminó otro mando");
+            double clockStarted = shot.Time;
+            for (int i = 0; i < 330 && (shot.Time - clockStarted < 1.7 || _hud.MessageText.Length != 0); i++)
+                await MapUiFrames(tree, 1);
+            NeedMapUi(shot.Time - clockStarted >= 1.7 && shot.Warp.Speed == 2 && _hud.MessageText.Length == 0
+                && ReferenceEquals(shot, _sim) && shot.Mode == FlightMode.Physics && shot.Altitude > 20
+                && shot.Throttle == retained && shot.Vessel.FuelMass == fuel
+                && !deck.Hint.IsVisibleInTree(), "no avanzó el reloj de misión en ×2 o el cuadro aún no está limpio");
             await MovePoint(new Vector2(15, 15), false);
             await Capture("atlas-jugable");
+            GD.Print(FormattableString.Invariant(
+                $"ATLASLIVE CLOCK {h}p {lang} simulatedSeconds={shot.Time - clockStarted:0.000} elapsed={shot.Time:0.000} applied={shot.Warp.Speed:0.###} firstUseHintGone=True"));
             await Tap(deck.ClockRealTime);
             NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained,
                 "el botón ×1 no devolvió tiempo real sin tocar el empuje");
@@ -715,9 +731,10 @@ public partial class Main
             Vector2 right = deck.Right.GetGlobalRect().GetCenter();
             await MovePoint(left, false);
             double angle = shot.RigidBody.Angle;
+            double spin = shot.RigidBody.AngularVelocity;
             await AtlasButton(left, true, alt: false);
             await MapUiFrames(tree, 6);
-            NeedMapUi(shot.TurnAxis < 0 && shot.RigidBody.Angle < angle,
+            NeedMapUi(shot.TurnAxis < 0 && shot.RigidBody.Angle < angle && shot.RigidBody.AngularVelocity < spin,
                 "la flecha izquierda no giró a la izquierda según la cámara");
             await MovePoint(right, true);
             NeedMapUi(shot.TurnAxis == 0 && shot.Throttle == 0 && shot.Warp.Speed == 1,
