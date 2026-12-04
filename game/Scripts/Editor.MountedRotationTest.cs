@@ -176,10 +176,10 @@ public partial class Editor
                 CheckCornerTest(StageShelfFits(), "La estantería de etapas no se abrió fuera de la rejilla.");
                 Click(_stagePreviewNext.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_stagePreviewIndex == 0 && _stagePreviewInfo.IsVisibleInTree(), "No se abrió la primera etapa.");
+                CheckCornerTest(_previewStageIndex == 0 && _stagePreviewInfo.IsVisibleInTree(), "No se abrió la primera etapa.");
                 Click(_stagePreviewNext.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_stagePreviewIndex == 1 && StageShelfFits(), "Siguiente no avanzó a la segunda etapa.");
+                CheckCornerTest(_previewStageIndex == 1 && StageShelfFits(), "Siguiente no avanzó a la segunda etapa.");
                 await Capture("compact-stages");
                 Click(_stageDraftToggle.GetGlobalRect().GetCenter());
                 await Wait();
@@ -225,7 +225,7 @@ public partial class Editor
                 CheckCornerTest(Stowed() && GetViewportRect().Size == new Vector2(960, 540), "La banda reducida tapa la rejilla.");
                 var reducedImage = tree.Root.GetTexture().GetImage();
                 CheckCornerTest(reducedImage.GetSize() == reduced &&
-                    reducedImage.SavePng(Path.Combine(evidence!, $"{size.Y}-compact-reduced.png")) == Error.Ok,
+                    reducedImage.SavePng(Path.Combine(output!, $"{size.Y}-compact-reduced.png")) == Error.Ok,
                     "No se guardó la banda reducida.");
                 Press(Key.F3);
                 await Wait();
