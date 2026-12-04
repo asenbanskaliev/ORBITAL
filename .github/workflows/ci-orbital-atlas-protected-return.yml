@@ -66,10 +66,12 @@ jobs:
                 '--', '--map-trajectory-marks-test')
             if (!$process.WaitForExit(420000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de capturas' }
             $process.Refresh()
+            $exitCode = $process.ExitCode
+            "ATLAS PROTECTED PROCESS nativeExit=$exitCode" | Set-Content -LiteralPath (Join-Path $env:ORS_MARK_EVIDENCE 'process-exit.txt')
             if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
             $output = Get-Content -LiteralPath $log -Raw
             Write-Host $output
-            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=\d+' -or
+            if ($exitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=\d+' -or
                 $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
             foreach ($size in @('720p','1080p')) {
               if ($output -notmatch "(?m)^ATLASPROTECTEDTST ARRIVAL $size checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True") { throw "Falta hito Tierra $size" }

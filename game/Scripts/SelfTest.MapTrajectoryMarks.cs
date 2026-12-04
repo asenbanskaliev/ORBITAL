@@ -259,17 +259,27 @@ public partial class Main
 
                     // Sólo la etiqueta visible puede cerrar esta espera: no se
                     // consultan conicas, fuerzas ni transiciones internas.
-                    for (int frames = 0; frames < 1680 && !ShowsEscape(); frames += 30)
+                    string firstEscape = string.Empty;
+                    for (int frames = 0; frames < 1680 && !ReadyToCut(); frames += 30)
+                    {
+                        if (atlasDeparture && firstEscape.Length == 0 && ShowsEscape())
+                        {
+                            firstEscape = card.Forecast.Text.Replace('\n', '|');
+                            TraceAtlas($"first-forecast {firstEscape}");
+                        }
                         await MapUiFrames(tree, 30);
+                    }
                     string atStop = card.Forecast.Text.Replace('\n', '|');
-                    bool observed = ShowsEscape();
+                    bool observed = ReadyToCut();
+                    TraceAtlas($"before-cut ready={observed} forecast={atStop}");
                     await Near(false);
                     await HoldForReading(PracticeManualCommand.Less, 0);
                     await Capture(prefix + "-lunar-next-thrust-zero");
                     await Near(true);
                     await Capture(prefix + "-lunar-next-result");
-                    NeedMapUi(observed && ShowsEscape(),
-                        $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
+                    TraceAtlas($"after-cut ready={ReadyToCut()} forecast={card.Forecast.Text.Replace('\n', '|')}");
+                    NeedMapUi(observed && ReadyToCut(),
+                        $"no se confirmó el pronóstico de salida antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
                     if (continuous)
                         NeedMapUi(card.Proposal.Text.Contains(es ? "Escudo y paracaídas unidos" : "Shield and chutes attached",
                             StringComparison.Ordinal), "el mapa no confirmó protección disponible antes de avanzar");
@@ -292,6 +302,31 @@ public partial class Main
                     LunarPracticeGuide.SetEnabled(false);
                     Localization.SetLanguage(oldLanguage);
                     await Near(false);
+                }
+
+                // El primer cruce cerca del límite del predictor no basta.
+                // La prueba Atlas sólo acelera con el horizonte ya comprobado
+                // en el trayecto anterior, leído de la tarjeta y no del motor físico.
+                bool ReadyToCut()
+                {
+                    if (!ShowsEscape())
+                        return false;
+                    if (!atlasDeparture)
+                        return true;
+                    string value = card.Forecast.Text.Split('\n').Skip(1).FirstOrDefault() ?? string.Empty;
+                    var match = System.Text.RegularExpressions.Regex.Match(value, @"^(?:En|In) (?:(\d+) h )?(\d+) min ");
+                    if (!match.Success || !int.TryParse(match.Groups[2].Value, out int minutes))
+                        return false;
+                    int hours = int.TryParse(match.Groups[1].Value, out int n) ? n : 0;
+                    return hours <= 3 || (hours == 4 && minutes == 0);
+                }
+
+                void TraceAtlas(string detail)
+                {
+                    if (!atlasDeparture || screenDir is null)
+                        return;
+                    File.AppendAllText(Path.Combine(screenDir, "atlas-protected-flight.txt"),
+                        $"{prefix} {detail}{System.Environment.NewLine}");
                 }
 
                 async Task HoldForReading(PracticeManualCommand action, int percent)
@@ -400,13 +435,21 @@ public partial class Main
                     string applied = es ? "Ritmo aplicado: ×2500" : "Applied rate: ×2500";
                     // Escalón moderado dado el tiempo mostrado; no sube al
                     // máximo. Termina la espera al cambiar el cuerpo visible.
+                    TraceAtlas($"advance-start clock={card.Clock.Text.Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
                     for (int click = 0; click < 13 && !ReadsEarth()
                         && !card.Clock.Text.Contains(selected, StringComparison.Ordinal) && !card.AdvanceTime.Disabled; click++)
+                    {
                         await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
-
+                        TraceAtlas($"advance-click={click + 1} clock={card.Clock.Text.Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
+                    }
                     bool warped = card.Clock.Text.Contains(applied, StringComparison.Ordinal);
                     for (int frames = 0; frames < 1200 && !ReadsEarth(); frames++)
+                    {
+                        if (frames % 120 == 0)
+                            TraceAtlas($"advance-frame={frames} heading={ReadMapHeading().Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
                         await MapUiFrames(tree, 1);
+                    }
+                    TraceAtlas($"advance-end earth={ReadsEarth()} heading={ReadMapHeading().Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
 
                     string heading = ReadMapHeading().Replace('\n', '|');
                     bool earthSeen = ReadsEarth();
