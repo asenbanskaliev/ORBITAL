@@ -308,6 +308,8 @@ public partial class Hub : Control
                 badge.AddThemeColorOverride("font_color", failed ? new Color(1f, .72f, .48f) : ink);
                 strip.AddChild(badge);
             }
+            else
+                strip.AddChild(new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(66, 0) });
             var progress = new ProgressBar
             {
                 Name = "CareerProgress" + challenge.Id, ShowPercentage = false,
