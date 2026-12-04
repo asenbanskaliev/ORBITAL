@@ -53,7 +53,7 @@ jobs:
                 $lines = Get-Content -LiteralPath $log -Raw
                 Write-Host $lines
                 if ($proc.ExitCode -ne 0 -or
-                    $lines -notmatch "(?m)^CABINPROTOTYPE OK ${height}p $lang bounds=True noOverlap=True static=True rendered=True" -or
+                    $lines -notmatch "(?m)^CABINPROTOTYPE OK ${height}p $lang bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True" -or
                     $lines -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|CABINPROTOTYPE FAIL)') { throw "No se validó la maqueta ${height}p $lang." }
               } finally {
                 try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
