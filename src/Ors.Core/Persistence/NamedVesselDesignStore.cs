@@ -65,9 +65,7 @@ public static class NamedVesselDesignStore
                 continue;
             try
             {
-                Vessel v = VesselDesignStore.LoadFile(file, out bool recovered);
-                if (recovered)
-                    unreadable++;
+                Vessel v = OpenPreview(directory, id);
                 entries.Add(new NamedVesselDesign(id, v.Name, v.Parts.Count));
             }
             catch (Exception error) when (error is DesignException or IOException or UnauthorizedAccessException)
