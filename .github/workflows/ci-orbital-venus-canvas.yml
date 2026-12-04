@@ -82,10 +82,9 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
+            $validVenus = ($trial -ne 'direct') -or (($trace -match 'MAINMAPVENUS CLOUD .*phase=0 spin=-.*modelledWind=False') -and ($trace -match 'MAINMAPVENUS FOCUS .*distant=False system=False'))
             if ($p.ExitCode -ne 0 -or $trace -notmatch "MAINMAPMARSMOTION OK $($case.Label) sun=True rotation=True pause=True hidden=True zoom=True highWarp=True outside=0 mouse=True" -or
-                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
-                ($trial -eq 'direct' -and ($trace -notmatch 'MAINMAPVENUS CLOUD .*phase=0 spin=-.*modelledWind=False'
-                  -or $trace -notmatch 'MAINMAPVENUS FOCUS .*distant=False system=False')) -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or !$validVenus -or
                 (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) { $fallos += "$trial-$($case.Label)" }
           }
           }
