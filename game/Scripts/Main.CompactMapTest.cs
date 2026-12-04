@@ -186,7 +186,20 @@ public partial class Main
                  && System.Math.Abs(discBeforeMenu.Radius - discAfterMenu.Radius) <= 0.25f,
                 $"el menú alteró la proyección: {discBeforeMenu} → {discAfterMenu}");
             if (namedPlans)
+            {
+                // Esta ejecución prueba la biblioteca también a 960×540. El
+                // banco separado de transferencia acredita el encuentro en
+                // Tierra a 720p y 1080p, con sus propios perfiles y capturas.
                 await VerifyNamedPlanConsultation();
+                if (menu.IsVisibleInTree())
+                    await Click(options);
+                await Click(close);
+                Need(!_renderer.MapMode && !_renderer.SystemView && ReferenceEquals(original, _sim),
+                    "cerrar el mapa tras consultar planos no devolvió la misma nave al vuelo");
+                GD.Print($"MIS PLANOS MAPA CIERRE OK size={expectedSize.X}x{expectedSize.Y} sameFlight=True");
+                tree.Quit(0);
+                return;
+            }
             if (maneuverPreview)
                 await VerifyManeuverPreview();
             if (!lunar)

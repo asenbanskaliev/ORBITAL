@@ -144,6 +144,8 @@ jobs:
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
               if ($proc.ExitCode -ne 0 -or $trace -notmatch 'MIS PLANOS MAPA OK' -or
+                  !$trace.Contains("MIS PLANOS MAPA CIERRE OK size=$($case.Size) sameFlight=True") -or
+                  $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAINCOMPACTMAP FAIL)' -or
                   !(Get-ChildItem -LiteralPath $out -Filter '*mis-planos*.png')) {
                 throw "Falló la consulta desde el mapa: $($case.Id)"
               }
