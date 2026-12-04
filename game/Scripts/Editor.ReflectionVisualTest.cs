@@ -111,9 +111,14 @@ public partial class Editor
             VerifyEditor(VisualReflection.Vertical, 1, "reopened", true);
             CheckCornerTest(JsonNode.Parse(File.ReadAllText(_designPath))!["Version"]!.GetValue<int>() == 4, "La marca no optó al plano v4.");
 
-            Press(Key.Enter);
+            bool clearDeckQa = System.Environment.GetEnvironmentVariable("ORS_EDITOR_CLEAR_DECK_QA") == "1";
+            if (clearDeckQa)
+                Click(_buildLaunch.GetGlobalRect().GetCenter());
+            else
+                Press(Key.Enter);
             await Wait();
             CheckCornerTest(tree.CurrentScene is Main, "No abrió el vuelo normal.");
+            if (clearDeckQa) GD.Print("ATLASDECK LAUNCH OK mouse=1");
             var renderer = tree.CurrentScene!.GetChildren().OfType<WorldRenderer>().Single();
             await Wait();
             var initialSim = renderer.Sim;
