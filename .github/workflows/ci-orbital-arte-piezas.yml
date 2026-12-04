@@ -1,7 +1,7 @@
 name: ORBITAL · Arte de piezas en Windows
 on:
   push:
-    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204]
+    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204, candidate/orbital-arte-dos-mandos-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,7 +57,8 @@ jobs:
         run: |
           $recovery = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-escudo-paracaidas-20261204'
           $tanks = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-cuatro-tanques-20261204'
-          $subjects = if ($tanks) { 'tanques=4' } elseif ($recovery) { 'escudo=True paracaidas=True' } else { 'soporte=True separador=True' }
+          $command = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-dos-mandos-20261204'
+          $subjects = if ($command) { 'capsula=True sonda=True' } elseif ($tanks) { 'tanques=4' } elseif ($recovery) { 'escudo=True paracaidas=True' } else { 'soporte=True separador=True' }
           foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
             $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT $case.Label)).FullName
             $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
@@ -71,6 +72,7 @@ jobs:
             $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
             $info.Environment['ORS_EDITOR_ART_RECOVERY'] = if ($recovery) { '1' } else { '0' }
             $info.Environment['ORS_EDITOR_ART_TANKS'] = if ($tanks) { '1' } else { '0' }
+            $info.Environment['ORS_EDITOR_ART_COMMAND'] = if ($command) { '1' } else { '0' }
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
               $info.ArgumentList.Add($arg)
             }
