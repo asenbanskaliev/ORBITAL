@@ -17,6 +17,19 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (SelfTest.HasFlag("--editor-atlas-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frame = 0; frame < 180 && tree.CurrentScene is not Editor; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el Atlas.");
+                GD.Print("ATLASCATALOG MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunAtlasCatalogTest();
+                return;
+            }
+
             if (SelfTest.HasFlag("--editor-mounted-rotation-test"))
             {
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
