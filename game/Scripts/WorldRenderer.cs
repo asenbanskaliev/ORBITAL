@@ -1274,7 +1274,8 @@ public partial class WorldRenderer : Node2D
 
         if (orbit is not null)
         {
-            DrawOrbit(orbit, center, mapScale, OrbitColor, Sim.Time);
+            DrawOrbit(orbit, center, mapScale, OrbitColor, Sim.Time,
+                saturnRingRadius: saturnRing.HasValue ? disc.Radius : 0f);
         }
 
         // Tramos futuros: lo que pasa despues de cambiar de esfera de influencia.
@@ -1523,7 +1524,7 @@ public partial class WorldRenderer : Node2D
     }
 
     private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime,
-        bool planned = false)
+        bool planned = false, float saturnRingRadius = 0f)
     {
         const int samples = 256;
         var points = new Vector2[samples];
@@ -1563,7 +1564,10 @@ public partial class WorldRenderer : Node2D
         if (planned)
             DrawStyledOrbitalTrace(points, color, PlannedMapPattern);
         else
+        {
+            if (saturnRingRadius > 0) DrawSaturnOrbitRingContrast(points, center, saturnRingRadius);
             DrawPolyline(points, color, 1.5f, true);
+        }
     }
 
     // -----------------------------------------------------------------------
