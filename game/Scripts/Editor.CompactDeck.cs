@@ -32,8 +32,10 @@ public partial class Editor
             if (!_shop.IsOpen)
                 Launch();
         });
-        _editorStages = DeckButton(buttons, "EditorStages", "▤", () => ToggleEditorDetails(true));
-        _editorMenu = DeckButton(buttons, "EditorDetails", "☰", () => ToggleEditorDetails(false));
+        _editorStages = DeckButton(buttons, "EditorStages", "", () => ToggleEditorDetails(true));
+        _editorStages.Icon = GD.Load<Texture2D>("res://Assets/Editor/toolbar-stages.svg");
+        _editorMenu = DeckButton(buttons, "EditorMenu", "", ToggleEditorUtility);
+        _editorMenu.Icon = GD.Load<Texture2D>("res://Assets/Editor/toolbar-menu.svg");
         _editorBrief = new Button
         {
             Name = "EditorReadiness",
@@ -57,7 +59,9 @@ public partial class Editor
         rows.AddChild(_status);
         rows.AddChild(_editorStageList);
         BuildQuickReview();
+        BuildEditorUtility();
         GetViewport().SizeChanged += LayoutCompactDeck;
+        GetViewport().SizeChanged += LayoutEditorPalette;
         _editorDeck.Resized += LayoutCompactDeck;
         LayoutCompactDeck();
     }
@@ -108,8 +112,11 @@ public partial class Editor
         float panelWidth = Mathf.Clamp(free, 138, 300);
         _editorDeck.Position = new Vector2(Mathf.Max(8, size.X - 12 - _editorDeck.Size.X), 12);
         _editorDetails.Position = new Vector2(size.X - 12 - panelWidth, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorDetails.Size = new Vector2(panelWidth, Mathf.Min(300, Mathf.Max(100, size.Y - _editorDetails.Position.Y - 12)));
+        float available = Mathf.Max(56, size.Y - _editorDetails.Position.Y - 12);
+        float desired = _editorShowsStages ? Mathf.Clamp(22 + 24 * _visibleStageRows, 65, 220) : 300;
+        _editorDetails.Size = new Vector2(panelWidth, Mathf.Min(desired, available));
         LayoutQuickReview();
+        LayoutEditorUtility();
     }
 
     private void ToggleEditorDetails(bool stages)
@@ -117,6 +124,7 @@ public partial class Editor
         if (_shop.IsOpen)
             return;
         _editorReview.Hide();
+        CloseEditorUtility();
         bool open = !_editorDetails.Visible || _editorShowsStages != stages;
         _editorShowsStages = stages;
         _editorReason.Visible = _status.Visible = !stages;
@@ -129,8 +137,7 @@ public partial class Editor
     {
         _editorLaunch.Text = DeckText("Lanzar", "Launch");
         _editorLaunch.TooltipText = report.IsValid ? details : DeckText("Revisa la estructura", "Check the structure");
-        _editorStages.TooltipText = DeckText("Ver etapas", "View stages");
-        _editorMenu.TooltipText = DeckText("Detalles y ayuda", "Details and help");
+        RefreshEditorUtilityText();
         UpdateEditorReadiness(report, details);
 
         var stages = _vessel.Stages.Where(stage => !stage.Jettisoned && stage.Parts.Any(part => part.Attached));
@@ -138,6 +145,7 @@ public partial class Editor
         string[] lines = stages.Select(stage =>
             string.Format(DeckText("Etapa {0} · {1} piezas · {2:0.##} t", "Stage {0} · {1} parts · {2:0.##} t"),
                 stage.Index + 1, stage.Parts.Count(part => part.Attached), stage.WetMass)).ToArray();
+        _visibleStageRows = 1 + Mathf.Max(1, lines.Length);
         _editorStageList.Text = header + "\n" + (lines.Length == 0
             ? DeckText("Sin etapas para mostrar.", "No stages to show.")
             : string.Join("\n", lines));
@@ -193,10 +201,49 @@ public partial class Editor
         bool stages = _editorStageList.IsVisibleInTree() && !_status.IsVisibleInTree()
             && screen.Encloses(_editorDetails.GetGlobalRect()) && _editorDetails.Position.X > gridRight;
         bool stagesImage = await CaptureEditorDeck("etapas");
+        var detailsScroll = (ScrollContainer)_editorDetails.GetChild(0);
+        bool stageFit = _visibleStageRows != 3 || (_editorStageList.GetLineCount() == 3 && !detailsScroll.GetVScrollBar().IsVisibleInTree());
         Click(_editorMenu.GetGlobalRect().GetCenter());
-        bool details = _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree();
-        PressKey(Key.Escape);
-        bool restored = !_editorDetails.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        bool menu = EditorMenuFits() && _utilityItems.Visible && !_utilityHelp.Visible
+            && _editorMenu.Icon is not null && _editorStages.Icon is not null;
+        bool menuImage = await CaptureEditorDeck("menu");
+        Click(_utilityShortcuts.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        bool controls = EditorMenuFits() && _utilityHelp.Visible && !_utilityItems.Visible && _helpFiles.Text.Contains("F5")
+            && _editorUtility.GetGlobalRect().Encloses(_utilityBack.GetGlobalRect());
+        bool helpImage = await CaptureEditorDeck("atajos");
+        Click(_utilityBack.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        menu &= EditorMenuFits() && _utilityItems.Visible;
+        Click(_utilityDetails.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        bool details = !_editorUtility.Visible && _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree();
+        bool detailsImage = await CaptureEditorDeck("datos-diseno");
+        if (_editorDetails.Visible)
+            PressKey(Key.Escape);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Click(_editorMenu.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        double funds = _career.Funds;
+        Click(_utilityUpgrades.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        bool upgrades = _shop.IsOpen && !_editorUtility.Visible && _career.Funds == funds;
+        if (_shop.IsOpen)
+            PressKey(Key.Escape);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Click(_editorMenu.GetGlobalRect().GetCenter());
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        bool outsideWithoutBuild = EditorMenuFits();
+        Click(ToScreen(.5, 16.5));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        outsideWithoutBuild &= !_editorUtility.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
+        bool restored = !_editorDetails.Visible && !_editorUtility.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
+        bool locale = _editorCategoryLabels.Count > 4 && EditorPaletteFits()
+            && _editorPartLabels.Count == PartCatalog.All.Count
+            && _editorPartLabels.Any(pair => pair.Value.Id == "capsule_small"
+                && pair.Key.Text == DeckText("Cápsula pequeña", "Small capsule"));
+        GD.Print($"EDITORMENUS menu={menu} controls={controls} details={details} upgrades={upgrades && !_shop.IsOpen} locale={locale} compactStages={stageFit} outsideSafe={outsideWithoutBuild}");
         bool spatial = await ReportEditorSpatialPreview();
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");
         if (restore is not null)
@@ -211,7 +258,8 @@ public partial class Editor
             if (!capturedHangar)
                 return false;
         }
-        return closed && stages && details && restored && foldedImage && stagesImage && spatial;
+        return closed && stages && details && restored && foldedImage && stagesImage && spatial && menu && controls && upgrades && !_shop.IsOpen && stageFit
+            && locale && outsideWithoutBuild && menuImage && helpImage && detailsImage;
     }
 
     private async System.Threading.Tasks.Task<bool> CaptureEditorDeck(string label)

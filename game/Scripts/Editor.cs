@@ -1873,6 +1873,7 @@ public partial class Editor : Node2D
     private void RefreshTexts()
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
+        RefreshEditorPaletteLanguage();
     }
 
     /// <summary>
@@ -1934,7 +1935,8 @@ public partial class Editor : Node2D
                 continue;
             }
 
-            var header = new Label { Text = category.ToString() };
+            var header = new Label { Text = EditorCategory(category) };
+            _editorCategoryLabels.Add(category, header);
             header.AddThemeFontSizeOverride("font_size", 11);
             header.Modulate = new Color(1, 1, 1, 0.55f);
             column.AddChild(header);
@@ -1951,12 +1953,14 @@ public partial class Editor : Node2D
                     familyHeader.AddThemeFontSizeOverride("font_size", 13);
                     familyHeader.Modulate = new Color(0.80f, 0.88f, 1.0f, 0.95f);
                     column.AddChild(familyHeader);
+                    _editorFamilies.Add((familyHeader, familyParts, familyName));
                 }
 
                 foreach (PartDefinition part in familyParts)
                 {
                     Button button = PartButton(part);
                     _paletteButtons.Add(button);
+                    _editorPartLabels.Add(button, part);
                     column.AddChild(button);
                 }
             }
@@ -1975,7 +1979,7 @@ public partial class Editor : Node2D
     {
         var button = new Button
         {
-            Text = part.DisplayName,
+            Text = EditorPartName(part),
             ToggleMode = false,
             CustomMinimumSize = new Vector2(190, 24),
         };
@@ -2434,6 +2438,9 @@ public partial class Editor : Node2D
             // funciona con la tienda abierta, junto con Esc para cerrarla.
             if (key.Keycode == Key.F7)
             {
+                CloseEditorUtility();
+                _editorDetails.Hide();
+                _editorReview.Hide();
                 _shop.Toggle();
                 UpdateStatus();
                 QueueRedraw();
@@ -2490,9 +2497,10 @@ public partial class Editor : Node2D
                     TryLoadDesign(announce: true);
                     return;
 
-                case Key.Escape when _editorDetails.Visible || _editorReview.Visible:
+                case Key.Escape when _editorDetails.Visible || _editorReview.Visible || _editorUtility.Visible:
                     _editorDetails.Hide();
                     _editorReview.Hide();
+                    CloseEditorUtility();
                     QueueRedraw();
                     GetViewport().SetInputAsHandled();
                     return;
@@ -2511,6 +2519,13 @@ public partial class Editor : Node2D
             // podria llegar igual: con la tienda abierta no se construye.
             if (_shop.IsOpen)
             {
+                return;
+            }
+
+            if (mouse.ButtonIndex == MouseButton.Left && _editorUtility.Visible)
+            {
+                CloseEditorUtility();
+                GetViewport().SetInputAsHandled();
                 return;
             }
 

@@ -103,6 +103,7 @@ public partial class Editor
         if (_shop.IsOpen)
             return;
         _editorDetails.Hide();
+        CloseEditorUtility();
         _editorReview.Visible = !_editorReview.Visible;
         if (_editorReview.Visible)
         {

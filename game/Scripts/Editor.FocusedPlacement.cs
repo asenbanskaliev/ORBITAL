@@ -18,7 +18,7 @@ public partial class Editor
     private void DrawFocusedPlacement(double x, double y)
     {
         if (x < -GridHalfWidth || x >= GridHalfWidth || y < GridBottom || y >= GridTop
-            || _shop.IsOpen)
+            || _shop.IsOpen || _editorUtility.Visible)
             return;
         double width = _rotation % 2 == 0 ? _selected.Width : _selected.Height;
         double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
