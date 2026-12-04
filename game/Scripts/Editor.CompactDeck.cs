@@ -13,7 +13,8 @@ public partial class Editor
     private Button _editorLaunch = null!;
     private Button _editorStages = null!;
     private Button _editorMenu = null!;
-    private Label _editorBrief = null!;
+    private Button _editorBrief = null!;
+    private Label _editorReason = null!;
     private Label _editorStageList = null!;
     private bool _editorShowsStages;
 
@@ -33,12 +34,13 @@ public partial class Editor
         });
         _editorStages = DeckButton(buttons, "EditorStages", "▤", () => ToggleEditorDetails(true));
         _editorMenu = DeckButton(buttons, "EditorDetails", "☰", () => ToggleEditorDetails(false));
-        _editorBrief = new Label
+        _editorBrief = new Button
         {
-            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Name = "EditorReadiness",
+            Alignment = HorizontalAlignment.Left,
         };
         _editorBrief.AddThemeFontSizeOverride("font_size", 13);
+        _editorBrief.Pressed += () => ToggleEditorDetails(false);
         _editorDeckColumn.AddChild(_editorBrief);
 
         _editorDetails = DeckPanel("EditorDetailsPanel");
@@ -47,6 +49,9 @@ public partial class Editor
         _editorDetails.AddChild(scroll);
         var rows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(rows);
+        _editorReason = DeckReadout();
+        _editorReason.Name = "EditorReadinessReason";
+        rows.AddChild(_editorReason);
         _status = DeckReadout();
         _editorStageList = DeckReadout();
         rows.AddChild(_status);
@@ -111,21 +116,19 @@ public partial class Editor
             return;
         bool open = !_editorDetails.Visible || _editorShowsStages != stages;
         _editorShowsStages = stages;
-        _status.Visible = !stages;
+        _editorReason.Visible = _status.Visible = !stages;
         _editorStageList.Visible = stages;
         _editorDetails.Visible = open;
         LayoutCompactDeck();
     }
 
-    private void UpdateCompactDeck(StructureReport report, string state, string details)
+    private void UpdateCompactDeck(StructureReport report, string details)
     {
         _editorLaunch.Text = DeckText("Lanzar", "Launch");
         _editorLaunch.TooltipText = report.IsValid ? details : DeckText("Revisa la estructura", "Check the structure");
         _editorStages.TooltipText = DeckText("Ver etapas", "View stages");
         _editorMenu.TooltipText = DeckText("Detalles y ayuda", "Details and help");
-        _editorBrief.Text = _notice.Length > 0 ? _notice : state;
-        _editorBrief.TooltipText = _notice.Length > 0 ? _notice : details;
-        _editorBrief.Modulate = report.IsValid ? new Color(0.76f, 0.96f, 0.83f) : new Color(1f, 0.79f, 0.66f);
+        UpdateEditorReadiness(report, details);
 
         var stages = _vessel.Stages.Where(stage => !stage.Jettisoned && stage.Parts.Any(part => part.Attached));
         string header = DeckText("Etapas automáticas", "Automatic stages");
@@ -191,6 +194,7 @@ public partial class Editor
         bool details = _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree();
         PressKey(Key.Escape);
         bool restored = !_editorDetails.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
+        bool spatial = await ReportEditorSpatialPreview();
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");
         if (restore is not null)
         {
@@ -204,7 +208,7 @@ public partial class Editor
             if (!capturedHangar)
                 return false;
         }
-        return closed && stages && details && restored && foldedImage && stagesImage;
+        return closed && stages && details && restored && foldedImage && stagesImage && spatial;
     }
 
     private async System.Threading.Tasks.Task<bool> CaptureEditorDeck(string label)
