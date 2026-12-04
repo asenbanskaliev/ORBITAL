@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Ors.Core.Settings;
 
 namespace Ors.Game;
 
@@ -144,7 +145,7 @@ public partial class Hud
         _mapWindowHeader.Text = _mapWindowFallback.Text;
         _mapWindowClose.TooltipText = es ? "Cerrar ficha de ventana" : "Close window card";
         string waitLine = window.Arrived ? (es ? "En la ventana · Tiempo real ×1" : "At the window · Real time ×1")
-            : window.Wait is { } seconds ? (es ? "Espera: " : "Wait: ") + duration(seconds) : "";
+            : window.Wait is { } seconds ? (es ? "Próxima salida en " : "Next departure in ") + duration(seconds) : "";
         _mapWindowSummary.Text = window.Wait is not null || window.Arrived
             ? waitLine + "\n" + (es ? "Viaje estimado: " : "Estimated flight: ") + duration(window.Duration ?? 0)
                 + "\n" + (es ? "Cambio de velocidad (Δv): " : "Change in speed (Δv): ")
@@ -168,10 +169,13 @@ public partial class Hud
         }
         _mapWindowStatus.Text = status;
         _mapWindowJump.Text = es ? "Avanzar hasta la ventana" : "Advance to window";
-        _mapWindowJump.TooltipText = es ? "Solo adelanta el tiempo (Mayús+G); no enciende motores" : "Advances time only (Shift+G); does not fire engines";
+        string key = KeyMap.Label(KeyAction.Transfer);
+        _mapWindowJump.TooltipText = es ? $"Solo adelanta el tiempo (Mayús+{key}); no enciende motores"
+            : $"Advances time only (Shift+{key}); does not fire engines";
         _mapWindowJump.Disabled = !window.CanJump;
         _mapWindowAssist.Text = es ? "Iniciar transferencia asistida" : "Start assisted transfer";
-        _mapWindowAssist.TooltipText = es ? "El piloto toma el control (G); es una acción distinta del avance" : "Autopilot takes control (G); separate from advancing time";
+        _mapWindowAssist.TooltipText = es ? $"El piloto toma el control ({key}); es una acción distinta del avance"
+            : $"Autopilot takes control ({key}); separate from advancing time";
         _mapWindowAssist.Disabled = !window.CanAssist;
         Vector2 size = _mapWindowCard.GetCombinedMinimumSize();
         foreach (var candidate in new[] { new Vector2(16, 68), new Vector2(viewport.X - size.X - 12, 57),

@@ -230,11 +230,11 @@ public partial class Main
                 for (int i = 0; i < 4; i++) await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             }
 
-            async Task Press(Key key)
+            async Task Press(Key key, bool shifted = false)
             {
                 foreach (bool pressed in new[] { true, false })
                 {
-                    Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = pressed });
+                    Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = pressed, ShiftPressed = shifted });
                     Input.FlushBufferedEvents();
                     await Frames();
                 }
@@ -481,11 +481,20 @@ public partial class Main
                     && Warp.Index == 0 && _sim.Warp.Index == 0 && !Piloting && _sim.Throttle == 0
                     && fuel == _sim.Vessel.FuelMass && engines.SequenceEqual(_sim.Vessel.Parts.Select(p => p.EngineOn)),
                     "el ratón no adelantó hasta la ventana, no volvió a tiempo real o hubo un encendido");
+                Need(Find<Label>("MapWindowData").Text.Contains(english ? "At the window" : "En la ventana")
+                    && !Find<Label>("MapWindowData").Text.Contains(english ? "Next departure" : "Próxima salida")
+                    && jump.Disabled && !assist.Disabled,
+                    "la ficha confundió la salida recién alcanzada con la siguiente o dejó avanzar otra vez");
                 await Capture("ventana-llegada");
+                double atWindow = _sim.Time;
+                await Press(KeyMap.KeyFor(KeyAction.Transfer), shifted: true);
+                Need(_sim.Time >= atWindow && _sim.Time - atWindow < 1 && !Piloting,
+                    "Mayús+G volvió a adelantar a otra ventana al confirmar la llegada");
                 await Click(exit);
 
                 // Órbita osculante con Pe bajo. La ventana geométrica sigue
                 // siendo válida, pero los rieles se cortan antes por la trayectoria.
+                _mapWindowArrived = false;
                 bool conflict = false;
                 for (int step = 0; step < 72; step++)
                 {
@@ -520,7 +529,7 @@ public partial class Main
                 await Capture("ventana-avance-interrumpido");
                 await Click(exit);
                 await Click(options);
-                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True");
+                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True atWindowCardPinned=True");
             }
 
             async Task Capture(string suffix, bool verifyTraces = false, bool verifyWindowTrace = false)

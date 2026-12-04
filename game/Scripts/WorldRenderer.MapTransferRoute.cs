@@ -7,8 +7,9 @@ namespace Ors.Game;
 
 public partial class WorldRenderer
 {
-    internal sealed record MapDepartureRoute(CelestialBody Body, OrbitalState Start, ConicOrbit Orbit, double Duration)
+    internal sealed record MapDepartureRoute(CelestialBody Body, OrbitalState Start, ConicOrbit Orbit, double Duration, double? VisibleThrough = null)
     {
+        public bool IsVisibleAt(double time) => time <= (VisibleThrough ?? Start.Time);
         public Vec2d PositionAtFraction(double portion) => portion == 0 ? Start.Position
             : Orbit.PositionAt(Start.Time + Duration * portion);
     }
@@ -18,7 +19,7 @@ public partial class WorldRenderer
 
     private void DrawMapTransferRoute(Vector2 center, double scale, CelestialBody body)
     {
-        if (MapWindowRoute is not { } route || route.Body != body || route.Start.Time < Sim.Time)
+        if (MapWindowRoute is not { } route || route.Body != body || !route.IsVisibleAt(Sim.Time))
             return;
         for (int i = 0; i < _mapDepartureTrace.Length; i++)
         {

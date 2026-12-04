@@ -1225,7 +1225,7 @@ public partial class Main : Node2D, IFixedKeySink
                 _sim,
                 _vessel,
                 _target,
-                _plan,
+                IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan,
                 out TransferAutopilot? transferPilot,
                 out string transferMessage))
         {

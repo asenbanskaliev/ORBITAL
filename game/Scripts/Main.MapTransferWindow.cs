@@ -16,6 +16,17 @@ public partial class Main
     private Ors.Core.World.CelestialBody? _mapWindowArrivalTarget;
     private Ors.Core.World.CelestialBody? _mapWindowArrivalBody;
     private FlightSimulator? _mapWindowArrivalFlight;
+    private double _mapWindowArrivalEpoch;
+    private TransferPlan? _mapWindowArrivalPlan;
+    private double? _mapWindowArrivalEncounter;
+    private WorldRenderer.MapDepartureRoute? _mapWindowArrivalRoute;
+
+    // Da tiempo para leer la llegada y elegir el piloto. Después se anuncia
+    // la próxima ventana, nunca se mezcla su hora con la que ya alcanzamos.
+    private bool IsCurrentMapWindowArrival => _mapWindowArrived
+        && ReferenceEquals(_sim, _mapWindowArrivalFlight)
+        && _target == _mapWindowArrivalTarget && _sim.CurrentBody == _mapWindowArrivalBody
+        && _sim.Time - _mapWindowArrivalEpoch is >= 0 and <= 4;
 
     private void InstallMapTransferWindow()
         => _hud.InstallMapTransferWindow(ReadMapTransferWindow, JumpToMapTransferWindow, StartMapAssistedTransfer);
@@ -25,17 +36,15 @@ public partial class Main
         if (_target is null || !_renderer.MapMode || _paused) return null;
         bool es = Localization.Current != Language.English;
         var orbit = _sim.CurrentOrbit;
-        var plan = _plan;
+        bool arrived = IsCurrentMapWindowArrival;
+        var plan = arrived ? _mapWindowArrivalPlan : _plan;
         bool unstableApproach = orbit is not null
             && orbit.Periapsis <= _sim.CurrentBody.Radius + _sim.CurrentBody.AtmosphereHeight;
         Vec2d position = _sim.RigidBody.Position;
         double? wait = null;
         Vector2? marker = null;
         var ship = _renderer.MapPointFor(viewport, position);
-        bool arrived = _mapWindowArrived && ReferenceEquals(_sim, _mapWindowArrivalFlight)
-            && _target == _mapWindowArrivalTarget && _sim.CurrentBody == _mapWindowArrivalBody
-            && plan?.WaitTime(_sim.Time) is >= -2 and <= 2;
-        if (_target.Parent == _sim.CurrentBody && plan is { HasWindow: true } && orbit is { IsClosed: true })
+        if (_target.Parent == _sim.CurrentBody && plan is { HasWindow: true } && orbit is { IsClosed: true } && !arrived)
         {
             double remaining = plan.WaitTime(_sim.Time);
             if (remaining >= 0 && _mapDepartureState is { } state)
@@ -92,7 +101,8 @@ public partial class Main
             why = es ? "La trayectoria puede cortar el avance." : "The trajectory may interrupt the advance.";
         return new(_target.DisplayName, marker, ship, wait,
             plan?.TransferTime, plan?.TotalDeltaV,
-            !unstableApproach && ReferenceEquals(_mapWindowForecastPlan, plan) ? _mapWindowEncounter : null,
+            arrived ? _mapWindowArrivalEncounter : !unstableApproach && ReferenceEquals(_mapWindowForecastPlan, plan)
+                ? _mapWindowEncounter : null,
             wait is not null && rule.CanJump && blocked is null,
             (wait is not null || arrived) && blocked is null && !unstableApproach, arrived,
             wait is null && !arrived && why.Length > 0 ? why : blocked ?? why);
@@ -104,6 +114,11 @@ public partial class Main
     {
         _mapDepartureState = null;
         _renderer.MapWindowRoute = null;
+        if (IsCurrentMapWindowArrival)
+        {
+            _renderer.MapWindowRoute = _mapWindowArrivalRoute;
+            return;
+        }
         if (_target?.Parent != _sim.CurrentBody || _plan is not { HasWindow: true } plan
             || !double.IsFinite(plan.TransferTime) || plan.TransferTime <= 0
             || _sim.CurrentOrbit is not { IsClosed: true } current)
@@ -149,6 +164,11 @@ public partial class Main
     {
         if (KeyMap.ActionFor(key) != KeyAction.Transfer || !shifted) return false;
         bool es = Localization.Current != Language.English;
+        if (IsCurrentMapWindowArrival)
+        {
+            _hud.ShowMessage(es ? "Ya estás en la ventana." : "You are already at the window.");
+            return true;
+        }
         var jump = WindowJump.TryPlan(_plan, _sim.Time, WindowJump.MaxJumpSeconds);
         if (jump.CanJump && MapWindowBlocked(es) is { } block)
         {
@@ -157,15 +177,26 @@ public partial class Main
         }
 
         double planned = jump.Time - _sim.Time;
+        var previousBody = _sim.CurrentBody;
+        var previousRoute = _renderer.MapWindowRoute;
+        var previousPlan = _plan;
+        var previousEncounter = ReferenceEquals(previousPlan, _mapWindowForecastPlan) ? _mapWindowEncounter : null;
         ApplyWindowKey(key, shifted, _sim, _plan, out double elapsed, out string message);
         if (jump.CanJump)
         {
             Warp.Reset();
             _sim.Warp.Reset();
-            _mapWindowArrived = elapsed > 0 && System.Math.Abs(planned - elapsed) <= 0.001;
+            _mapWindowArrived = elapsed > 0 && System.Math.Abs(planned - elapsed) <= 0.001
+                && previousBody == _sim.CurrentBody;
+            _mapWindowArrivalEpoch = _sim.Time;
+            _mapWindowArrivalPlan = _mapWindowArrived ? previousPlan : null;
+            _mapWindowArrivalEncounter = _mapWindowArrived ? previousEncounter : null;
+            _mapWindowArrivalRoute = _mapWindowArrived && previousRoute is not null
+                ? previousRoute with { VisibleThrough = _mapWindowArrivalEpoch + 4 } : null;
             _mapWindowArrivalTarget = _target;
             _mapWindowArrivalBody = _sim.CurrentBody;
             _mapWindowArrivalFlight = _sim;
+            ApplyMapWindowRoute();
             _hud.ShowMapTransferResult(_mapWindowArrived, elapsed);
             message = es
                 ? $"{(_mapWindowArrived ? "En la ventana" : "Avance interrumpido")} · {elapsed:0.#} s · ×1"
@@ -182,7 +213,8 @@ public partial class Main
     private void StartMapAssistedTransfer()
     {
         if (ReadMapTransferWindow(GetViewport().GetVisibleRect().Size, false)?.CanAssist != true) return;
-        if (ApplyTransferKey(KeyMap.KeyFor(KeyAction.Transfer), _sim, _vessel, _target, _plan, out var pilot, out string message))
+        var plan = IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan;
+        if (ApplyTransferKey(KeyMap.KeyFor(KeyAction.Transfer), _sim, _vessel, _target, plan, out var pilot, out string message))
             HandleTransferOutcome(pilot, message);
     }
 }

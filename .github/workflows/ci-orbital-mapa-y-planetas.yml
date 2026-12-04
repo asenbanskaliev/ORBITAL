@@ -113,7 +113,7 @@ jobs:
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
             $expectedPictures = if ($body -eq 'Earth') { 14 } else { 8 }
-            if ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True') {
+            if ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True atWindowCardPinned=True') {
               throw "No se verificó la ventana de transferencia en $($case.Label)"
             }
             if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
