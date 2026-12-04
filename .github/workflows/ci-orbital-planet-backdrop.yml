@@ -49,7 +49,9 @@ jobs:
       - name: Comparar encuadre quieto y desplazado en Tierra y Luna
         shell: pwsh
         run: |
-          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $temp = [System.IO.Path]::GetTempPath()
+          $scratch = Join-Path $temp ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $other = Join-Path $temp ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $scratch | Out-Null
           $env:APPDATA=$scratch
           $env:LOCALAPPDATA=$scratch
@@ -78,7 +80,6 @@ jobs:
                 $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Comparación visual no confirmada' }
             if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_MOTION_OUT -Filter '*.png').Count -ne 10) { throw 'Conjunto incompleto de imágenes' }
             $nativeCheck = Join-Path $env:ORS_CI_PLANET_MOTION_OUT 'backout.log'
-            $other = Join-Path $scratch 'diagnostic'
             New-Item -ItemType Directory -Path $other | Out-Null
             $env:APPDATA=$other
             $env:LOCALAPPDATA=$other
@@ -96,7 +97,11 @@ jobs:
                 $outOff -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Vuelta atrás no acreditada' }
             if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_MOTION_OUT -Filter '*.png').Count -ne 12) { throw 'Conjunto nativo incompleto' }
           } finally {
-            Remove-Item -LiteralPath $scratch -Recurse -Force
+            foreach ($profile in @($scratch, $other)) {
+              if (Test-Path -LiteralPath $profile -PathType Container) {
+                Remove-Item -LiteralPath $profile -Recurse -Force
+              }
+            }
           }
       - name: Conservar solo evidencia visual interna de la prueba
         if: always()
