@@ -147,7 +147,9 @@ public partial class Editor
             }
             else
             {
-                if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_PLANET_VOLUME") == "1")
+                    await flight.CheckMapPlanetVolumeProof(tree);
+                else if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
                 {
                     await flight.CheckPadLaunchVisuals(tree);
                     await flight.CheckHorizonVisuals(tree);

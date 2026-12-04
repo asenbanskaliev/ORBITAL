@@ -1,0 +1,91 @@
+name: ORBITAL - volumen estático de Tierra y Luna en el mapa
+on:
+  push:
+    branches: [candidate/orbital-mapa-volumen-20261204]
+concurrency:
+  group: orbital-map-planet-volume-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/candidate/orbital-mapa-volumen-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable candidato sin inyección
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Pruebas del núcleo fallidas' }
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Compilación temporal fallida' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw 'Godot no encontrado' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación fallida' }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-map-planet-volume-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Exportación temporal fallida' }
+          "ORS_MAP_PLANET_VOLUME_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Comparar mapa plano y con volumen del mismo ejecutable
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_MAP_PLANET_VOLUME='1'
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF -ErrorAction SilentlyContinue
+          $env:ORS_CI_MAP_PLANET_VOLUME_OUT=Join-Path $env:RUNNER_TEMP 'ors-map-planet-volume-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_CI_MAP_PLANET_VOLUME_OUT | Out-Null
+          $log = Join-Path $env:ORS_CI_MAP_PLANET_VOLUME_OUT 'scene.log'
+          $hash = (Get-FileHash -LiteralPath $env:ORS_MAP_PLANET_VOLUME_EXE).Hash
+          "sha=$env:GITHUB_SHA exe_sha256=$hash" | Set-Content -LiteralPath (Join-Path $env:ORS_CI_MAP_PLANET_VOLUME_OUT 'export.txt')
+          try {
+            $p = Start-Process -FilePath $env:ORS_MAP_PLANET_VOLUME_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_MAP_PLANET_VOLUME_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                '--','--c22-purchase-test','--c22-build-launch-test')
+            if (!$p.WaitForExit(220000)) {
+              $p.Kill($true); $p.WaitForExit()
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 40 | Write-Host }
+              throw 'Tiempo agotado esperando el mapa'
+            }
+            $p.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Falta el registro nativo' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^MAPPLANETVOLUME OK pairs=4 cache=2 hiddenIdle=True pausedIdle=True flatFallback=True trajectory=True' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'La comparación del mapa no quedó acreditada' }
+            if ((Get-ChildItem -LiteralPath $env:ORS_CI_MAP_PLANET_VOLUME_OUT -Filter '*.png').Count -ne 8) { throw 'Faltan capturas nativas' }
+            if ((Get-FileHash -LiteralPath $env:ORS_MAP_PLANET_VOLUME_EXE).Hash -ne $hash) { throw 'Cambió el ejecutable durante la prueba' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar capturas nativas y registros
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-map-planet-volume
+          path: ${{ runner.temp }}/ors-map-planet-volume-evidence/
+          if-no-files-found: warn
+          retention-days: 7
