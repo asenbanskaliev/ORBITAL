@@ -299,6 +299,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
+        _hud.InstallCompactFlight();
         InstallCompactMapHud();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
@@ -1549,9 +1550,11 @@ public partial class Main : Node2D, IFixedKeySink
             : Localization.Get("sandbox.refilledNone"));
     }
 
+    // Misma referencia que la lectura principal de cabina: altura sobre
+    // el terreno o el agua local, no sobre el radio medio del cuerpo.
     private string DescribeStatus()
         => Hud.PauseStatusLine(
-            _sim.AltitudeAboveSeaLevel,
+            _sim.Altitude,
             _sim.Speed,
             _sim.CurrentOrbit,
             _sim.CurrentBody.Radius);
@@ -4595,7 +4598,7 @@ public partial class Main : Node2D, IFixedKeySink
             GameFlow.Tutorials,
             _income?.Career.CompletedMissions);
 
-        HandleSaveOutcome(loaded, ok, message);
+        HandleSaveOutcome(loaded, ok, message, action);
     }
 
     /// <summary>
@@ -4608,7 +4611,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
     /// guardado salio bien.
     /// </summary>
-    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
+    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message, KeyAction? action = null)
     {
         if (loaded is not null)
         {
@@ -4628,6 +4631,22 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
+        if (_pause?.IsOpen == true)
+        {
+            // El HUD conserva el detalle original. La pausa muestra un
+            // resultado breve, sin convertir la ruta del fichero en un rótulo.
+            bool english = Localization.Current == Language.English;
+            string summary = !ok ? message
+                : loaded is null ? (english ? "Game saved." : "Partida guardada.")
+                : (english ? "Game loaded." : "Partida cargada.");
+            if (!ok && action == KeyAction.Load && !System.IO.File.Exists(GameFlow.SavePath))
+            {
+                string key = KeyMap.Label(KeyAction.Save);
+                summary = english ? $"No saved game yet. Use Save ({key})."
+                    : $"Todavía no hay una partida guardada. Usa Guardar ({key}).";
+            }
+            _pause.ShowFileResult(summary, ok, DescribeStatus());
+        }
 
         if (ok && loaded is null)
         {

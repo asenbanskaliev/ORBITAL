@@ -258,7 +258,7 @@ public partial class Hud
         double bodyRadius)
         => TelemetryLine(
             "hud.pause.status",
-            altitude,
+            Distance(altitude),
             speed,
             orbit is null
                 ? Localized("hud.telemetry.orbit.none")
