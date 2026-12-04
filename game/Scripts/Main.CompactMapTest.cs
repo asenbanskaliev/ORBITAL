@@ -27,7 +27,11 @@ public partial class Main
             bool readability = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_READABILITY") == "1";
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
-            bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
+            string? fixtureBody = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY");
+            bool lunar = readability && fixtureBody == "Moon";
+            bool satelliteVisual = readability
+                && fixtureBody is "Io" or "Europa" or "Ganymede" or "Callisto" or "Enceladus" or "Dione"
+                && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_SATELLITE_VISUAL") == "1";
             if (lunar)
             {
                 var moon = _system.Require("Moon");
@@ -36,6 +40,16 @@ public partial class Main
                 _fleet!.Clear();
                 _fleet.Adopt(lunarFlight);
                 ActivateFlight(lunarFlight);
+            }
+            if (satelliteVisual)
+            {
+                // Perfil visual cercano; no representa un viaje desde la Tierra.
+                var body = _system.Require(fixtureBody!);
+                var orbit = ConicOrbit.Circular(body.Radius * 1.47, body.Mass, 0, .3);
+                var fixture = new FlightSimulator(_system, _sim.Vessel, body, orbit.Origin);
+                _fleet!.Clear();
+                _fleet.Adopt(fixture);
+                ActivateFlight(fixture);
             }
             var original = _sim;
             var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
@@ -48,14 +62,17 @@ public partial class Main
             }
 
             await Frames();
-            await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
+            if (satelliteVisual)
+                _renderer.Zoom = .08;
+            else
+                await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
             if (readability)
             {
                 // Caso de la elipse; no sustituye la nave ni cambia el resultado
                 // de los mandos. La altura de cada marca sale del estado real.
                 _sim.RigidBody.Velocity *= 1.0125;
-                Need(_sim.CurrentBody.HasAtmosphere != lunar, "cuerpo atmosférico incorrecto");
+                Need(_sim.CurrentBody.HasAtmosphere == !(lunar || satelliteVisual), "cuerpo atmosférico incorrecto");
             }
             await Press(FixedKey(KeyBindings.Fixed.Map));
             Need(_renderer.MapMode && !_renderer.SystemView, "la tecla de mapa dejó de funcionar");
@@ -77,13 +94,31 @@ public partial class Main
             var disc = _renderer.MapDiscFor(viewport.Size);
             Need(!menu.IsVisibleInTree() && readout.IsVisibleInTree()
                 && close.IsVisibleInTree() && realTime.IsVisibleInTree(), "no abre plegado o faltan los mandos principales");
+            string fuel = Find<Label>("MapFuel").Text;
             Need(close.Text == (english ? "Close map" : "Cerrar mapa")
                 && realTime.Text == (english ? "Real time" : "Tiempo real")
                 && Find<Label>("MapAltitude").Text.Length > 0
-                && Find<Label>("MapFuel").Text.EndsWith(" t", StringComparison.Ordinal),
+                && (fuel.EndsWith(" t", StringComparison.Ordinal)
+                    || (satelliteVisual && fuel.EndsWith(" kg", StringComparison.Ordinal))),
                 "faltan localización o lecturas");
             Need(viewport.Encloses(readout.GetGlobalRect()) && !readout.GetGlobalRect().Intersects(close.GetGlobalRect()),
                 "la telemetría y los mandos se superponen");
+            if (satelliteVisual)
+            {
+                Need(!string.IsNullOrWhiteSpace(output), "falta destino para las capturas del satélite");
+                SetProcess(false);
+                SetPhysicsProcess(false);
+                _hud.ShowMessage(string.Empty);
+                await Frames();
+                await VerifySatelliteVisual();
+                await Click(close);
+                Need(!_renderer.MapMode && !_renderer.SystemView && ReferenceEquals(original, _sim),
+                    "Cerrar mapa no restauró la nave de prueba en vuelo");
+                GD.Print($"MAINMAPSATELLITE OK body={fixtureBody} geometry=True outside=0 fallback=True cache=1 farIdle=True pointer=True mouse=True");
+                tree.Quit(0);
+                return;
+            }
+
             _hud.ShowMessage("Control de aviso visible");
             await Frames();
             var message = _hud.MeasureMessage();
@@ -242,6 +277,99 @@ public partial class Main
                     Input.FlushBufferedEvents();
                     await Frames();
                 }
+            }
+
+            async Task VerifySatelliteVisual()
+            {
+                Need(disc.Radius < WorldRenderer.MapPlanetVolumeMinRadius
+                    && _renderer.MapPlanetVolumeRequested == 0, "la vista lejana precargó una textura");
+                var far = await SatelliteCapture("lejano");
+                _renderer.MapPlanetVolumeForceUnavailableForTest = true;
+                var farFlat = await SatelliteCapture(null);
+                Need(far.AsSpan().SequenceEqual(farFlat) && _renderer.MapPlanetVolumeRequested == 0,
+                    "el símbolo lejano cambió o generó una textura");
+
+                _renderer.Zoom = 1;
+                var closeDisc = _renderer.MapDiscFor(viewport.Size);
+                var point = GetViewport().GetFinalTransform() * (closeDisc.Center + Vector2.Right * closeDisc.Radius * .82f);
+                Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                Input.FlushBufferedEvents();
+                await Frames();
+                byte[] before = await SatelliteCapture("anterior");
+                var reference = (_sim.CurrentBody, _sim.Time, _sim.RigidBody.Position,
+                    _sim.RigidBody.Velocity, _renderer.Zoom, _renderer.Target, _renderer.Prediction);
+                var labels = _renderer.MapLabels.ToArray();
+                var markers = _renderer.MapMarkers.ToArray();
+                Need(closeDisc.Radius > WorldRenderer.MapPlanetVolumeMinRadius
+                    && labels.Length > 0 && markers.Any(marker => marker.Active),
+                    "faltan la órbita o las marcas del banco cercano");
+                _renderer.MapPlanetVolumeForceUnavailableForTest = false;
+                for (int i = 0; i < 40 && _renderer.MapPlanetVolumeCompleted == 0; i++)
+                {
+                    _renderer.QueueRedraw();
+                    await Frames();
+                }
+                byte[] after = await SatelliteCapture("nuevo");
+                Need(closeDisc.Equals(_renderer.MapDiscFor(viewport.Size))
+                    && labels.SequenceEqual(_renderer.MapLabels) && markers.SequenceEqual(_renderer.MapMarkers)
+                    && reference.Equals((_sim.CurrentBody, _sim.Time, _sim.RigidBody.Position,
+                        _sim.RigidBody.Velocity, _renderer.Zoom, _renderer.Target, _renderer.Prediction)),
+                    "el retrato cambió proyección, nave o selección bajo el mismo puntero");
+
+                int inside = 0, outside = 0, bright = 0, warm = 0, blue = 0;
+                float r = closeDisc.Radius + .71f;
+                for (int y = 0; y < expectedSize.Y; y++)
+                for (int x = 0; x < expectedSize.X; x++)
+                {
+                    int i = (y * expectedSize.X + x) * 4;
+                    if (before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4))) continue;
+                    if ((new Vector2(x + .5f, y + .5f) - closeDisc.Center).LengthSquared() > r * r)
+                    {
+                        outside++;
+                        continue;
+                    }
+                    inside++;
+                    if (after[i] > 135 && after[i + 1] > 125) bright++;
+                    if (after[i] > 115 && after[i] > after[i + 2] + 30) warm++;
+                    if (after[i + 2] > after[i] + 24) blue++;
+                }
+                bool palette = fixtureBody switch
+                {
+                    "Io" => warm > 1000 && blue == 0,
+                    "Europa" => warm < inside * .72 && blue == 0,
+                    "Ganymede" or "Callisto" => bright > 100 && bright < inside * .92 && blue == 0,
+                    "Enceladus" or "Dione" => bright > 100 && bright < inside * .92,
+                    _ => false,
+                };
+                Need(outside == 0 && inside > 3500 && palette,
+                    $"A/B {fixtureBody}: interior={inside} exterior={outside} claros={bright} cálidos={warm} azul={blue}");
+                _renderer.MapPlanetVolumeForceUnavailableForTest = true;
+                var fallback = await SatelliteCapture(null);
+                _renderer.MapPlanetVolumeForceUnavailableForTest = false;
+                Need(before.AsSpan().SequenceEqual(fallback) && _renderer.MapPlanetVolumeCompleted == 1
+                    && _renderer.MapPlanetVolumeRequested == 1 && !_renderer.MapPlanetVolumePending,
+                    "no se recuperó la vista plana o no se reutilizó el retrato");
+                _renderer.Hide();
+                _renderer.QueueRedraw();
+                await Frames();
+                Need(_renderer.MapPlanetVolumeCompleted == 1 && _renderer.MapPlanetVolumeRequested == 1
+                    && !_renderer.MapPlanetVolumePending, "el mapa oculto volvió a cargar el retrato");
+                _renderer.Show();
+                await Frames();
+                GD.Print($"MAINMAPSATELLITE PIXELS body={fixtureBody} inside={inside} outside={outside} bright={bright} blue={blue}");
+            }
+
+            async Task<byte[]> SatelliteCapture(string? name)
+            {
+                _renderer.QueueRedraw();
+                await Frames();
+                using Image image = tree.Root.GetTexture().GetImage();
+                Need(!image.IsEmpty() && image.GetSize() == expectedSize, $"captura del satélite tiene tamaño {image.GetSize()}");
+                image.Convert(Image.Format.Rgba8);
+                if (name is not null)
+                    Need(image.SavePng(Path.Combine(output!, stem + "-" + name + ".png")) == Error.Ok,
+                        "no se pudo guardar la captura del satélite");
+                return image.GetData();
             }
 
             async Task VerifyOrbitalReadability()
