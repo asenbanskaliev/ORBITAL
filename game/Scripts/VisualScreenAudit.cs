@@ -60,75 +60,94 @@ public partial class VisualScreenAudit : Node
             Need(GetViewport().GetVisibleRect().Size == new Vector2(_expected.X, _expected.Y)
                 && Localization.Current == (_english ? Language.English : Language.Spanish),
                 "ventana o idioma inicial incorrectos");
-            Need(Controls<Button>(Current).Any(b => b.Text == Localization.Get("ship.service")),
-                "faltan ejemplos de fábrica en el menú");
-            await Capture("01-menu-practica", "Menú real y naves de ejemplo disponibles; perfil nuevo.");
-            await Click("menu.continue");
-            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("menu.noSave")),
-                "Continuar sin partida no mostró el aviso esperado");
-            await Capture("02-sin-partida", "Aviso real tras pulsar Continuar sin guardado.");
-            await Click("menu.settings");
-            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")),
-                "no se abrió ajustes");
-            await Capture("03-ajustes", "Ajustes reales: pantalla, idioma, audio y controles.");
-            await Click("settings.back");
-            Need(!Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")), "Volver no cerró ajustes");
             await Click("menu.career");
             var hub = await Screen<Hub>();
-            Need(string.IsNullOrEmpty(hub.Notice), "El perfil limpio no debe iniciar en reparación");
-            await Capture("04-centro-carrera", "Centro de carrera sin progreso ni ficheros previos.");
+            var resume = FindNamed<Button>("CareerResume");
+            var build = FindNamed<Button>("CareerBuild");
+            Need(!hub.HasCareer && string.IsNullOrEmpty(hub.Notice) && resume.Disabled
+                && GetViewport().GuiGetFocusOwner() == build, "la carrera vacía propone reanudar o no destaca Construir");
+            Need(!File.Exists(GameFlow.CareerPath) && !File.Exists(GameFlow.UpgradePath)
+                && !File.Exists(GameFlow.ChallengePath), "entrar a Carrera escribió en un perfil sin progreso");
+            Need(Controls<ProgressBar>(hub).Count() == 3 && Controls<ProgressBar>(hub).All(p => p.Value == 0),
+                "el perfil vacío muestra barras con progreso no guardado");
+            await Capture("04-centro-carrera", "Carrera real sin progreso; Reanudar deshabilitado y Construir con foco.");
             await Click("hub.action.back");
             await Screen<Menu>();
-            await Click("ship.service");
+            await Click("menu.quick");
             var flight = await Screen<Main>();
-            Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
-                && Math.Abs(flight.AuditGroundHeight) <= 8,
-                $"el ejemplo no partió junto a la superficie: {flight.AuditMode}, {flight.AuditGroundHeight:0.00} m");
-            await Capture("05-practica-servicio", $"Nave de servicio elegida con ratón; a {flight.AuditGroundHeight:0.0} m de la superficie. No es el vehículo de despegue.");
+            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
+            Need(flight.AuditAltitude > 90_000, "no se preparó la nave de prueba para guardar");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Save));
+            Need(File.Exists(GameFlow.SavePath), "no se creó un guardado real en el perfil QA");
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             await Click("pause.menu");
             await Screen<Menu>();
-            await Click("menu.quick");
-            flight = await Screen<Main>();
-            for (int i = 0; i < 180 && flight.AuditMode == FlightMode.Physics; i++)
-                await Frames(1);
-            double pad = flight.AuditAltitude;
-            Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap
-                && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no se apoyó en la plataforma");
-            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en superficie.");
-            KeyEvent(Key.W, true);
-            await Frames(90);
-            Need(flight.AuditMode == FlightMode.Landed, "Acelerar antes de lanzar no debe soltar la plataforma");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
-            for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
-                await Frames(1);
-            KeyEvent(Key.W, false);
-            Need(flight.AuditAltitude >= pad + 12 && flight.AuditMode == FlightMode.Physics && !flight.AuditMap,
-                $"no se observó ascenso físico: modo={flight.AuditMode}, altura={flight.AuditGroundHeight:0.0}, cambio={flight.AuditAltitude - pad:0.0}");
-            await Capture("07-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
-            Need(flight.AuditPaused, "no se abrió la pausa");
-            await Capture("08-pausa", "Pausa real desde ascenso; controles de juego detrás.");
-            await Click("pause.resume");
-            Need(!flight.AuditPaused, "no se reanudó desde la pausa");
-            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
-            Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
-            await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
-            Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
-            File.WriteAllText(GameFlow.SavePath, "{");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Load));
-            Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
-                $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
-            await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
+
+            // Progreso sembrado sólo en el perfil desechable. Se distingue
+            // del guardado de vuelo, que sí se produjo con la tecla del juego.
+            File.WriteAllText(GameFlow.CareerPath,
+                "{\"Version\":1,\"Funds\":4321,\"UnlockedParts\":[],\"CompletedMissions\":3}");
+            File.WriteAllText(GameFlow.UpgradePath, "{\"Version\":1,\"PurchasedUpgrades\":[\"upgrade_rcs\"]}");
+            File.WriteAllText(GameFlow.ChallengePath,
+                "{\"Version\":1,\"Challenges\":[{\"ChallengeId\":\"challenge_10km\",\"CompletedSteps\":[\"step_5km\",\"step_10km\"],\"Completed\":true,\"Failed\":false}]}");
+            string[] paths = { GameFlow.CareerPath, GameFlow.UpgradePath, GameFlow.ChallengePath, GameFlow.SavePath };
+            string[] fingerprints = paths.Select(path => Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))).ToArray();
+            await Click("menu.career");
+            hub = await Screen<Hub>();
+            resume = FindNamed<Button>("CareerResume");
+            build = FindNamed<Button>("CareerBuild");
+            Need(hub.HasCareer && hub.Career.Funds == 4321 && hub.Career.CompletedMissions == 3
+                && hub.Challenges.IsCompleted("challenge_10km") && !resume.Disabled
+                && GetViewport().GuiGetFocusOwner() == resume,
+                "la carrera con guardado no lee los datos o no prioriza Reanudar");
+            var altitude = FindNamed<ProgressBar>("CareerProgresschallenge_10km");
+            Need(altitude.Value == 2 && altitude.MaxValue == 2, "la barra no publica los dos pasos reales");
+            Need(FindNamed<PanelContainer>("Header").GetGlobalRect().Encloses(resume.GetGlobalRect())
+                && FindNamed<PanelContainer>("Upgrades").GetGlobalRect().Encloses(build.GetGlobalRect()),
+                "las acciones no quedaron asociadas a sus bloques");
+            await KeyPress(Key.Tab);
+            Need(GetViewport().GuiGetFocusOwner() == build && SameFiles(),
+                "Tab no llegó a Construir o se escribieron los datos al abrir");
+            await Capture("05-carrera-con-progreso", "Guardado real de vuelo; progreso, 4321 créditos y mejora conocida sembrados en perfil QA.");
+            await Click("hub.action.build");
+            var editor = await Screen<Editor>();
+            await ClickPoint(FindNamed<Button>("EditorMenu").GetGlobalRect().GetCenter());
+            await ClickPoint(FindNamed<Button>("MenuUpgrades").GetGlobalRect().GetCenter());
+            var shop = editor.GetChildren().OfType<UpgradeShop>().Single();
+            Need(shop.IsOpen && SameFiles(), "abrir mejoras no conservó la misma carrera, compras y guardado");
+            await Capture("06-editor-mejoras-sin-compra", "Ruta real: Carrera → Construir → Mejoras del editor; sin comprar ni gastar.");
+            await KeyPress(Key.Escape);
+            await KeyPress(Key.Escape);
+            await Screen<Menu>();
+            await Click("menu.career");
+            await Screen<Hub>();
+            var small = new Vector2I(960, 540);
+            GetTree().Root.ContentScaleSize = small;
+            GetTree().Root.Size = small;
+            await Frames(12);
+            Need(new[] { "Header", "Challenges", "Upgrades" }.All(name =>
+                    GetViewport().GetVisibleRect().Encloses(FindNamed<PanelContainer>(name).GetGlobalRect()))
+                && GetViewport().GetVisibleRect().Encloses(FindNamed<Button>("CareerBuild").GetGlobalRect())
+                && SameFiles(), "las placas no caben a 960×540 o se escribió al navegar");
+            await Capture("07-carrera-960x540", "Carrera con progreso a 960×540, sin recortar acciones.", small);
+            await Click("hub.action.resume");
+            var resumed = await Screen<Main>();
+            Need(resumed.AuditAltitude > 90_000, "Reanudar no cargó el vuelo realmente guardado");
+            GD.Print($"CAREERVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures=4 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True");
+
+            bool SameFiles() => paths.Select(path => Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))).SequenceEqual(fingerprints);
             GetTree().Quit();
         }
         catch (Exception ex)
         {
-            GD.PushError($"VISUALSCREENS FAIL {ex.Message}");
+            GD.PushError($"CAREERVISUAL FAIL {ex.Message}");
             GetTree().Quit(1);
         }
     }
+
+    private T FindNamed<T>(string name) where T : Control => Controls<T>(Current).Single(c => c.Name == name);
 
     private Node Current => GetTree().CurrentScene ?? throw new InvalidOperationException("No hay escena actual.");
     private static void Need(bool condition, string message)
@@ -168,8 +187,11 @@ public partial class VisualScreenAudit : Node
         string label = Localization.Get(key);
         var button = Controls<Button>(Current).SingleOrDefault(b => b.Text == label && !b.Disabled);
         Need(button is not null, $"No hay un botón único y habilitado para {key}: {label}.");
-        var point = button!.GetGlobalRect().GetCenter();
-        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {key}");
+        await ClickPoint(button!.GetGlobalRect().GetCenter());
+    }
+    private async Task ClickPoint(Vector2 point)
+    {
+        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Punto de clic fuera de ventana: {point}");
         Vector2 native = GetViewport().GetFinalTransform() * point;
         Input.ParseInputEvent(new InputEventMouseMotion { Position = native, GlobalPosition = native });
         Input.FlushBufferedEvents();
@@ -197,20 +219,21 @@ public partial class VisualScreenAudit : Node
         await Frames();
     }
 
-    private async Task Capture(string key, string observation)
+    private async Task Capture(string key, string observation, Vector2I? actual = null)
     {
         await Frames(3);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetTree().Root.GetTexture().GetImage();
         string file = key + ".png";
-        Need(image is not null && image.GetSize() == _expected && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
+        Need(image is not null && image.GetSize() == (actual ?? _expected) && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
             $"No se pudo guardar la captura nativa de {key}");
         if (Current is Main flight)
         {
             var (rows, width, height, opacity) = flight.AuditTelemetry;
             observation += $" Telemetría: {rows} líneas; franja {width:0}×{height:0}; opacidad {opacity:P0}.";
         }
-        _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
+        Vector2I seen = actual ?? _expected;
+        _manifest.Add($"{file}\t{seen.X}x{seen.Y}\t{Current.SceneFilePath}\t{observation}");
         File.WriteAllLines(Path.Combine(_out!, Path.ChangeExtension("casos", "tsv")), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
     }
 }
