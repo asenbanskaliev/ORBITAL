@@ -25,8 +25,7 @@ public partial class Main
             Cancel = _mapBrowser.ManualControls.Cancel,
             Read = ReadAtlasDirections,
             ReadFineOwner = () => CanShowAtlasFlightDial
-                && _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim) is { } node
-                && node.Time > _sim.Time ? node : null,
+                ? _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim) : null,
             CanToggleFine = () => _mapBrowser.ManualControls.ReadHeld() is null,
             ReadInstruments = () => (_throttle, _sim.Altitude, _sim.RigidBody.Velocity.Magnitude)
         };
@@ -201,6 +200,15 @@ internal partial class FlightAtlasDial : Control
             || (next.Remaining is <= 0) != (_directions.Remaining is <= 0))
             QueueRedraw();
         _directions = next;
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationFocusOut && _fineOwner is not null)
+        {
+            _fineOwner = null;
+            Cancel();
+        }
     }
 
     private void RefreshHint(AtlasDirectionSample sample)
