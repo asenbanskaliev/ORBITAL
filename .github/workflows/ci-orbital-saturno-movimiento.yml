@@ -1,7 +1,7 @@
-name: ORBITAL · Saturno · oclusión Windows
+name: ORBITAL · Saturno · movimiento Windows
 on:
   push:
-    branches: [candidate/orbital-saturno-oclusion-20261204]
+    branches: [candidate/orbital-saturno-movimiento-20261204]
 permissions:
   contents: read
 concurrency:
@@ -58,7 +58,7 @@ jobs:
           $folder = (New-Item -ItemType Directory -Path 'saturno-evidencia').FullName
           $log = Join-Path $folder 'renderer.log'
           $env:ORS_SATURNO_AUDIT_DIR=$folder
-          $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log))
+          $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',('"{0}"' -f $log))
           $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru -ArgumentList $nativeArgs
           if (!$p.WaitForExit(120000)) { $p.Kill($true); throw 'Agotado el banco de Saturno' }
           $p.Refresh()
@@ -66,7 +66,7 @@ jobs:
           Write-Host $trace
           if ($p.ExitCode -ne 0 -or $trace -notmatch 'SATURNO OK pares=2 fuera=0 cache=1 nave=True global=True fallback=True oclusion=True' -or
               $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|SATURNO FALLÓ)' -or
-              (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw 'Banco de Saturno incompleto' }
+              (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 14) { throw 'Banco de Saturno incompleto' }
           if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }
           "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
           "PUNTO_ENTRADA=escena de diagnóstico local; mismo WorldRenderer y física" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
@@ -75,7 +75,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-saturno-oclusion-win
+          name: orbital-saturno-movimiento-win
           path: saturno-evidencia/
           if-no-files-found: warn
           retention-days: 7

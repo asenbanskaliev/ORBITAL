@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using Stopwatch = System.Diagnostics.Stopwatch;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
@@ -25,6 +27,8 @@ public partial class SaturnRingAudit : Node
         string folder = System.Environment.GetEnvironmentVariable("ORS_SATURNO_AUDIT_DIR") ?? "";
         Need(Path.IsPathFullyQualified(folder), "La evidencia necesita una ruta absoluta.");
         Directory.CreateDirectory(folder);
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        Engine.MaxFps = 120;
         var system = DefaultSolarSystem.Create();
         var body = system.Require("Saturn");
         var flight = new FlightSimulator(system, DemoRocket.Build(), body,
@@ -41,12 +45,17 @@ public partial class SaturnRingAudit : Node
         int pairs = 0;
         foreach (var size in new[] { new Vector2I(1280,720), new Vector2I(1920,1080) })
         {
+            flight = new FlightSimulator(system, DemoRocket.Build(), body,
+                ConicOrbit.Circular(body.Radius * 1.47, body.Mass, 0, 1.99).Origin);
+            renderer.Sim = flight;
+            renderer.Fleet = new[] { flight };
             bool es = size.Y == 720;
             string name = es ? "720p-es" : "1080p-en";
             Localization.SetLanguage(es ? Language.Spanish : Language.English);
             root.ContentScaleSize = size;
             root.Size = size;
             renderer.Zoom = 1;
+            renderer.SaturnRingMotionEnabled = false;
             renderer.SaturnRingEnabled = false;
             await Draw(48);
             Need(renderer.MapPlanetVolumeCompleted == 1, "Falta textura del disco de Saturno.");
@@ -118,6 +127,72 @@ public partial class SaturnRingAudit : Node
             var globalWithSwitch = await Capture(null,size);
             Need(global.AsSpan().SequenceEqual(globalWithSwitch), "Cambió el anillo esquemático de sistema.");
             renderer.SystemView = false;
+            Need(WorldRenderer.SaturnRingPhase(0, 1) == WorldRenderer.SaturnRingPhase(36, 1)
+                && WorldRenderer.SaturnRingPhase(1, 5) != WorldRenderer.SaturnRingPhase(0, 5)
+                && WorldRenderer.SaturnRingPhase(1, 25) is null && WorldRenderer.SaturnRingPhase(double.NaN, 1) is null,
+                "Fase no finita, periódica o alias de tiempo acelerado.");
+            renderer.SaturnRingMotionEnabled = true;
+            renderer.SaturnRingWarpSpeed = 1;
+            byte[] phaseA = await Capture(name + "-movimiento-a", size);
+            var pausedState = Snapshot();
+            await Draw(30); // El reloj real avanza sin paso de simulación, como al pausar.
+            byte[] phaseHold = await Capture(null, size);
+            Need(pausedState.Equals(Snapshot()) && phaseA.AsSpan().SequenceEqual(phaseHold), "El brillo sigue durante una pausa.");
+            flight.Advance(4);
+            var phaseState = Snapshot();
+            byte[] phaseB = await Capture(name + "-movimiento-b", size);
+            var phaseMarkers = renderer.MapMarkers.ToArray();
+            var phaseLabels = renderer.MapLabels.ToArray();
+            renderer.SaturnRingMotionEnabled = false;
+            byte[] sameTimeStatic = await Capture(name + "-movimiento-estatico", size);
+            int modulation = 0, modOutside = 0, changedPhase = 0;
+            for (int y = 0; y < size.Y; y++)
+            for (int x = 0; x < size.X; x++)
+            {
+                int index = (y*size.X+x)*4;
+                if (sameTimeStatic.AsSpan(index,4).SequenceEqual(phaseB.AsSpan(index,4))) continue;
+                modulation++;
+                if (!phaseB.AsSpan(index,4).SequenceEqual(phaseA.AsSpan(index,4))) changedPhase++;
+                var point = (new Vector2(x+.5f,y+.5f) - disc.Center) / disc.Radius;
+                var (r,z,_,_,_) = WorldRenderer.SaturnRingProjection(point);
+                if (r < 1.59-tolerance || r > 1.91+tolerance || (point.Length() < 1-tolerance && z < -tolerance)) modOutside++;
+            }
+            int phaseShip = Pixel(phaseMarkers.First(marker => marker.Active).Position);
+            Need(phaseState.Equals(Snapshot()) && disc.Equals(renderer.MapDiscFor(view))
+                && phaseLabels.SequenceEqual(renderer.MapLabels) && phaseMarkers.SequenceEqual(renderer.MapMarkers)
+                && sameTimeStatic.AsSpan(phaseShip,4).SequenceEqual(phaseB.AsSpan(phaseShip,4)),
+                "El movimiento cambió la nave, las coordenadas o el mapa.");
+            Need(modulation > 100 && changedPhase > 50 && modOutside == 0,
+                $"Movimiento no visible o excede banda: {modulation}/{changedPhase}/{modOutside}.");
+            renderer.SaturnRingMotionEnabled = true;
+            renderer.SaturnRingWarpSpeed = 25;
+            int passes = renderer.SaturnRingMotionPasses;
+            byte[] fast = await Capture(null, size);
+            Need(sameTimeStatic.AsSpan().SequenceEqual(fast) && passes == renderer.SaturnRingMotionPasses,
+                "La aceleración alta no recupera exactamente la imagen estática.");
+            renderer.SaturnRingWarpSpeed = 1;
+
+            var off = new List<double>(); var on = new List<double>();
+            foreach (bool motion in new[] { false, true, true, false })
+            {
+                renderer.SaturnRingMotionEnabled = motion;
+                await Draw(15);
+                var watch = Stopwatch.StartNew();
+                double prev = 0;
+                for (int i = 0; i < 80; i++)
+                {
+                    renderer.QueueRedraw();
+                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                    double next = watch.Elapsed.TotalMilliseconds;
+                    if (i > 0) (motion ? on : off).Add(next - prev);
+                    prev = next;
+                }
+            }
+            off.Sort(); on.Sort();
+            double offP95 = off[(int)(.95 * off.Count)], onP95 = on[(int)(.95 * on.Count)];
+            int offSlow = off.Count(a => a > 33), onSlow = on.Count(a => a > 33);
+            GD.Print($"SATURNO MOVIMIENTO {name} visible={modulation} fase={changedPhase} fuera={modOutside} pausa=True warp=True pares=158 p95A={offP95:F2}ms p95B={onP95:F2}ms cuadrosLentosA={offSlow} cuadrosLentosB={onSlow}");
+            Need(onP95 <= offP95 + 2.0 && onSlow <= offSlow + 2, "Regresión pareada de saturación de cuadro.");
             pairs++;
             GD.Print($"SATURNO A/B {name} cerca={near} lejos={far} sombra={shadow} fuera={outside} sombraFuera={shadowOutside} naveSolapada=True global=True");
         }

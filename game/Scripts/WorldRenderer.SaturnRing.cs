@@ -53,6 +53,7 @@ public partial class WorldRenderer
         if (layers is not { } l) return;
         var extent = new Vector2(SaturnRingHalfWidth, SaturnRingHalfHeight) * radius;
         DrawTextureRect(l.Far, new Rect2(center - extent, extent * 2f), false);
+        DrawSaturnRingShimmer(center, radius, near: false);
     }
 
     private void DrawSaturnRingNear(SaturnRingLayers? layers, Vector2 center, float radius)
@@ -63,6 +64,7 @@ public partial class WorldRenderer
         if (SaturnRingShadowEnabled)
             DrawTextureRect(l.Shadow, new Rect2(center - disc, disc * 2f), false);
         DrawTextureRect(l.Near, new Rect2(center - extent, extent * 2f), false);
+        DrawSaturnRingShimmer(center, radius, near: true);
     }
 
     // Test de geometría independiente de los píxeles de los tres WebP.
