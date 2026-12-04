@@ -50,6 +50,9 @@ public partial class Editor
                     Press(Key.F9);
                     await Wait();
                     CheckCornerTest(_vessel.Name == design.Name && _vessel.Stages.Count == 3, "F9 no cargó el plano real");
+                    CheckCornerTest(!_stagePreviewPanel.IsVisibleInTree(), "la vista quedó abierta sin pedirla");
+                    Click(_buildStages.GetGlobalRect().GetCenter());
+                    await Wait();
                     var button = FindChild("StagePreviewNext", true, false) as Button;
                     var info = FindChild("StagePreviewInfo", true, false) as Label;
                     CheckCornerTest(button is not null && button.IsVisibleInTree() && info is not null && !info.Visible,

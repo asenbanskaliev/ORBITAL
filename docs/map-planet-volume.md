@@ -1,0 +1,11 @@
+# Volumen estático de Tierra y Luna en el mapa
+
+El mapa conserva el disco original, su escala y su centro, con una ilustración dentro del borde. Las trayectorias, contornos atmosféricos existentes, naves, etiquetas, selección y cálculo orbital siguen en sus capas anteriores. El Sol y los demás cuerpos permanecen iguales. Si el radio es menor de 34 píxeles, el cuadro no está visible o el recurso no está listo, se conserva el disco plano sin saltos ni cambios de interacción.
+
+Se reutiliza el productor y el shader de retratos de ORBITAL de #208. Tierra tiene color de agua y tierra, una capa distinta de nubes y luz azul tenue en el interior del borde; Luna tiene iluminación sobre facetas sin atmósfera. La luz viene de arriba a la izquierda y es estática, no indica la hora, la estación ni el lado iluminado por el Sol del simulador. La cámara a 2,37 unidades deja margen alrededor de una esfera de dos unidades: el mapa compensa ese margen sin ampliar la silueta y funde el acabado con el relleno anterior. La animación conserva su control voluntario del catálogo; el disco principal no anima.
+
+El primer uso crea como máximo una textura de 160×160 por cuerpo. Después de un solo cuadro se desactiva y libera el SubViewport, dejando solo la textura reutilizable. El mapa no crea nuevos fotogramas del recurso oculto o en pausa, ni abre el panel del catálogo. La verificación Windows compara el mismo binario y las mismas posiciones, órbitas y zoom a 720p ES y 1080p EN, mide los píxeles exteriores y representa cuatro pares A/B. El tiempo de primera creación recoge envío CPU y lectura/creación de textura, no tiempo de GPU independiente.
+
+Inspiración de diseño, sin instalación ni material importado: [Clouds for Little Planets](https://godotengine.org/asset-library/asset/5396) para separar nubes, [Heightmap terrain demo](https://godotengine.org/asset-library/asset/233) para leer relieve mediante la luz y [Day Night Cycle & Season System](https://godotengine.org/asset-library/asset/5416) para una transición visual suave. Se usa arte procedural propio; las referencias públicas de estética de SFS2 no son archivos ni una afirmación de paridad con su mapa.
+
+Vuelta al relleno anterior para diagnóstico: `ORS_DIAG_MAP_PLANET_VOLUME_OFF=1`.

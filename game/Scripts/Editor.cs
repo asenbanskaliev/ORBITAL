@@ -663,7 +663,7 @@ public partial class Editor : Node2D
 
             // 1. Un clic sobre la paleta elige esa pieza y no coloca nada: el
             //    boton se queda con el evento antes de que llegue al editor.
-            Button first = _paletteButtons[0];
+            Button first = _atlasRows.Single(row => row.Part.Id == "capsule_small").Button;
             Rect2 buttonRect = first.GetGlobalRect();
             Click(buttonRect.GetCenter());
 
@@ -924,8 +924,8 @@ public partial class Editor : Node2D
 
     /// <summary>
     /// Deja constancia, sin ventana, de las reglas que el editor aplica al
-    /// dibujar y a la paleta: que familias agrupa y con que ancho se dibuja una
-    /// pieza que adapta. No cambia el veredicto del autotest.
+    /// dibujar y a la paleta: qué familias comerciales conserva y con qué
+    /// ancho se dibuja una pieza que adapta. No cambia el veredicto del autotest.
     /// </summary>
     private void ReportPaletteAndAdaptation()
     {
@@ -1987,34 +1987,27 @@ public partial class Editor : Node2D
                 continue;
             }
 
-            var header = new Label { Text = category.ToString() };
-            header.AddThemeFontSizeOverride("font_size", 11);
-            header.Modulate = new Color(1, 1, 1, 0.55f);
+            var header = new Label { Text = category.ToString(), MouseFilter = Control.MouseFilterEnum.Ignore };
+            header.AddThemeFontSizeOverride("font_size", 15);
+            header.AddThemeColorOverride("font_color", new Color("#e1eef9"));
             column.AddChild(header);
             _atlasHeaders.Add((header, category));
 
-            // Dentro de la categoria la paleta agrupa por familia: arriba el
-            // nombre de la familia, debajo sus variantes. Una pieza sin
-            // hermanas se muestra suelta, como siempre. El orden por categoria
-            // no cambia.
-            foreach ((string? familyName, List<PartDefinition> familyParts) in GroupByFamily(parts))
+            // El ancho del catálogo es una medida de la huella sin girar,
+            // no el diámetro de un puerto ni garantía de unión.
+            foreach (var group in parts.GroupBy(part => part.Width).OrderBy(group => group.Key))
             {
-                Label? familyLabel = null;
-                if (familyName is not null)
-                {
-                    var familyHeader = new Label { Text = familyName };
-                    familyHeader.AddThemeFontSizeOverride("font_size", 13);
-                    familyHeader.Modulate = new Color(0.80f, 0.88f, 1.0f, 0.95f);
-                    column.AddChild(familyHeader);
-                    familyLabel = familyHeader;
-                    _atlasFamilies.Add((familyHeader, category));
-                }
+                var widthHeader = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+                widthHeader.AddThemeFontSizeOverride("font_size", 12);
+                widthHeader.AddThemeColorOverride("font_color", new Color("#9fc4d7"));
+                column.AddChild(widthHeader);
+                _atlasWidthGroups.Add((widthHeader, category, group.Key));
 
-                foreach (PartDefinition part in familyParts)
+                foreach (PartDefinition part in group.OrderBy(part => part.Height))
                 {
                     Button button = PartButton(part);
                     _paletteButtons.Add(button);
-                    _atlasRows.Add((part, button, familyLabel));
+                    _atlasRows.Add((part, button, widthHeader));
                     column.AddChild(button);
                 }
             }
@@ -2036,7 +2029,8 @@ public partial class Editor : Node2D
             FocusMode = Control.FocusModeEnum.None,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             ToggleMode = false,
-            CustomMinimumSize = new Vector2(190, 24),
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(214, 26),
         };
 
         button.Pressed += () =>
@@ -2339,12 +2333,17 @@ public partial class Editor : Node2D
         }
 
         _selected = part;
+        LeaveMountedSelection();
         UpdateStatus();
     }
 
     private void BuildStatus()
-    {        _status = new Label
+    {
+        // El texto reunido alimenta los bancos de traducción y de estado;
+        // el jugador ve la versión compacta y abre el resto a demanda.
+        _status = new Label
         {
+            Visible = false,
             // La columna de estado arranca donde termina la paleta mas 12 px de
             // aire: con la paleta en 240 (12..252) el margen derecho sigue en
             // 12 px al ancho del viewport.
@@ -2357,6 +2356,7 @@ public partial class Editor : Node2D
         _status.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
         _status.AddThemeConstantOverride("outline_size", 4);
         AddChild(_status);
+        BuildClearDeck();
     }
 
     /// <summary>
@@ -2467,8 +2467,7 @@ public partial class Editor : Node2D
         // imprime en pantalla entre el aviso y la primera linea de estado.
         // Una reselección de paleta puede limpiar _notice al soltar Enter.
         string notice = _launchSaveRefused ? Localization.Get("editor.notice.launchSaveRetry") : _notice;
-        _status.Text = (notice.Length > 0 ? notice + "\n" : string.Empty) +
-            string.Format(
+        string selectedInfo = string.Format(
                 Localization.Get("editor.status.part"),
                 _selected.DisplayName,
                 _rotation * 90,
@@ -2476,7 +2475,11 @@ public partial class Editor : Node2D
                 unlock) +
             familyNote +
             $"{PartDeltaVText(_selected)}\n" +
-            SelectedFuelPreview(report) +
+            SelectedFuelPreview(report);
+        string keys = WorkshopActive ? WorkshopText("F5 guardar taller · F9 reabrir · Salir del taller vuelve al plano normal.",
+                "F5 save workshop · F9 reopen · Leave workshop returns to the regular blueprint.")
+                : Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
+        _status.Text = (notice.Length > 0 ? notice + "\n" : string.Empty) + selectedInfo +
             string.Format(
                 Localization.Get("editor.status.funds"), _career.Funds, _career.CompletedMissions) + "\n" +
             string.Format(Localization.Get("editor.status.upgrades"), PurchasedUpgradesLine()) + "\n" +
@@ -2490,9 +2493,10 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             (_cornerJoins.Count == 0 ? string.Empty :
                 string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
-            (WorkshopActive ? WorkshopText("F5 guardar taller · F9 reabrir · Salir del taller vuelve al plano normal.",
-                "F5 save workshop · F9 reopen · Leave workshop returns to the regular blueprint.")
-                : Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip"));
+            keys;
+
+        RefreshClearDeck(report, state, details, notice, tutorial, selectedInfo, keys);
+        LayoutMountedContext();
 
         if (report.IsValid && !_launchSaveRefused)
         {
@@ -2546,12 +2550,13 @@ public partial class Editor : Node2D
 
         if (@event is InputEventKey { Pressed: true } key)
         {
-            if (_atlasSearch.HasFocus() || _atlasCategory.HasFocus() || _atlasCategory.GetPopup().Visible)
+            if (_atlasSearch.HasFocus() || _atlasCategory.HasFocus() || _atlasWidth.HasFocus() || AtlasFilterPopupVisible)
             {
                 if (key.Keycode == Key.Escape)
                 {
                     _atlasSearch.ReleaseFocus();
                     _atlasCategory.ReleaseFocus();
+                    _atlasWidth.ReleaseFocus();
                 }
                 GetViewport().SetInputAsHandled();
                 return;
@@ -2584,6 +2589,22 @@ public partial class Editor : Node2D
 
             switch (key.Keycode)
             {
+                case Key.F1:
+                    ToggleBuildPopover(BuildPopover.Help);
+                    return;
+
+                case Key.F2:
+                    ToggleBuildPopover(BuildPopover.Details);
+                    return;
+
+                case Key.F3:
+                    ToggleStageShelf();
+                    return;
+
+                case Key.F4:
+                    ToggleBuildPopover(BuildPopover.Menu);
+                    return;
+
                 case Key.R:
                     _rotation = (_rotation + 1) % 4;
                     UpdateStatus();
@@ -2623,6 +2644,12 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Escape:
+                    if (LeaveMountedSelection())
+                    {
+                        RefreshMountedRotation();
+                        QueueRedraw();
+                        return;
+                    }
                     if (WorkshopActive)
                     {
                         LeaveLocalWorkshop();
@@ -2646,11 +2673,12 @@ public partial class Editor : Node2D
 
             _atlasSearch.ReleaseFocus();
             _atlasCategory.ReleaseFocus();
+            _atlasWidth.ReleaseFocus();
             Vec2d grid = ToGrid(mouse.Position);
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                if (!SelectMountedAt(grid)) Place(grid);
+                if (!SelectMountedAt(grid)) PlaceFromPointer(grid);
             }
             else if (mouse.ButtonIndex == MouseButton.Right && !_selectMounted)
             {
@@ -2919,17 +2947,12 @@ public partial class Editor : Node2D
     public override void _Draw()
     {
         var size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
+        DrawEditorBackdrop(size);
 
         DrawGrid();
-        DrawVessel();
-
-        // Vista previa de la pieza en el cursor.
-        if (!_selectMounted && GetViewport().GetMousePosition().IsFinite())
-        {
-            Vec2d grid = ToGrid(GetViewport().GetMousePosition());
-            DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
-        }
+        StructureReport structure = _vessel.Validate();
+        DrawVessel(structure);
+        DrawPlacementPreview(structure);
         DrawCornerJoins();
     }
 
@@ -2966,10 +2989,12 @@ public partial class Editor : Node2D
         DrawLine(ToScreen(-GridHalfWidth, 0), ToScreen(GridHalfWidth, 0), new Color(0.45f, 0.75f, 0.45f, 0.8f), 2.0f);
     }
 
-    private void DrawVessel()
+    private void DrawVessel(StructureReport report)
     {
-        StructureReport report = _vessel.Validate();
         _partMarks.Clear();
+        _drawnMountedOutline = null;
+        PartInstance? focus = null;
+        Vector2[]? focusCorners = null;
 
         // Las piezas que adaptan se dibujan con el ancho de su vecina de arriba
         // y no con el de catalogo. El ancho se pide una vez por cuadro porque
@@ -3016,41 +3041,16 @@ public partial class Editor : Node2D
                 new Color(0, 0, 0, 0.55f), 1.0f);
             DrawStagePreviewOutline(corners, part.Id);
             DrawStageDraftSelection(corners, part.Id);
-            DrawMountedOrientation(corners, part);
-        }
-    }
-
-    private void DrawGhost(double x, double y)
-    {
-        double width = _rotation % 2 == 0 ? _selected.Width : _selected.Height;
-        double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
-
-        Color color = PartColors.For(_selected.Category);
-        color.A = 0.45f;
-
-        var corners = new[]
-        {
-            ToScreen(x, y),
-            ToScreen(x + width, y),
-            ToScreen(x + width, y + height),
-            ToScreen(x, y + height),
-        };
-
-        DrawColoredPolygon(corners, color);
-
-        if (_symmetry)
-        {
-            color.A = 0.22f;
-            var mirrored = new[]
+            bool selected = _selectMounted && ReferenceEquals(_mounted, part) && !_atlasCategory.GetPopup().Visible;
+            PartEmblem.Draw(this, corners, part, previewUnmarked: selected);
+            if (selected)
             {
-                ToScreen(-x - width, y),
-                ToScreen(-x, y),
-                ToScreen(-x, y + height),
-                ToScreen(-x - width, y + height),
-            };
-
-            DrawColoredPolygon(mirrored, color);
+                focus = part;
+                focusCorners = corners;
+            }
         }
+        if (focus is not null && focusCorners is not null)
+            DrawMountedFocus(focusCorners, focus);
     }
 
     // -----------------------------------------------------------------------
@@ -3075,6 +3075,7 @@ public partial class Editor : Node2D
 
     public override void _Process(double delta)
     {
+        LayoutMountedContext();
         QueueRedraw();
     }
 }

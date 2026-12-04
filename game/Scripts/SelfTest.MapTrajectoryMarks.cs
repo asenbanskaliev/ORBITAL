@@ -133,6 +133,8 @@ public partial class Main
                 // Caso negativo: un panel real se pone ante el ancla, no otro
                 // objetivo, y tanto dibujo como hit deben ceder.
                 var ui = scene._mapBrowser;
+                if (ui.UsesCompactMap && !ui.Surface.Visible)
+                    await MapUiClick(tree, ui.CompactMenuButton.GetGlobalRect().GetCenter());
                 var originalOccupied = marks.Occupied;
                 Vector2 anchor = far.Anchor;
                 var squeeze = new[]
@@ -1349,6 +1351,8 @@ public partial class Main
                     Install(earth, quiet);
                     renderer.Zoom = 1.0; // encuadre fijo antes de medir zoom por entrada real
                     await Near(true);
+                    if (browser.UsesCompactMap && !browser.Surface.Visible)
+                        await MapUiClick(tree, browser.CompactMenuButton.GetGlobalRect().GetCenter());
                     scene.UpdatePrediction();
                     await DrawFrames();
                     NeedMapUi(renderer.LastMapStrokes.SetEquals(new[] { MapStrokeKind.Orbit }),
@@ -2176,7 +2180,11 @@ public partial class Main
                     await Near(true);
                     NeedMapUi(!card.IsVisibleInTree(), "ayuda mostrada sin activar la práctica");
                     if (scene._target is not null)
+                    {
+                        if (browser.UsesCompactMap && !browser.Surface.Visible)
+                            await MapUiClick(tree, browser.CompactMenuButton.GetGlobalRect().GetCenter());
                         await MapUiClick(tree, browser.ClearButton.GetGlobalRect().GetCenter());
+                    }
                     NeedMapUi(scene._target is null, "el banco no limpió el destino anterior");
                     LunarPracticeGuide.SetEnabled(true);
                     Localization.SetLanguage(Language.Spanish);

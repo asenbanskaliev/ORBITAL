@@ -168,6 +168,9 @@ public partial class Hud : CanvasLayer
         _message.Modulate = new Color(1.0f, 0.86f, 0.35f);
         _controls = CreateLabel(new Vector2(18, 0), 13);
         _controls.Modulate = new Color(1, 1, 1, 0.65f);
+        _compactMapAlert = CreateLabel(new Vector2(18, 82), 15);
+        _compactMapAlert.Modulate = new Color(1.0f, 0.73f, 0.39f);
+        _compactMapAlert.Hide();
 
         // La bitacora arranca cerrada: el historial se consulta a pedido con su
         // tecla, no ocupa la columna derecha durante todo el vuelo.
@@ -223,6 +226,11 @@ public partial class Hud : CanvasLayer
     /// </summary>
     private void PlaceMessage()
     {
+        if (_compactMapHud)
+        {
+            _message.Position = new Vector2(18, 52);
+            return;
+        }
         _message.Position = new Vector2(
             _telemetry.Position.X,
             _telemetry.Position.Y + _telemetry.GetMinimumSize().Y + MessageGap);
@@ -464,18 +472,18 @@ public partial class Hud : CanvasLayer
 
     private void UpdateAtlasDetails()
     {
-        _atlasDetails.Visible = _atlasVisible;
-        AtlasZoomOut.Visible = _atlasVisible;
-        AtlasZoomIn.Visible = _atlasVisible;
+        _atlasDetails.Visible = _atlasVisible && !_compactMapHud;
+        AtlasZoomOut.Visible = _atlasVisible && !_compactMapHud;
+        AtlasZoomIn.Visible = _atlasVisible && !_compactMapHud;
         AtlasZoomOut.TooltipText = LunarPracticeGuide.Text("Alejar cámara", "Zoom camera out");
         AtlasZoomIn.TooltipText = LunarPracticeGuide.Text("Acercar cámara", "Zoom camera in");
 
         _atlasDetails.Text = _atlasExpanded
             ? LunarPracticeGuide.Text("Ocultar detalles", "Hide details")
             : LunarPracticeGuide.Text("Ver detalles", "Show details");
-        _telemetry.Visible = !_atlasVisible || _atlasExpanded;
+        _telemetry.Visible = !_compactMapHud && (!_atlasVisible || _atlasExpanded);
         _strip.Visible = _telemetry.Visible;
-        _controls.Visible = !_atlasVisible || _atlasExpanded;
+        _controls.Visible = !_compactMapHud && (!_atlasVisible || _atlasExpanded);
         _telemetry.Position = new Vector2(18, _atlasVisible && _atlasExpanded ? 67 : 14);
     }
 
@@ -722,7 +730,9 @@ public partial class Hud : CanvasLayer
             return;
         }
 
-        UpdateControls();
+        RefreshCompactMapHud();
+        if (!_compactMapHud)
+            UpdateControls();
 
         // Los avisos se borran solos para no tapar la telemetria.
         if (_message.Text.Length > 0)
@@ -736,7 +746,8 @@ public partial class Hud : CanvasLayer
 
         // El aviso se apoya sobre el alto real de la telemetria, que cambia con
         // el vuelo: con la posicion fija el aviso caia dentro de la columna.
-        WriteTelemetry(GetViewport().GetVisibleRect().Size);
+        if (!_compactMapHud)
+            WriteTelemetry(GetViewport().GetVisibleRect().Size);
         PlaceMessage();
 
         // La banda sigue al texto: se reacomoda con el mismo alto que se acaba

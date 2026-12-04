@@ -15,6 +15,8 @@ public partial class Editor
     private (int PartId, int Before)? _stageDraftPrevious;
     private PanelContainer _stageDraftPanel = null!;
     private Button _stageDraftToggle = null!;
+    private VBoxContainer _stageShelf = null!;
+    private ScrollContainer _stageDraftScroll = null!;
     private Label _stageDraftInfo = null!;
     private HBoxContainer _stageDraftActions = null!;
     private Button _stageDraftEarlier = null!;
@@ -90,8 +92,18 @@ public partial class Editor
         column.AddChild(_stageDraftAutomatic);
         column.AddChild(_stageLaunchModes);
         column.AddChild(_stageDraftFreeFlight);
-        _stageDraftPanel.AddChild(column);
-        AddChild(_stageDraftPanel);
+        column.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _stageDraftScroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+        };
+        _stageDraftScroll.AddChild(column);
+        _stageDraftPanel.AddChild(_stageDraftScroll);
+        _stageShelf = new VBoxContainer { Name = "StageShelf", MouseFilter = Control.MouseFilterEnum.Ignore };
+        _stageShelf.AddThemeConstantOverride("separation", 6);
+        _stageShelf.AddChild(_stageDraftPanel);
+        AddChild(_stageShelf);
     }
 
     private static Button DraftButton(string name, System.Action action)
@@ -103,9 +115,17 @@ public partial class Editor
 
     private void LayoutStageDraft(Vector2 viewport)
     {
-        float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 260f, 375f);
-        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 448f : _savedStageDraft is null ? 325f : 375f));
-        _stageDraftPanel.Size = new Vector2(width, 0f);
+        float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 224f, 332f);
+        // Un solo contenedor ordena los paneles después de medir su tamaño real.
+        // Así un cambio de texto, idioma o etapa no deja botones tapados.
+        float top = _buildDeck.GetGlobalRect().End.Y + 10f;
+        bool preview = _stagePreviewPanel is not null && _stagePreviewPanel.Visible;
+        float limit = System.Math.Max(90f, viewport.Y - top - (preview ? 110f : 0f) - 30f);
+        float preferred = StageDraftActive ? 430f : _savedStageDraft is not null ? 175f : 145f;
+        // La altura del texto envuelto no puede arrastrar el menú fuera de la ventana.
+        _stageDraftScroll.CustomMinimumSize = new Vector2(0, System.Math.Min(limit, preferred));
+        _stageShelf.Position = new Vector2(viewport.X - width - 12f, top);
+        _stageShelf.Size = new Vector2(width, 0f);
     }
 
     private void ToggleStageDraft()
@@ -118,6 +138,8 @@ public partial class Editor
         if (WorkshopActive || _shop.IsOpen || _vessel.Stages.Count < 2 || !_vessel.Validate().IsValid)
             return;
 
+        _stageShelfOpen = true;
+        LeaveMountedSelection();
         _stageDraft = _vessel.Stages
             .SelectMany(stage => stage.Parts.Where(p => p.Attached).Select(p => (p.Id, stage.Index)))
             .ToDictionary(entry => entry.Id, entry => entry.Index);
@@ -180,7 +202,7 @@ public partial class Editor
     {
         bool eligible = report.IsValid && _vessel.Stages.Count > 1;
         bool workshopFlight = WorkshopActive && report.IsValid && _vessel.HasAttachedEngine;
-        _stageDraftPanel.Visible = eligible || workshopFlight || _savedStageDraft is not null;
+        _stageDraftPanel.Visible = _stageShelfOpen && (eligible || workshopFlight || _savedStageDraft is not null);
         _constructionUndoButton.Visible = !StageDraftActive;
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;

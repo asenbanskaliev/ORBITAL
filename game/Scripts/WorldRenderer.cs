@@ -836,6 +836,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawCircle(point, radius, Color(body.MapColor));
+            DrawMapPlanetVolume(body, point, radius, size);
             RecordBodyMarker(body, point, radius);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
@@ -1023,12 +1024,8 @@ public partial class WorldRenderer : Node2D
         }
 
         CelestialBody body = Sim.CurrentBody;
-        double mapScale = MapScale(size, body);
-
-        return new MapDisc(
-            ToScreen(Vec2d.Zero, Vec2d.Zero, size * 0.5f, mapScale, 0.0),
-            (float)(body.Radius * mapScale),
-            mapScale);
+        var (center, mapScale) = FrameMapCenter(size, MapScale(size, body));
+        return new MapDisc(center, (float)(body.Radius * mapScale), mapScale);
     }
 
     /// <summary>
@@ -1097,6 +1094,15 @@ public partial class WorldRenderer : Node2D
                     + new Vector2(MapLabelTargetGap, 0.0f),
                     size);
             }
+        }
+
+        if (LocalMapCenterBody(Sim, MapCenter) is { } focus && !ReferenceEquals(focus, body)
+            && !ReferenceEquals(focus, Target))
+        {
+            Vec2d relative = NeighborMapCenterOffset(focus);
+            float radius = Mathf.Max(4.5f, (float)(focus.Radius * disc.Scale));
+            AddMapLabel(focus.DisplayName, MapPoint(disc, relative)
+                + new Vector2(radius + MapLabelBodyGap, 0), size);
         }
 
         // Nave activa: el nombre es el de la nave, no una etiqueta nueva. El
@@ -1319,6 +1325,7 @@ public partial class WorldRenderer : Node2D
 
         // Cuerpo central.
         DrawCircle(center, disc.Radius, Color(body.MapColor));
+        DrawMapPlanetVolume(body, center, disc.Radius, size);
         RecordBodyMarker(body, center, disc.Radius);
 
         if (body.HasAtmosphere)
@@ -1366,6 +1373,8 @@ public partial class WorldRenderer : Node2D
         {
             DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time, MapStrokeKind.Proposal);
         }
+
+        DrawMapCenterNeighbor(disc);
 
         // Naves: la flota entera, con la activa al frente.
         DrawMapVessels(disc);
