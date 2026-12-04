@@ -433,8 +433,8 @@ internal partial class LunarPracticeMapCard : PanelContainer
             if (ReferenceEquals(target.Parent, current) && plan is not null && orbit)
                 Proposal.Text = Text($"PROPUESTA · {BodyName(target)} (no aplicada)",
                     $"PROPOSAL · {BodyName(target)} (not applied)");
-            Forecast.Text = Text($"No se prevé un encuentro con {BodyName(target)} en el tramo mostrado.\nUn cruce de líneas no confirma un encuentro.",
-                $"No encounter with {BodyName(target)} is predicted on the shown segment.\nCrossing lines do not confirm an encounter.");
+            Forecast.Text = Text($"No se prevé un encuentro con {BodyName(target)} en el tramo mostrado.\nLíneas cruzadas ≠ encuentro.",
+                $"No encounter with {BodyName(target)} is predicted on the shown segment.\nCrossed lines ≠ encounter.");
         }
         else
             Forecast.Text = Text("PRONÓSTICO · Sin cruce en la traza actual.",

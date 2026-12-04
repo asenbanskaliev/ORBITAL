@@ -2187,7 +2187,7 @@ public partial class Main
                     CheckPanel();
                     NeedMapUi(scene._target == moon && scene._plan is not null
                         && card.Proposal.Text.StartsWith("PROPUESTA · Luna", StringComparison.Ordinal)
-                        && card.Forecast.Text == "No se prevé un encuentro con Luna en el tramo mostrado.\nUn cruce de líneas no confirma un encuentro."
+                        && card.Forecast.Text == "No se prevé un encuentro con Luna en el tramo mostrado.\nLíneas cruzadas ≠ encuentro."
                         && marks.LastDrawn.Count == 0,
                         $"propuesta confundida con encuentro: {card.Proposal.Text} / {card.Forecast.Text}");
                     await Capture(prefix + "-practice-proposal-es");
@@ -2196,7 +2196,7 @@ public partial class Main
                     CheckPanel();
                     NeedMapUi(scene._target == moon && scene._plan is not null
                         && card.Proposal.Text.StartsWith("PROPOSAL · Moon", StringComparison.Ordinal)
-                        && card.Forecast.Text == "No encounter with Moon is predicted on the shown segment.\nCrossing lines do not confirm an encounter."
+                        && card.Forecast.Text == "No encounter with Moon is predicted on the shown segment.\nCrossed lines ≠ encounter."
                         && marks.LastDrawn.Count == 0,
                         $"propuesta real confundida con traza: {card.Proposal.Text} / {card.Forecast.Text}");
                     await Capture(prefix + "-practice-proposal-en");
