@@ -1,0 +1,202 @@
+name: ORBITAL - regresión de acabado local Tierra y Luna
+on:
+  push:
+    branches: [candidate/orbital-local-surface-20261204]
+concurrency:
+  group: orbital-planet-2d-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  escena-stock:
+    if: github.ref == 'refs/heads/candidate/orbital-local-surface-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Verificar escenas del juego sin instrumentar
+        shell: pwsh
+        run: |
+          $native = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$native/${native}_console.exe"
+          $knownBase = 'dc9831731f3797cbb5b5aba60d3587ba7c60359b'
+          # La puerta completa se ejecuta en ambas revisiones con el mismo runner.
+          $baseline = Join-Path $env:RUNNER_TEMP 'ors-local-surface-baseline'
+          git worktree add --detach $baseline $knownBase
+          if ($LASTEXITCODE -ne 0) { throw 'No se preparó la base exacta' }
+          function Measure-StockGate([string]$root, [string]$label) {
+            Push-Location $root
+            try {
+              $lines = @(pwsh -File tools/verify.ps1 -RutaGodot "$godot" 2>&1 | ForEach-Object { "$_" })
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              $bad = @($lines | Select-String -Pattern '^\[fallido\] (--[a-z0-9-]+)\s' |
+                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+              $ok = @($lines | Select-String -Pattern '^\[ok\] (--[a-z0-9-]+)\s' |
+                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+              Write-Host "STOCK-GATE $label code=$code ok=$($ok.Count) failed=$($bad -join ',')"
+              return @{ Code = $code; Failed = $bad; Ok = $ok; All = $lines -join [Environment]::NewLine }
+            } finally { Pop-Location }
+          }
+          $control = Measure-StockGate $baseline 'base'
+          $candidate = Measure-StockGate (Get-Location).Path 'candidate'
+          $expected = @('--click-test','--editor-test')
+          foreach ($run in @($control,$candidate)) {
+            if ($run.Ok.Count -ne 29 -or $run.Code -notin @(0,1) -or
+                $run.All -match '\[fallido\] (build|suite)' -or
+                $run.All -notmatch 'faltan_ingles=PARTS' -or $run.All -notmatch 'sin_alt desplegado=True' -or
+                '--mar-test' -notin $run.Ok -or '--moon-test' -notin $run.Ok) {
+              throw 'Puerta incompleta o fallo de núcleo o renderer'
+            }
+          }
+          if (($candidate.Failed -join ',') -cne ($control.Failed -join ',') -or
+              ($candidate.Failed -join ',') -cne ($expected -join ',') -or
+              $candidate.Code -ne 1 -or $control.Code -ne 1) {
+            throw 'El candidato no reproduce exactamente los dos fallos conocidos'
+          }
+          Write-Warning 'La puerta completa sigue roja en ambas revisiones: --click-test y --editor-test. Sin regresión nueva en este candidato.'
+      - name: Exportar y comprobar el ejecutable sin publicarlo
+        shell: pwsh
+        run: |
+          $native = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$native/${native}_console.exe"
+          $export = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-local-surface-stock')
+          $exe = Join-Path $export.FullName 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación stock fallida' }
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Exportación stock fallida' }
+          $log = Join-Path $export.FullName 'menu.log'
+          $env:APPDATA = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-local-surface-stock-profile')).FullName
+          $p = Start-Process -FilePath $exe -WorkingDirectory $export.FullName -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',('"{0}"' -f $log),'--','--menu-test')
+          if (!$p.WaitForExit(45000)) { $p.Kill($true); throw 'El menú stock no terminó' }
+          $p.Refresh()
+          if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'No hay log stock' }
+          $output = Get-Content -LiteralPath $log -Raw
+          Write-Host $output
+          if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^MENUTEST OK\s*$' -or
+              $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ObjectDB instances were leaked)') { throw 'Menú stock sin acreditar' }
+  comprobar:
+    if: github.ref == 'refs/heads/candidate/orbital-local-surface-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar una copia temporal solo de ensayo
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-stage'
+          $archive = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-stage.zip'
+          git archive --format=zip --output=$archive $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo archivar el SHA exacto' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          function Add-IsolatedHook($File, $Old, $New) {
+            $raw = [IO.File]::ReadAllText($File)
+            if ([regex]::Matches($raw,[regex]::Escape($Old)).Count -ne 1) { throw "Punto de prueba ambiguo: $File" }
+            [IO.File]::WriteAllText($File, $raw.Replace($Old,$New), [Text.UTF8Encoding]::new($false))
+          }
+          $renderer = Join-Path $stage 'game/Scripts/WorldRenderer.cs'
+          $entry = Join-Path $stage 'game/Scripts/SelfTest.C22BuildLaunch.cs'
+          $shade = 'bool shadeLocalSurface = !orbitalEarth && span <= .14;'
+          Add-IsolatedHook $renderer $shade 'bool shadeLocalSurface = Planet2DStyle && !orbitalEarth && span <= .14;'
+          $surface = Join-Path $stage 'game/Scripts/WorldRenderer.LocalSurface.cs'
+          $submit = 'DrawPolygon(points, color);'
+          Add-IsolatedHook $surface $submit ($submit + [Environment]::NewLine + '            Planet2DExtraBatches++;')
+          $terrain = 'DrawTerrain(body, ship, center, scale);'
+          $clock = 'Planet2DExtraBatches = 0; var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
+            '        ' + $terrain + [Environment]::NewLine +
+            '        if (Planet2DFrames < Planet2DSubmitTicks.Length) Planet2DSubmitTicks[Planet2DFrames++] = System.Diagnostics.Stopwatch.GetTimestamp() - tick;'
+          Add-IsolatedHook $renderer $terrain $clock
+          $gate = 'if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)'
+          $replacement = 'if (System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_2D_STUDY") == "1")' +
+            [Environment]::NewLine + '                    await flight.CheckPlanet2DStyle(tree);' +
+            [Environment]::NewLine + '                else ' + $gate
+          Add-IsolatedHook $entry $gate $replacement
+          Copy-Item -LiteralPath (Join-Path $stage 'qa/planet-2d-candidate/Planet2DRegression.cs') -Destination (Join-Path $stage 'game/Scripts/Planet2DRegression.cs')
+          Set-Location -LiteralPath $stage
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Compilación temporal fallida' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw 'Godot no encontrado' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación fallida' }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Exportación temporal fallida' }
+          "ORS_PLANET_2D_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Comparar costa, océano y relieve con el mismo encuadre
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_PLANET_2D_STUDY='1'
+          $env:ORS_CI_PAD_VISUAL='1'
+          $env:ORS_CI_PAD_VISUAL_SIZE='720p'
+          $env:ORS_CI_HORIZON_VISUAL='1'
+          $env:ORS_CI_PLANET_2D_OUT=Join-Path $env:RUNNER_TEMP 'ors-planet-2d-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_CI_PLANET_2D_OUT | Out-Null
+          $log = Join-Path $env:ORS_CI_PLANET_2D_OUT 'scene.log'
+          try {
+            $p = Start-Process -FilePath $env:ORS_PLANET_2D_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PLANET_2D_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file', ('"{0}"' -f $log),
+                '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$p.WaitForExit(90000)) {
+              $p.Kill($true); $p.WaitForExit()
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+              throw 'Sin resultado de la comparación'
+            }
+            $p.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Sin registro de la escena' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^PLANET2D OK color=6 gray=6 physicsUnchanged=True scope=local-horizon' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Comparación visual no confirmada' }
+            if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_2D_OUT -Filter '*.png').Count -ne 12) { throw 'Conjunto incompleto de imágenes' }
+            if (git status --porcelain) { throw 'El checkout versionado cambió' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar solo evidencia visual interna de la prueba
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-local-surface-candidate
+          path: ${{ runner.temp }}/ors-planet-2d-evidence/
+          if-no-files-found: warn
+          retention-days: 7
