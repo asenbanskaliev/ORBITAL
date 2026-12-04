@@ -46,7 +46,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         ProcessMode = ProcessModeEnum.Always;
         AddThemeStyleboxOverride("panel", Surface());
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        column.AddThemeConstantOverride("separation", 3);
+        column.AddThemeConstantOverride("separation", 2);
         AddChild(column);
         var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddChild(header);
@@ -67,6 +67,8 @@ internal sealed partial class MapFlightControls : PanelContainer
         column.AddChild(_controls);
         var turnArea = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         var powerArea = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        turnArea.AddThemeConstantOverride("separation", 1);
+        powerArea.AddThemeConstantOverride("separation", 1);
         _controls.AddChild(turnArea);
         _controls.AddChild(powerArea);
         _heading = TextLine(turnArea, "MapPilotHeading");
@@ -86,6 +88,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         HoldButton(powerButtons, MapPilotCommand.Less, "MapPilotLess", "−");
         HoldButton(powerButtons, MapPilotCommand.More, "MapPilotMore", "+");
         _motor = ButtonFor(powerButtons, "MapPilotMotor");
+        _motor.CustomMinimumSize = new Vector2(102, 36);
         _motor.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
@@ -172,7 +175,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         _fold.Text = _open ? Text("Pilotar −", "Pilot −") : Text("Pilotar +", "Pilot +");
         _fold.TooltipText = Text("Mandos de vuelo por ratón. No cambia el reloj.", "Mouse flight controls. Does not change time.");
         int percent = (int)Math.Round(Math.Clamp(state.Throttle, 0, 1) * 100);
-        _throttleText.Text = Text($"Empuje {percent} %", $"Throttle {percent}%");
+        _throttleText.Text = Text($"Acelerador {percent} %", $"Throttle {percent}%");
         _controls.Visible = _open;
         _status.Visible = _open && (!_focused || state.Block.Length > 0);
         _status.Text = !_focused ? Text("Sin foco · mandos bloqueados", "No focus · controls locked") : state.Block;
@@ -188,11 +191,11 @@ internal sealed partial class MapFlightControls : PanelContainer
         _buttons[MapPilotCommand.Less].TooltipText = Text("Mantén para bajar el acelerador del motor", "Hold to decrease engine throttle");
         foreach (var button in _buttons.Values)
             button.Disabled = !Enabled(state);
-        _motor.Text = state.EngineOn ? Text("Motor encendido", "Engine on") : Text("Motor apagado", "Engine off");
+        _motor.Text = state.EngineOn ? Text("Apagar motor", "Switch engine off") : Text("Encender motor", "Switch engine on");
         _motor.Disabled = !Enabled(state) || state.EngineBlock.Length > 0;
         _motor.TooltipText = state.EngineBlock.Length > 0 ? state.EngineBlock
-            : state.EngineOn ? Text("Apagar motor líquido", "Turn liquid engine off")
-                : Text("Encender motor líquido a empuje cero", "Turn liquid engine on at zero throttle");
+            : state.EngineOn ? Text("Motor encendido. Pulsa para apagar.", "Engine on. Select to switch it off.")
+                : Text("Motor apagado. Pulsa para encender con acelerador a cero.", "Engine off. Select to switch it on at zero throttle.");
         Size = GetCombinedMinimumSize();
         Vector2 v = GetViewportRect().Size;
         Position = new Vector2(Math.Max(6, (v.X - Size.X) / 2), Math.Max(0, v.Y - Size.Y - 12));
@@ -266,10 +269,10 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         var box = new StyleBoxFlat
         {
-            BgColor = new Color(0.055f, 0.091f, 0.144f, 0.96f),
-            BorderColor = new Color(0.30f, 0.48f, 0.64f, 0.85f),
+            BgColor = new Color(0.055f, 0.091f, 0.144f, 0.92f),
+            BorderColor = new Color(0.30f, 0.48f, 0.64f, 0.75f),
             ContentMarginLeft = 8, ContentMarginRight = 8,
-            ContentMarginTop = 4, ContentMarginBottom = 5,
+            ContentMarginTop = 2, ContentMarginBottom = 3,
         };
         box.SetBorderWidthAll(1);
         box.SetCornerRadiusAll(6);

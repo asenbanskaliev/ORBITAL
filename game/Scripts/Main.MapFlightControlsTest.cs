@@ -54,8 +54,10 @@ public partial class Main
             Need(!ReferenceEquals(fold, clockMore), "pilotaje y reloj comparten acción");
             await Capture("plegado");
             await Click(fold);
-            Need(left.IsVisibleInTree() && !left.Disabled && !motor.Disabled && _sim.Throttle == 0 && !EngineOn(),
-                "abrir Pilotar cambió el motor o no ofrece los mandos");
+            Need(left.IsVisibleInTree() && !left.Disabled && !motor.Disabled && _sim.Throttle == 0 && !EngineOn()
+                && Find<Label>("MapPilotThrottle").Text.StartsWith(english ? "Throttle " : "Acelerador ", StringComparison.Ordinal)
+                && motor.Text == (english ? "Switch engine on" : "Encender motor"),
+                "abrir Pilotar cambió el motor o confunde consigna y acción");
             Need(MapPilotReservedSpace is { } rect && GetViewport().GetVisibleRect().Encloses(rect)
                 && rect.GetCenter().Y >= size.Y - 100 && Math.Abs(rect.GetCenter().X - size.X / 2) <= 1
                 && !rect.HasPoint(size / 2), "el panel deja de ser inferior/centrado");
@@ -114,7 +116,9 @@ public partial class Main
             await Release(less);
             Need(_throttle == 0 && !motor.Disabled && !EngineOn(), "bajar a cero no desbloqueó el control explícito");
             await Click(motor);
-            Need(EngineOn() && _sim.Throttle == 0, "el motor no se encendió explícitamente a cero");
+            Need(EngineOn() && _sim.Throttle == 0 && motor.Text == (english ? "Switch engine off" : "Apagar motor")
+                && motor.TooltipText.Contains(english ? "Engine on" : "Motor encendido", StringComparison.Ordinal),
+                "el motor no se encendió explícitamente a cero o no explica estado/acción");
             double fuel0 = _vessel.FuelMass;
             await Down(more);
             await Frames(17);
