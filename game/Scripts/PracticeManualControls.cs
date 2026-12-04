@@ -12,6 +12,7 @@ internal partial class PracticeManualControls : PanelContainer
     internal Func<double> ReadThrust { get; set; } = null!;
     internal Func<(double Command, double Motion)> ReadTurn { get; set; } = null!;
     internal string TurnReadout => _turnText;
+    internal bool ShowLunarFineTurn { get; set; }
     internal string ActiveMotionReadout { get; private set; } = string.Empty;
     private string _turnText = string.Empty;
     internal string ThrustReadout => _note.Text;
@@ -114,14 +115,16 @@ internal partial class PracticeManualControls : PanelContainer
             if (!double.IsFinite(motion))
                 ActiveMotionReadout = Text("sin lectura", "no reading");
             else if (Math.Abs(motion) <= 0.08)
-                ActiveMotionReadout = Text("giro casi quieto", "turn nearly stopped");
+                ActiveMotionReadout = ShowLunarFineTurn ? FineMotion(motion, held: true)
+                    : Text("giro casi quieto", "turn nearly stopped");
             else
                 ActiveMotionReadout = motion > 0 ? Text("sigue ↻", "still ↻") : Text("sigue ↺", "still ↺");
         }
         else if (!double.IsFinite(motion))
             _turnText = Text("Mando suelto · giro sin lectura.", "Input released · turn unavailable.");
         else if (Math.Abs(motion) <= 0.08)
-            _turnText = Text("Mando suelto · nave estable.", "Input released · steady.");
+            _turnText = ShowLunarFineTurn ? FineMotion(motion, held: false)
+                : Text("Mando suelto · nave estable.", "Input released · steady.");
         else
             _turnText = motion > 0
                 ? Text("Suelto · giro residual. Frena →", "Released · still turning. Brake →")
@@ -129,6 +132,18 @@ internal partial class PracticeManualControls : PanelContainer
         _note.Text = _turnText
             + (ActiveMotionReadout.Length == 0 ? string.Empty : " " + ActiveMotionReadout)
             + "\n" + Text($"Empuje: {percent}% (se mantiene).", $"Thrust: {percent}% (stays set).");
+    }
+
+    // Use the existing low-motion category but do not call a nonzero sample stopped.
+    // This is a label, not a new physics threshold or an action.
+    private static string FineMotion(double motion, bool held)
+    {
+        if (held)
+            return motion == 0 ? Text("giro detenido", "turn stopped")
+                : motion > 0 ? Text("giro lento ↻", "slow turn ↻") : Text("giro lento ↺", "slow turn ↺");
+        return motion == 0 ? Text("Mando suelto · giro detenido.", "Input released · turn stopped.")
+            : motion > 0 ? Text("Mando suelto · giro lento ↻.", "Input released · slow turn ↻.")
+            : Text("Mando suelto · giro lento ↺.", "Input released · slow turn ↺.");
     }
 
     internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];

@@ -45,6 +45,13 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_SLOW_TURN") == "1")
+                {
+                    await VerifyLunarMapPreview(prefix, "neutral");
+                    await VerifyLunarMapPreview(prefix, "residual");
+                    await VerifyLunarMapPreview(prefix, "pointer");
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_ALIGNMENT_STATE") == "1")
                 {
                     await VerifyLunarMapPreview(prefix, "alignment");
@@ -2289,6 +2296,8 @@ public partial class Main
                 else
                     Install(moon, parking);
                 var flight = scene._sim;
+                if (handoff == "residual")
+                    flight.RigidBody.AngularVelocity = 0.04; // Declared low residual in a fixed no-input interface fixture.
                 var browser = scene._mapBrowser;
                 var card = browser.PracticeCard;
                 var body = flight.CurrentBody;
@@ -2390,6 +2399,11 @@ public partial class Main
                         RequireUnchanged();
                         NeedMapUi(!reference.IsVisibleInTree(), "volvió una referencia de un nodo ya descartado");
                     }
+                    else if (scenario is "neutral" or "residual" or "pointer")
+                    {
+                        await VerifySlowTurn(reference, scenario);
+                        return;
+                    }
                     else if (scenario == "alignment")
                     {
                         await VerifyLiveAlignment(reference);
@@ -2451,6 +2465,90 @@ public partial class Main
                             }
                             return count;
                         }
+                    }
+                }
+
+                async Task VerifySlowTurn(PracticeLunarDeparturePanel reference, string scenario)
+                {
+                    var manual = browser.ManualControls;
+                    string stopped = es ? "giro detenido" : "turn stopped";
+                    string slow = es ? "giro lento" : "slow turn";
+                    string held = es ? "Mando de giro activo." : "Turn input held.";
+                    bool IsShown(string word) => manual.ThrustReadout.Contains(word, StringComparison.Ordinal)
+                        && manual.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(manual.GetGlobalRect())
+                        && reference.Alignment.IsVisibleInTree() && reference.Bearing.IsVisibleInTree()
+                        && tree.Root.GetVisibleRect().Encloses(reference.GetGlobalRect());
+
+                    string capture = prefix + "-lunar-slow-turn-" + scenario;
+                    if (scenario is "neutral" or "residual")
+                    {
+                        string expected = scenario == "neutral" ? stopped : slow + " ↻";
+                        NeedMapUi(IsShown(expected) && !manual.ThrustReadout.Contains(scenario == "neutral" ? slow : stopped, StringComparison.Ordinal),
+                            $"el indicador visible no distinguió {scenario}: {manual.ThrustReadout.Replace('\n', '|')}");
+                        await Capture(capture + "-diagnostic");
+                        RequireUnchanged();
+                        GD.Print($"LUNARSLOWTURN OK {prefix} {scenario} shown=True unchanged=True noThrust=True");
+                        return;
+                    }
+
+                    NeedMapUi(IsShown(stopped), "el control normal no partió con el giro detenido indicado");
+                    Vector2? pressedAt = null;
+                    scene.SetProcess(true);
+                    try
+                    {
+                        await Hold(PracticeManualCommand.Right);
+                        await MapUiFrames(tree, 40);
+                        NeedMapUi(manual.TurnReadout == held, "la pulsación no conservó la acción de giro");
+                        await Release();
+                        string released = manual.TurnReadout;
+                        NeedMapUi(!released.Contains(held, StringComparison.Ordinal) && !IsShown(stopped),
+                            $"el indicador no leyó el giro al soltar: {released}");
+                        bool counterRight = released.EndsWith("→", StringComparison.Ordinal)
+                            || released.Contains("↻", StringComparison.Ordinal);
+                        NeedMapUi(counterRight || released.EndsWith("←", StringComparison.Ordinal)
+                            || released.Contains("↺", StringComparison.Ordinal),
+                            "el giro tras soltar no mostró su sentido");
+                        await Hold(counterRight ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        for (int frames = 0; frames < 125 && !IsShown(slow) && !IsShown(stopped); frames++)
+                            await MapUiFrames(tree, 1);
+                        await Release();
+                        bool settled = IsShown(stopped);
+                        bool sawSlow = IsShown(slow);
+                        await Capture(capture + "-diagnostic");
+                        NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.CurrentBody == body
+                            && flight.Throttle == throttle && flight.Vessel.FuelMass == fuel
+                            && scene.Warp.Index == rate && flight.Warp.Index == appliedRate
+                            && scene._burnPilot is null && scene._transferPilot is null,
+                            "la prueba de giro cambió combustible, ritmo o modo de vuelo");
+                        GD.Print($"LUNARSLOWTURN OK {prefix} pointer heldReleased=True noThrust=True slowObserved={sawSlow} exactStopObserved={settled} display={manual.ThrustReadout.Replace('\n', '|')}");
+                    }
+                    finally
+                    {
+                        await Release();
+                        scene.SetProcess(false);
+                    }
+
+                    async Task Hold(PracticeManualCommand command)
+                    {
+                        Button button = manual.ButtonFor(command);
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, "el mando de ratón no estaba disponible");
+                        Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                        MapUiMouse(point, true);
+                        pressedAt = point;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                    }
+
+                    async Task Release()
+                    {
+                        if (pressedAt is not Vector2 at) return;
+                        MapUiMouse(at, false);
+                        pressedAt = null;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 3);
                     }
                 }
 

@@ -197,12 +197,14 @@ public partial class MapBrowser : CanvasLayer
     {
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
-        ManualControls.UpdateAvailability(allowed && CanPracticeManual());
+        bool manual = allowed && CanPracticeManual();
         Parachutes.Refresh();
         StageControls.Refresh();
         EarthApproach.Refresh(allowed && LunarPracticeGuide.Enabled ? sim : null, delta, !mapOpen);
-        LunarDeparture.Refresh(sim, allowed && !mapOpen && CanPracticeManual(),
+        LunarDeparture.Refresh(sim, manual && !mapOpen,
             allowed && LunarPracticeGuide.Enabled ? PracticeCard.ReadLunarFlightReference(sim) : null);
+        ManualControls.ShowLunarFineTurn = LunarDeparture.Bearing.IsVisibleInTree();
+        ManualControls.UpdateAvailability(manual);
         if (!allowed || !mapOpen)
             PracticeCard.CancelAdvancePress();
         if (!allowed)
