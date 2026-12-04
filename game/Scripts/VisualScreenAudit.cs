@@ -1,0 +1,193 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Persistence;
+using Ors.Core.Physics;
+using Ors.Core.Settings;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+// Sólo se instala en la exportación de esta rama de auditoría.
+public partial class VisualScreenAudit : Node
+{
+    private string? _out;
+    private Vector2I _expected;
+    private bool _english;
+    private readonly List<string> _manifest = new();
+    public override void _EnterTree()
+    {
+        if (!OS.GetCmdlineUserArgs().Contains("--visual-screen-audit")) return;
+        _out = System.Environment.GetEnvironmentVariable("ORS_SCREEN_OUT");
+        _english = System.Environment.GetEnvironmentVariable("ORS_SCREEN_ENGLISH") == "1";
+        _expected = _english ? new(1920, 1080) : new(1280, 720);
+        string? profile = System.Environment.GetEnvironmentVariable("ORS_SCREEN_PROFILE");
+        if (string.IsNullOrWhiteSpace(_out) || string.IsNullOrWhiteSpace(profile)
+            || Directory.EnumerateFileSystemEntries(profile).Any())
+            throw new InvalidOperationException("La auditoría exige directorio de salida y perfil aislado vacío.");
+        GameFlow.UseUserDataDir(profile);
+        GameSettingsStore.Save(new GameSettings
+        {
+            UiLanguage = _english ? Language.English : Language.Spanish,
+            Resolution = new VideoResolution(_expected.X, _expected.Y),
+        }, Path.Combine(profile, "ajustes.json"));
+        GetTree().Root.ContentScaleSize = _expected;
+    }
+
+    public override void _Ready()
+    {
+        if (_out is not null) CallDeferred(nameof(Run));
+    }
+
+    private async void Run()
+    {
+        try
+        {
+            GetTree().Root.GrabFocus();
+            await Screen<Menu>();
+            Need(GetViewport().GetVisibleRect().Size == new Vector2(_expected.X, _expected.Y)
+                && Localization.Current == (_english ? Language.English : Language.Spanish),
+                "ventana o idioma inicial incorrectos");
+            Need(Controls<Button>(Current).Any(b => b.Text == Localization.Get("ship.service")),
+                "faltan ejemplos de fábrica en el menú");
+            await Capture("01-menu-practica", "Menú real y naves de ejemplo disponibles; perfil nuevo.");
+            await Click("menu.continue");
+            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("menu.noSave")),
+                "Continuar sin partida no mostró el aviso esperado");
+            await Capture("02-sin-partida", "Aviso real tras pulsar Continuar sin guardado.");
+            await Click("menu.settings");
+            Need(Controls<SettingsPanel>(Current).Any() &&
+                Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")),
+                "no se abrió ajustes");
+            await Capture("03-ajustes", "Ajustes reales: pantalla, idioma, audio y controles.");
+            await Click("settings.back");
+            Need(!Controls<SettingsPanel>(Current).Any(), "Volver no cerró ajustes");
+            await Click("menu.career");
+            var hub = await Screen<Hub>();
+            Need(string.IsNullOrEmpty(hub.Notice), "El perfil limpio no debe iniciar en reparación");
+            await Capture("04-centro-carrera", "Centro de carrera sin progreso ni ficheros previos.");
+            await Click("hub.action.back");
+            await Screen<Menu>();
+            await Click("ship.service");
+            var flight = await Screen<Main>();
+            double pad = flight.AuditAltitude;
+            Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap, "el ejemplo no partió de la base");
+            await Capture("05-cabina-en-base", "Nave de servicio de ejemplo elegida con ratón, aún en superficie.");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
+            KeyEvent(Key.W, true);
+            for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
+                await Frames(1);
+            KeyEvent(Key.W, false);
+            Need(flight.AuditAltitude >= pad + 12 && flight.AuditMode == FlightMode.Physics && !flight.AuditMap,
+                "no se observó ascenso físico desde la base");
+            await Capture("06-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
+            Need(flight.AuditPaused, "no se abrió la pausa");
+            await Capture("07-pausa", "Pausa real desde ascenso; controles de juego detrás.");
+            await Click("pause.resume");
+            Need(!flight.AuditPaused, "no se reanudó desde la pausa");
+            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
+            Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
+            await Capture("08-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
+            await Click("pause.menu");
+            await Screen<Menu>();
+            Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
+            File.WriteAllText(GameFlow.SavePath, "{");
+            await Click("menu.continue");
+            var damaged = await Screen<Main>();
+            Need(damaged.AuditMessage.Contains("No se pudo cargar la partida", StringComparison.Ordinal),
+                "la carga corrupta no mostró su aviso de recuperación");
+            await Capture("09-carga-danada", "Guardado JSON roto creado sólo en el perfil QA; se documenta el aviso original sin reescribirlo.");
+            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
+            GetTree().Quit();
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"VISUALSCREENS FAIL {ex.Message}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private Node Current => GetTree().CurrentScene ?? throw new InvalidOperationException("No hay escena actual.");
+    private static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private async Task<T> Screen<T>() where T : Node
+    {
+        for (int i = 0; i < 90; i++)
+        {
+            if (GetTree().CurrentScene is T scene)
+            {
+                await Frames(4);
+                return scene;
+            }
+            await Frames(1);
+        }
+        throw new InvalidOperationException($"No se abrió la escena {typeof(T).Name}.");
+    }
+
+    private static IEnumerable<T> Controls<T>(Node root) where T : Control
+    {
+        if (root is T item && item.IsVisibleInTree()) yield return item;
+        foreach (Node child in root.GetChildren())
+            foreach (T control in Controls<T>(child))
+                yield return control;
+    }
+
+    private async Task Frames(int n = 4)
+    {
+        for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Click(string key)
+    {
+        string label = Localization.Get(key);
+        var button = Controls<Button>(Current).SingleOrDefault(b => b.Text == label && !b.Disabled);
+        Need(button is not null, $"No hay un botón único y habilitado para {key}: {label}.");
+        var point = button!.GetGlobalRect().GetCenter();
+        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {key}");
+        Vector2 native = GetViewport().GetFinalTransform() * point;
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = native, GlobalPosition = native });
+        Input.FlushBufferedEvents();
+        await Frames(2);
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventMouseButton
+            { ButtonIndex = MouseButton.Left, Pressed = pressed, Position = native, GlobalPosition = native });
+            Input.FlushBufferedEvents();
+            await Frames(2);
+        }
+    }
+
+    private static void KeyEvent(Key key, bool pressed)
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed });
+        Input.FlushBufferedEvents();
+    }
+
+    private async Task KeyPress(Key key)
+    {
+        KeyEvent(key, true);
+        await Frames();
+        KeyEvent(key, false);
+        await Frames();
+    }
+
+    private async Task Capture(string key, string observation)
+    {
+        await Frames(3);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var image = GetTree().Root.GetTexture().GetImage();
+        string file = key + ".png";
+        Need(image is not null && image.GetSize() == _expected && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
+            $"No se pudo guardar la captura nativa de {key}");
+        _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
+        File.WriteAllLines(Path.Combine(_out!, "casos.tsv"), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
+    }
+}

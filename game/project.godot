@@ -17,6 +17,10 @@ run/main_scene="res://Scenes/Menu.tscn"
 config/features=PackedStringArray("4.7", "C#", "GL Compatibility")
 config/version="0.1.0"
 
+[autoload]
+
+OrsVisualAudit="*res://Scripts/VisualScreenAudit.cs"
+
 [display]
 
 window/size/viewport_width=1280
