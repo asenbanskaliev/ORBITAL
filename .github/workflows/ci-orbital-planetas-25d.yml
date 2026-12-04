@@ -56,10 +56,10 @@ jobs:
               if (!$proc.WaitForExit(90000)) { $proc.Kill($true); $proc.WaitForExit(); throw "Agotado el render $h" }
               $lines = Get-Content -LiteralPath $log -Raw
               Write-Host $lines
-              $marked = ($lines -match "PLANET25D OK $($w)x$h .*identical=True" -and
+              $marked = ($lines -match "PLANET25D OK $($w)x$h .*identical=True verifiedRefreshes=8" -and
                          $lines -match 'PLANET25D PERF cached_composition frames=40' -and
                          $lines -match 'PLANET25D PERF live_viewports frames=40' -and
-                         $lines -match 'PLANET25D PERF requested_refresh frames=8')
+                         $lines -match 'PLANET25D PERF requested_refresh_readback frames=8')
               $failed = $lines -match 'PLANET25D FAIL|SHADER ERROR|SCRIPT ERROR|ERROR:.*shader'
               $saved = Test-Path -LiteralPath $imagePath -PathType Leaf
               if ($proc.ExitCode -ne 0 -or !$marked -or $failed -or !$saved) { throw "Sin evidencia nativa válida $h" }

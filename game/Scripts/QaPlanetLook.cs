@@ -42,11 +42,11 @@ public partial class QaPlanetLook : Control
 
             // Tiempo de pared, incluye sincronización/loop. No es perfil GPU ni FPS de vuelo.
             await AfterDraw();
-            double firstMs = ElapsedMs(startup);
             SetMode(SubViewport.UpdateMode.Disabled);
             if (earth.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled || moon.RenderTargetUpdateMode != SubViewport.UpdateMode.Disabled)
                 throw new InvalidOperationException("No se aislaron los dos viewports de la composición");
             string earthFirst = Fingerprint(earth), moonFirst = Fingerprint(moon);
+            double firstMs = ElapsedMs(startup);
 
             await AfterDraw();
             var cached = await MeasureFrames(40);
@@ -56,17 +56,33 @@ public partial class QaPlanetLook : Control
             var live = await MeasureFrames(40);
             RequireImages(earthFirst, moonFirst, "render en vivo");
             SetMode(SubViewport.UpdateMode.Disabled);
+            // Desafío de caché: el cambio de material no debe aparecer mientras
+            // los viewports están deshabilitados, pero sí tras solicitar un cuadro.
+            var earthMaterial = (ShaderMaterial)earth.GetChild<MeshInstance3D>(0).MaterialOverride!;
+            var moonMaterial = (ShaderMaterial)moon.GetChild<MeshInstance3D>(0).MaterialOverride!;
             var refresh = new double[8];
             for (int i = 0; i < refresh.Length; i++)
             {
+                bool dim = i % 2 == 0;
+                var factor = dim ? 0.72f : 1f;
+                earthMaterial.SetShaderParameter("qa_tint", factor);
+                moonMaterial.SetShaderParameter("qa_tint", factor);
                 await AfterDraw();
+                if (i == 0) RequireImages(earthFirst, moonFirst, "material nuevo con caché deshabilitada");
+
                 long requested = Stopwatch.GetTimestamp();
                 SetMode(SubViewport.UpdateMode.Once);
                 await AfterDraw();
-                refresh[i] = ElapsedMs(requested);
+                var earthRead = GetImage(earth);
+                var moonRead = GetImage(moon);
+                refresh[i] = ElapsedMs(requested); // comprende lectura de ambas texturas para sincronizar la evidencia.
                 SetMode(SubViewport.UpdateMode.Disabled);
+                bool earthOriginal = FingerprintImage(earthRead) == earthFirst;
+                bool moonOriginal = FingerprintImage(moonRead) == moonFirst;
+                if (earthOriginal == dim || moonOriginal == dim)
+                    throw new InvalidOperationException($"La actualización {i + 1} no cambió o restauró los dos discos como debía");
             }
-            RequireImages(earthFirst, moonFirst, "revalidación bajo demanda");
+            RequireImages(earthFirst, moonFirst, "revalidación y restauración bajo demanda");
             await AfterDraw();
 
             var e = GetImage(earth);
@@ -88,10 +104,10 @@ public partial class QaPlanetLook : Control
             if (frame is null || frame.GetSize() != new Vector2I(w, h) || frame.SavePng(output) != Error.Ok)
                 throw new InvalidOperationException("No se obtuvo el PNG nativo a resolución exacta");
             GD.Print(FormattableString.Invariant(
-                $"PLANET25D OK {w}x{h} earthVisible={earthSeen} moonVisible={moonSeen} earthBlue={earthBlue} moonBlue={moonBlue} identical=True firstMs={firstMs:0.00}"));
+                $"PLANET25D OK {w}x{h} earthVisible={earthSeen} moonVisible={moonSeen} earthBlue={earthBlue} moonBlue={moonBlue} identical=True verifiedRefreshes={refresh.Length} firstMs={firstMs:0.00}"));
             GD.Print(Stats("cached_composition", cached));
             GD.Print(Stats("live_viewports", live));
-            GD.Print(Stats("requested_refresh", refresh));
+            GD.Print(Stats("requested_refresh_readback", refresh));
             GD.Print($"PLANET25D DIGEST earth={earthFirst} moon={moonFirst}");
             GetTree().Quit();
 
@@ -147,7 +163,8 @@ public partial class QaPlanetLook : Control
         return image;
     }
 
-    private static string Fingerprint(SubViewport view) => Convert.ToHexString(SHA256.HashData(GetImage(view).GetData()));
+    private static string Fingerprint(SubViewport view) => FingerprintImage(GetImage(view));
+    private static string FingerprintImage(Image image) => Convert.ToHexString(SHA256.HashData(image.GetData()));
 
     private SubViewport AddPlanet(Shader shader, bool lunar, Vector2 position, int px)
     {

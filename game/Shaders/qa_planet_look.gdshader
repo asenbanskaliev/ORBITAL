@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 uniform bool lunar = false;
+uniform float qa_tint = 1.0;
 varying vec3 p_local;
 
 void vertex() {
@@ -107,4 +108,5 @@ void fragment() {
             + vec3(0.13, 0.35, 0.73) * limb * twilight * 0.48
             + vec3(0.47, 0.62, 0.66) * gleam * (1.0 - land) * (1.0 - cloud) * 0.45;
     }
+    ALBEDO *= qa_tint;
 }
