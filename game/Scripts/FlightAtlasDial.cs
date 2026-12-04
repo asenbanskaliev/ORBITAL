@@ -173,7 +173,8 @@ internal partial class FlightAtlasDial : Control
         var viewport = GetViewportRect().Size;
         Position = new Vector2((viewport.X - Size.X) / 2, viewport.Y - 135);
         var (throttle, altitude, speed) = ReadInstruments();
-        _thrust.Text = LunarPracticeGuide.Text("EMPUJE ", "THRUST ") + throttle.ToString("P0");
+        _thrust.Text = LunarPracticeGuide.Text("EMPUJE ", "THRUST ")
+            + PracticeManualControls.ThrottlePercent(throttle).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
         _numbers.Text = LunarPracticeGuide.Text("ALT ", "ALT ") + (altitude / 1000).ToString("0.#") + " km · "
             + speed.ToString("0") + " m/s";
         ThrustLess.TooltipText = LunarPracticeGuide.Text("Menos empuje", "Less thrust");
