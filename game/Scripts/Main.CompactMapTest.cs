@@ -1,8 +1,13 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Settings;
+using Ors.Core.Numerics;
+using Ors.Core.Orbital;
+using Ors.Core.Physics;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -19,11 +24,37 @@ public partial class Main
             string? output = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_CAPTURE_DIR");
             bool english = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_ENGLISH") == "1";
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
+            bool readability = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_READABILITY") == "1";
+            bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
+            if (lunar)
+            {
+                var moon = _system.Require("Moon");
+                var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
+                var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
+                _fleet!.Clear();
+                _fleet.Adopt(lunarFlight);
+                ActivateFlight(lunarFlight);
+            }
             var original = _sim;
+            var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            if (readability)
+            {
+                // El gestor de ventanas del runner ajusta la geometría inicial.
+                // La prueba exige el tamaño real luego de abrir la escena.
+                tree.Root.ContentScaleSize = expectedSize;
+                tree.Root.Size = expectedSize;
+            }
 
             await Frames();
             await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
+            if (readability)
+            {
+                // Caso de la elipse; no sustituye la nave ni cambia el resultado
+                // de los mandos. La altura de cada marca sale del estado real.
+                _sim.RigidBody.Velocity *= 1.0125;
+                Need(_sim.CurrentBody.HasAtmosphere != lunar, "cuerpo atmosférico incorrecto");
+            }
             await Press(FixedKey(KeyBindings.Fixed.Map));
             Need(_renderer.MapMode && !_renderer.SystemView, "la tecla de mapa dejó de funcionar");
 
@@ -38,6 +69,9 @@ public partial class Main
             var clearTarget = Find<Button>("MapClearTarget");
 
             var viewport = GetViewport().GetVisibleRect();
+            if (readability)
+                Need(viewport.Size == new Vector2(expectedSize.X, expectedSize.Y),
+                    $"viewport inesperado: {viewport.Size}, esperado={expectedSize}");
             var disc = _renderer.MapDiscFor(viewport.Size);
             Need(!menu.IsVisibleInTree() && readout.IsVisibleInTree()
                 && close.IsVisibleInTree() && realTime.IsVisibleInTree(), "no abre plegado o faltan los mandos principales");
@@ -82,10 +116,20 @@ public partial class Main
                  && discBeforeMenu.Center.DistanceTo(discAfterMenu.Center) <= 0.25f
                  && System.Math.Abs(discBeforeMenu.Radius - discAfterMenu.Radius) <= 0.25f,
                 $"el menú alteró la proyección: {discBeforeMenu} → {discAfterMenu}");
-            await Click(nextTarget);
-            Need(_target is not null && clearTarget.IsVisibleInTree(), "no se eligió el destino mediante el mando");
+            if (!lunar)
+            {
+                await Click(nextTarget);
+                Need(_target is not null && clearTarget.IsVisibleInTree(), "no se eligió el destino mediante el mando");
+            }
+            else
+                Need(!nextTarget.IsVisibleInTree(), "el menú lunar presenta un destino inexistente");
+
+            if (readability)
+                await VerifyOrbitalReadability();
+
             await Capture("menu");
-            await Click(clearTarget);
+            if (!lunar)
+                await Click(clearTarget);
             Need(_target is null && !clearTarget.IsVisibleInTree(), "no se quitó el destino o el mando quedó visible");
 
             await Click(more);
@@ -109,6 +153,25 @@ public partial class Main
             Need(!close.IsVisibleInTree() && !_renderer.SystemView && !_renderer.MapMode
                 && ReferenceEquals(_sim, original), "Cerrar mapa no restauró el vuelo");
             await Capture("vuelo");
+            if (readability)
+            {
+                // Volvemos cerca del suelo con la tecla que usa el jugador.
+                await Press(FixedKey(KeyBindings.Fixed.SurfaceJump));
+                await Press(FixedKey(KeyBindings.Fixed.Map));
+                await Click(options);
+                Need(Find<Button>("MapWarp25").Disabled && Find<Button>("MapWarp100").Disabled
+                    && Find<Label>("MapWarpReason").IsVisibleInTree(), "el menú ofrece rieles cerca del suelo");
+                var disabled = Find<Button>("MapWarp100");
+                await Click(disabled);
+                Need(Warp.Index == 0 && _sim.Warp.Index == 0, "un botón deshabilitado aceleró el reloj");
+                if (!lunar)
+                    Need(_sim.CurrentBody.IsInsideAtmosphere(_sim.RigidBody.Position), "el caso de Tierra no cruzó el guardia atmosférico");
+                Need(_renderer.BuildMapLabels(viewport.Size).All(label => !label.Text.StartsWith("Ap ")
+                    && !label.Text.StartsWith("Pe ")), "una nave sin órbita estable tiene Ap/Pe falsos");
+                await Capture("superficie");
+                GD.Print($"MAINMAPREADABLE OK body={_sim.CurrentBody.CodeName} active=True apsides=True "
+                    + "bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" + (lunar ? "False" : "True"));
+            }
 
             GD.Print($"MAINCOMPACTMAP OK {viewport.Size.X:0}x{viewport.Size.Y:0} lang={(english ? "en" : "es")} "
                 + "folded=True alert=True clock=True target=True system=True flightRestored=True");
@@ -153,6 +216,63 @@ public partial class Main
                 }
             }
 
+            async Task VerifyOrbitalReadability()
+            {
+                Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor
+                    && marker.Radius == WorldRenderer.FocusMarkerRadius), "la marca activa no se diferenció");
+                var apsides = Find<Button>("MapApsides");
+                Need(!_renderer.ShowOrbitalApsides, "las ápsides no arrancan plegadas");
+                await Click(apsides);
+                Need(WorldRenderer.MapApsides(_sim.CurrentOrbit, _sim.CurrentBody.Radius) is not null,
+                    "la elipse conocida no produjo ápsides");
+                var labels = _renderer.BuildMapLabels(viewport.Size).ToArray();
+                var reservations = new List<Rect2>();
+                _hud.CopyMapLabelReservations(reservations);
+                Need(labels.Count(label => label.Text.StartsWith("Ap ") || label.Text.StartsWith("Pe ")) == 2,
+                    "faltan las dos alturas reales");
+                Need(labels.Any(label => label.Text.StartsWith(english ? "Your ship" : "Tu nave")), "falta etiqueta localizada");
+                Need(labels.All(label => viewport.Encloses(label.Rect)
+                    && reservations.All(rect => !rect.Intersects(label.Rect))),
+                    $"etiquetas fuera o sobre mandos: viewport={viewport}, "
+                    + $"etiquetas={string.Join("; ", labels.Select(x => $"{x.Text} {x.Rect}"))}, "
+                    + $"reservas={string.Join("; ", reservations)}");
+                for (int i = 0; i < labels.Length; i++)
+                    for (int j = i + 1; j < labels.Length; j++)
+                        Need(!labels[i].Rect.Intersects(labels[j].Rect), "se solapan las etiquetas orbitales");
+                var before = _sim.RigidBody.Velocity;
+                try
+                {
+                    _sim.RigidBody.Velocity = before * 1.5;
+                    Need(_sim.CurrentOrbit is { IsClosed: false }
+                        && _renderer.BuildMapLabels(viewport.Size).All(label => !label.Text.StartsWith("Ap ")
+                            && !label.Text.StartsWith("Pe ")),
+                        "una trayectoria abierta presentó ápsides falsas");
+                }
+                finally
+                {
+                    _sim.RigidBody.Velocity = before;
+                }
+
+                // Con límite de altura de cada cuerpo, las cuatro opciones
+                // se prueban mientras la nave está por encima de esa cota.
+                foreach (int rate in new[] { 5, 25, 100, 1 })
+                {
+                    var button = Find<Button>("MapWarp" + rate);
+                    Need(!button.Disabled, $"×{rate} no es seleccionable en órbita: {button.TooltipText}");
+                    double beforeTime = _sim.Time;
+                    double previousRate = _sim.Warp.Speed;
+                    await Click(button);
+                    Need(_sim.Warp.Speed == rate && button.ButtonPressed && ReferenceEquals(_sim, original)
+                        && _sim.Time >= beforeTime && _sim.Time - beforeTime < previousRate + rate + 1,
+                        $"×{rate} no refleja el estado o saltó a otro instante: real={_sim.Warp.Speed}");
+                }
+
+                await Click(options);
+                Need(_renderer.ShowOrbitalApsides && !menu.IsVisibleInTree(), "las marcas opcionales no se sostienen al plegar");
+                await Capture("apsides");
+                await Click(options);
+            }
+
             async Task Capture(string suffix)
             {
                 if (string.IsNullOrEmpty(output)) return;
@@ -160,8 +280,9 @@ public partial class Main
                 Directory.CreateDirectory(output);
                 var path = Path.Combine(output, $"{stem}-{suffix}.png");
                 var image = GetViewport().GetTexture().GetImage();
-                Need(image is not null && !image.IsEmpty() && image.SavePng(path) == Error.Ok,
-                    $"No se pudo guardar la captura nativa {suffix}");
+                Need(image is not null && !image.IsEmpty()
+                    && (!readability || image.GetSize() == expectedSize) && image.SavePng(path) == Error.Ok,
+                    $"No se pudo guardar la captura nativa {suffix}: {image?.GetSize()}, esperado={expectedSize}");
             }
         }
         catch (Exception error)
