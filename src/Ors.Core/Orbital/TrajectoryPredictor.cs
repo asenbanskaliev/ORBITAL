@@ -128,6 +128,17 @@ public static class TrajectoryPredictor
         {
             Vec2d absolute = body.SolarSystemPosition(exit) + orbit.PositionAt(exit);
             CelestialBody? next = system.GetBodyAt(absolute, exit);
+            if (ReferenceEquals(next, body))
+            {
+                // La bisección conserva el instante del cruce. Redondear
+                // ese único punto a coordenadas absolutas puede devolverlo
+                // a la esfera que acaba de abandonar. Se consulta el lado
+                // de salida sólo para identificar el cuerpo siguiente.
+                const double exitProbeSeconds = 0.001;
+                double probe = exit + exitProbeSeconds;
+                Vec2d after = body.SolarSystemPosition(probe) + orbit.PositionAt(probe);
+                next = system.GetBodyAt(after, probe);
+            }
 
             if (next is not null && next != body)
             {

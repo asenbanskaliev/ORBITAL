@@ -52,6 +52,27 @@ public class TrajectoryPredictorTests
     }
 
     [Fact]
+    public void SalirDeLaLuna_NoPierdeElCrucePorRedondeoEnElBorde()
+    {
+        var earth = World.Require("Earth");
+        var moon = World.Require("Moon");
+        for (int i = 0; i < 32; i++)
+        {
+            double at = i * 173.125;
+            var towardEarth = (earth.SolarSystemPosition(at) - moon.SolarSystemPosition(at))
+                .Normalized.Rotate((i - 15.5) * 0.0125);
+            var state = new OrbitalState(at, towardEarth * (moon.SphereOfInfluence * 0.97), towardEarth * 700);
+            var legs = TrajectoryPredictor.Predict(World, moon, state, maxSegments: 2);
+            Assert.True(legs.Count == 2, $"falta la salida de Luna para la muestra {i}");
+            Assert.Same(earth, legs[0].NextBody);
+            Assert.Same(earth, legs[1].Body);
+            Assert.Equal(legs[0].EndTime, legs[1].StartTime);
+            var crossing = legs[0].Orbit.PositionAt(legs[0].EndTime);
+            Assert.InRange(Math.Abs(crossing.Magnitude - moon.SphereOfInfluence), 0.0, 0.001);
+        }
+    }
+
+    [Fact]
     public void LosTramos_SonContinuosEnElTiempo()
     {
         var earth = World.Require("Earth");

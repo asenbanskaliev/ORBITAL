@@ -530,7 +530,8 @@ public partial class Main
                     GD.Print(result + detail);
                     TraceAtlas(result + detail);
 
-                    static double Score(double km, bool band) => band ? 0 : Math.Abs(km) + 1e-6;
+                    double Score(double km, bool band)
+                        => band ? (surfaceTrial ? Math.Abs(km - 15) - 100 : 0) : Math.Abs(km) + 1e-6;
 
                     void ReadScreen(string phase, int click, List<(int click, double km, bool band)> destination)
                     {
