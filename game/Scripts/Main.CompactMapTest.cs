@@ -28,11 +28,14 @@ public partial class Main
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
             bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
-            if (lunar)
+            bool venusNear = readability && System.Environment.GetEnvironmentVariable("ORS_CI_VENUS_NEAR") == "1";
+            if (lunar || venusNear)
             {
-                var moon = _system.Require("Moon");
-                var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
-                var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
+                var body = _system.Require(venusNear ? "Venus" : "Moon");
+                var start = venusNear
+                    ? ConicOrbit.Circular(body.Radius + Math.Max(200_000, body.AtmosphereHeight + 100_000), body.Mass, 0, .3).Origin
+                    : new OrbitalState(0, new Vec2d(body.Radius + 1, 0), Vec2d.Zero);
+                var lunarFlight = new FlightSimulator(_system, _sim.Vessel, body, start);
                 _fleet!.Clear();
                 _fleet.Adopt(lunarFlight);
                 ActivateFlight(lunarFlight);
@@ -48,7 +51,7 @@ public partial class Main
             }
 
             await Frames();
-            await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
+            if (!venusNear) await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
             if (readability)
             {
@@ -84,6 +87,12 @@ public partial class Main
                 "faltan localización o lecturas");
             Need(viewport.Encloses(readout.GetGlobalRect()) && !readout.GetGlobalRect().Intersects(close.GetGlobalRect()),
                 "la telemetría y los mandos se superponen");
+            if (venusNear)
+            {
+                await VerifyVenusNear(stem, output!, expectedSize, Frames, Press, () => Click(close));
+                tree.Quit();
+                return;
+            }
             _hud.ShowMessage("Control de aviso visible");
             await Frames();
             var message = _hud.MeasureMessage();
