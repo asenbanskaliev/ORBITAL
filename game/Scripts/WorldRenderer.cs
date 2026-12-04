@@ -185,6 +185,7 @@ public partial class WorldRenderer : Node2D
 
     public override void _Draw()
     {
+        SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
         Vector2 size = GetViewportRect().Size;
         if (Sim is null || (!SystemView && !MapMode) || !DrawMapBackdrop(size))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);

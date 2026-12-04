@@ -59,10 +59,15 @@ public partial class SaturnOrbitContrastAudit : Node
             var labels = renderer.MapLabels.ToArray();
             var marker = markers.Single(m => m.Active).Position;
             int ship = ((int)marker.Y * size.X + (int)marker.X) * 4;
+            Need(renderer.SaturnRingOrbitContrastOrdersInCurrentDraw == 0, "El control no debe emitir el contorno.");
             int outlines = renderer.SaturnRingOrbitContrastDraws;
             renderer.SaturnRingOrbitContrastEnabled = true;
             var outlined = await Capture(name+"-despues", size);
-            Need(outlines + 1 == renderer.SaturnRingOrbitContrastDraws, "Debe ser exactamente una orden añadida.");
+            // Godot puede redibujar el elemento por su cuenta entre los cinco fotogramas
+            // del framebuffer. Medimos órdenes por dibujo, no por intervalo de captura.
+            int drawn = renderer.SaturnRingOrbitContrastDraws - outlines;
+            int orders = renderer.SaturnRingOrbitContrastOrdersInCurrentDraw;
+            Need(drawn > 0 && orders == 1, $"Debe ser exactamente una orden añadida por dibujo: órdenes={orders} total={drawn}.");
             Need(state.Equals(Snapshot()) && disc.Equals(renderer.MapDiscFor(view))
                 && labels.SequenceEqual(renderer.MapLabels) && markers.SequenceEqual(renderer.MapMarkers)
                 && baseline.AsSpan(ship,4).SequenceEqual(outlined.AsSpan(ship,4)),
