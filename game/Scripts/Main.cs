@@ -4628,6 +4628,8 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
+        if (_pause?.IsOpen == true)
+            _pause.ShowFileResult(message, ok, DescribeStatus());
 
         if (ok && loaded is null)
         {
