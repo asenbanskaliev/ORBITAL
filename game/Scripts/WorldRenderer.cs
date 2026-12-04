@@ -1259,6 +1259,7 @@ public partial class WorldRenderer : Node2D
         var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
         DrawSaturnRingFar(saturnRing, center, disc.Radius);
         DrawMapBodyDisc(body, center, disc.Radius, size);
+        DrawMapSun(body, center, disc.Radius, size);
         DrawSaturnRingNear(saturnRing, center, disc.Radius);
 
         if (body.HasAtmosphere)
