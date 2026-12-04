@@ -43,6 +43,8 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--saturn-ice-maps-test"))
+            return StartSaturnIceMaps();
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-estaticos-test"))
