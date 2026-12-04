@@ -45,6 +45,11 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_MAP_PREVIEW") == "1")
+                {
+                    await VerifyLunarMapPreview(prefix);
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1")
                 {
                     await VerifyLunarNextStep(prefix);
@@ -2249,6 +2254,101 @@ public partial class Main
                             .All(child => rect.Encloses(child.GetGlobalRect()) && child.GetGlobalRect().HasArea())
                         && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
                         $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}");
+                }
+            }
+
+            async Task VerifyLunarMapPreview(string prefix)
+            {
+                bool es = prefix == "720p";
+                LunarPracticeGuide.SetEnabled(true);
+                Localization.SetLanguage(es ? Language.Spanish : Language.English);
+                await Near(false);
+                // One declared QA orbit before any click; no writes to the simulator after this point.
+                Install(moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
+                var flight = scene._sim;
+                var browser = scene._mapBrowser;
+                var card = browser.PracticeCard;
+                var body = flight.CurrentBody;
+                var position = flight.RigidBody.Position;
+                var velocity = flight.RigidBody.Velocity;
+                double time = flight.Time;
+                double fuel = flight.Vessel.FuelMass;
+                double throttle = flight.Throttle;
+                int rate = scene.Warp.Index;
+                int appliedRate = flight.Warp.Index;
+                var target = scene._target;
+                string initialForecast;
+                string prefixLine = es ? "PROPUESTA · " : "PROPOSED · ";
+                string noCross = es ? "sin cruce previsto" : "no crossing predicted";
+                string earthNext = es ? "Sigue hacia Tierra" : "Continues to Earth";
+                string previewOnly = es ? "Sólo vista previa." : "Preview only.";
+                await Near(true);
+                scene.UpdatePrediction();
+                await DrawFrames();
+                initialForecast = card.Forecast.Text;
+                NeedMapUi(card.PreviewBegin.IsVisibleInTree()
+                    && card.PreviewBegin.Text == (es ? "Vista previa de regreso" : "Preview return")
+                    && renderer.Node is null, "el mapa lunar no ofrece una vista previa opcional");
+                await Click(card.PreviewBegin);
+                string unchangedActual = ReadActual();
+                NeedMapUi(ReadProposed() == noCross && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal),
+                    $"una propuesta vacía no debe pronosticar un cruce: {card.Proposal.Text} / {card.Forecast.Text}");
+                RequireUnchanged();
+                await Capture(prefix + "-lunar-map-preview-no-crossing");
+
+                int edits = 0;
+                for (; edits < 14 && ReadProposed() != earthNext; edits++)
+                {
+                    await Click(card.PreviewMore);
+                    NeedMapUi(ReadActual() == unchangedActual, "la propuesta cambió la traza actual de la nave");
+                    RequireUnchanged();
+                }
+                NeedMapUi(edits > 0 && ReadProposed() == earthNext
+                    && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal),
+                    $"los cambios visibles no produjeron un próximo cuerpo real de la predicción: {edits} / {card.Proposal.Text}");
+                var node = renderer.Node;
+                NeedMapUi(node?.ResultingOrbit is not null && viewportFits(), "el resultado del nodo no cabe en el mapa");
+                C22TapFlightKey(KeyMap.KeyFor(KeyAction.Manoeuvre));
+                await DrawFrames();
+                NeedMapUi(scene._hud.MessageText.Contains(es ? "sólo una vista previa" : "preview only", StringComparison.Ordinal)
+                    && ReferenceEquals(node, renderer.Node), "la opción de práctica no bloqueó ejecutar el nodo");
+                RequireUnchanged();
+                await Capture(prefix + "-lunar-map-preview-earth");
+
+                await Click(card.PreviewClear);
+                NeedMapUi(renderer.Node is null && card.PreviewBegin.IsVisibleInTree()
+                    && card.Forecast.Text == initialForecast, "borrar no devolvió el pronóstico actual");
+                RequireUnchanged();
+
+                C22TapFlightKey(KeyMap.KeyFor(KeyAction.NodeCreate));
+                await DrawFrames();
+                var ordinary = renderer.Node;
+                NeedMapUi(ordinary is not null && card.PreviewBegin.Disabled, "la previsualización ignora que ya existe un nodo normal");
+                await MapUiClick(tree, card.PreviewBegin.GetGlobalRect().GetCenter());
+                await DrawFrames();
+                NeedMapUi(ReferenceEquals(ordinary, renderer.Node), "un clic en la vista previa reemplazó el nodo existente");
+                C22TapFlightKey(KeyMap.KeyFor(KeyAction.NodeClear));
+                await DrawFrames();
+                RequireUnchanged();
+                GD.Print($"LUNARMAPPREVIEW OK {prefix} earthPrediction=True unchanged=True blocked=True clear=True edits={edits}");
+
+                string ReadActual() => card.Proposal.Text.Split('\n')[0];
+                string ReadProposed() => card.Proposal.Text.Split('\n')
+                    .SingleOrDefault(line => line.StartsWith(prefixLine, StringComparison.Ordinal))?[prefixLine.Length..] ?? "";
+                bool viewportFits() => tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect())
+                    && card.GetGlobalRect().Encloses(card.Proposal.GetGlobalRect());
+                void RequireUnchanged() => NeedMapUi(ReferenceEquals(flight, scene._sim)
+                    && ReferenceEquals(body, flight.CurrentBody) && scene._target == target
+                    && flight.RigidBody.Position == position && flight.RigidBody.Velocity == velocity
+                    && flight.Time == time && flight.Vessel.FuelMass == fuel && flight.Throttle == throttle
+                    && scene.Warp.Index == rate && flight.Warp.Index == appliedRate
+                    && scene._burnPilot is null && scene._transferPilot is null,
+                    "la vista previa alteró nave, trayectoria, combustible, reloj, objetivo o piloto");
+                async Task Click(Button button)
+                {
+                    NeedMapUi(button.IsVisibleInTree() && !button.Disabled && viewportFits(), "no se puede pulsar la vista previa dentro del mapa");
+                    await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                    await DrawFrames();
                 }
             }
 

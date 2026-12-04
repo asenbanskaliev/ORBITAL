@@ -17,6 +17,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Label Proposal { get; private set; } = null!;
     internal Label Forecast { get; private set; } = null!;
     internal Func<ManoeuvreNode?> ReadPreviewNode { get; set; } = null!;
+    internal Func<bool> CanBeginLunarPreview { get; set; } = () => true;
     internal Action<KeyAction> EditPreview { get; set; } = null!;
     internal Action PreviewNear { get; set; } = null!;
     internal Action<bool> EditFinePreview { get; set; } = null!;
@@ -29,6 +30,8 @@ internal partial class LunarPracticeMapCard : PanelContainer
     private bool _finePreview;
     private HBoxContainer _previewRow = null!;
     private FlightSimulator? _previewFlight;
+    private ManoeuvreNode? _lunarForecastNode;
+    private IReadOnlyList<PredictedSegment>? _lunarForecast;
     internal Func<FlightSimulator?> ReadFlight { get; set; } = null!;
     internal Action IncreaseTime { get; set; } = null!;
     internal Label Clock { get; private set; } = null!;
@@ -126,18 +129,20 @@ internal partial class LunarPracticeMapCard : PanelContainer
     }
 
     internal static bool CanPreview(FlightSimulator flight, bool orbitalMap)
-        => orbitalMap && flight.CurrentBody.CodeName == "Earth"
-           && (flight.Mode is FlightMode.Physics or FlightMode.OnRails)
+        => orbitalMap && (flight.Mode is FlightMode.Physics or FlightMode.OnRails)
            && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight
-           && flight.CurrentOrbit is not null;
+           && (flight.CurrentBody.CodeName == "Earth" && flight.CurrentOrbit is not null
+               || flight.CurrentBody.CodeName == "Moon" && flight.CurrentOrbit is { IsClosed: true });
 
-    private bool RefreshPreview(FlightSimulator flight, bool orbitalMap)
+    private bool RefreshPreview(FlightSimulator flight, bool orbitalMap, IReadOnlyList<PredictedSegment>? actualPath)
     {
         _previewRow.Visible = CanPreview(flight, orbitalMap);
         if (!_previewRow.Visible)
         {
             _previewFlight = null;
             _finePreview = false;
+            _lunarForecastNode = null;
+            _lunarForecast = null;
             return false;
         }
 
@@ -148,19 +153,33 @@ internal partial class LunarPracticeMapCard : PanelContainer
             _previewFlight = null;
             _finePreview = false;
             editing = false;
+            _lunarForecastNode = null;
+            _lunarForecast = null;
         }
+        bool lunar = flight.CurrentBody.CodeName == "Moon";
         PreviewBegin.Visible = !editing;
+        PreviewBegin.Disabled = lunar && !CanBeginLunarPreview();
+        PreviewBegin.TooltipText = PreviewBegin.Disabled
+            ? Text("Ya hay un nodo. Bórralo antes de abrir la vista previa.", "A node already exists. Clear it before opening the preview.")
+            : "";
         PreviewLess.Visible = PreviewMore.Visible = PreviewClear.Visible = PreviewFine.Visible = editing;
         PreviewFine.Text = Text("Fino", "Fine");
         PreviewFine.SetPressedNoSignal(_finePreview);
         PreviewNearby.Visible = false;
         PreviewNearby.Text = Text("Vista previa próxima", "Near-term preview");
-        PreviewBegin.Text = Text("Vista previa del nodo", "Preview manoeuvre");
+        PreviewBegin.Text = lunar ? Text("Vista previa de regreso", "Preview return")
+            : Text("Vista previa del nodo", "Preview manoeuvre");
         PreviewLess.Text = _finePreview ? Text("− Fino", "− Fine") : Text("− Ajuste", "− Adjust");
         PreviewMore.Text = _finePreview ? Text("+ Fino", "+ Fine") : Text("+ Ajuste", "+ Adjust");
         PreviewClear.Text = Text("Borrar", "Clear");
         if (!editing || node is null || flight.CurrentOrbit is not { } current)
             return false;
+
+        if (lunar)
+        {
+            RefreshLunarPreview(flight, node, actualPath);
+            return true;
+        }
 
         double radius = flight.CurrentBody.Radius;
         double band = flight.CurrentBody.AtmosphereHeight;
@@ -189,6 +208,43 @@ internal partial class LunarPracticeMapCard : PanelContainer
                             : Trend(current.Periapsis - radius, preview.Periapsis - radius, band)
                         : Text("Vista previa · sin traza válida.", "Preview · no valid path.");
         return true;
+    }
+
+    private void RefreshLunarPreview(FlightSimulator flight, ManoeuvreNode node, IReadOnlyList<PredictedSegment>? actualPath)
+    {
+        var moon = flight.CurrentBody;
+        bool expired = node.Time <= flight.Time;
+        // The ordinary map predictor reads only the edited node's hypothetical orbit.
+        // Cache by immutable node: this displays a result, never a search or a flight command.
+        if (!ReferenceEquals(node, _lunarForecastNode))
+        {
+            _lunarForecastNode = node;
+            _lunarForecast = node.ResultingOrbit is { } result && !expired
+                ? TrajectoryPredictor.Predict(flight.World, moon, result.Origin, maxSegments: 2)
+                : null;
+        }
+
+        string actual = NextBody(actualPath, moon, flight.Time, current: true);
+        string proposed = expired
+            ? Text("nodo vencido", "node expired")
+            : NextBody(_lunarForecast, moon, node.Time, current: false);
+        Proposal.Text = Text($"ACTUAL · {actual}\nPROPUESTA · {proposed}",
+            $"CURRENT · {actual}\nPROPOSED · {proposed}");
+        Forecast.Text = Text("Sólo vista previa. No cambia el vuelo.", "Preview only. Does not change the flight.");
+    }
+
+    private static string NextBody(IReadOnlyList<PredictedSegment>? path, CelestialBody from, double time, bool current)
+    {
+        if (path is not { Count: > 0 } || !ReferenceEquals(path[0].Body, from)
+            || !double.IsFinite(path[0].StartTime) || Math.Abs(path[0].StartTime - time) > 2.5
+            || current && path[0].EndTime <= time)
+            return Text("sin traza válida", "no valid path");
+
+        var first = path[0];
+        if (path.Count >= 2 && first.NextBody is { } next && ReferenceEquals(next, path[1].Body)
+            && double.IsFinite(first.EndTime) && Math.Abs(first.EndTime - path[1].StartTime) < 0.1)
+            return Text($"Sigue hacia {BodyName(next)}", $"Continues to {BodyName(next)}");
+        return Text("sin cruce previsto", "no crossing predicted");
     }
 
     private static string Trend(double actual, double proposed, double band)
@@ -261,7 +317,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
         Clock.Text = Text($"Ritmo elegido: {selected}{limit}\nRitmo aplicado: {applied}",
             $"Selected rate: {selected}{limit}\nApplied rate: {applied}");
 
-        if (RefreshPreview(flight, pathShown))
+        if (RefreshPreview(flight, pathShown, path))
             return;
 
         var current = flight.CurrentBody;
