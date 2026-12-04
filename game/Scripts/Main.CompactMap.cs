@@ -13,7 +13,8 @@ public partial class Main
         _hud.ConnectCompactMap(
             () => (_paused ? Hud.MapHudView.Flight
                 : _renderer.MapMode ? Hud.MapHudView.Orbital
-                : _renderer.SystemView ? Hud.MapHudView.System : Hud.MapHudView.Flight, _sim.Warp.Speed),
+                : _renderer.SystemView ? Hud.MapHudView.System : Hud.MapHudView.Flight,
+                _sim.Warp.Speed, _sim.Warp.IsPhysicsMode),
             close: () =>
             {
                 if (_paused) return;
@@ -45,26 +46,51 @@ public partial class Main
             },
             readWarpChoice: ReadCompactMapWarp,
             selectWarp: SelectCompactMapWarp,
-            hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 });
+            hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 },
+            readWarpStep: ReadCompactMapWarpStep,
+            selectWarpStep: SelectCompactMapWarpStep);
     }
 
     private Hud.MapWarpChoice ReadCompactMapWarp(int rate)
+        => ValidateCompactMapWarp(FindCompactMapWarp(rate));
+
+    private Hud.MapWarpChoice ReadCompactMapWarpStep(int direction)
+    {
+        bool es = Localization.Current != Language.English;
+        if (CompactMapStep(direction) is not { } target)
+            return new(false, direction < 0
+                ? (es ? "Ya estás en tiempo real (×1)" : "Already at real time (×1)")
+                : (es ? "Ya estás en el último escalón" : "Already at the highest step"));
+        return ValidateCompactMapWarp(target);
+    }
+
+    private TimeWarpController? CompactMapStep(int direction)
+    {
+        if (direction is not (-1 or 1)) return null;
+        // Se parte del escalón efectivo, no de uno solicitado y rechazado
+        // por el simulador, y se conserva la diferencia entre ×5 físico y en rieles.
+        int requested = _sim.Warp.Index + direction;
+        var candidate = new TimeWarpController(Warp.MaxPhysicsIndex);
+        if (requested < 0 || requested > candidate.MaxIndex) return null;
+        while (candidate.Index < requested && candidate.Increase()) { }
+        return candidate;
+    }
+
+    private Hud.MapWarpChoice ValidateCompactMapWarp(TimeWarpController? candidate)
     {
         bool es = Localization.Current != Language.English;
         if (_paused) return new(false, es ? "Vuelo en pausa" : "Flight paused");
-        if (rate == 1) return new(true, string.Empty);
+        if (candidate is null)
+            return new(false, es ? "Factor no disponible" : "Rate unavailable");
+        if (candidate.Index == 0) return new(true, string.Empty);
         if (_sim.Mode == FlightMode.Destroyed)
             return new(false, es ? "La nave está destruida" : "The vessel is destroyed");
         if (Piloting) return new(false, es ? "El piloto controla el tiempo" : "The pilot controls time");
-
-        var candidate = FindCompactMapWarp(rate);
-        if (candidate is null)
-            return new(false, es ? "Factor no disponible" : "Rate unavailable");
         if (candidate.IsPhysicsMode)
             return new(true, string.Empty);
 
-        // Usa las mismas condiciones que Advance antes de entrar en rieles;
-        // el simulador sigue comprobándolas durante cada paso.
+        // Las mismas condiciones que Advance antes de entrar en rieles;
+        // la simulación sigue comprobándolas durante cada paso.
         if (_fleet is not null)
         {
             foreach (var flight in _fleet.Vessels)
@@ -104,16 +130,21 @@ public partial class Main
     }
 
     private void SelectCompactMapWarp(int rate)
+        => ApplyCompactMapWarp(FindCompactMapWarp(rate));
+
+    private void SelectCompactMapWarpStep(int direction)
+        => ApplyCompactMapWarp(CompactMapStep(direction));
+
+    private void ApplyCompactMapWarp(TimeWarpController? candidate)
     {
-        if (!ReadCompactMapWarp(rate).Available) return;
-        if (rate == 1)
+        if (candidate is null || !ValidateCompactMapWarp(candidate).Available) return;
+        if (candidate.Index == 0)
         {
             Warp.Reset();
             return;
         }
 
-        if (FindCompactMapWarp(rate) is not { } target) return;
-        while (Warp.Index < target.Index && Warp.Increase()) { }
-        while (Warp.Index > target.Index && Warp.Decrease()) { }
+        while (Warp.Index < candidate.Index && Warp.Increase()) { }
+        while (Warp.Index > candidate.Index && Warp.Decrease()) { }
     }
 }

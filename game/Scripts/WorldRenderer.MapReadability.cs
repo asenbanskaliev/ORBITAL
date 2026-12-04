@@ -14,7 +14,7 @@ public partial class WorldRenderer
     internal bool ShowOrbitalApsides { get; set; }
     internal Action<List<Rect2>>? MapLabelReservations { get; set; }
     private readonly List<Rect2> _mapLabelReservations = new();
-    internal static readonly Color MapFocusColor = new(1f, 0.62f, 0.34f);
+    internal static readonly Color MapFocusColor = new(1f, 0.81f, 0.39f);
     internal static Color MapCurrentTraceInk => OrbitColor;
     internal static Color MapManeuverTraceInk => PlannedColor;
     internal static Color MapTransferTraceInk => TransferColor;
