@@ -8,6 +8,8 @@ public partial class Main
     internal FlightMode AuditMode => _sim.Mode;
     internal double AuditAltitude => _sim.AltitudeAboveSeaLevel;
     internal double AuditGroundHeight => _sim.Altitude;
+    internal string AuditExpectedSurfacePause => Hud.PauseStatusLine(
+        _sim.Altitude, _sim.Speed, _sim.CurrentOrbit, _sim.CurrentBody.Radius);
     internal bool AuditMap => _renderer.MapMode;
     internal bool AuditPaused => _pause.IsOpen;
     internal string AuditMessage => _hud.MessageText;

@@ -108,7 +108,12 @@ public partial class VisualScreenAudit : Node
             await Capture("07-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             Need(flight.AuditPaused, "no se abrió la pausa");
-            await Capture("08-pausa", "Pausa real desde ascenso; controles de juego detrás.");
+            var pauseStatus = Controls<Label>(Current).Single(p => p.Name == "PauseStatus");
+            Need(flight.AuditAltitude - flight.AuditGroundHeight > 100 && flight.AuditGroundHeight is >= 12 and < 30,
+                "el escenario no prueba un despegue bajo desde una base elevada");
+            Need(pauseStatus.Text == flight.AuditExpectedSurfacePause,
+                $"Pausa debe usar la misma altura sobre superficie que la cabina: {pauseStatus.Text}");
+            await Capture("08-pausa", "Pausa real desde ascenso sobre base elevada; misma referencia de superficie que la cabina.");
             var frame = Controls<Panel>(Current).Single(p => p.Name == "PauseFrame");
             var resume = Controls<Button>(Current).Single(p => p.Name == "PauseResume");
             var files = Controls<HBoxContainer>(Current).Single(p => p.Name == "PauseFiles");
@@ -132,7 +137,8 @@ public partial class VisualScreenAudit : Node
             Need(File.Exists(GameFlow.SavePath)
                 && fileResult.Text == (_english ? "Game saved." : "Partida guardada.")
                 && flight.AuditPaused, "Guardar no escribió la partida real o no confirmó en la pausa");
-            await Capture("12-pausa-guardada", "Guardado real verificado en perfil QA; mensaje junto a Guardar/Cargar.");
+            // El HUD heredado incluye la ruta local al guardar. Se valida
+            // el resultado, pero no se toma una captura de ese fotograma.
             await Click(string.Format(Localization.Get("pause.load"), KeyMap.Label(KeyAction.Load)), literal: true);
             Need(fileResult.Text == (_english ? "Game loaded." : "Partida cargada.")
                 && flight.AuditPaused, "Cargar no mantuvo el comportamiento y la confirmación de pausa");
@@ -158,7 +164,7 @@ public partial class VisualScreenAudit : Node
             await Capture("13-pausa-960x540", "Pausa reducida real: Continuar, archivos y salidas dentro del marco.", narrow);
             await Click("pause.resume");
             Need(!flight.AuditPaused, "Continuar no reanudó en la ventana reducida");
-            GD.Print($"PAUSEVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True pauseActions=True saveLoad=True narrow=True");
+            GD.Print($"PAUSEVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True pauseActions=True saveLoad=True narrow=True sameSurfaceHeight=True");
             GetTree().Quit();
         }
         catch (Exception ex)
