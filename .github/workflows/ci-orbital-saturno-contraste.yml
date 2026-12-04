@@ -1,0 +1,81 @@
+name: ORBITAL · Saturno · contraste orbital Windows
+on:
+  push:
+    branches: [candidate/orbital-saturno-contraste-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orb-contraste-saturno-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  saturno-contraste-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar .NET 8 y probar el núcleo
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Exportar y ejecutar la comparación de ambos tamaños en GL Compatibility
+        shell: pwsh
+        run: |
+          $godotDir = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$godotDir/${godotDir}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "Falta Godot: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $exeDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-gigantes')).FullName
+          $exe = Join-Path $exeDir 'OrbitalRocketSimulator.exe'
+          # La plantilla release no admite --scene. Ajustar solo el punto de
+          # entrada de esta exportación de diagnóstico, sin versionar el cambio.
+          $project = (Resolve-Path 'game/project.godot').Path
+          $original = [System.IO.File]::ReadAllBytes($project)
+          $source = [System.IO.File]::ReadAllText($project)
+          $diagnostic = $source.Replace('run/main_scene="res://Scenes/Menu.tscn"', 'run/main_scene="res://Diagnostics/SaturnOrbitContrastAudit.tscn"')
+          if ($diagnostic -eq $source) { throw 'Falta el punto de entrada original' }
+          try {
+            [System.IO.File]::WriteAllText($project, $diagnostic)
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No hay ejecutable exportado' }
+          } finally {
+            [System.IO.File]::WriteAllBytes($project, $original)
+          }
+          $exeSha = (Get-FileHash -LiteralPath $exe).Hash
+          $folder = (New-Item -ItemType Directory -Path 'gigantes-evidencia').FullName
+          $log = Join-Path $folder 'renderer.log'
+          $env:ORS_GIANT_AUDIT_DIR=$folder
+          $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',('"{0}"' -f $log))
+          $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru -ArgumentList $nativeArgs
+          if (!$p.WaitForExit(300000)) { $p.Kill($true); throw 'Agotado el banco de contraste de Saturno' }
+          $p.Refresh()
+          $trace = Get-Content -LiteralPath $log -Raw
+          Write-Host $trace
+          if ($p.ExitCode -ne 0 -or $trace -notmatch 'CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True' -or
+              $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|CONTRASTE SATURNO ERROR)' -or
+              (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 4) { throw 'Banco de gigantes incompleto' }
+          if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          "PUNTO_ENTRADA=escena de diagnóstico local; mismo WorldRenderer y física" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          "EXE_SHA256=$exeSha" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+      - name: Conservar capturas nativas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-saturno-contraste-win
+          path: gigantes-evidencia/
+          if-no-files-found: warn
+          retention-days: 7
