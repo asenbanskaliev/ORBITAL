@@ -1,0 +1,89 @@
+name: ORBITAL - diagnóstico de giro lento y detenido
+on:
+  push:
+    branches: [ux/orbital-giro-lunar-lento-detenido-20261204]
+concurrency:
+  group: orbital-lunar-slow-turn-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/ux/orbital-giro-lunar-lento-detenido-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Verificar diagnóstico de giro lento y detenido
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_MARK_EVIDENCE=Join-Path $env:GITHUB_WORKSPACE 'trajectory-mark-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_MARK_EVIDENCE | Out-Null
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$env:ORS_MARK_EVIDENCE
+          $env:ORS_CI_LUNAR_SLOW_TURN='1'
+          $log = Join-Path $env:ORS_MARK_EVIDENCE 'capture.log'
+          try {
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method', 'gl_compatibility', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log),
+                '--', '--map-trajectory-marks-test')
+            if (!$process.WaitForExit(360000)) { $process.Kill($true); $process.WaitForExit(); throw 'Agotado el banco de capturas' }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'El renderizador no produjo registro' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -notmatch '(?m)^TRAJECTORYMARKTST OK captureCount=12' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se confirmó toda la secuencia de capturas' }
+            foreach ($size in @('720p','1080p')) {
+              foreach ($scenario in @('neutral','residual')) {
+                if ($output -notmatch "(?m)^LUNARSLOWTURN OK $size $scenario shown=True unchanged=True noThrust=True") { throw "Falta estado visible $size $scenario" }
+              }
+              if ($output -notmatch "(?m)^LUNARSLOWTURN OK $size pointer heldReleased=True noThrust=True") { throw "Falta control y suelta $size" }
+            }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar evidencia de la escena propia
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-lunar-slow-turn-evidence
+          path: trajectory-mark-evidence/
+          if-no-files-found: warn
+          retention-days: 7
