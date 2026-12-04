@@ -454,15 +454,19 @@ public partial class Main
                 Need(found, "no se encontró caso lunar de ventana visible y encuentro previsto real");
                 await Capture("ventana-marca");
                 var reference = ReadMapTransferWindow(viewport.Size, true)!.Value;
-                Need(reference.Marker.HasValue && marker.GetGlobalRect().GetCenter().DistanceTo(reference.Marker.Value) < 3,
-                    "el marcador no está en la posición calculada de salida");
+                var route = _renderer.MapWindowRoute ?? throw new InvalidOperationException("sin tramo real desde la ventana");
+                var departurePoint = _renderer.MapPointFor(viewport.Size, route.PositionAtFraction(0));
+                Need(reference.Marker.HasValue && marker.GetGlobalRect().GetCenter().DistanceTo(reference.Marker.Value) < 3
+                    && departurePoint.DistanceTo(reference.Marker.Value) < 0.1
+                    && departurePoint.DistanceTo(reference.Ship) > 40,
+                    "el tramo no sale del marcador calculado o se confundió con la posición actual");
                 await Click(marker);
                 Need(card.IsVisibleInTree() && !menu.IsVisibleInTree() && !jump.Disabled && !assist.Disabled
                     && !card.GetGlobalRect().HasPoint(reference.Ship)
                     && status.Text.Contains(english ? "Encounter predicted" : "Encuentro previsto")
                     && Find<Label>("MapWindowData").Text.Contains("Δv"),
                     "no apareció la ficha contextual, tapó la nave o no usó la previsión");
-                await Capture("ventana-ficha");
+                await Capture("ventana-ficha", verifyWindowTrace: true);
                 var fuel = _sim.Vessel.FuelMass;
                 var engines = _sim.Vessel.Parts.Select(p => p.EngineOn).ToArray();
                 double beforeClose = _sim.Time;
@@ -501,23 +505,25 @@ public partial class Main
                 Need(conflict, "no se preparó una trayectoria con corte natural antes de la ventana");
                 await Click(marker);
                 Need(status.Text.Contains(english ? "No encounter confirmed" : "Sin encuentro confirmado")
-                    && assist.Disabled && !jump.Disabled, "el caso sin encuentro ofrece piloto o no avisa");
+                    && _renderer.MapWindowRoute is null && assist.Disabled && !jump.Disabled,
+                    "el caso sin encuentro dibuja un tramo engañoso, ofrece piloto o no avisa");
                 await Capture("ventana-sin-encuentro");
                 double beforeCut = _sim.Time;
                 double planCut = _plan!.NextWindowTime;
                 await Click(jump);
                 Need(!_mapWindowArrived && _sim.Time > beforeCut + 1 && _sim.Time < planCut - 1
                     && status.Text.Contains(english ? "Advance interrupted" : "Avance interrumpido")
+                    && status.Text.Contains(english ? "atmosphere" : "atmósfera") && jump.Disabled
                     && _sim.Throttle == 0 && _sim.Warp.Index == 0 && !Piloting
                     && fuel == _sim.Vessel.FuelMass && engines.SequenceEqual(_sim.Vessel.Parts.Select(p => p.EngineOn)),
                     "el avance cortado se etiquetó como llegada, no informó tiempo efectivo o alteró la propulsión");
                 await Capture("ventana-avance-interrumpido");
                 await Click(exit);
                 await Click(options);
-                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True");
+                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True");
             }
 
-            async Task Capture(string suffix, bool verifyTraces = false)
+            async Task Capture(string suffix, bool verifyTraces = false, bool verifyWindowTrace = false)
             {
                 if (string.IsNullOrEmpty(output)) return;
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -527,6 +533,22 @@ public partial class Main
                 Need(image is not null && !image.IsEmpty()
                     && (!readability || image.GetSize() == expectedSize) && image.SavePng(path) == Error.Ok,
                     $"No se pudo guardar la captura nativa {suffix}: {image?.GetSize()}, esperado={expectedSize}");
+
+                if (verifyWindowTrace && image is not null && _renderer.MapWindowRoute is { } transferRoute)
+                {
+                    if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
+                    var pathPoint = _renderer.MapPointFor(viewport.Size, transferRoute.PositionAtFraction(1.0 / 160));
+                    int hits = 0;
+                    for (int y = Math.Max(0, (int)pathPoint.Y - 12); y < Math.Min(image.GetHeight(), (int)pathPoint.Y + 13); y++)
+                    for (int x = Math.Max(0, (int)pathPoint.X - 12); x < Math.Min(image.GetWidth(), (int)pathPoint.X + 13); x++)
+                    {
+                        var pixel = image.GetPixel(x, y);
+                        if (pixel.R > 0.75f && pixel.G > 0.66f && pixel.G < pixel.R && pixel.B < 0.43f)
+                            hits++;
+                    }
+                    Need(hits > 0, "la propuesta amarilla no comienza en el tramo salido de la marca");
+                    GD.Print($"MAINMAPWINDOW PIXELS originYellow={hits}");
+                }
 
                 if (verifyTraces && image is not null)
                 {

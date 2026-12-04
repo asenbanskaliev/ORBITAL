@@ -4305,6 +4305,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.Transfer = _plan;
         _hud.Target = _target;
         _hud.Transfer = _plan;
+        ApplyMapWindowRoute();
     }
 
     /// <summary>

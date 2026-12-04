@@ -24,10 +24,11 @@ public partial class Hud
     private Button _mapNodeHit = null!, _mapNodeDetail = null!;
     private bool _mapNodeExpanded;
     private Func<Vector2, Vec2d, Vector2>? _projectMapNode;
+    private Func<bool>? _mapWindowTraceVisible;
     private readonly List<Rect2> _mapNodeSpace = new();
 
-    internal void ConnectMapManeuverProjection(Func<Vector2, Vec2d, Vector2> project)
-        => _projectMapNode = project;
+    internal void ConnectMapManeuverProjection(Func<Vector2, Vec2d, Vector2> project, Func<bool> transferTraceVisible)
+        => (_projectMapNode, _mapWindowTraceVisible) = (project, transferTraceVisible);
 
     private void InstallMapManeuverCard()
     {
@@ -149,7 +150,7 @@ public partial class Hud
         _mapManeuverForecast.Text = es ? "– –  Tramo futuro" : "– –  Future segment";
         _mapManeuverPlanned.Visible = _mapNodeExpanded && predicted is not null;
         _mapManeuverPlanned.Text = es ? "–·–  Resultado de la maniobra" : "–·–  Maneuver result";
-        _mapManeuverTransfer.Visible = _mapNodeExpanded && Transfer is not null;
+        _mapManeuverTransfer.Visible = _mapNodeExpanded && _mapWindowTraceVisible?.Invoke() == true;
         _mapManeuverTransfer.Text = es ? "━━  Transferencia propuesta" : "━━  Proposed transfer";
         var size = _mapManeuver.GetCombinedMinimumSize();
         foreach (var candidate in new[] { new Vector2(viewport.X - size.X - 12, 57), new Vector2(16, 68),

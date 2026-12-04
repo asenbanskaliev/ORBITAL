@@ -157,7 +157,7 @@ public partial class Hud
         bool es = Localization.Current != Language.English;
         var culture = CultureInfo.GetCultureInfo(es ? "es-ES" : "en-US");
         static string Number(double value, CultureInfo format)
-            => double.IsFinite(value) ? value.ToString("0.#", format) : "—";
+            => double.IsFinite(value) ? (Math.Round(value, 1) == 0 ? 0 : value).ToString("0.#", format) : "—";
 
         double alt = Sim.Altitude;
         double fuel = Vessel.FuelMass;
@@ -286,6 +286,7 @@ public partial class Hud
             Add(_mapManeuver);
         }
         Add(_strip);
+        if (_telemetry.Visible) destination.Add(new Rect2(_telemetry.Position, _telemetry.GetMinimumSize()));
         if (_controls.Visible) destination.Add(new Rect2(_controls.Position, _controls.GetMinimumSize()));
         if (_message.Text.Length > 0) destination.Add(new Rect2(_message.Position, _message.GetMinimumSize()));
         if (LogOpen) destination.Add(new Rect2(_log.Position, _log.GetMinimumSize()));

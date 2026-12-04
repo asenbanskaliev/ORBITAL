@@ -38,11 +38,10 @@ public partial class Main
         if (_target.Parent == _sim.CurrentBody && plan is { HasWindow: true } && orbit is { IsClosed: true })
         {
             double remaining = plan.WaitTime(_sim.Time);
-            if (remaining >= 0)
+            if (remaining >= 0 && _mapDepartureState is { } state)
             {
-                var state = orbit.StateAt(plan.NextWindowTime);
                 var projected = _renderer.MapPointFor(viewport, state.Position);
-                if (projected.IsFinite() && state.Position.Magnitude > _sim.CurrentBody.Radius)
+                if (projected.IsFinite())
                 {
                     wait = remaining;
                     marker = projected;
@@ -50,30 +49,19 @@ public partial class Main
                     {
                         _mapWindowForecastPlan = plan;
                         _mapWindowEncounter = null;
-                        // La elipse histórica parte de la posición ACTUAL, no de la
-                        // ventana. Para esta previsión se aplica únicamente el impulso
-                        // ideal, en la posición y fecha calculadas. No se toca la nave.
-                        var speed = state.Velocity.Magnitude;
-                        if (speed > 0 && double.IsFinite(speed))
+                        if (_renderer.MapWindowRoute is { } route)
                         {
-                            var departure = new OrbitalState(state.Time, state.Position,
-                                state.Velocity * (1 + plan.DepartureDeltaV / speed));
-                            var coast = ConicOrbit.TryCreate(departure, _sim.CurrentBody.Mass);
-                            if (coast is not null)
+                            // El horizonte del predictor es local. Se recorre la
+                            // misma cónica que empieza en el marcador, sin tocar el vuelo.
+                            for (int step = 0; step < 16; step++)
                             {
-                                // El predictor limita su horizonte según la distancia y
-                                // velocidad locales. Repetir al costear por la MISMA
-                                // cónica permite cubrir también una Luna aún lejana.
-                                for (int step = 0; step < 16; step++)
-                                {
-                                    double epoch = state.Time + plan.TransferTime * step / 16;
-                                    var leg = TrajectoryPredictor.Predict(_sim.World, _sim.CurrentBody,
-                                        coast.StateAt(epoch), 1).FirstOrDefault();
-                                    if (leg?.NextBody is null) continue;
-                                    if (leg.NextBody == _target && leg.EndTime > epoch + 0.01 && leg.EndTime <= state.Time + plan.TransferTime)
-                                        _mapWindowEncounter = leg.EndTime - state.Time;
-                                    break;
-                                }
+                                double epoch = state.Time + plan.TransferTime * step / 16;
+                                var leg = TrajectoryPredictor.Predict(_sim.World, _sim.CurrentBody,
+                                    route.Orbit.StateAt(epoch), 1).FirstOrDefault();
+                                if (leg?.NextBody is null) continue;
+                                if (leg.NextBody == _target && leg.EndTime > epoch + 0.01 && leg.EndTime <= state.Time + plan.TransferTime)
+                                    _mapWindowEncounter = leg.EndTime - state.Time;
+                                break;
                             }
                         }
                     }
@@ -106,7 +94,38 @@ public partial class Main
             plan?.TransferTime, plan?.TotalDeltaV,
             !unstableApproach && ReferenceEquals(_mapWindowForecastPlan, plan) ? _mapWindowEncounter : null,
             wait is not null && rule.CanJump && blocked is null,
-            (wait is not null || arrived) && blocked is null && !unstableApproach, arrived, blocked ?? why);
+            (wait is not null || arrived) && blocked is null && !unstableApproach, arrived,
+            wait is null && !arrived && why.Length > 0 ? why : blocked ?? why);
+    }
+
+    private OrbitalState? _mapDepartureState;
+
+    private void ApplyMapWindowRoute()
+    {
+        _mapDepartureState = null;
+        _renderer.MapWindowRoute = null;
+        if (_target?.Parent != _sim.CurrentBody || _plan is not { HasWindow: true } plan
+            || !double.IsFinite(plan.TransferTime) || plan.TransferTime <= 0
+            || _sim.CurrentOrbit is not { IsClosed: true } current)
+            return;
+
+        var departure = current.StateAt(plan.NextWindowTime);
+        if (!double.IsFinite(departure.Position.Magnitude)
+            || departure.Position.Magnitude <= _sim.CurrentBody.Radius)
+            return;
+        _mapDepartureState = departure;
+
+        // El marcador anuncia la geometría aunque la aproximación pueda cortar.
+        // No se dibuja un viaje ideal sobre una órbita de partida que vuelve al aire/suelo.
+        if (current.Periapsis <= _sim.CurrentBody.Radius + _sim.CurrentBody.AtmosphereHeight)
+            return;
+
+        double speed = departure.Velocity.Magnitude;
+        if (!double.IsFinite(speed) || speed <= 0) return;
+        var state = new OrbitalState(departure.Time, departure.Position,
+            departure.Velocity * (1 + plan.DepartureDeltaV / speed));
+        if (ConicOrbit.TryCreate(state, _sim.CurrentBody.Mass) is { } coast)
+            _renderer.MapWindowRoute = new(_sim.CurrentBody, state, coast, plan.TransferTime);
     }
 
     private string? MapWindowBlocked(bool es)
@@ -114,6 +133,8 @@ public partial class Main
         if (_paused) return es ? "Vuelo en pausa." : "Flight paused.";
         if (Piloting) return es ? "Cancela el piloto activo antes de avanzar." : "Cancel the active pilot before advancing.";
         if (_sim.Throttle > 0) return es ? "Pon el empuje a cero." : "Set throttle to zero.";
+        if (_sim.CurrentBody.IsInsideAtmosphere(_sim.RigidBody.Position))
+            return es ? "No puedes avanzar dentro de la atmósfera." : "Cannot advance in the atmosphere.";
         if (_sim.Mode == FlightMode.Destroyed) return es ? "La nave está destruida." : "The vessel is destroyed.";
         return null;
     }
@@ -128,13 +149,13 @@ public partial class Main
     {
         if (KeyMap.ActionFor(key) != KeyAction.Transfer || !shifted) return false;
         bool es = Localization.Current != Language.English;
-        if (MapWindowBlocked(es) is { } block)
+        var jump = WindowJump.TryPlan(_plan, _sim.Time, WindowJump.MaxJumpSeconds);
+        if (jump.CanJump && MapWindowBlocked(es) is { } block)
         {
             _hud.ShowMessage(block);
             return true;
         }
 
-        var jump = WindowJump.TryPlan(_plan, _sim.Time, WindowJump.MaxJumpSeconds);
         double planned = jump.Time - _sim.Time;
         ApplyWindowKey(key, shifted, _sim, _plan, out double elapsed, out string message);
         if (jump.CanJump)
