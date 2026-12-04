@@ -14,7 +14,8 @@ internal partial class PracticePreviewBearing : Control
     private static readonly Color Soft = new("#36536a");
 
     // Same drawing vectors; this is a visual comparison, not a flight command.
-    internal bool ArrowsAligned => _nose.Dot(_proposal) > MathF.Cos(11 * MathF.PI / 180);
+    internal bool ArrowsAligned => AlignedDot(_nose.Dot(_proposal));
+    internal static bool AlignedDot(float dot) => dot > MathF.Cos(11 * MathF.PI / 180);
 
     public override void _Ready()
     {
