@@ -136,8 +136,14 @@ public partial class Main
         // Ordinary player-selected coast rate: no hidden nearest-event
         // thresholds or automatic adjustments. This tests the UI as shipped.
         int taps = 0;
-        while (Warp.Speed < 1000 && taps++ < 15) Tap(KeyMap.KeyFor(KeyAction.TimeWarpUp));
-        Need(Warp.Speed == 1000, $"requested stock time rate unavailable: x{Warp.Speed:0}");
+        while (Warp.Speed < 1000 && taps++ < 15)
+        {
+            Tap(KeyMap.KeyFor(KeyAction.TimeWarpUp));
+            await Frames(1);
+        }
+        Need(Warp.Speed >= 1000 && HasDelegatedTransferFor(a),
+            $"stock coast rate not reached with delegation intact: x{Warp.Speed:0}; HUD={_hud.MessageText}");
+        GD.Print($"P8STOCK RATE actual stock selection x{Warp.Speed:0} after {taps} taps");
         var lastPhase = pilot.Phase;
         var lastBody = a.CurrentBody;
         while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < 115)
