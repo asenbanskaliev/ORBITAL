@@ -1068,6 +1068,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         UpdatePrediction();
 
+        _renderer.MapGiantWarpSpeed = Warp.Speed;
         _renderer.QueueRedraw();
     }
 
