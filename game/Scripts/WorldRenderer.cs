@@ -689,6 +689,8 @@ public partial class WorldRenderer : Node2D
     private void DrawSystemView(Vector2 size)
     {
         var frame = GetSystemFrame(size);
+        LastDrawnSystemFocus = frame.Focus.CodeName;
+        _lastDrawnSystemOrbits.Clear();
         Vector2 center = SystemCenter(size);
 
         // Orbitas de los hijos directos, congeladas respecto del padre. El
@@ -717,6 +719,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawPolyline(points, new Color(0.32f, 0.42f, 0.58f, 0.5f), 1.0f, true);
+            _lastDrawnSystemOrbits.Add(body.CodeName);
         }
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre

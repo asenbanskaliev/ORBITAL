@@ -60,6 +60,8 @@ public partial class Main
             Need(!labels.Skip(i + 1).Any(b => b.GetGlobalRect().Intersects(rect)), "Etiquetas solapadas.");
         }
 
+        Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
+            "La vista raíz no dibujó al Sol y las ocho órbitas.");
         await Capture("sistema");
         var target = _target;
         await Click(FindButton("ExploreSaturn"));
@@ -68,6 +70,11 @@ public partial class Main
         Need(_renderer.SystemFocus?.CodeName == "Saturn" && _target == target, "Centrar cambió el destino.");
         await Click(FindButton("ExploreTitan"));
         Need(_systemSelection?.CodeName == "Titan" && _target == target, "Titán alteró el destino al solo inspeccionar.");
+        Need(_renderer.LastDrawnSystemFocus == "Saturn" && _renderer.LastDrawnSystemOrbits.Contains("Titan"),
+            "El foco Saturno no dibujó la órbita de Titán.");
+        if (!es)
+            foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
+                Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
         await Capture("saturno-titan");
         await Click(FindButton("SystemTarget"));
         Need(_target?.CodeName == "Titan" && _plan is null && _renderer.SystemView,
@@ -108,9 +115,27 @@ public partial class Main
         {
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using var image = GetViewport().GetTexture().GetImage();
-            Need(image is not null && image.GetSize() == size
-                && image.SavePng(Path.Combine(output, $"{mode}-{name}.png")) == Error.Ok,
-                "No se guardó una captura del tamaño real.");
+            Need(image is not null && image.GetSize() == size, "La captura no tiene el tamaño real.");
+            if (name == "sistema")
+            {
+                // Dos esquinas vacías descartan el cielo y suelo de la plataforma,
+                // y el centro debe tener un disco cálido, no la nave de arranque.
+                var sky = image!.GetPixel(24, size.Y / 3);
+                var ground = image.GetPixel(24, size.Y * 4 / 5);
+                var center = new Vector2I(size.X / 2, (size.Y - 32) / 2);
+                int warm = 0;
+                for (int dy = -9; dy <= 9; dy++)
+                for (int dx = -9; dx <= 9; dx++)
+                {
+                    var sun = image.GetPixel(center.X + dx, center.Y + dy);
+                    if (sun.R > .45f && sun.R - sun.B > .20f) warm++;
+                }
+                Need(sky.R < .08f && sky.G < .08f && sky.B < .12f
+                    && ground.R < .08f && ground.G < .08f && ground.B < .12f && warm >= 32,
+                    $"La captura no muestra fondo espacial y disco solar: {sky}/{ground}, píxeles cálidos={warm}");
+            }
+            Need(image!.SavePng(Path.Combine(output, $"{mode}-{name}.png")) == Error.Ok,
+                "No se guardó el PNG nativo.");
         }
 
         static void Need(bool condition, string message)

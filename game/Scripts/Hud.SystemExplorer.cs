@@ -90,7 +90,7 @@ public partial class Hud
                 b = MapButtonProxy(body);
                 _systemButtons.Add(body, b);
             }
-            b.Text = WorldRenderer.SystemBodyName(body);
+            b.Text = WorldRenderer.LocalizedBodyName(body);
             b.TooltipText = b.Text;
             b.Position = marker.Label.Position;
             b.Size = marker.Label.Size;
@@ -100,10 +100,10 @@ public partial class Hud
         string home = es ? "Sistema Solar" : "Solar system";
         var route = new Stack<string>();
         for (CelestialBody? node = focus; node?.Parent is not null; node = node.Parent)
-            route.Push(WorldRenderer.SystemBodyName(node));
+            route.Push(WorldRenderer.LocalizedBodyName(node));
         var names = new List<string> { home };
         names.AddRange(route);
-        if (chosen is not null && chosen != focus) names.Add(WorldRenderer.SystemBodyName(chosen));
+        if (chosen is not null && chosen != focus) names.Add(WorldRenderer.LocalizedBodyName(chosen));
         _systemPath.Text = string.Join(" › ", names);
         _systemContext.Text = chosen is null
             ? (es ? "Tamaños esquemáticos • selecciona un cuerpo" : "Schematic sizes • select a body")

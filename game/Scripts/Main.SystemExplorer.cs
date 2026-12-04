@@ -59,7 +59,7 @@ public partial class Main
         bool es = Localization.Current != Language.English;
         _hud.ShowMessage(_target is null
             ? (es ? "Destino quitado." : "Destination cleared.")
-            : (es ? "Destino: " : "Destination: ") + WorldRenderer.SystemBodyName(body)
+            : (es ? "Destino: " : "Destination: ") + WorldRenderer.LocalizedBodyName(body)
                 + (_plan is not null ? "" : es ? " (sin transferencia calculada)" : " (no transfer computed)"));
     }
 }

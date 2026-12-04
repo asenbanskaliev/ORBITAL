@@ -11,12 +11,15 @@ public partial class WorldRenderer
 {
     internal bool SystemExplorerEnabled { get; set; }
     internal CelestialBody? SystemFocus { get; set; }
+    internal string? LastDrawnSystemFocus { get; private set; }
+    internal IReadOnlySet<string> LastDrawnSystemOrbits => _lastDrawnSystemOrbits;
+    private readonly HashSet<string> _lastDrawnSystemOrbits = new();
 
     internal readonly record struct SystemMarker(CelestialBody Body, Vector2 Point, Rect2 Label);
     internal CelestialBody SystemFocusBody()
         => SystemFocus is { } focus && Sim.World.Bodies.Contains(focus) ? focus : Sim.World.Root;
 
-    internal static string SystemBodyName(CelestialBody body)
+    internal static string LocalizedBodyName(CelestialBody body)
     {
         bool es = Localization.Current != Language.English;
         return body.CodeName switch
@@ -31,6 +34,7 @@ public partial class WorldRenderer
             "Uranus" => es ? "Urano" : "Uranus",
             "Neptune" => es ? "Neptuno" : "Neptune",
             "Titan" => es ? "Titán" : "Titan",
+            "Enceladus" or "Tethys" or "Rhea" or "Iapetus" => es ? body.DisplayName : body.CodeName,
             _ => body.DisplayName,
         };
     }

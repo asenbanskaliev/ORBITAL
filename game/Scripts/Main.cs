@@ -3741,6 +3741,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _renderer.MapMode = mapAfter;
         _renderer.SystemView = systemAfter;
+        _renderer.QueueRedraw();
 
         if (message.Length > 0)
         {
