@@ -1,0 +1,117 @@
+name: ORBITAL - comprobar la resolución fina lunar y preservar el paso terrestre
+on:
+  push:
+    branches: [qa/orbital-lunar-fino-resolucion-20261204]
+concurrency:
+  group: orbital-lunar-fino-resolucion-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/qa/orbital-lunar-fino-resolucion-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Explorar el paso con la vista previa y repetir el control
+        shell: pwsh
+        run: |
+          $scratch=Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $null=New-Item -ItemType Directory -Path $scratch
+          $out=Join-Path $env:GITHUB_WORKSPACE 'lunar-fine-resolution-evidence'
+          $null=New-Item -ItemType Directory -Path $out
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$out
+          $env:ORS_CI_CONTINUOUS_PROTECTED='1'
+          $env:ORS_CI_LUNAR_CONTROL_TRIAL='atlas'
+          $env:ORS_CI_LUNAR_DRAIN_TRIAL='natural'
+          $env:ORS_CI_LUNAR_SHORT_RETURN='1'
+          $env:ORS_CI_LUNAR_VISIBLE_PLANNING='1'
+          $env:ORS_CI_LUNAR_FINE_RESOLUTION='1'
+          $log=Join-Path $out 'capture.log'
+          $trace=Join-Path $out 'atlas-protected-flight.txt'
+          $process=$null
+          try {
+            $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                '--','--map-trajectory-marks-test')
+            if (!$process.WaitForExit(360000)) { throw 'Agotado el banco de diagnóstico' }
+            $process.Refresh()
+            $code=$process.ExitCode
+            "nativeExit=$code" | Set-Content -LiteralPath (Join-Path $out 'process-exit.txt')
+            $output=Get-Content -LiteralPath $trace -Raw
+            Write-Host $output
+            $native=Get-Content -LiteralPath $log -Raw
+            Write-Host $native
+            if ($code -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se completó el diagnóstico' }
+            if ($native -notmatch '(?m)^ATLASPROTECTEDTST ARRIVAL 720p checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True') {
+              throw 'No se acreditó el cambio real a Tierra en la misma nave'
+            }
+            foreach ($phase in @('full','burn-4','cut')) {
+              if ($output -notmatch "(?m)^720p arm=atlas DRAINTRIAL SAMPLE phase=$phase order=natural ") { throw "Falta la fase del punto protegido original: $phase" }
+            }
+            if ($output -notmatch '(?m)^720p arm=atlas DRAINTRIAL END order=natural heldTurn=0 body=Moon same=True .* freshEarth=True ') {
+              throw 'Faltó comprobar el corte en la misma nave desde el punto original'
+            }
+            if ($output -notmatch '(?m)^720p arm=atlas LUNARPLAN END same=True unchanged=True clockAvailable=\w+ hasTimeEdit=\w+ coarseSamples=\d+ fineSamples=\d+ bestCoarseKm=\S+ bestFineKm=\S+ visibleInBand=True') {
+              throw 'Faltó comprobar de forma visible la exploración de la vista previa'
+            }
+            foreach ($signature in @('moonStep=1','earthStep=2')) {
+              if ($output -notmatch "LUNARPLAN RESOLUTION $signature ") { throw "Falta verificar la cifra visible $signature" }
+            }
+            $planning=($output -split '\r?\n' | Where-Object { $_ -match '^720p arm=atlas LUNARPLAN END ' })[0]
+            $planning | Add-Content $env:GITHUB_STEP_SUMMARY
+            $marker=($native -split '\r?\n' | Where-Object { $_ -match '^ATLASPROTECTEDTST ARRIVAL ' })[0]
+            $marker | Add-Content $env:GITHUB_STEP_SUMMARY
+            'Esto acredita sólo el cambio de cuerpo del punto protegido probado, no el amerizaje.' | Add-Content $env:GITHUB_STEP_SUMMARY
+          } finally {
+            try {
+              if ($process -and !$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+            } finally {
+              if ($process) { $process.Dispose() }
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
+          }
+      - name: Conservar muestras y capturas del diagnóstico
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-lunar-fino-resolucion-evidence
+          path: lunar-fine-resolution-evidence/
+          if-no-files-found: warn
+          retention-days: 7

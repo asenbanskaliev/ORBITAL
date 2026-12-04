@@ -230,6 +230,9 @@ public partial class Main
                 NeedMapUi(!shortReturnTrial || drainTrial == "natural",
                     "el ensayo corto exige el punto protegido original, no el control invertido");
                 bool lunarPlanningTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_VISIBLE_PLANNING") == "1";
+                bool verifyFineResolution = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FINE_RESOLUTION") == "1";
+                NeedMapUi(!verifyFineResolution || lunarPlanningTrial,
+                    "la resolución se comprueba dentro del recorrido visible");
                 NeedMapUi(!lunarPlanningTrial || shortReturnTrial,
                     "la comparación de vista previa se ejecuta con el punto protegido original y el mismo pulso de control");
                 bool traditionalTrial = controlTrial == "traditional";
@@ -401,6 +404,25 @@ public partial class Main
                         $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
                 }
 
+                int VisiblePreviewPrograde()
+                {
+                    string tag = es ? "Nodo en " : "Node in ";
+                    foreach (var label in scene._hud.FindChildren("*", "Label", true, false).OfType<Label>())
+                    {
+                        if (!label.IsVisibleInTree())
+                            continue;
+                        foreach (string line in label.Text.Split('\n'))
+                        {
+                            if (!line.StartsWith(tag, StringComparison.Ordinal))
+                                continue;
+                            var value = System.Text.RegularExpressions.Regex.Match(line, @"prograde ([+-]?\d+)");
+                            if (value.Success && int.TryParse(value.Groups[1].Value, out int seen))
+                                return seen;
+                        }
+                    }
+                    throw new InvalidOperationException("la telemetría visible no mostraba la cifra del nodo");
+                }
+
                 async Task CompareVisibleLunarPlanning()
                 {
                     var flight = startFlight ?? throw new InvalidOperationException("sin punto protegido inicial");
@@ -431,19 +453,29 @@ public partial class Main
                                 || (pair.First.km < 0 && pair.Second.km > 0)));
                     bool bracketed = bracket.Second.click == bracket.First.click + 1;
                     int start = bracketed ? bracket.First.click : coarse.click;
-                    int fineSteps = bracketed ? 25 : 24;
+                    int fineSteps = bracketed ? (verifyFineResolution ? 50 : 25) : (verifyFineResolution ? 48 : 24);
                     for (int undo = 14; undo > start; undo--)
                         await Click(card.PreviewLess);
                     await Capture(prefix + "-lunar-selected-coarse-visible");
                     await Click(card.PreviewFine);
                     NeedMapUi(card.PreviewFine.ButtonPressed, "no se activó ajuste fino desde el mapa");
+                    if (verifyFineResolution)
+                    {
+                        int initial = VisiblePreviewPrograde();
+                        await Click(card.PreviewMore);
+                        int raised = VisiblePreviewPrograde();
+                        await Click(card.PreviewLess);
+                        NeedMapUi(raised == initial + 1 && VisiblePreviewPrograde() == initial,
+                            "la telemetría no confirmó un paso lunar visible de +1 y −1 m/s");
+                        TraceAtlas($"LUNARPLAN RESOLUTION moonStep=1 shownBefore={initial} shownAfter={raised} restored={initial}");
+                    }
 
                     // Si dos lecturas gruesas visibles consecutivas cruzan la
-                    // superficie, recorrer todo ese intervalo (50 / 2).
+                    // superficie, recorrer todo ese intervalo con los pasos disponibles.
                     // Sin intervalo, medir ±24 en torno a la mejor lectura visible.
                     if (!bracketed)
                     {
-                        for (int step = 0; step < 12; step++)
+                        for (int step = 0; step < fineSteps / 2; step++)
                             await Click(card.PreviewLess);
                     }
                     for (int click = 0; click <= fineSteps; click++)
@@ -820,6 +852,30 @@ public partial class Main
                             GD.Print($"ATLASPROTECTEDTST ARRIVAL {prefix} checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True outsideAtmosphere={outside} observedAir={observedAir}");
                         }
                         GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
+                        if (verifyFineResolution)
+                        {
+                            await Near(true);
+                            await MapUiClick(tree, card.PreviewBegin.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            if (card.PreviewNearby.IsVisibleInTree())
+                            {
+                                await MapUiClick(tree, card.PreviewNearby.GetGlobalRect().GetCenter());
+                                await DrawFrames();
+                            }
+                            NeedMapUi(card.PreviewFine.IsVisibleInTree(), "no se pudo abrir Fino terrestre");
+                            await MapUiClick(tree, card.PreviewFine.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            int initial = VisiblePreviewPrograde();
+                            await MapUiClick(tree, card.PreviewLess.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                            int lowered = VisiblePreviewPrograde();
+                            NeedMapUi(lowered == initial - 2 && ReferenceEquals(startFlight, scene._sim)
+                                && scene._sim.Throttle == 0 && scene._burnPilot is null,
+                                "el paso fino terrestre dejó de ser de dos m/s sin aplicar");
+                            TraceAtlas($"LUNARPLAN RESOLUTION earthStep=2 shownBefore={initial} shownAfter={lowered}");
+                            await MapUiClick(tree, card.PreviewClear.GetGlobalRect().GetCenter());
+                            await DrawFrames();
+                        }
                         if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PREVIEW") == "1")
                         {
                             await Near(true);
