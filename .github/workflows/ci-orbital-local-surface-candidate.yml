@@ -55,7 +55,9 @@ jobs:
           if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'No hay log stock' }
           $output = Get-Content -LiteralPath $log -Raw
           Write-Host $output
-          if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^MENUTEST OK\s*  comprobar:
+          if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^MENUTEST OK\s*$' -or
+              $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ObjectDB instances were leaked)') { throw 'Menú stock sin acreditar' }
+  comprobar:
     if: github.ref == 'refs/heads/candidate/orbital-local-surface-20261204'
     runs-on: windows-latest
     timeout-minutes: 20
