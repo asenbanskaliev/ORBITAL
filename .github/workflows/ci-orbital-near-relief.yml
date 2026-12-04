@@ -1,0 +1,124 @@
+name: ORBITAL - detalle cercano de Tierra y Luna
+on:
+  push:
+    branches: [candidate/orbital-relieve-cercano-20261204]
+concurrency:
+  group: orbital-planet-relief-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/candidate/orbital-relieve-cercano-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable candidato sin inyección
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Pruebas del núcleo fallidas' }
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Compilación temporal fallida' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw 'Godot no encontrado' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación fallida' }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-planet-relief-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Exportación temporal fallida' }
+          "ORS_PLANET_RELIEF_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Comparar cerca y lejos con el mismo ejecutable
+        shell: pwsh
+        run: |
+          $temp = [System.IO.Path]::GetTempPath()
+          $scratch = Join-Path $temp ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $other = Join-Path $temp ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_PLANET_RELIEF_STUDY='1'
+          $env:ORS_CI_PAD_VISUAL='1'
+          $env:ORS_CI_PAD_VISUAL_SIZE='720p'
+          $env:ORS_CI_HORIZON_VISUAL='1'
+          $env:ORS_CI_PLANET_RELIEF_OUT=Join-Path $env:RUNNER_TEMP 'ors-planet-relief-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_CI_PLANET_RELIEF_OUT | Out-Null
+          $log = Join-Path $env:ORS_CI_PLANET_RELIEF_OUT 'scene.log'
+          Remove-Item Env:ORS_DIAG_PLANET_RELIEF_OFF -ErrorAction SilentlyContinue
+          $hash = (Get-FileHash -LiteralPath $env:ORS_PLANET_RELIEF_EXE).Hash
+          "sha=$env:GITHUB_SHA exe_sha256=$hash" | Set-Content -LiteralPath (Join-Path $env:ORS_CI_PLANET_RELIEF_OUT 'export.txt')
+          try {
+            $p = Start-Process -FilePath $env:ORS_PLANET_RELIEF_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PLANET_RELIEF_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file', ('"{0}"' -f $log),
+                '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$p.WaitForExit(90000)) {
+              $p.Kill($true); $p.WaitForExit()
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+              throw 'Sin resultado de la comparación'
+            }
+            $p.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Sin registro de la escena' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^PLANETRELIEF OK pairs=4 unchangedSilhouette=True unchangedFlight=True' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Comparación visual no confirmada' }
+            if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_RELIEF_OUT -Filter '*.png').Count -ne 8) { throw 'Conjunto incompleto de imágenes' }
+            $nativeCheck = Join-Path $env:ORS_CI_PLANET_RELIEF_OUT 'backout.log'
+            New-Item -ItemType Directory -Path $other | Out-Null
+            $env:APPDATA=$other
+            $env:LOCALAPPDATA=$other
+            $env:ORS_CI_C22_PROFILE=$other
+            $env:ORS_DIAG_PLANET_RELIEF_OFF='1'
+            $off = Start-Process -FilePath $env:ORS_PLANET_RELIEF_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PLANET_RELIEF_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $nativeCheck),
+                '--','--c22-purchase-test','--c22-build-launch-test')
+            if (!$off.WaitForExit(90000)) { $off.Kill($true); throw 'El segundo proceso no comprobó la vuelta atrás' }
+            $off.Refresh()
+            if (!(Test-Path -LiteralPath $nativeCheck -PathType Leaf)) { throw 'No hay log de diagnóstico' }
+            $outOff = Get-Content -LiteralPath $nativeCheck -Raw
+            Write-Host $outOff
+            if ($off.ExitCode -ne 0 -or $outOff -notmatch '(?m)^PLANETRELIEF BACKOUT OK disabled=True' -or
+                $outOff -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Vuelta atrás no acreditada' }
+            if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_RELIEF_OUT -Filter '*.png').Count -ne 10) { throw 'Conjunto nativo incompleto' }
+            foreach ($body in @('earth','moon')) {
+              $baseline = Join-Path $env:ORS_CI_PLANET_RELIEF_OUT "$body-near-off.png"
+              $reverted = Join-Path $env:ORS_CI_PLANET_RELIEF_OUT "$body-near-rollback.png"
+              if ((Get-FileHash -LiteralPath $baseline).Hash -ne (Get-FileHash -LiteralPath $reverted).Hash) {
+                throw "El modo anterior no reprodujo el mismo PNG: $body"
+              }
+            }
+            if ((Get-FileHash -LiteralPath $env:ORS_PLANET_RELIEF_EXE).Hash -ne $hash) { throw 'Cambió el ejecutable durante la prueba' }
+          } finally {
+            foreach ($profile in @($scratch, $other)) {
+              if (Test-Path -LiteralPath $profile -PathType Container) {
+                Remove-Item -LiteralPath $profile -Recurse -Force
+              }
+            }
+          }
+      - name: Conservar solo evidencia visual interna de la prueba
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-planet-near-relief-candidate
+          path: ${{ runner.temp }}/ors-planet-relief-evidence/
+          if-no-files-found: warn
+          retention-days: 7

@@ -147,7 +147,10 @@ public partial class Editor
             }
             else
             {
-                if (System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_MOTION_STUDY") == "1"
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_RELIEF_STUDY") == "1"
+                    && PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
+                    await flight.CheckNearReliefProof(tree);
+                else if (System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_MOTION_STUDY") == "1"
                     && PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
                     await flight.CheckPlanetMotionProof(tree);
                 else if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)
