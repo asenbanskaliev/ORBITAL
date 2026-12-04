@@ -35,6 +35,23 @@ public partial class Editor
             _shop.Initialize(_career);
             _career.SaveFile(GameFlow.CareerPath);
             var careerBefore = File.ReadAllBytes(GameFlow.CareerPath);
+            if (System.Environment.GetEnvironmentVariable("ORS_MOUNTED_CONTEXT_QA") == "1")
+            {
+                await VerifyMountedContext();
+                tree.Quit();
+                return;
+            }
+
+            if (System.Environment.GetEnvironmentVariable("ORS_MOUNTED_CONTEXT_QA") == "1")
+            {
+                tree.Root.ContentScaleSize = size;
+                tree.Root.Size = size;
+                GameFlow.Settings.UiLanguage = es ? Language.Spanish : Language.English;
+                GameFlow.ApplyLanguage(GameFlow.Settings);
+                await VerifyMountedContext();
+                tree.Quit();
+                return;
+            }
             var fixture = new Vessel("Plan verificación visual");
             fixture.AddPart(PartCatalog.Require("capsule_small"), -2, 1);
             int id = fixture.AddPart(PartCatalog.Require("strut_1x4"), 0, 1).Id;
@@ -125,6 +142,231 @@ public partial class Editor
             await Capture("flight");
             GD.Print($"MOUNTEDROTATION OK {size.X}x{size.Y} {(es ? "es" : "en")} mouse=1 overlap=1 undo=1 reopen=1 flight_width_ratio={ratio:F2} career_unchanged=1");
             tree.Quit();
+
+            async System.Threading.Tasks.Task VerifyMountedContext()
+            {
+                var stageFixture = new Vessel("Banco de ficha y etapas");
+                stageFixture.AddPart(PartCatalog.Require("engine_kolibri"), 0, 0);
+                stageFixture.AddPart(PartCatalog.Require("tank_2x4"), 0, 1);
+                stageFixture.AddPart(PartCatalog.Require("decoupler_2x1"), 0, 5);
+                stageFixture.AddPart(PartCatalog.Require("engine_kolibri"), 0, 6);
+                stageFixture.AddPart(PartCatalog.Require("tank_1x2"), 0, 7);
+                int capsuleId = stageFixture.AddPart(PartCatalog.Require("capsule_small"), 0, 9).Id;
+                int braceId = stageFixture.AddPart(PartCatalog.Require("strut_1x4"), 2, 1).Id;
+                VesselDesignStore.Save(stageFixture, _designPath);
+                byte[] originalContext = File.ReadAllBytes(_designPath);
+                tree.Root.ContentScaleSize = size;
+                tree.Root.Size = size;
+                GameFlow.Settings.UiLanguage = es ? Language.Spanish : Language.English;
+                GameFlow.ApplyLanguage(GameFlow.Settings);
+                Press(Key.F9);
+                await Wait();
+                CheckCornerTest(_vessel.Validate().IsValid && _vessel.Stages.Count == 2 &&
+                    _vessel.Parts.Count == 7 && Stowed() && !_mountedContext.IsVisibleInTree() &&
+                    _drawnMountedOutline is null && !_buildStages.Disabled &&
+                    _buildStages.AccessibilityName == (es ? "Etapas" : "Stages") &&
+                    _buildMenu.AccessibilityName == (es ? "Menú del editor" : "Editor menu") &&
+                    _buildStages.TooltipText.Contains("F3") && _buildMenu.TooltipText.Contains("F4"),
+                    "El plano de dos etapas no abrió plegado, o faltan nombres y atajos.");
+                await Capture("compact-stowed");
+                Click(_atlasRows.Single(row => row.Part.Id == "capsule_small").Button.GetGlobalRect().GetCenter());
+                await Wait();
+                Click(_buildStages.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(StageShelfFits(), $"La estantería de etapas no se abrió fuera de la rejilla: {StageLayoutTrace()}");
+                Click(_stagePreviewNext.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_previewStageIndex == 0 && _stagePreviewInfo.IsVisibleInTree(), "No se abrió la primera etapa.");
+                Click(_stagePreviewNext.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_previewStageIndex == 1 && StageShelfFits(), "Siguiente no avanzó a la segunda etapa.");
+                await Capture("compact-stages");
+                Click(_stageDraftToggle.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(StageDraftActive && !_stagePreviewPanel.Visible &&
+                    GetViewportRect().Encloses(_stageDraftPanel.GetGlobalRect()), "Ensayar no sustituyó a la vista o quedó recortado.");
+                Click(ToScreen(.5, .5));
+                await Wait();
+                CheckCornerTest(_stageDraftSelection?.IsEngine == true, "No se pudo seleccionar la pieza en el ensayo.");
+                Click(_stageDraftStep.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_stageDraftStepResult.Visible, "El ensayo no evaluó una etapa.");
+                await Capture("compact-rehearsal");
+                Press(Key.Escape);
+                await Wait();
+                CheckCornerTest(Stowed() && !StageDraftActive && tree.CurrentScene is Editor, "Escape no cerró el ensayo dentro del editor.");
+                Press(Key.F3);
+                await Wait();
+                CheckCornerTest(StageShelfFits(), "F3 no abrió las etapas.");
+                Click(ToScreen(-4.5, 6.5));
+                await Wait();
+                CheckCornerTest(Stowed() && _vessel.Parts.Count == stageFixture.Parts.Count, "Cerrar etapas en rejilla colocó pieza.");
+                Press(Key.F4);
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Menu && !_stageShelfOpen && !_mountedContext.Visible,
+                    "F4 superpuso paneles o no abrió Menú.");
+                await Capture("compact-menu");
+                Click(_buildDetails.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Details &&
+                    _buildPopoverText.Text.Contains(es ? "Etapas: 2" : "Stages: 2"), "Detalles no mostró los datos reales del plano.");
+                Click(_buildStages.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(StageShelfFits(), "Etapas no sustituyó a Detalles.");
+                Press(Key.Escape);
+                await Wait();
+                CheckCornerTest(originalContext.SequenceEqual(File.ReadAllBytes(_designPath)) &&
+                    File.ReadAllBytes(GameFlow.CareerPath).SequenceEqual(careerBefore) && !File.Exists(GameFlow.SavePath),
+                    "Los paneles cambiaron el plano, la carrera o el vuelo.");
+                var reduced = new Vector2I(960, 540);
+                tree.Root.ContentScaleSize = reduced;
+                tree.Root.Size = reduced;
+                await Wait();
+                CheckCornerTest(Stowed() && GetViewportRect().Size == new Vector2(960, 540), "La banda reducida tapa la rejilla.");
+                var reducedImage = tree.Root.GetTexture().GetImage();
+                CheckCornerTest(reducedImage.GetSize() == reduced &&
+                    reducedImage.SavePng(Path.Combine(output!, $"{size.Y}-compact-reduced.png")) == Error.Ok,
+                    "No se guardó la banda reducida.");
+                Press(Key.F3);
+                await Wait();
+                CheckCornerTest(StageShelfFits(), "No caben los controles plegables de etapas a 960×540.");
+                Press(Key.Escape);
+                tree.Root.ContentScaleSize = size;
+                tree.Root.Size = size;
+                await Wait();
+
+                bool Stowed()
+                {
+                    Rect2 box = _buildDeck.GetGlobalRect();
+                    return !_stagePreviewPanel.Visible && !_stageDraftPanel.Visible && !_buildPopover.Visible &&
+                        GetViewportRect().Encloses(box) && box.Size.X <= 150 && box.Size.Y <= 76 &&
+                        box.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit &&
+                        box.Encloses(_buildLaunch.GetGlobalRect());
+                }
+
+                string StageLayoutTrace() =>
+                    $"open={_stageShelfOpen} stage_disabled={_buildStages.Disabled} deck={_buildDeck.GetGlobalRect()} " +
+                    $"draft={_stageDraftPanel.Visible}:{_stageDraftPanel.GetGlobalRect()} " +
+                    $"preview={_stagePreviewPanel.Visible}:{_stagePreviewPanel.GetGlobalRect()} " +
+                    $"popover={_buildPopover.Visible} mounted={_mountedContext.Visible} view={GetViewportRect()}";
+
+                bool StageShelfFits()
+                {
+                    Rect2 draft = _stageDraftPanel.GetGlobalRect();
+                    Rect2 preview = _stagePreviewPanel.GetGlobalRect();
+                    float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
+                    return _stageShelfOpen && _stagePreviewPanel.Visible && _stageDraftPanel.Visible &&
+                        !_buildPopover.Visible && !_mountedContext.Visible && !draft.Intersects(preview) &&
+                        draft.Position.X >= gridRight && preview.Position.X >= gridRight &&
+                        GetViewportRect().Encloses(draft) && GetViewportRect().Encloses(preview);
+                }
+
+                GD.Print($"ATLASMINI OK {size.X}x{size.Y} {(es ? "es" : "en")} width={_buildDeck.Size.X:0} height={_buildDeck.Size.Y:0} two_stages=1 preview_and_rehearsal=1 combined_menu=1 no_write=1 reduced=1");
+                Click(_mountedSelectButton.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_selectMounted && !_mountedContext.IsVisibleInTree() && _drawnMountedOutline is null,
+                    "La ficha aparece sin seleccionar una pieza.");
+
+                Click(ToScreen(.5, 9.5));
+                await Wait();
+                CheckCornerTest(_mounted is { } capsule && capsule.Id == capsuleId && _drawnMountedOutline == capsuleId &&
+                    _mountedContextName.Text == (es ? "Cápsula pequeña" : "Small capsule") &&
+                    _mountedContextMetrics.Text.Contains(es ? "Masa 4 t" : "Mass 4 t", StringComparison.Ordinal) &&
+                    _mountedContextCrew.IsVisibleInTree() && _mountedContextCrew.Text.EndsWith(capsule.Definition.CrewCapacity.ToString(), StringComparison.Ordinal) &&
+                    !_mountedRotateButton.IsVisibleInTree() && !_reflectHorizontal.IsVisibleInTree() &&
+                    !_reflectVertical.IsVisibleInTree() && _drawnPlacement is null && !_stagePreviewPanel.IsVisibleInTree(),
+                    "La ficha de cápsula anunció datos/controles incorrectos o tapó etapas.");
+                FitCard();
+                CheckCornerTest(WhiteEdge(ToScreen(1, 11)) && !WhiteEdge(ToScreen(2.5, 5)),
+                    "La selección no marca en blanco sólo el contorno observado.");
+                await Capture("context-capsule");
+
+                Click(ToScreen(2.5, 1.5));
+                await Wait();
+                CheckCornerTest(_mounted?.Id == braceId && _drawnMountedOutline == braceId &&
+                    !_mountedContextCrew.IsVisibleInTree() && _mountedRotateButton.IsVisibleInTree()
+                    && _reflectHorizontal.IsVisibleInTree() && _reflectVertical.IsVisibleInTree() &&
+                    !_stagePreviewPanel.IsVisibleInTree(), "La ficha no siguió la pieza elegida.");
+                FitCard();
+                CheckCornerTest(!WhiteEdge(ToScreen(1, 11)) && WhiteEdge(ToScreen(2.5, 5)),
+                    "El contorno de selección no dejó la cápsula al cambiar de pieza.");
+                var card = _mountedContext.GetGlobalRect();
+                CheckCornerTest(card.Encloses(_mountedRotateButton.GetGlobalRect())
+                    && card.Encloses(_reflectHorizontal.GetGlobalRect()) && card.Encloses(_reflectVertical.GetGlobalRect())
+                    && !_mountedRotateButton.GetGlobalRect().Intersects(_reflectHorizontal.GetGlobalRect()),
+                    "Los mandos disponibles no caben dentro de la ficha.");
+                await Capture("context-passive");
+                Click(_reflectHorizontal.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_mounted!.Reflection == VisualReflection.Horizontal && _reflectHorizontal.ButtonPressed,
+                    "El mando de la ficha no aplicó la reflexión existente.");
+                Click(_mountedRotateButton.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_mounted!.Rotation == 1 && _mountedContextMetrics.Text.Contains("90°", StringComparison.Ordinal)
+                    && _drawnMountedOutline == braceId && !_vessel.Validate().DisconnectedPartIds.Contains(braceId),
+                    "El giro real de la ficha no se reflejó en la selección y en sus medidas.");
+
+                Press(Key.Escape);
+                await Wait();
+                CheckCornerTest(tree.CurrentScene is Editor && !_selectMounted && !_mountedContext.IsVisibleInTree()
+                    && _drawnMountedOutline is null, "Esc no dejó la ficha sin salir de Construir.");
+                MoveMouse(ToScreen(-3.5, 8.5));
+                await Wait();
+                CheckCornerTest(_drawnPlacement == PlacementKind.Unattached && !_mountedContext.IsVisibleInTree(),
+                    "No resurgió la previsualización normal al dejar la selección.");
+
+                Click(_mountedSelectButton.GetGlobalRect().GetCenter());
+                Click(ToScreen(.5, 9.5));
+                await Wait();
+                Press(Key.F7);
+                await Wait();
+                CheckCornerTest(_shop.IsOpen && !_selectMounted && !_mountedContext.IsVisibleInTree() &&
+                    _drawnMountedOutline is null && _drawnPlacement is null, "La ficha o el fantasma quedaron encima de la tienda.");
+                Press(Key.F7);
+                await Wait();
+                Click(_mountedSelectButton.GetGlobalRect().GetCenter());
+                Click(ToScreen(.5, 9.5));
+                await Wait();
+                CheckCornerTest(_mountedContext.IsVisibleInTree() && !_shop.IsOpen, "No se volvió a abrir la ficha después de cerrar la tienda.");
+                Click(_atlasRows.Single(row => row.Part.Id == "capsule_small").Button.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_selected.Id == "capsule_small" && !_selectMounted && !_mountedContext.IsVisibleInTree()
+                    && _drawnMountedOutline is null && _vessel.Parts.Count == stageFixture.Parts.Count &&
+                    File.ReadAllBytes(_designPath).SequenceEqual(originalContext) &&
+                    File.ReadAllBytes(GameFlow.CareerPath).SequenceEqual(careerBefore) && !File.Exists(GameFlow.SavePath),
+                    "Volver al catálogo salió del modo incorrecto, cambió la nave o escribió un archivo.");
+                GD.Print($"ATLASCONTEXT OK {size.X}x{size.Y} {(es ? "es" : "en")} selected=1 stages=1 real_data=1 genuine_actions=1 shop=1 placement=1 no_write=1");
+
+                bool WhiteEdge(Vector2 point)
+                {
+                    Image frame = tree.Root.GetTexture().GetImage();
+                    int x = Mathf.RoundToInt(point.X), y = Mathf.RoundToInt(point.Y);
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                        {
+                            Color pixel = frame.GetPixel(x + dx, y + dy);
+                            if (pixel.R > .93f && pixel.G > .93f && pixel.B > .93f)
+                                return true;
+                        }
+                    return false;
+                }
+
+                void FitCard()
+                {
+                    Rect2 context = _mountedContext.GetGlobalRect();
+                    CheckCornerTest(_mountedContext.IsVisibleInTree() && context.Size.X >= 204 &&
+                        GetViewportRect().Encloses(context) &&
+                        context.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit &&
+                        !context.Intersects(_buildDeck.GetGlobalRect()) &&
+                        !TouchesVisible(_stageDraftPanel) && !TouchesVisible(_stagePreviewPanel) &&
+                        !TouchesVisible(_buildPopover) && !TouchesVisible(_constructionUndoButton),
+                        $"Ficha fuera del lateral libre: {context}.");
+
+                    // Los paneles plegados conservan su rectángulo, pero no ocupan la pantalla.
+                    bool TouchesVisible(Control panel) =>
+                        panel.IsVisibleInTree() && context.Intersects(panel.GetGlobalRect());
+                }
+            }
 
             async System.Threading.Tasks.Task Capture(string name)
             {

@@ -75,8 +75,12 @@ public partial class Main
                     ChangeMapView(_renderer.SystemView ? FixedKeyRole.Map : FixedKeyRole.SystemView);
             },
             SetTarget = SelectMapBrowserTarget,
+            ReadMapCenter = () => _renderer.MapCenter,
+            ChangeMapCenter = center => _renderer.SetMapCenter(center),
         };
         AddChild(_mapBrowser);
+        _hud.ReadCompactMap = () => _mapBrowser.UsesCompactMap && CanUseMapBrowser
+            && (_renderer.MapMode || _renderer.SystemView);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
         _mapBrowser.PracticeCard.CanBeginLunarPreview = () => _node is null;
         _mapBrowser.EarthApproach.ReadBearingNode = ReadPracticeBearingNode;
@@ -178,8 +182,18 @@ public partial class Main
 
     private System.Collections.Generic.IEnumerable<Rect2> MapTrajectoryUiBounds()
     {
-        foreach (Rect2 rect in _hud.MapTrajectoryHudBounds())
-            yield return rect;
+        if (_mapBrowser.UsesCompactMap)
+        {
+            foreach (Rect2 rect in _hud.CompactMapNoticeBounds())
+                yield return rect;
+            foreach (Rect2 rect in _mapBrowser.CompactMapControlBounds())
+                yield return rect;
+        }
+        else
+        {
+            foreach (Rect2 rect in _hud.MapTrajectoryHudBounds())
+                yield return rect;
+        }
         foreach (Control control in new Control[] { _mapBrowser.ToggleButton, _mapBrowser.SystemButton, _mapBrowser.Surface })
             if (control.IsVisibleInTree())
                 yield return control.GetGlobalRect();
