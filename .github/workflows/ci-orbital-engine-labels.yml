@@ -55,7 +55,7 @@ jobs:
             if ($proc.ExitCode -ne 0 -or $trace -notmatch 'EDITORTEST OK' -or
                 $trace -notmatch 'EDITORTEST catalogo=.*texto=ok' -or
                 $trace -notmatch 'EDITORTEST ficha_deltav booster=True separador=True' -or
-                $trace -notmatch 'EDITORTEST diseno=.*archivo=True igual=True valida=True') {
+                $trace -notmatch 'EDITORTEST diseno piezas=[0-9]+/[0-9]+ archivo=True igual=True valida=True') {
               throw 'Los rótulos del catálogo o la reapertura del plano fallaron'
             }
           } finally {
