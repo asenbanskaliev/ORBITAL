@@ -83,6 +83,7 @@ public partial class WorldRenderer
 
     internal bool PlanetFoamProof { get; set; }
     internal int PlanetFoamBatches { get; set; }
+    internal float PlanetFoamVisibleStrength { get; set; }
 
     private void PaintEarthShallowFoam(CelestialBody body, SurfaceProfile profile,
         Vector2[] surface, Vector2[] water, double angle, double span)
@@ -108,7 +109,7 @@ public partial class WorldRenderer
             double b = profile.GroundRadius[i + 1] - sea;
             if ((a < 0) == (b < 0)) continue;
             float x = Mathf.Lerp(water[i].X, water[i + 1].X, (float)(a / (a - b)));
-            if (x > -84 * unit && x < viewport.X + 84 * unit)
+            if (x > -105 * unit && x < viewport.X + 105 * unit)
                 coasts[count++] = x;
         }
         if (count == 0) return;
@@ -118,9 +119,9 @@ public partial class WorldRenderer
         for (int i = 0; i < n; i++)
         {
             float depth = surface[i].Y - water[i].Y;
-            if (profile.GroundRadius[i] >= sea || depth < 2 * unit || depth > 49 * unit)
+            if (profile.GroundRadius[i] >= sea || depth < .45f * unit || depth > 45 * unit)
                 continue;
-            float nearest = 84 * unit;
+            float nearest = 105 * unit;
             for (int j = 0; j < count; j++)
                 nearest = Math.Min(nearest, Math.Abs(coasts[j] - water[i].X));
             float d = nearest / unit;
@@ -128,8 +129,8 @@ public partial class WorldRenderer
             // pequeño cambio de fase sigue el desplazamiento del jugador.
             double phase = profile.Angles[i] * 2850 + angle * 57;
             var streak = (float)Math.Pow(Math.Max(0, .24 + .70 * Math.Cos(phase) + .21 * Math.Sin(2 * phase)), 2);
-            float wetFade = Mathf.SmoothStep(2 * unit, 8 * unit, depth) * (1 - Mathf.SmoothStep(35 * unit, 49 * unit, depth));
-            strength[i] = streak * wetFade * (1 - Mathf.SmoothStep(19, 84, d));
+            float wetFade = Mathf.SmoothStep(.45f * unit, 3 * unit, depth) * (1 - Mathf.SmoothStep(28 * unit, 45 * unit, depth));
+            strength[i] = streak * wetFade * (1 - Mathf.SmoothStep(22, 105, d));
         }
 
         Color foam = ShallowFoam;
@@ -137,11 +138,11 @@ public partial class WorldRenderer
         {
             if (strength[i] <= .012f)
                 continue;
-            int first = Math.Max(0, i - 1);
+            int first = i;
             while (i + 1 < n && strength[i + 1] > .012f) i++;
-            int last = Math.Min(n - 1, i + 1);
+            int last = i;
             int length = last - first + 1;
-            if (length < 3 || water[last].X - water[first].X < 7 * unit)
+            if (length < 2 || water[last].X - water[first].X < 4 * unit)
                 continue;
             var polygon = new Vector2[2 * length];
             var colors = new Color[polygon.Length];
@@ -149,9 +150,13 @@ public partial class WorldRenderer
             {
                 int sample = first + v;
                 Vector2 p = water[sample];
-                polygon[v] = p + new Vector2(0, 1.65f * unit);
-                polygon[polygon.Length - 1 - v] = p + new Vector2(0, 4.65f * unit);
-                colors[v] = new Color(foam, strength[sample] * .36f);
+                float depth = surface[sample].Y - p.Y;
+                polygon[v] = p + new Vector2(0, Math.Min(unit, depth * .21f));
+                polygon[polygon.Length - 1 - v] = p + new Vector2(0, Math.Min(3.35f * unit, depth * .81f));
+                float amount = strength[sample] * (v == 0 || v == length - 1 ? .35f : 1);
+                colors[v] = new Color(foam, amount * .36f);
+                if (p.X >= 0 && p.X <= viewport.X)
+                    PlanetFoamVisibleStrength += amount;
                 colors[polygon.Length - 1 - v] = new Color(foam, 0);
             }
             DrawPolygon(polygon, colors);
@@ -232,10 +237,47 @@ public partial class Main
         Directory.CreateDirectory(folder);
         await Body(earth, 2.02752561, "earth");
         await Body(moon, 0, "moon");
-        await Foam(earth, 2.02752561, "coast", true);
+        double coastShot = await FindCoast(earth);
+        await Foam(earth, coastShot, "coast", true);
         await Foam(earth, 0, "ocean", false);
         await Foam(moon, 0, "moon", false);
         GD.Print("PLANETMOTION OK color=16 stillExact=True foamConfined=True scope=local-horizon");
+
+        async Task<double> FindCoast(CelestialBody body)
+        {
+            const int bins = 1024;
+            double best = 2.02752561;
+            float bestStrength = 0;
+            var candidates = new List<double> { best, best - .002, best + .002 };
+            for (int i = 0; i < bins; i++)
+            {
+                double a = Math.Tau * i / bins, b = Math.Tau * (i + 1) / bins;
+                bool wet = _system.IsWaterAt(body, a);
+                if (_system.IsWaterAt(body, b) == wet) continue;
+                for (int j = 0; j < 20; j++)
+                {
+                    double middle = (a + b) / 2;
+                    if (_system.IsWaterAt(body, middle) == wet) a = middle; else b = middle;
+                }
+                candidates.Add((a + b) / 2);
+            }
+            foreach (double a in candidates)
+            {
+                Place(body, a);
+                _renderer.PlanetFoamProof = true;
+                for (int f = 0; f < 4; f++)
+                {
+                    _renderer.QueueRedraw();
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                }
+                if (_renderer.PlanetFoamVisibleStrength <= bestStrength) continue;
+                best = a;
+                bestStrength = _renderer.PlanetFoamVisibleStrength;
+            }
+            _renderer.PlanetFoamProof = false;
+            GD.Print(FormattableString.Invariant($"PLANETMOTION FOAM FRAMING longitude={best:F8} strength={bestStrength:F3} candidates={candidates.Count}"));
+            return best;
+        }
 
         async Task Foam(CelestialBody body, double start, string name, bool coast)
         {

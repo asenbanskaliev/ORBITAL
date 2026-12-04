@@ -51,7 +51,7 @@ jobs:
           $edge = 'DrawPolyline(surface, MoonEdge, 2.25f * unit, true);'
           Add-IsolatedHook $horizon $edge ($edge + [Environment]::NewLine + '        if (ApplyMoonMotionFacets(body, angle, surface)) return;')
           $terrain = 'DrawTerrain(body, ship, center, scale);'
-          $clock = 'PlanetMotionBatches = 0; PlanetFoamBatches = 0; var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
+          $clock = 'PlanetMotionBatches = 0; PlanetFoamBatches = 0; PlanetFoamVisibleStrength = 0; var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
             '        ' + $terrain + [Environment]::NewLine +
             '        if (PlanetMotionFrames < PlanetMotionTicks.Length) PlanetMotionTicks[PlanetMotionFrames++] = System.Diagnostics.Stopwatch.GetTimestamp() - tick;'
           Add-IsolatedHook $renderer $terrain $clock
