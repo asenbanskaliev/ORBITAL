@@ -190,7 +190,7 @@ public partial class Main
                     await Click(realTime);
                     Need(_sim.Warp.Index == 0, "Tiempo real no regresó desde el último escalón físico");
                     GD.Print($"MAINMAPWARPSTEPS OK body={_sim.CurrentBody.CodeName} click=True shortcuts=True "
-                        + "effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True");
+                        + "effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True");
                 }
                 if (!lunar)
                     Need(_sim.CurrentBody.IsInsideAtmosphere(_sim.RigidBody.Position), "el caso de Tierra no cruzó el guardia atmosférico");
@@ -258,6 +258,12 @@ public partial class Main
                 _hud.CopyMapLabelReservations(reservations);
                 Need(labels.Count(label => label.Text.StartsWith("Ap ") || label.Text.StartsWith("Pe ")) == 2,
                     "faltan las dos alturas reales");
+                if (warpSteps)
+                    Need(labels.Any(label => label.Text.StartsWith("Ap ") && label.Ink == WorldRenderer.ApoapsisInk)
+                        && labels.Any(label => label.Text.StartsWith("Pe ") && label.Ink == WorldRenderer.PeriapsisInk)
+                        && WorldRenderer.ApoapsisInk.B > WorldRenderer.ApoapsisInk.G
+                        && WorldRenderer.PeriapsisInk.G > WorldRenderer.PeriapsisInk.B,
+                        "Ap y Pe no tienen nombres y colores diferenciados");
                 Need(labels.Any(label => label.Text.StartsWith(english ? "Your ship" : "Tu nave")), "falta etiqueta localizada");
                 Need(labels.All(label => viewport.Encloses(label.Rect)
                     && reservations.All(rect => !rect.Intersects(label.Rect))),
@@ -339,8 +345,17 @@ public partial class Main
                 await Click(decrease);
                 Need(clock.Text == "×3" && _sim.Warp.Speed == 3, "la lectura no refleja ×3 efectiva");
                 Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor
-                    && marker.Color.G > .78f && marker.Color.B < .5f),
-                    "el rombo de la nave no utiliza el amarillo cálido");
+                    && marker.Color.R > .95f && marker.Color.G is > .5f and < .72f && marker.Color.B < .4f),
+                    "la flecha de navegación de la nave no utiliza el naranja");
+                Vec2d position = _sim.RigidBody.Position;
+                Vec2d motion = _sim.RigidBody.Velocity.Normalized * System.Math.Max(position.Magnitude * .09, 2);
+                Vector2 difference = _renderer.MapPointFor(viewport.Size, position + motion)
+                    - _renderer.MapPointFor(viewport.Size, position);
+                Need(_renderer.FocusedMapVelocityDirection is { } arrow
+                    && arrow.Dot(difference.Normalized()) > .995f
+                    && WorldRenderer.MapNavigationHeading(Vector2.Zero) is null
+                    && WorldRenderer.MapNavigationHeading(new Vector2(float.NaN, 1)) is null,
+                    "la flecha no sigue el rumbo proyectado o se indica uno falso sin vector");
                 await Capture("tiempo-activo");
                 await Press(KeyMap.KeyFor(KeyAction.TimeWarpReset));
                 Need(clock.Text == "×1" && _sim.Warp.Index == 0, "cambió el atajo de tiempo real");
@@ -382,8 +397,18 @@ public partial class Main
                     && Find<Label>("MapFutureTraceLegend").IsVisibleInTree() == future,
                     "ficha fuera de la vista, datos incorrectos o leyenda de una capa inexistente");
                 _hud.ShowMessage(string.Empty);
+                if (warpSteps)
+                {
+                    await Click(Find<Button>("MapApsides"));
+                    bool available = WorldRenderer.MapApsides(resulting, _sim.CurrentBody.Radius) is not null;
+                    Need(_renderer.BuildMapLabels(viewport.Size)
+                        .Any(label => (label.Text.StartsWith("Pe prev.") || label.Text.StartsWith("Pe est."))
+                            && label.Ink == WorldRenderer.MapManeuverTraceInk) == available,
+                        "Pe previsto ausente o añadido sin datos");
+                }
                 await Frames();
                 await Capture("maniobra", verifyTraces: true);
+                if (warpSteps) await Click(Find<Button>("MapApsides"));
                 await Press(KeyMap.KeyFor(KeyAction.NodeClear));
                 Need(_node is null && !card.IsVisibleInTree() && _burnPilot is null,
                     "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");
@@ -416,16 +441,16 @@ public partial class Main
                         int offset = (y * expectedSize.X + x) * 4;
                         byte r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
                         bool cyan = r < 160 && g > 170 && b > 225;
-                        bool magenta = r > 190 && g is > 60 and < 170 && b > 170;
-                        if (!cyan && !magenta) continue;
+                        bool warmPath = r > 205 && g is > 100 and < 185 && b is > 40 and < 125;
+                        if (!cyan && !warmPath) continue;
                         var point = new Vector2(x, y);
                         if (point.DistanceSquaredTo(disk.Center) < disk.Radius * disk.Radius
                             || reservations.Any(rect => rect.HasPoint(point)))
                             continue;
                         if (cyan) orbit++;
-                        if (magenta) predicted++;
+                        if (warmPath) predicted++;
                     }
-                    Need(orbit > 350 && predicted > 110,
+                    Need(orbit > 350 && predicted > 250,
                         $"las trazas no se distinguen fuera del planeta y del menú: actual={orbit} resultado={predicted}");
                     GD.Print($"MAINMAPNODE PIXELS actual={orbit} result={predicted}");
                 }

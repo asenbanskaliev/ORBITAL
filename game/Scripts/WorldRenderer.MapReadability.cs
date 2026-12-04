@@ -14,13 +14,15 @@ public partial class WorldRenderer
     internal bool ShowOrbitalApsides { get; set; }
     internal Action<List<Rect2>>? MapLabelReservations { get; set; }
     private readonly List<Rect2> _mapLabelReservations = new();
-    internal static readonly Color MapFocusColor = new(1f, 0.81f, 0.39f);
+    internal static readonly Color MapFocusColor = new(1f, 0.61f, 0.28f);
+    internal Vector2? FocusedMapVelocityDirection { get; private set; }
     internal static Color MapCurrentTraceInk => OrbitColor;
-    internal static Color MapManeuverTraceInk => PlannedColor;
+    internal static readonly Color MapManeuverTraceInk = new(1f, 0.63f, 0.34f);
     internal static Color MapTransferTraceInk => TransferColor;
     internal static readonly Color MapForecastTraceInk = new(0.55f, 0.78f, 1f, 0.60f);
-    internal const float FocusMarkerRadius = 7f;
-    private static readonly Color ApsisInk = new(0.68f, 0.83f, 0.92f, 0.95f);
+    internal const float FocusMarkerRadius = 12f;
+    internal static readonly Color ApoapsisInk = new(0.50f, 0.81f, 1f);
+    internal static readonly Color PeriapsisInk = new(0.47f, 0.98f, 0.64f);
     private static readonly Color FocusOutline = new(0.09f, 0.07f, 0.10f, 0.98f);
     private static readonly float[] PredictedMapPattern = { 7f, 5f };
     private static readonly float[] PlannedMapPattern = { 11f, 5f, 2f, 5f };
@@ -33,20 +35,52 @@ public partial class WorldRenderer
             ? $"{focus} · {name}" : focus;
     }
 
-    private void DrawFocusedMapVessel(Vector2 point)
+    internal static Vector2? MapNavigationHeading(Vector2 velocityInMap)
     {
-        // Rombo neutro: no afirma apuntar al morro ni al vector de velocidad.
-        // Un borde y un centro claro conservan el foco sin depender del naranja.
-        DrawColoredPolygon(Diamond(point, FocusMarkerRadius + 1f), FocusOutline);
-        DrawColoredPolygon(Diamond(point, FocusMarkerRadius - 1f), MapFocusColor);
-        DrawCircle(point, 1.35f, new Color(1f, 0.94f, 0.84f), antialiased: true);
+        float length = velocityInMap.Length();
+        return velocityInMap.IsFinite() && float.IsFinite(length) && length > .1f
+            ? velocityInMap / length : null;
     }
 
-    private static Vector2[] Diamond(Vector2 center, float radius) => new[]
+    private void DrawFocusedMapVessel(Vector2 point, Vector2 velocityInMap)
     {
-        center + new Vector2(0, -radius), center + new Vector2(radius, 0),
-        center + new Vector2(0, radius), center + new Vector2(-radius, 0),
-    };
+        var direction = MapNavigationHeading(velocityInMap);
+        FocusedMapVelocityDirection = direction;
+        var halo = new Color(MapFocusColor.R, MapFocusColor.G, MapFocusColor.B, .40f);
+        DrawArc(point, FocusMarkerRadius - .75f, 0, Mathf.Tau, 40, halo, 1.15f, true);
+        Color center = new(1f, .95f, .85f);
+        if (direction is not { } movement)
+        {
+            // Si no hay vector legible, un punto centrado no sugiere un rumbo.
+            DrawCircle(point, 4f, FocusOutline, antialiased: true);
+            DrawCircle(point, 2.3f, center, antialiased: true);
+            return;
+        }
+
+        // Apunta al movimiento proyectado respecto al cuerpo actual, no al morro.
+        Vector2 normal = new(-movement.Y, movement.X);
+        Vector2 At(float along, float side) => point + movement * along + normal * side;
+        DrawColoredPolygon(new[] { At(10, 0), At(-8.5f, 7.25f), At(-5.3f, 0), At(-8.5f, -7.25f) }, FocusOutline);
+        DrawColoredPolygon(new[] { At(8.45f, 0), At(-6.9f, 5.85f), At(-4.2f, 0), At(-6.9f, -5.85f) }, MapFocusColor);
+        DrawColoredPolygon(new[] { At(4.5f, 0), At(-3.2f, 2.15f), At(-2.3f, 0), At(-3.2f, -2.15f) }, center);
+    }
+
+    private void DrawMapNodeReticle(Vector2 center)
+    {
+        const float radius = 5.75f;
+        Vector2[] diamond =
+        {
+            center + new Vector2(0, -radius), center + new Vector2(radius, 0),
+            center + new Vector2(0, radius), center + new Vector2(-radius, 0),
+            center + new Vector2(0, -radius),
+        };
+        DrawPolyline(diamond, FocusOutline, 3f, true);
+        DrawPolyline(diamond, MapManeuverTraceInk, 1.4f, true);
+
+        // Una retícula hueca no se confunde con la flecha llena de la nave.
+        DrawLine(center + new Vector2(-1.6f, 0), center + new Vector2(1.6f, 0), MapManeuverTraceInk, 1f, true);
+        DrawLine(center + new Vector2(0, -1.6f), center + new Vector2(0, 1.6f), MapManeuverTraceInk, 1f, true);
+    }
 
     internal readonly record struct ApsisReadout(Vec2d Position, double Altitude);
     internal readonly record struct ApsisPair(ApsisReadout Pe, ApsisReadout Ap);
@@ -68,30 +102,42 @@ public partial class WorldRenderer
             new ApsisReadout(-peDirection * orbit.Apoapsis, orbit.Apoapsis - bodyRadius));
     }
 
-    internal static string ApsisLabel(ApsisReadout point, bool apoapsis)
+    internal static string ApsisLabel(ApsisReadout point, bool apoapsis, bool preview = false)
     {
-        var culture = CultureInfo.GetCultureInfo(Localization.Current == Language.English ? "en-US" : "es-ES");
+        bool es = Localization.Current != Language.English;
+        var culture = CultureInfo.GetCultureInfo(es ? "es-ES" : "en-US");
         string altitude = (point.Altitude / 1_000.0).ToString("0.#", culture);
-        return $"{(apoapsis ? "Ap" : "Pe")} {altitude} km";
+        string prefix = apoapsis ? "Ap" : preview ? (es ? "Pe prev." : "Pe est.") : "Pe";
+        return $"{prefix} {altitude} km";
     }
 
-    private void AddApsisLabel(ApsisReadout point, bool apoapsis, MapDisc disc, Vector2 size)
+    private static Color ApsisColor(bool apoapsis, bool preview)
+        => preview ? MapManeuverTraceInk : apoapsis ? ApoapsisInk : PeriapsisInk;
+
+    private void AddApsisLabel(ApsisReadout point, bool apoapsis, MapDisc disc, Vector2 size, bool preview = false)
     {
         Vector2 pixel = MapPoint(disc, point.Position);
         if (new Rect2(Vector2.Zero, size).Grow(-4).HasPoint(pixel))
-            AddMapLabel(ApsisLabel(point, apoapsis), pixel + new Vector2(7, 0), size);
+            AddMapLabel(ApsisLabel(point, apoapsis, preview), pixel + new Vector2(7, 0), size, ApsisColor(apoapsis, preview));
     }
 
-    private void DrawApsisMark(ApsisReadout point, MapDisc disc, Vector2 size, bool apoapsis)
+    private void DrawApsisMark(ApsisReadout point, MapDisc disc, Vector2 size, bool apoapsis, bool preview = false)
     {
         Vector2 pixel = MapPoint(disc, point.Position);
         if (!new Rect2(Vector2.Zero, size).Grow(-4).HasPoint(pixel))
             return;
 
-        if (apoapsis)
-            DrawArc(pixel, 3.25f, 0, Mathf.Tau, 12, ApsisInk, 1.25f, true);
+        Color ink = ApsisColor(apoapsis, preview);
+        if (preview)
+        {
+            // Marca pequeña de lectura del resultado, no otro nodo accionable.
+            DrawLine(pixel + new Vector2(0, -3.5f), pixel + new Vector2(0, 3.5f), ink, 1.25f, true);
+            DrawLine(pixel + new Vector2(-3.5f, 0), pixel + new Vector2(3.5f, 0), ink, 1.25f, true);
+        }
+        else if (apoapsis)
+            DrawArc(pixel, 3.25f, 0, Mathf.Tau, 12, ink, 1.25f, true);
         else
-            DrawRect(new Rect2(pixel - new Vector2(2.75f, 2.75f), new Vector2(5.5f, 5.5f)), ApsisInk, false, 1.25f, true);
+            DrawRect(new Rect2(pixel - new Vector2(2.75f, 2.75f), new Vector2(5.5f, 5.5f)), ink, false, 1.25f, true);
     }
 
     private void DrawStyledOrbitalTrace(Vector2[] points, Color color, float[] pattern)
