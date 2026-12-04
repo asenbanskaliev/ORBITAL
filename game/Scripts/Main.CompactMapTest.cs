@@ -27,15 +27,19 @@ public partial class Main
             bool readability = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_READABILITY") == "1";
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
-            bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
-            if (lunar)
+            string? fixtureBody = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY");
+            bool lunar = readability && fixtureBody == "Moon";
+            bool marsVisual = readability && fixtureBody == "Mars"
+                && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_MARS_VISUAL") == "1";
+            if (lunar || marsVisual)
             {
-                var moon = _system.Require("Moon");
-                var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
-                var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
+                // Perfil visual aislado, no una partida ni un traslado a Marte.
+                var body = _system.Require(marsVisual ? "Mars" : "Moon");
+                var start = new OrbitalState(0, new Vec2d(body.Radius + 1, 0), Vec2d.Zero);
+                var fixtureFlight = new FlightSimulator(_system, _sim.Vessel, body, start);
                 _fleet!.Clear();
-                _fleet.Adopt(lunarFlight);
-                ActivateFlight(lunarFlight);
+                _fleet.Adopt(fixtureFlight);
+                ActivateFlight(fixtureFlight);
             }
             var original = _sim;
             var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
@@ -84,6 +88,19 @@ public partial class Main
                 "faltan localización o lecturas");
             Need(viewport.Encloses(readout.GetGlobalRect()) && !readout.GetGlobalRect().Intersects(close.GetGlobalRect()),
                 "la telemetría y los mandos se superponen");
+            if (marsVisual)
+            {
+                Need(!string.IsNullOrWhiteSpace(output), "falta destino de las capturas visuales de Marte");
+                SetProcess(false);
+                SetPhysicsProcess(false);
+                await VerifyMarsVisual();
+                await Click(close);
+                Need(!_renderer.MapMode && !_renderer.SystemView, "Cerrar mapa no volvió al vuelo");
+                GD.Print($"MAINMAPMARSVISUAL OK {stem} exactGeometry=True outside=0 fallback=True cache=1 mouse=True");
+                tree.Quit(0);
+                return;
+            }
+
             _hud.ShowMessage("Control de aviso visible");
             await Frames();
             var message = _hud.MeasureMessage();
@@ -242,6 +259,76 @@ public partial class Main
                     Input.FlushBufferedEvents();
                     await Frames();
                 }
+            }
+
+            async Task VerifyMarsVisual()
+            {
+                // Las tres lecturas pertenecen al mismo estado y al HUD que se
+                // abre desde el mando normal del mapa.
+                _renderer.MapPlanetVolumeForceUnavailableForTest = true;
+                var before = await MarsCapture("marte-anterior");
+                var same = (_sim.CurrentBody, _sim.Time, _sim.RigidBody.Position,
+                    _sim.RigidBody.Velocity, _renderer.Zoom, _renderer.Target, _renderer.Prediction);
+                var snapshot = _renderer.MapDiscFor(viewport.Size);
+                var labels = _renderer.MapLabels.ToArray();
+                var markers = _renderer.MapMarkers.ToArray();
+                Need(snapshot.Radius > WorldRenderer.MapPlanetVolumeMinRadius
+                    && markers.Any(marker => marker.Active) && labels.Length > 0, "geometría de prueba incorrecta");
+
+                _renderer.MapPlanetVolumeForceUnavailableForTest = false;
+                for (int i = 0; i < 40 && _renderer.MapPlanetVolumeCompleted == 0; i++)
+                {
+                    _renderer.QueueRedraw();
+                    await Frames();
+                }
+                var after = await MarsCapture("marte-nuevo");
+                Need(_renderer.MapPlanetVolumeCompleted == 1 && _renderer.MapPlanetVolumeRequested == 1
+                    && !_renderer.MapPlanetVolumePending, "Marte no se horneó exactamente una vez");
+                Need(snapshot == _renderer.MapDiscFor(viewport.Size) && labels.SequenceEqual(_renderer.MapLabels)
+                    && markers.SequenceEqual(_renderer.MapMarkers)
+                    && same.Equals((_sim.CurrentBody, _sim.Time, _sim.RigidBody.Position, _sim.RigidBody.Velocity,
+                        _renderer.Zoom, _renderer.Target, _renderer.Prediction)), "el acabado cambió la órbita o el estado");
+
+                int width = expectedSize.X, height = expectedSize.Y;
+                float radiusSquared = (snapshot.Radius + .71f) * (snapshot.Radius + .71f);
+                int inside = 0, outside = 0, orbit = 0, warm = 0;
+                for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int i = (y * width + x) * 4;
+                    bool differs = !before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4));
+                    if ((new Vector2(x + .5f, y + .5f) - snapshot.Center).LengthSquared() > radiusSquared)
+                    {
+                        if (differs) outside++;
+                        if (before[i] > 45 && before[i] < 155 && before[i + 1] > 155 && before[i + 2] > 211)
+                            orbit++;
+                    }
+                    else if (differs)
+                    {
+                        inside++;
+                        if (after[i] > after[i + 1] + 8 && after[i] > after[i + 2] + 18) warm++;
+                    }
+                }
+                Need(outside == 0 && inside > 3500 && warm > 1000 && orbit > 80,
+                    $"A/B Marte: diferencia interior={inside} exterior={outside} terracota={warm} órbita={orbit}");
+                _renderer.MapPlanetVolumeForceUnavailableForTest = true;
+                var fallback = await MarsCapture(null);
+                _renderer.MapPlanetVolumeForceUnavailableForTest = false;
+                Need(before.AsSpan().SequenceEqual(fallback), "no se recuperó el disco plano exacto");
+                GD.Print($"MAINMAPMARSVISUAL PIXELS {stem} inside={inside} outside={outside} warm={warm} orbit={orbit}");
+            }
+
+            async Task<byte[]> MarsCapture(string? name)
+            {
+                _renderer.QueueRedraw();
+                await Frames();
+                using Image image = tree.Root.GetTexture().GetImage();
+                Need(!image.IsEmpty() && image.GetSize() == expectedSize, $"captura marciana tiene tamaño {image.GetSize()}");
+                image.Convert(Image.Format.Rgba8);
+                if (name is not null)
+                    Need(image.SavePng(Path.Combine(output!, stem + "-" + name + ".png")) == Error.Ok,
+                        "no se pudo guardar la captura marciana");
+                return image.GetData();
             }
 
             async Task VerifyOrbitalReadability()
