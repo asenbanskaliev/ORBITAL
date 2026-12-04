@@ -726,9 +726,12 @@ public partial class Main
                                                         bool useCue = System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PROGRESS_CUE") == "1";
                                                         int bestVisible = 0;
                                                         if (useCue)
-                                                            NeedMapUi(CuePercent() == 0 && earthPanel.PreviewProgress.Text.Contains(notApplied, StringComparison.Ordinal)
-                                                                && tree.Root.GetVisibleRect().Encloses(earthPanel.GetGlobalRect()),
-                                                                "la comparación inicial no es visible o parece ejecutar la propuesta: " + earthPanel.PreviewProgress.Text);
+                                                        {
+                                                            await MapUiFrames(tree, 3);
+                                                            RequireCueLayout("initial");
+                                                            NeedMapUi(CuePercent() == 0 && earthPanel.PreviewProgress.Text.Contains(notApplied, StringComparison.Ordinal),
+                                                                "la comparación inicial no muestra 0% y propuesta no aplicada: " + earthPanel.PreviewProgress.Text);
+                                                        }
                                                         if (stableAlignment)
                                                         {
                                                             for (; probePulses < 3;)
@@ -750,8 +753,7 @@ public partial class Main
                                                                     int visible = CuePercent();
                                                                     if (visible >= 0)
                                                                     {
-                                                                        NeedMapUi(tree.Root.GetVisibleRect().Encloses(earthPanel.GetGlobalRect()),
-                                                                            "la comparación de avance queda fuera del cuadro");
+                                                                        RequireCueLayout("adjusted");
                                                                         if (visible <= bestVisible)
                                                                         {
                                                                             probeStop = "cue-no-visible-progress";
@@ -793,6 +795,21 @@ public partial class Main
                                                             NeedMapUi(bestVisible >= 1 && probePhysicalPulse,
                                                                 "la comparación no mostró un avance verificable mediante el mando visible");
                                                             GD.Print($"PROGRESSCUETST RESULT {prefix} sameFlight=True progress=True percent={bestVisible} visibleEntry={probeWitnessedAir} cue={earthPanel.PreviewProgress.Text}");
+                                                        }
+
+                                                        void RequireCueLayout(string stage)
+                                                        {
+                                                            Rect2 viewport = tree.Root.GetVisibleRect();
+                                                            Rect2 card = earthPanel.GetGlobalRect();
+                                                            Label label = earthPanel.PreviewProgress;
+                                                            Rect2 labelRect = label.GetGlobalRect();
+                                                            bool visible = label.IsVisibleInTree();
+                                                            bool cardFits = viewport.Encloses(card);
+                                                            bool labelFits = viewport.Encloses(labelRect) && card.Encloses(labelRect);
+                                                            GD.Print($"PROGRESSCUETST LAYOUT {prefix} {stage} visible={visible} cardFits={cardFits} labelFits={labelFits} viewport={viewport} card={card} label={labelRect}");
+                                                            NeedMapUi(visible, "la línea de comparación no está visible");
+                                                            NeedMapUi(cardFits, "la tarjeta de aproximación queda fuera del cuadro");
+                                                            NeedMapUi(labelFits, "la línea de comparación queda fuera de su tarjeta o del cuadro");
                                                         }
 
                                                         int CuePercent()

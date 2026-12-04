@@ -53,6 +53,8 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         col.AddChild(Bearing);
         Bearing.Hide();
         PreviewProgress = Line(col);
+        // Keep the 720p flight column anchored: long status copy wraps instead of growing its minimum width.
+        PreviewProgress.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         PreviewProgress.Hide();
     }
 
