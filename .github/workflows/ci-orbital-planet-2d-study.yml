@@ -1,0 +1,117 @@
+name: ORBITAL - comparación 2D de costa, océano y Luna
+on:
+  push:
+    branches: [qa/orbital-planet-2d-20261204]
+concurrency:
+  group: orbital-planet-2d-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/qa/orbital-planet-2d-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar una copia temporal solo de ensayo
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-stage'
+          $archive = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-stage.zip'
+          git archive --format=zip --output=$archive $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo archivar el SHA exacto' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          function Add-IsolatedHook($File, $Old, $New) {
+            $raw = [IO.File]::ReadAllText($File)
+            if ([regex]::Matches($raw,[regex]::Escape($Old)).Count -ne 1) { throw "Punto de prueba ambiguo: $File" }
+            [IO.File]::WriteAllText($File, $raw.Replace($Old,$New), [Text.UTF8Encoding]::new($false))
+          }
+          $renderer = Join-Path $stage 'game/Scripts/WorldRenderer.cs'
+          $entry = Join-Path $stage 'game/Scripts/SelfTest.C22BuildLaunch.cs'
+          $water = 'DrawColoredPolygon(water, orbitalEarth ? EarthOrbitalOcean : WaterColor);'
+          Add-IsolatedHook $renderer $water ($water + [Environment]::NewLine + '                    PaintPlanet2D(body, surface, water, true);')
+          $land = 'DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);'
+          Add-IsolatedHook $renderer $land ($land + [Environment]::NewLine + '                    PaintPlanet2D(body, surface, water, false);')
+          $terrain = 'DrawTerrain(body, ship, center, scale);'
+          $clock = 'var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
+            '        ' + $terrain + [Environment]::NewLine +
+            '        if (Planet2DFrames < Planet2DSubmitTicks.Length) Planet2DSubmitTicks[Planet2DFrames++] = System.Diagnostics.Stopwatch.GetTimestamp() - tick;'
+          Add-IsolatedHook $renderer $terrain $clock
+          $gate = 'if (PadVisualAudit.Enabled && HorizonVisualAudit.Enabled)'
+          $replacement = 'if (System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_2D_STUDY") == "1")' +
+            [Environment]::NewLine + '                    await flight.CheckPlanet2DStyle(tree);' +
+            [Environment]::NewLine + '                else ' + $gate
+          Add-IsolatedHook $entry $gate $replacement
+          Copy-Item -LiteralPath (Join-Path $stage 'qa/planet-2d/Planet2DStyle.cs') -Destination (Join-Path $stage 'game/Scripts/Planet2DStyle.cs')
+          Set-Location -LiteralPath $stage
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Compilación temporal fallida' }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw 'Godot no encontrado' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación fallida' }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-planet-2d-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Exportación temporal fallida' }
+          "ORS_PLANET_2D_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Comparar costa, océano y relieve con el mismo encuadre
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_PLANET_2D_STUDY='1'
+          $env:ORS_CI_PAD_VISUAL='1'
+          $env:ORS_CI_PAD_VISUAL_SIZE='720p'
+          $env:ORS_CI_HORIZON_VISUAL='1'
+          $env:ORS_CI_PLANET_2D_OUT=Join-Path $env:RUNNER_TEMP 'ors-planet-2d-evidence'
+          New-Item -ItemType Directory -Path $env:ORS_CI_PLANET_2D_OUT | Out-Null
+          $log = Join-Path $env:ORS_CI_PLANET_2D_OUT 'scene.log'
+          try {
+            $p = Start-Process -FilePath $env:ORS_PLANET_2D_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PLANET_2D_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file', ('"{0}"' -f $log),
+                '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$p.WaitForExit(90000)) {
+              $p.Kill($true); $p.WaitForExit()
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+              throw 'Sin resultado de la comparación'
+            }
+            $p.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Sin registro de la escena' }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^PLANET2D OK sameFraming=True native=6 gray=6 gpuTiming=False' -or
+                $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Comparación visual no confirmada' }
+            if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_2D_OUT -Filter '*.png').Count -ne 12) { throw 'Conjunto incompleto de imágenes' }
+            if (git status --porcelain) { throw 'El checkout versionado cambió' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar solo evidencia visual interna de la prueba
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-planet-2d-study
+          path: ${{ runner.temp }}/ors-planet-2d-evidence/
+          if-no-files-found: warn
+          retention-days: 7
