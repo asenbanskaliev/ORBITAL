@@ -76,10 +76,14 @@ public partial class SaturnOrbitContrastAudit : Node
                 int lumA = 3*baseline[i] + 6*baseline[i+1] + baseline[i+2];
                 int lumB = 3*outlined[i] + 6*outlined[i+1] + outlined[i+2];
                 bool isEqual = baseline.AsSpan(i,4).SequenceEqual(outlined.AsSpan(i,4));
-                if (isEqual && baseline[i] is >= 112 and <= 117 && baseline[i+1] is >= 215 and <= 220 && baseline[i+2]>=251)
-                    blueCore++;
-                if (baseline[i] is >=112 and <=117 && baseline[i+1] is >=215 and <=220 && baseline[i+2]>=251)
+                // El azul opaco RGB(115,217,255) es el original intocable.
+                // Sus píxeles limítrofes con cobertura parcial sí mezclan el filete.
+                bool opaqueBlue = baseline[i] == 115 && baseline[i+1] == 217 && baseline[i+2] == 255;
+                if (opaqueBlue)
+                {
                     originalCore++;
+                    if (isEqual) blueCore++;
+                }
                 if (isEqual) continue;
                 var point = (new Vector2(x+.5f,y+.5f)-disc.Center);
                 double tolerance = 9.0/disc.Radius;
