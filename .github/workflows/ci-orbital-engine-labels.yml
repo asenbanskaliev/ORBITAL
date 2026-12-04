@@ -1,0 +1,63 @@
+name: ORBITAL · Identidad visible de motores
+on:
+  push:
+    branches: [candidate/orbital-engine-labels-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  motor-labels:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar identidad, compatibilidad y catálogo nativo
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló núcleo y compatibilidad' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+          $tmp = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-engine-labels')).FullName
+          $exe = Join-Path $tmp 'ORBITAL.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación' }
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $tmp 'perfil')).FullName
+          $log = Join-Path $tmp 'editor.log'
+          $info = [Diagnostics.ProcessStartInfo]::new($exe)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $tmp
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--fixed-fps','60','--log-file',$log,'--','--editor-test')) {
+            $info.ArgumentList.Add($arg)
+          }
+          $proc = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$proc.WaitForExit(160000)) { throw 'Editor alcanzó tiempo límite' }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($proc.ExitCode -ne 0 -or $trace -notmatch 'EDITORTEST OK' -or
+                $trace -notmatch 'EDITORTEST catalogo=.*texto=ok' -or
+                $trace -notmatch 'EDITORTEST diseno=.*archivo=True igual=True valida=True') {
+              throw 'Los rótulos del catálogo o la reapertura del plano fallaron'
+            }
+          } finally {
+            if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+            $proc.Dispose()
+          }

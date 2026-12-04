@@ -323,7 +323,7 @@ public static class PartLibraryLoader
     private static PartFile ToFile(PartDefinition part) => new()
     {
         Id = part.Id,
-        DisplayName = part.DisplayName,
+        DisplayName = part.StableDisplayName,
         Category = part.Category,
         Width = part.Width,
         Height = part.Height,
