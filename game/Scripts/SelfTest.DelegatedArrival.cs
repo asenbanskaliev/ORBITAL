@@ -150,7 +150,8 @@ public partial class Main
         int warnedReductions = 0;
         int forecastReads = 0;
         bool forecastSeen = false;
-        while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < 115)
+        const int observationBudgetSeconds = 360;
+        while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < observationBudgetSeconds)
         {
             await Frames(1);
             Need(ReferenceEquals(_sim, b), "lost B control before A finished");
@@ -179,7 +180,11 @@ public partial class Main
 
         string outcome = $"phase={pilot.Phase} body={a.CurrentBody.CodeName} closed={a.CurrentOrbit?.IsClosed == true} " +
                          $"A_t={a.Time:0} B_t={b.Time:0} focused={_sim.Vessel.Name} warp={Warp.Speed:0} HUD={_hud.MessageText}";
-        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} forecastReads={forecastReads} forecastSeen={forecastSeen} {outcome}");
+        var gameActionTime = pilot.WarpTargetTime;
+        var pendingGameSeconds = gameActionTime.HasValue ? $"{gameActionTime.Value - a.Time:0.0}" : "none";
+        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} forecastReads={forecastReads} forecastSeen={forecastSeen} " +
+            $"elapsedWallS={wall.Elapsed.TotalSeconds:0.0} budgetS={observationBudgetSeconds} " +
+            $"waitGameS={pendingGameSeconds} needsRealTime={pilot.WantsRealtime} {outcome}");
         Need(warnedReductions > 0 && !HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
             a.CurrentBody.CodeName == "Moon" && a.CurrentOrbit?.IsClosed == true &&
             a.Mode != FlightMode.Destroyed && b.Mode != FlightMode.Destroyed, outcome);

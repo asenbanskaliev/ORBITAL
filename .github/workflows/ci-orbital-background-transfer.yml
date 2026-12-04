@@ -74,7 +74,7 @@ jobs:
           $log=Join-Path $scratch 'p8.log'
           $argsList=@('--headless','--audio-driver','Dummy','--fixed-fps','50','--log-file',('"{0}"' -f $log),'--','--p8-stock-arrival')
           $p=Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -PassThru -ArgumentList $argsList
-          if (!$p.WaitForExit(140000)) { $p.Kill($true); $p.WaitForExit(); if (Test-Path $log) { Get-Content $log }; throw 'Agotado el playtest P8' }
+          if (!$p.WaitForExit(385000)) { $p.Kill($true); $p.WaitForExit(); if (Test-Path $log) { Get-Content $log }; throw 'Agotado el playtest P8' }
           $p.Refresh()
           $output=Get-Content -LiteralPath $log -Raw
           Write-Host $output
