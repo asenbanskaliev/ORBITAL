@@ -399,6 +399,41 @@ public partial class Main
                     Need(_renderer.VenusCloudTrialPhase == 0f,
                         "la fase nubosa relativa derivó al variar luz y giro del cuerpo");
                     GD.Print(FormattableString.Invariant($"MAINMAPVENUS CLOUD {stem} phase=0 spin={signedSpin:F5} modelledWind=False"));
+                    if (System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_VENUS_APPEARANCE") == "1")
+                    {
+                        _renderer.SetVenusAppearanceForTest(depth: false, backdrop: false);
+                        var basic = await CaptureAtSameOrbit("venus-01-actual-fondo-liso");
+                        _renderer.SetVenusAppearanceForTest(depth: true, backdrop: false);
+                        var volume = await CaptureAtSameOrbit("venus-02-volumen-fondo-liso");
+                        Compare(basic, volume, "profundidad-venus");
+                        VerifyBrightSide(volume, otherSun);
+                        _renderer.SetVenusAppearanceForTest(depth: true, backdrop: true);
+                        var sky = await CaptureAtSameOrbit("venus-03-volumen-fondo-estelar");
+                        int skyChanged = 0, interiorChanged = 0, orbitSame = 0;
+                        for (int y = 0; y < expectedSize.Y; y++)
+                        for (int x = 0; x < expectedSize.X; x++)
+                        {
+                            int i = (y * expectedSize.X + x) * 4;
+                            float dist2 = (new Vector2(x + .5f, y + .5f) - snapshot.Center).LengthSquared();
+                            bool samePixel = volume.AsSpan(i, 4).SequenceEqual(sky.AsSpan(i, 4));
+                            if (dist2 < (snapshot.Radius - 5) * (snapshot.Radius - 5) && !samePixel)
+                                interiorChanged++;
+                            if (dist2 > (snapshot.Radius + 5) * (snapshot.Radius + 5))
+                            {
+                                if (!samePixel) skyChanged++;
+                                if (volume[i] is > 80 and < 150 && volume[i+1] > 170
+                                    && volume[i+2] > 231 && samePixel) orbitSame++;
+                            }
+                        }
+                        Need(snapshot == _renderer.MapDiscFor(viewport.Size)
+                            && labels.SequenceEqual(_renderer.MapLabels) && markers.SequenceEqual(_renderer.MapMarkers)
+                            && _sim.RigidBody.Position == same.Item1 && _sim.RigidBody.Velocity == same.Item2,
+                            "alternar el fondo cambió cámara, rótulos, marcadores o estado");
+                        Need(interiorChanged == 0 && skyChanged > 10000 && orbitSame > 80,
+                            $"A/B fondo de Venus: interior={interiorChanged} cielo={skyChanged} órbita={orbitSame}");
+                        GD.Print($"MAINMAPVENUS LOOK {stem} depth=True foreground=0 sky={skyChanged} orbit={orbitSame} camera=True");
+                        _renderer.SetVenusAppearanceForTest(depth: false, backdrop: false);
+                    }
                 }
 
                 submitted = _renderer.MapPlanetVolumeRequested;
