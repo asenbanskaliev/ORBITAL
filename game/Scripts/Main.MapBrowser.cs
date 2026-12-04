@@ -128,7 +128,9 @@ public partial class Main
             || !ReferenceEquals(_sim.CurrentBody, _previewNodeBody) || _nodeOrbit is null)
             return;
 
-        const double fineStep = 2.0; // paso del dial virtual, no un mando de vuelo
+        // El corredor terrestre del regreso lunar puede quedar entre dos
+        // clics de 2 m/s. La vista previa terrestre conserva su paso anterior.
+        double fineStep = _sim.CurrentBody.CodeName == "Moon" ? 1.0 : 2.0;
         TryAdjustNodePlan(_sim, new NodePlan(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial),
             increase ? fineStep : -fineStep, 0, out NodePlan plan, out string message);
         HandleNodeOutcome(plan, false, message);
