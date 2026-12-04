@@ -26,6 +26,7 @@ public partial class Main
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             bool readability = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_READABILITY") == "1";
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
+            bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
             bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
             if (lunar)
             {
@@ -129,6 +130,8 @@ public partial class Main
 
             if (readability)
                 await VerifyOrbitalReadability();
+            if (warpSteps)
+                await VerifyWarpStepButtons();
 
             await Capture("menu");
             if (!lunar)
@@ -167,6 +170,28 @@ public partial class Main
                 var disabled = Find<Button>("MapWarp100");
                 await Click(disabled);
                 Need(Warp.Index == 0 && _sim.Warp.Index == 0, "un botón deshabilitado aceleró el reloj");
+                if (warpSteps)
+                {
+                    var moreWarp = Find<Button>("MapWarpIncrease");
+                    for (int step = 0; step < Warp.MaxPhysicsIndex; step++)
+                    {
+                        Need(!moreWarp.Disabled, "no se alcanzan todos los escalones físicos cerca del suelo");
+                        await Click(moreWarp);
+                    }
+                    int physicalIndex = _sim.Warp.Index;
+                    Need(physicalIndex == Warp.MaxPhysicsIndex && moreWarp.Disabled
+                        && moreWarp.TooltipText.Contains(lunar
+                            ? (english ? "altitude" : "altura")
+                            : (english ? "atmosphere" : "atmósfera"), StringComparison.OrdinalIgnoreCase),
+                        $"el botón no explicó el bloqueo: {moreWarp.TooltipText}");
+                    await Click(moreWarp);
+                    Need(_sim.Warp.Index == physicalIndex, "el botón bloqueado saltó a rieles");
+                    await Capture("tiempo-bloqueado");
+                    await Click(realTime);
+                    Need(_sim.Warp.Index == 0, "Tiempo real no regresó desde el último escalón físico");
+                    GD.Print($"MAINMAPWARPSTEPS OK body={_sim.CurrentBody.CodeName} click=True shortcuts=True "
+                        + "effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True");
+                }
                 if (!lunar)
                     Need(_sim.CurrentBody.IsInsideAtmosphere(_sim.RigidBody.Position), "el caso de Tierra no cruzó el guardia atmosférico");
                 Need(_renderer.BuildMapLabels(viewport.Size).All(label => !label.Text.StartsWith("Ap ")
@@ -233,6 +258,12 @@ public partial class Main
                 _hud.CopyMapLabelReservations(reservations);
                 Need(labels.Count(label => label.Text.StartsWith("Ap ") || label.Text.StartsWith("Pe ")) == 2,
                     "faltan las dos alturas reales");
+                if (warpSteps)
+                    Need(labels.Any(label => label.Text.StartsWith("Ap ") && label.Ink == WorldRenderer.ApoapsisInk)
+                        && labels.Any(label => label.Text.StartsWith("Pe ") && label.Ink == WorldRenderer.PeriapsisInk)
+                        && WorldRenderer.ApoapsisInk.B > WorldRenderer.ApoapsisInk.G
+                        && WorldRenderer.PeriapsisInk.G > WorldRenderer.PeriapsisInk.B,
+                        "Ap y Pe no tienen nombres y colores diferenciados");
                 Need(labels.Any(label => label.Text.StartsWith(english ? "Your ship" : "Tu nave")), "falta etiqueta localizada");
                 Need(labels.All(label => viewport.Encloses(label.Rect)
                     && reservations.All(rect => !rect.Intersects(label.Rect))),
@@ -276,6 +307,66 @@ public partial class Main
                 await Click(options);
             }
 
+            async Task VerifyWarpStepButtons()
+            {
+                var decrease = Find<Button>("MapWarpDecrease");
+                var increase = Find<Button>("MapWarpIncrease");
+                var clock = Find<Label>("MapClock");
+                var plain = Find<Label>("MapApsidesExplanation");
+                Need(clock.Text == "×1" && decrease.Disabled && !increase.Disabled
+                    && decrease.GetGlobalRect().End.X <= clock.GetGlobalRect().Position.X
+                    && clock.GetGlobalRect().End.X <= increase.GetGlobalRect().Position.X,
+                    "los mandos no flanquean el factor visible");
+                Need(plain.IsVisibleInTree() && plain.Text.Contains(english ? "Highest point (Ap):" : "Punto más alto (Ap):")
+                    && plain.Text.Contains(english ? "Lowest point (Pe):" : "Punto más bajo (Pe):")
+                    && viewport.Encloses(plain.GetGlobalRect()),
+                    "faltan nombres claros en el detalle o quedaron fuera de pantalla");
+
+                int startIndex = _sim.Warp.Index;
+                await Click(increase);
+                Need(_sim.Warp.Index == startIndex + 1 && clock.Text == "×2", "el ratón no pasó a ×2");
+                await Press(KeyMap.KeyFor(KeyAction.TimeWarpUp));
+                Need(_sim.Warp.Index == startIndex + 2 && clock.Text == "×3", "cambió el atajo de subir un escalón");
+                await Click(decrease);
+                Need(_sim.Warp.Index == startIndex + 1 && clock.Text == "×2", "el ratón no bajó un escalón");
+                await Press(KeyMap.KeyFor(KeyAction.TimeWarpDown));
+                Need(_sim.Warp.Index == startIndex && clock.Text == "×1", "cambió el atajo de bajar un escalón");
+
+                await Click(increase);
+                await Click(increase);
+                await Click(increase);
+                Need(_sim.Warp.Index == Warp.MaxPhysicsIndex && _sim.Warp.IsPhysicsMode
+                    && clock.Text == "×5", "no se alcanzó el ×5 físico");
+                await Click(increase);
+                Need(_sim.Warp.Index == Warp.MaxPhysicsIndex + 1 && !_sim.Warp.IsPhysicsMode
+                    && clock.Text == "×5", "se confundió el ×5 físico con el ×5 en rieles");
+                await Click(decrease);
+                Need(_sim.Warp.IsPhysicsMode && clock.Text == "×5", "no se recuperó ×5 físico");
+                await Click(decrease);
+                Need(clock.Text == "×3" && _sim.Warp.Speed == 3, "la lectura no refleja ×3 efectiva");
+                Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor
+                    && marker.Color.R > .95f && marker.Color.G is > .5f and < .72f && marker.Color.B < .4f),
+                    "la flecha de navegación de la nave no utiliza el naranja");
+                Vec2d position = _sim.RigidBody.Position;
+                Vec2d motion = _sim.RigidBody.Velocity.Normalized * System.Math.Max(position.Magnitude * .09, 2);
+                Vector2 difference = _renderer.MapPointFor(viewport.Size, position + motion)
+                    - _renderer.MapPointFor(viewport.Size, position);
+                Need(_renderer.FocusedMapVelocityDirection is { } arrow
+                    && arrow.Dot(difference.Normalized()) > .995f
+                    && WorldRenderer.MapNavigationHeading(Vector2.Zero) is null
+                    && WorldRenderer.MapNavigationHeading(new Vector2(float.NaN, 1)) is null,
+                    "la flecha no sigue el rumbo proyectado o se indica uno falso sin vector");
+                await Capture("tiempo-activo");
+                await Press(KeyMap.KeyFor(KeyAction.TimeWarpReset));
+                Need(clock.Text == "×1" && _sim.Warp.Index == 0, "cambió el atajo de tiempo real");
+                await Click(increase);
+                double instant = _sim.Time;
+                await Click(realTime);
+                Need(clock.Text == "×1" && _sim.Warp.Index == 0 && ReferenceEquals(_sim, original)
+                    && _sim.Time >= instant && _sim.Time - instant < 1,
+                    "Tiempo real no devolvió ×1 a la misma nave sin salto");
+            }
+
             async Task VerifyManeuverPreview()
             {
                 var card = Find<PanelContainer>("MapManeuverPreview");
@@ -306,8 +397,18 @@ public partial class Main
                     && Find<Label>("MapFutureTraceLegend").IsVisibleInTree() == future,
                     "ficha fuera de la vista, datos incorrectos o leyenda de una capa inexistente");
                 _hud.ShowMessage(string.Empty);
+                if (warpSteps)
+                {
+                    await Click(Find<Button>("MapApsides"));
+                    bool available = WorldRenderer.MapApsides(resulting, _sim.CurrentBody.Radius) is not null;
+                    Need(_renderer.BuildMapLabels(viewport.Size)
+                        .Any(label => (label.Text.StartsWith("Pe prev.") || label.Text.StartsWith("Pe est."))
+                            && label.Ink == WorldRenderer.MapManeuverTraceInk) == available,
+                        "Pe previsto ausente o añadido sin datos");
+                }
                 await Frames();
                 await Capture("maniobra", verifyTraces: true);
+                if (warpSteps) await Click(Find<Button>("MapApsides"));
                 await Press(KeyMap.KeyFor(KeyAction.NodeClear));
                 Need(_node is null && !card.IsVisibleInTree() && _burnPilot is null,
                     "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");
@@ -340,16 +441,16 @@ public partial class Main
                         int offset = (y * expectedSize.X + x) * 4;
                         byte r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
                         bool cyan = r < 160 && g > 170 && b > 225;
-                        bool magenta = r > 190 && g is > 60 and < 170 && b > 170;
-                        if (!cyan && !magenta) continue;
+                        bool warmPath = r > 205 && g is > 100 and < 185 && b is > 40 and < 125;
+                        if (!cyan && !warmPath) continue;
                         var point = new Vector2(x, y);
                         if (point.DistanceSquaredTo(disk.Center) < disk.Radius * disk.Radius
                             || reservations.Any(rect => rect.HasPoint(point)))
                             continue;
                         if (cyan) orbit++;
-                        if (magenta) predicted++;
+                        if (warmPath) predicted++;
                     }
-                    Need(orbit > 350 && predicted > 110,
+                    Need(orbit > 350 && predicted > 250,
                         $"las trazas no se distinguen fuera del planeta y del menú: actual={orbit} resultado={predicted}");
                     GD.Print($"MAINMAPNODE PIXELS actual={orbit} result={predicted}");
                 }

@@ -32,6 +32,7 @@ public partial class Hud
         rows.AddChild(_mapManeuverData);
         _mapManeuverResult = MapLabel("MapManeuverResult");
         _mapManeuverResult.AddThemeFontSizeOverride("font_size", 12);
+        _mapManeuverResult.MouseFilter = Control.MouseFilterEnum.Pass;
         rows.AddChild(_mapManeuverResult);
 
         _mapManeuverCurrent = ManeuverLegend(rows, "MapCurrentTraceLegend", WorldRenderer.MapCurrentTraceInk);
@@ -67,10 +68,12 @@ public partial class Hud
         _mapManeuverData.Text = $"Δv {Number(node.TotalDeltaV, culture)} m/s · {clock}";
 
         var predicted = node.ResultingOrbit;
+        _mapManeuverResult.TooltipText = string.Empty;
         if (WorldRenderer.MapApsides(predicted, Sim.CurrentBody.Radius) is { } apsides)
         {
             _mapManeuverResult.Text = $"{(es ? "Resultado:" : "Result:")} "
                 + $"{WorldRenderer.ApsisLabel(apsides.Pe, false)} · {WorldRenderer.ApsisLabel(apsides.Ap, true)}";
+            _mapManeuverResult.TooltipText = PlainMapApsides(apsides, es, culture);
         }
         else
         {
