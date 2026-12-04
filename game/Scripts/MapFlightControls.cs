@@ -32,6 +32,9 @@ internal sealed partial class MapFlightControls : PanelContainer
     private ProgressBar _throttle = null!;
     private (MapPilotCommand Action, FlightSimulator Flight)? _held;
     private (FlightSimulator Flight, bool WasOn)? _pressedMotor;
+    internal Func<Vector2, Vector2, Vector2?, Vector2?> FindShipAnchor { get; set; } = null!;
+    internal bool IsContextual { get; private set; }
+    private bool _holdAnchor;
     private bool _gesture;
     private bool _focused;
     private bool _open;
@@ -55,6 +58,8 @@ internal sealed partial class MapFlightControls : PanelContainer
         _strip.AddThemeConstantOverride("v_separation", 4);
         column.AddChild(_strip);
         _fold = ButtonFor(_strip, "MapPilotFold");
+        _fold.MouseEntered += () => _holdAnchor = IsContextual;
+        _fold.MouseExited += () => _holdAnchor = false;
         _fold.Pressed += () =>
         {
             if (!_focused || !Read().Shown) return;
@@ -170,6 +175,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         if (!state.Shown)
         {
             _open = false;
+            IsContextual = _holdAnchor = false;
             Cancel();
         }
         else if (!Enabled(state))
@@ -206,13 +212,19 @@ internal sealed partial class MapFlightControls : PanelContainer
             + _powerGroup.GetCombinedMinimumSize().X + _motor.GetCombinedMinimumSize().X + 52;
         _strip.Columns = v.X >= singleRow ? 4 : v.X >= 404 ? 2 : 1;
         Size = GetCombinedMinimumSize();
-        Position = new Vector2(Math.Max(6, (v.X - Size.X) / 2), Math.Max(0, v.Y - Size.Y - 12));
+        var anchor = !_open && FindShipAnchor is not null
+            ? FindShipAnchor(v, Size, IsContextual && _holdAnchor ? Position : null)
+            : null;
+        IsContextual = anchor.HasValue;
+        if (!IsContextual) _holdAnchor = false;
+        Position = anchor ?? new Vector2(Math.Max(6, (v.X - Size.X) / 2), Math.Max(0, v.Y - Size.Y - 12));
     }
 
     private void GotFocus() { _focused = true; }
     private void LostFocus()
     {
         _focused = false;
+        _holdAnchor = false;
         _gesture = false; // la liberación puede ocurrir en otra ventana
         Cancel();
     }

@@ -1,7 +1,7 @@
 name: ORBITAL - pilotaje por ratón dentro del mapa
 on:
   push:
-    branches: [candidate/orbital-pilotaje-mapa-base-atlas-20261204]
+    branches: [candidate/orbital-pilotaje-contextual-nave-20261204]
 concurrency:
   group: orbital-pilotaje-mapa-${{ github.ref }}
   cancel-in-progress: true
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   comprobar:
-    if: github.ref == 'refs/heads/candidate/orbital-pilotaje-mapa-base-atlas-20261204'
+    if: github.ref == 'refs/heads/candidate/orbital-pilotaje-contextual-nave-20261204'
     runs-on: windows-latest
     timeout-minutes: 16
     env:
@@ -70,6 +70,7 @@ jobs:
               Write-Host $native
               $expected=if ($language -eq 'en') { '1920x1080' } else { '1280x720' }
               if ($process.ExitCode -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAPFLIGHTCONTROL FAIL)' -or
+                  !$native.Contains('MAPFLIGHTCONTEXT OK marker=True held=True offscreenFallback=True noMotor=True') -or
                   !$native.Contains('MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True') -or
                   !$native.Contains("MAPFLIGHTCONTROL OK $expected lang=$language sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True")) {
                 throw "No se acreditó el pilotaje desde el mapa en $language"

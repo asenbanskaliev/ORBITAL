@@ -11,6 +11,7 @@ namespace Ors.Game;
 public partial class Main
 {
     private MapFlightControls? _mapPilot;
+    private readonly List<Rect2> _mapPilotNearbyHud = new();
 
     internal Rect2? MapPilotReservedSpace => _mapPilot?.VisibleSpace;
 
@@ -19,6 +20,7 @@ public partial class Main
         _mapPilot = new MapFlightControls
         {
             Read = ReadMapPilot,
+            FindShipAnchor = FindMapPilotShipAnchor,
             ChangeEngine = SetMapPilotEngine,
             CancelTurn = owner =>
             {
@@ -34,8 +36,49 @@ public partial class Main
     private void CopyMapAndPilotReservations(List<Rect2> destination)
     {
         _hud.CopyMapLabelReservations(destination);
-        if (MapPilotReservedSpace is { } reserved)
+        if (_mapPilot?.IsContextual != true && MapPilotReservedSpace is { } reserved)
             destination.Add(reserved);
+    }
+
+    private Vector2? FindMapPilotShipAnchor(Vector2 viewport, Vector2 size, Vector2? heldPosition)
+    {
+        if (!_renderer.MapMode || _renderer.SystemView || viewport.X < 600)
+            return null;
+        var safeViewport = new Rect2(12, 72, viewport.X - 24, Math.Max(0, viewport.Y - 124));
+        Vector2 marker = _renderer.MapPointFor(viewport, _sim.RigidBody.Position);
+        if (!float.IsFinite(marker.X) || !float.IsFinite(marker.Y) || !safeViewport.HasPoint(marker))
+            return null;
+
+        _mapPilotNearbyHud.Clear();
+        _hud.CopyMapLabelReservations(_mapPilotNearbyHud);
+        Vector2? manoeuvre = _node is { } node ? _renderer.MapPointFor(viewport, node.NodeState.Position) : null;
+        bool Fits(Vector2 topLeft)
+        {
+            var padded = new Rect2(topLeft, size).Grow(5);
+            if (!safeViewport.Encloses(padded) || padded.Intersects(KeepClear(marker, 15)))
+                return false;
+            // Etiquetas de la imagen dibujada; no reservar la pastilla en el
+            // colocador para que no desplace sus nombres ni entre en bucle.
+            foreach (var label in _renderer.MapLabels)
+                if (padded.Intersects(label.Rect)) return false;
+            foreach (var other in _renderer.MapMarkers)
+                if (!other.Active && padded.Intersects(KeepClear(other.Position, other.Radius + 3)))
+                    return false;
+            foreach (var blocked in _mapPilotNearbyHud)
+                if (padded.Intersects(blocked)) return false;
+            return manoeuvre is not { } target || !padded.Intersects(KeepClear(target, 16));
+        }
+
+        if (heldPosition is { } held && (held + size * .5f).DistanceTo(marker) < 70 && Fits(held))
+            return held;
+        Vector2 centered = (marker - new Vector2(size.X * .5f, size.Y + 22)).Round();
+        if (Fits(centered)) return centered;
+        Vector2 upperLeft = (marker - new Vector2(size.X + 11, size.Y + 12)).Round();
+        if (Fits(upperLeft)) return upperLeft;
+        return null;
+
+        static Rect2 KeepClear(Vector2 point, float radius) =>
+            new(point - new Vector2(radius, radius), new Vector2(radius * 2, radius * 2));
     }
 
     private MapFlightControls.Presentation ReadMapPilot()
