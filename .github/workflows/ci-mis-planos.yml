@@ -81,6 +81,40 @@ jobs:
               $proc.Dispose()
             }
           }
+      - name: Consultar los planos desde el mapa sin cambiar el vuelo
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path export/MisPlanos.exe).Path
+          foreach ($case in @(@{Id='720p-es'; Size='1280x720'; English='0'; Small='0'}, @{Id='1080p-en'; Size='1920x1080'; English='1'; Small='0'}, @{Id='540p-es'; Size='960x540'; English='0'; Small='1'})) {
+            $out = (New-Item -ItemType Directory -Force "evidencia/$($case.Id)/mapa").FullName
+            $profile = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $exe
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_MAIN_MAP_READABILITY'] = '1'
+            $info.Environment['ORS_MAIN_MAP_NAMED_PLANS'] = '1'
+            $info.Environment['ORS_MAIN_MAP_PLANS_SMALL'] = $case.Small
+            $info.Environment['ORS_MAIN_MAP_ENGLISH'] = $case.English
+            $info.Environment['ORS_MAIN_MAP_CAPTURE_NAME'] = $case.Id
+            $info.Environment['ORS_MAIN_MAP_CAPTURE_DIR'] = $out
+            $log = Join-Path $out 'mis-planos-mapa.log'
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--main-compact-map-test')) { $info.ArgumentList.Add($arg) }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado en el mapa: $($case.Id)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch 'MIS PLANOS MAPA OK' -or
+                  !(Get-ChildItem -LiteralPath $out -Filter '*mis-planos*.png')) {
+                throw "Falló la consulta desde el mapa: $($case.Id)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

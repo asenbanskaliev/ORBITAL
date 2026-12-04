@@ -929,7 +929,13 @@ public partial class Main : Node2D, IFixedKeySink
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
 
-        if (evaActive)
+        bool readOnlyMap = _hud.MapNamedPlansVisible;
+        if (readOnlyMap)
+        {
+            _turn = 0;
+            _translate = Vec2d.Zero;
+        }
+        else if (evaActive)
         {
             DriveEva(delta);
         }
@@ -972,7 +978,7 @@ public partial class Main : Node2D, IFixedKeySink
         // Traccion de ruedas: solo actua con la nave apoyada y con ruedas
         // (el nucleo lo decide). Las flechas no chocan con el giro, y con Shift
         // pasan al RCS lateral: la misma pulsacion no puede pedir las dos cosas.
-        _drive = ManualDrive(
+        _drive = readOnlyMap ? 0 : ManualDrive(
             shiftHeld,
             left: Input.IsKeyPressed(Key.Left),
             right: Input.IsKeyPressed(Key.Right));
@@ -1073,6 +1079,9 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_renderer is not null && _hud.ConsumeMapNamedPlanInput(@event))
+            return;
+
         if (_renderer is null)
         {
             return;

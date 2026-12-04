@@ -7,6 +7,8 @@ using Godot;
 using Ors.Core.Settings;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
 using Ors.Core.Physics;
 using Ors.Core.Text;
 
@@ -38,7 +40,10 @@ public partial class Main
                 ActivateFlight(lunarFlight);
             }
             var original = _sim;
-            var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            bool namedPlans = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NAMED_PLANS") == "1";
+            bool compactPlans = namedPlans && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_PLANS_SMALL") == "1";
+            var expectedSize = compactPlans ? new Vector2I(960, 540)
+                : english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
             if (readability)
             {
                 // El gestor de ventanas del runner ajusta la geometría inicial.
@@ -118,6 +123,8 @@ public partial class Main
                  && discBeforeMenu.Center.DistanceTo(discAfterMenu.Center) <= 0.25f
                  && System.Math.Abs(discBeforeMenu.Radius - discAfterMenu.Radius) <= 0.25f,
                 $"el menú alteró la proyección: {discBeforeMenu} → {discAfterMenu}");
+            if (namedPlans)
+                await VerifyNamedPlanConsultation();
             if (maneuverPreview)
                 await VerifyManeuverPreview();
             if (!lunar)
@@ -213,6 +220,71 @@ public partial class Main
                 if (!condition) throw new InvalidOperationException(error);
             }
 
+            async Task VerifyNamedPlanConsultation()
+            {
+                string directory = Path.Combine(GameFlow.UserDataDir, "mis-planos");
+                // La prueba exige un perfil de CI aislado; nunca escribe sobre una biblioteca existente.
+                Need(!Directory.Exists(directory), "el perfil de consulta debe estar aislado");
+                var panel = Find<ColorRect>("MapBlueprintsOverlay");
+                var button = Find<Button>("MapBlueprints");
+                var back = Find<Button>("MapBlueprintsClose");
+                var list = Find<ItemList>("MapBlueprintsList");
+                await Click(button);
+                Need(panel.IsVisibleInTree() && list.ItemCount == 0 && !Directory.Exists(directory),
+                    "consultar el vacío creó una biblioteca o no abrió");
+                await Click(back);
+                var plano = new Vessel("Águila lunar");
+                plano.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+                NamedVesselDesignStore.SaveCopy(directory, "Águila lunar", plano);
+                plano.AddPart(PartCatalog.Require("tank_2x4"), 0, -4);
+                NamedVesselDesignStore.SaveCopy(directory, "Sonda de relevo", plano);
+                Guid corrupt = Guid.NewGuid();
+                string bad = Path.Combine(directory, $"{corrupt:N}.json");
+                File.WriteAllText(bad, "{roto");
+                File.WriteAllText(bad + ".bak", VesselDesignStore.ToJson(plano));
+                var before = Directory.GetFiles(directory).ToDictionary(path => path, File.ReadAllText);
+                string? gameSave = File.Exists(GameFlow.SavePath) ? File.ReadAllText(GameFlow.SavePath) : null;
+                string? draft = File.Exists(GameFlow.DesignPath) ? File.ReadAllText(GameFlow.DesignPath) : null;
+                var clock = Warp.Index;
+                double throttle = _throttle;
+                var body = _sim.CurrentBody;
+                var ship = _vessel;
+                var target = _target;
+                double priorTime = _sim.Time;
+                await Click(options);
+                await Click(button);
+                Need(panel.IsVisibleInTree() && list.ItemCount == 2 && !menu.IsVisibleInTree()
+                    && list.GetItemText(0).Contains(english ? "2 parts" : "2 piezas", StringComparison.Ordinal),
+                    "el mapa no leyó solo los planos válidos");
+                await ClickPoint(list.GlobalPosition + list.GetItemRect(1).GetCenter());
+                Need(list.GetSelectedItems() is [1], "el ratón no seleccionó el plano");
+                await Press(Key.Up);
+                Need(list.GetSelectedItems() is [0], "el teclado no seleccionó el plano");
+                await Click(close); // El overlay transparente intercepta el clic de la barra superior.
+                Need(panel.IsVisibleInTree(), "el clic atravesó la consulta y cerró el mapa");
+                var panelBounds = Find<Panel>("MapBlueprintsPanel").GetGlobalRect();
+                Need(viewport.Encloses(panelBounds)
+                    && !panelBounds.Intersects(Find<Label>("MapAlert").GetGlobalRect()),
+                    "el panel se sale de la vista o se superpone a un aviso crítico");
+                await Press(Key.W);
+                await Press(FixedKey(KeyBindings.Fixed.Map));
+                Need(_renderer.MapMode && !_renderer.SystemView && _throttle == throttle && Warp.Index == clock
+                    && ReferenceEquals(ship, _vessel) && ReferenceEquals(body, _sim.CurrentBody)
+                    && ReferenceEquals(_sim, original) && _target == target && _sim.Time > priorTime,
+                    "la consulta cambió los mandos, la nave, el destino, o detuvo el vuelo");
+                await Capture("mis-planos");
+                await Press(Key.Escape);
+                Need(!panel.IsVisibleInTree() && _renderer.MapMode && !_paused,
+                    "Escape salió del mapa o pausó el vuelo en vez de cerrar la consulta");
+                Need(Directory.GetFiles(directory).Length == before.Count
+                    && before.All(entry => File.ReadAllText(entry.Key) == entry.Value)
+                    && (File.Exists(GameFlow.SavePath) ? File.ReadAllText(GameFlow.SavePath) : null) == gameSave
+                    && (File.Exists(GameFlow.DesignPath) ? File.ReadAllText(GameFlow.DesignPath) : null) == draft,
+                    "la consulta escribió o recuperó archivos");
+                await Click(options);
+                GD.Print("MIS PLANOS MAPA OK: solo consulta, mandos aislados y archivos intactos");
+            }
+
             async Task Frames()
             {
                 for (int i = 0; i < 4; i++) await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
@@ -232,7 +304,12 @@ public partial class Main
             {
                 Need(button.IsVisibleInTree() && viewport.Encloses(button.GetGlobalRect()),
                     $"Mando fuera de la vista: {button.Name} {button.GetGlobalRect()}");
-                var point = GetViewport().GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                await ClickPoint(button.GetGlobalRect().GetCenter());
+            }
+
+            async Task ClickPoint(Vector2 location)
+            {
+                var point = GetViewport().GetFinalTransform() * location;
                 foreach (bool pressed in new[] { true, false })
                 {
                     Input.ParseInputEvent(new InputEventMouseButton
