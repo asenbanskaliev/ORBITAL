@@ -109,7 +109,7 @@ public partial class Hub : Control
         AssignFocusOrder();
         Reload();
         _window = GetWindow();
-        _window.SizeChanged += LayoutCareer;
+        _window.SizeChanged += RefreshSize;
         CallDeferred(nameof(LayoutCareer));
         CallDeferred(nameof(FocusFirst));
 
@@ -208,10 +208,16 @@ public partial class Hub : Control
 
         if (HasCareer)
         {
-            _headerRows.AddChild(Line(
-                string.Format(Localization.Get("hub.header.funds"), Career.Funds), 18));
-            _headerRows.AddChild(Line(
-                string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 14));
+            var stats = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            stats.AddThemeConstantOverride("separation", 13);
+            var funds = Line(string.Format(Localization.Get("hub.header.funds"), Career.Funds), 18);
+            funds.CustomMinimumSize = new Vector2(192, 0);
+            var missions = Line(string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 14);
+            missions.CustomMinimumSize = new Vector2(188, 0);
+            missions.VerticalAlignment = VerticalAlignment.Center;
+            stats.AddChild(funds);
+            stats.AddChild(missions);
+            _headerRows.AddChild(stats);
         }
         else
         {
@@ -345,19 +351,26 @@ public partial class Hub : Control
         AddChild(_actions);
     }
 
+    private void RefreshSize() => CallDeferred(nameof(LayoutCareer));
+
     private void LayoutCareer()
     {
-        Vector2 viewport = GetViewportRect().Size;
+        if (!IsInsideTree()) return;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        bool shortWindow = viewport.Y < 620;
+        _upgradeRows.AddThemeConstantOverride("separation", shortWindow ? 1 : 3);
+        _upgrades.AddThemeConstantOverride("separation", shortWindow ? 4 : 5);
+        _header.AddThemeConstantOverride("separation", shortWindow ? 3 : 5);
         _background.Size = viewport;
         float width = Mathf.Min(970, viewport.X - 30);
         float x = (viewport.X - width) * .5f;
-        const float gap = 12;
+        float gap = shortWindow ? 8 : 12;
         float leftWidth = width * .45f;
         float rightWidth = width - leftWidth - gap;
-        _headerCard.Position = new Vector2(x, 16);
+        _headerCard.Position = new Vector2(x, shortWindow ? 12 : 16);
         _headerCard.Size = new Vector2(width, _headerCard.GetCombinedMinimumSize().Y);
         _actions.Size = _actions.GetCombinedMinimumSize();
-        _actions.Position = new Vector2(x + width - _actions.Size.X - 11, 25);
+        _actions.Position = new Vector2(x + width - _actions.Size.X - 11, _headerCard.Position.Y + 9);
         float cardsY = _headerCard.Position.Y + _headerCard.Size.Y + gap;
         _challengeCard.Position = new Vector2(x, cardsY);
         _upgradeCard.Position = new Vector2(x + leftWidth + gap, cardsY);
@@ -382,7 +395,7 @@ public partial class Hub : Control
     public override void _ExitTree()
     {
         if (_window is not null && GodotObject.IsInstanceValid(_window))
-            _window.SizeChanged -= LayoutCareer;
+            _window.SizeChanged -= RefreshSize;
     }
 
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");

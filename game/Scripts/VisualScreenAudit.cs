@@ -126,11 +126,14 @@ public partial class VisualScreenAudit : Node
             GetTree().Root.ContentScaleSize = small;
             GetTree().Root.Size = small;
             await Frames(12);
-            Need(new[] { "Header", "Challenges", "Upgrades" }.All(name =>
-                    GetViewport().GetVisibleRect().Encloses(FindNamed<PanelContainer>(name).GetGlobalRect()))
-                && GetViewport().GetVisibleRect().Encloses(FindNamed<Button>("CareerBuild").GetGlobalRect())
-                && SameFiles(), "las placas no caben a 960×540 o se escribió al navegar");
             await Capture("07-carrera-960x540", "Carrera con progreso a 960×540, sin recortar acciones.", small);
+            var viewport = GetViewport().GetVisibleRect();
+            var cards = new[] { "Header", "Challenges", "Upgrades" }
+                .Select(name => FindNamed<PanelContainer>(name).GetGlobalRect()).ToArray();
+            Need(viewport.Size == new Vector2(960, 540) && cards.All(viewport.Encloses)
+                && viewport.Encloses(FindNamed<Button>("CareerBuild").GetGlobalRect()),
+                $"placas fuera en ventana reducida {viewport}: {string.Join(" | ", cards)}");
+            Need(SameFiles(), "se escribió al navegar entre Carrera y el editor");
             await Click("hub.action.resume");
             var resumed = await Screen<Main>();
             Need(resumed.AuditAltitude > 90_000, "Reanudar no cargó el vuelo realmente guardado");
