@@ -23,3 +23,22 @@ Mantener el anillo simple existente del mapa del sistema. Para una vista cercana
 ## Movimiento y luz
 
 La primera vista se hornea estática por perfil con exposición editorial. Se declaran entradas `sun_direction` (+X derecha, +Y arriba, +Z cámara), `surface_longitude` en radianes y `cloud_phase` opcional para el futuro contrato; no están conectadas aún a la física del juego. Para el siguiente corte usar vector solar proyectado y tiempo simulado, no `TIME` del shader ni ciclos de velocidad aparente arbitrarios como dato astronómico. Si se anima, usar bandas de distintas velocidades de deriva sutil, cuantizar fase y luz por buckets, respetar pausa y ocultación. Al warp alto congelar o estabilizar presentación para evitar estrobo, sin avanzar animación del software fuera del tiempo del juego.
+
+## Candidato de luz y capas próximas
+El sombreado usa la dirección del Sol del simulador, proyectada en el plano
+del mapa (+X derecha, +Y arriba, Z=0). No corresponde a una vista 3D fechada
+de la NASA. La longitud sigue `RotationAt` (Urano conserva el signo
+retrógrado); una deformación de nubes en la capa óptica usa ritmos artísticos
+independientes y sutiles, nunca viento ni meteorología física. La pausa
+conserva el cuadro y por encima de ×5 se congela la fase, se desactiva el
+brillo viajero de Saturno y no se acumulan tareas. Sólo se proyecta el planeta
+enfocado; los iconos globales retienen la vista esquemática.
+
+Saturno conserva la inclinación artística y los radios del juego. En
+tres niveles delante de los trazos ordenamos anillo trasero, disco y
+anillo delantero. Con el mismo Sol se atenúa el anillo tras el planeta y
+se proyecta la sombra de las bandas en el disco. El brillo animado de la
+corona es sólo una modulación óptica de su textura, no mueve su plano.
+Usamos de referencia visual (no se incorporan píxeles) [Hubble OPAL
+visible](https://science.nasa.gov/asset/hubble/hubbles-decade-long-views-of-the-outer-solar-system-planets/)
+y [Cassini: Sol, anillos y sombra](https://science.nasa.gov/resource/crescent-at-equinox/).

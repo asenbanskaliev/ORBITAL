@@ -186,7 +186,8 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         Vector2 size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
+        bool directGiant = TryDrawLiveGiant(size);
+        if (!directGiant) DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
         {
@@ -203,7 +204,7 @@ public partial class WorldRenderer : Node2D
         if (MapMode)
         {
             _hasFlightFrame = false;
-            DrawMap(size);
+            DrawMap(size, directGiant);
             return;
         }
 
@@ -1244,7 +1245,7 @@ public partial class WorldRenderer : Node2D
         return size.Y * 0.42 / maxRadius * Zoom;
     }
 
-    private void DrawMap(Vector2 size)
+    private void DrawMap(Vector2 size, bool directGiant)
     {
         CelestialBody body = Sim.CurrentBody;
         ConicOrbit? orbit = Sim.CurrentOrbit;
@@ -1257,11 +1258,14 @@ public partial class WorldRenderer : Node2D
 
         // Cuerpo central. La corona no participa en radio, interacción ni
         // órbitas: su plano lejano queda debajo y el cercano sobre el disco.
-        var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
-        DrawSaturnRingFar(saturnRing, center, disc.Radius);
-        DrawCircle(center, disc.Radius, Color(body.MapColor));
-        DrawMapPlanetVolume(body, center, disc.Radius, size);
-        DrawSaturnRingNear(saturnRing, center, disc.Radius);
+        if (!directGiant)
+        {
+            var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
+            DrawSaturnRingFar(saturnRing, center, disc.Radius);
+            DrawCircle(center, disc.Radius, Color(body.MapColor));
+            DrawMapPlanetVolume(body, center, disc.Radius, size);
+            DrawSaturnRingNear(saturnRing, center, disc.Radius);
+        }
 
         if (body.HasAtmosphere)
         {
