@@ -2553,7 +2553,7 @@ public partial class Main
                         await Capture(prefix + "-lunar-fine-turn-sustained");
 
                         await Hold(PracticeManualCommand.Right);
-                        manual.Notification(Node.NotificationApplicationFocusOut);
+                        manual.Notification((int)Node.NotificationApplicationFocusOut);
                         await MapUiFrames(tree, 2);
                         NeedMapUi(flight.TurnAxis == 0 && manual.ReadHeld() is null && toggle.Text == off,
                             "el foco dejó giro fino pulsado");
