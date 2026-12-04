@@ -27,6 +27,12 @@ public partial class Main
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
+        if (state == "fresh" && System.Environment.GetEnvironmentVariable("ORS_ATLAS_CONCEPT") == "1")
+        {
+            await CaptureAtlasConcept();
+            return;
+        }
+
         bool cameraCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_CAMERA") == "1";
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
         bool endpoints = System.Environment.GetEnvironmentVariable("ORS_ATLAS_ENDPOINTS") == "1";
@@ -609,6 +615,78 @@ public partial class Main
                 NeedMapUi(n > 2, "la marca de propuesta desapareció de la pantalla");
                 return Math.Atan2((sx / n - bounds.Position.X - 152) / 55,
                     (bounds.Position.Y + 48 - sy / n) / 13) * 180 / Math.PI;
+            }
+        }
+
+        async Task CaptureAtlasConcept()
+        {
+            // Escenario QA: vuelo bajo lunar, motor apagado. El cuadro lee la
+            // misma nave, reloj y cámara; no se posprocesa ni sustituye el fondo.
+            const double phase = .3;
+            var lunar = _system.Require("Moon");
+            double radius = _system.SurfaceRadiusAt(lunar, phase) + 52;
+            var craft = new Vessel("Banco visual Atlas");
+            craft.AddPart(PartCatalog.Require("engine_kolibri"), .5, 0);
+            craft.AddPart(PartCatalog.Require("tank_2x8"), 0, 1);
+            craft.AddPart(PartCatalog.Require("capsule_small"), 0, 9);
+            craft.SetEngines(false);
+            var shot = new FlightSimulator(_system, craft, lunar, ConicOrbit.Circular(radius, lunar.Mass, 0, phase).Origin);
+            shot.RigidBody.Angle = phase - Math.PI / 2 + .26;
+            ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { shot }, _system, _world,
+                null, 0, GameFlow.Tutorials));
+            LunarPracticeGuide.SetEnabled(true);
+            _renderer.Zoom = 1.30;
+            await MapUiFrames(tree, 8);
+            NeedMapUi(_atlasFlightDial.IsVisibleInTree() && _flightClock.IsVisibleInTree(), "no hay cabina jugable de fondo");
+            // Los valores salen de los mandos existentes antes de esconderlos.
+            var plus = _atlasFlightDial.ThrustMore.GetGlobalRect().GetCenter();
+            await MovePoint(plus, false);
+            await AtlasButton(plus, true, alt: false);
+            await MapUiFrames(tree, 24);
+            await AtlasButton(plus, false, alt: false);
+            await Tap(_flightClock.Up);
+            await MapUiFrames(tree, 40);
+            NeedMapUi(ReferenceEquals(shot, _sim) && shot.Mode == FlightMode.Physics && shot.Altitude > 20
+                && shot.Throttle is > .1 and < .75 && shot.Warp.Speed == 2,
+                $"escenario conceptual inválido: {shot.Mode}, {shot.Altitude}, {shot.Throttle}, {shot.Warp.Speed}");
+
+            // Capa de presentación sólo en este proceso de QA, no en juego normal.
+            _hud.Hide();
+            var size = GetViewportRect().Size;
+            float scale = Math.Min(1.35f, size.Y / 720f);
+            var layer = new CanvasLayer { Layer = 16 };
+            AddChild(layer);
+            var panel = new FlightAtlasConcept
+            {
+                Name = "AtlasConcept",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Spanish = es,
+                Size = new Vector2(FlightAtlasConcept.DeckWidth, FlightAtlasConcept.DeckHeight),
+                Scale = Vector2.One * scale,
+                Position = new Vector2((size.X - FlightAtlasConcept.DeckWidth * scale) / 2,
+                    size.Y - (FlightAtlasConcept.DeckHeight + 20) * scale),
+            };
+            layer.AddChild(panel);
+            RefreshData();
+            NeedMapUi(GetViewportRect().Encloses(panel.GetGlobalRect()) && panel.Position.Y >= size.Y * .74f,
+                "el concepto se sale del área inferior");
+            await MovePoint(new Vector2(size.X - 30, 30), false);
+            RefreshData();
+            await Capture("atlas-concept");
+            GD.Print(FormattableString.Invariant(
+                $"ATLASCONCEPT OK {h}p {lang} game=True throttle={panel.Throttle:0.000} altitude={panel.Altitude:0.000} speed={panel.Speed:0.000} heading={panel.Heading:0.000} elapsed={panel.Elapsed:0.000} rate={panel.Rate:0.###} tier={panel.Tier} panel={panel.Size.X * scale:0}x{panel.Size.Y * scale:0}"));
+
+            void RefreshData()
+            {
+                panel.Throttle = shot.Throttle;
+                panel.Altitude = shot.Altitude;
+                panel.Speed = shot.RigidBody.Velocity.Magnitude;
+                panel.Heading = shot.RigidBody.Angle + Math.PI / 2 - shot.RigidBody.Position.AngleRadians;
+                panel.Elapsed = shot.Time;
+                panel.Rate = shot.Warp.Speed;
+                panel.Tier = shot.Warp.Index;
+                panel.Tiers = shot.Warp.MaxIndex + 1;
+                panel.QueueRedraw();
             }
         }
 
