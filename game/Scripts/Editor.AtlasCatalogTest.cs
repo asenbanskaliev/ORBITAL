@@ -108,16 +108,31 @@ public partial class Editor
             CheckCornerTest(!_atlasBuy.Visible && File.ReadAllBytes(_careerPath).SequenceEqual(after), "La relectura recompró.");
 
             Click(_atlasClear.GetGlobalRect().GetCenter());
-            // Real dropdown pointer opening and keyboard selection validates focus without writing.
+            // Open the real popup with the pointer. It owns its own viewport, so
+            // resolve a hit using its focus and route pointer events to that window.
             Click(_atlasCategory.GetGlobalRect().GetCenter());
             await Wait();
-            CheckCornerTest(_atlasCategory.GetPopup().Visible, "No abrió el selector de categorías.");
-            Press(Key.Down);
-            Press(Key.Enter);
+            var popup = _atlasCategory.GetPopup();
+            CheckCornerTest(popup.Visible && popup.Size.X > 10 && popup.Size.Y > 10, "No abrió el selector de categorías.");
+            Vector2? command = null;
+            for (int y = 2; y < popup.Size.Y - 2; y += 2)
+            {
+                Vector2 position = popup.GetFinalTransform().AffineInverse() * new Vector2(popup.Size.X * 0.5f, y);
+                popup.PushInput(new InputEventMouseMotion { Position = position, GlobalPosition = position }, true);
+                if (popup.GetFocusedItem() == 1)
+                {
+                    command = position;
+                    break;
+                }
+            }
+            CheckCornerTest(command is not null, $"No se pudo identificar por puntero la fila real del selector: {popup.Size}.");
+            foreach (bool pressed in new[] { true, false })
+                popup.PushInput(new InputEventMouseButton { Position = command!.Value, GlobalPosition = command.Value,
+                    ButtonIndex = MouseButton.Left, Pressed = pressed }, true);
             await Wait();
             CheckCornerTest(tree.CurrentScene is Editor && _atlasCategory.GetSelectedId() > 0 &&
                 Rows() > 0 && Rows() < PartCatalog.All.Count && _atlasRows.Where(r => r.Button.Visible)
-                .All(r => _atlasCategory.GetSelectedId() == 1 + (int)r.Part.Category), "La categoría no filtró o lanzó el vuelo.");
+                .All(r => _atlasCategory.GetSelectedId() == 1 + (int)r.Part.Category), $"La categoría no filtró o lanzó el vuelo: id={_atlasCategory.GetSelectedId()} filas={Rows()} escena={tree.CurrentScene?.Name}.");
             await Capture("category");
             Click(_atlasClear.GetGlobalRect().GetCenter());
             await Query(es ? "tanque 1x2" : "tank 1x2");

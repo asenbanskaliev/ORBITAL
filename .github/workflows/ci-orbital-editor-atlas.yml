@@ -70,6 +70,33 @@ jobs:
               }
             }
             if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 8) { throw 'Missing snapshots' }
+            $rotationOut = (New-Item -ItemType Directory -Path (Join-Path $out 'rotation-regression')).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-rotation-$height"))).FullName
+              $log = Join-Path $rotationOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
+              $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $rotationOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Rotation timeout $height" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "MOUNTEDROTATION OK $label " -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Failed rotation regression $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $rotationOut -Filter '*.png').Count -ne 8) { throw 'Missing rotation snapshots' }
+
           } finally {
             Remove-Item -LiteralPath $scratch -Recurse -Force
           }
