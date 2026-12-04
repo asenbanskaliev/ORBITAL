@@ -96,6 +96,10 @@ public partial class Main
                 Need(!string.IsNullOrWhiteSpace(output), "falta destino de las capturas visuales de Marte");
                 SetProcess(false);
                 SetPhysicsProcess(false);
+                // No mostrar como logro del jugador el aviso del salto de QA.
+                _hud.ShowMessage(string.Empty);
+                await Frames();
+                Need(string.IsNullOrEmpty(_hud.MeasureMessage().Text), "quedó un aviso del perfil de prueba");
                 await VerifyMarsVisual();
                 await Click(close);
                 Need(!_renderer.MapMode && !_renderer.SystemView, "Cerrar mapa no volvió al vuelo");
