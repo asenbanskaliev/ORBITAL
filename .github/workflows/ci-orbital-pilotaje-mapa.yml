@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   comprobar:
-    if: github.ref == 'refs/heads/candidate/orbital-pilotaje-mapa-base-atlas-20261204'
+    if: github.ref == 'refs/heads/candidate/orbital-pilotar-mapa-actual-20261204'
     runs-on: windows-latest
     timeout-minutes: 16
     env:
