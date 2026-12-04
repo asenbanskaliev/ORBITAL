@@ -131,6 +131,7 @@ public partial class Editor : Node2D
         BuildPalette();
         BuildStatus();
         BuildShop();
+        BuildNamedPlans();
 
         // El editor abre con el ultimo cohete guardado: cerrar el juego no debe
         // costar el disenio.
@@ -2304,7 +2305,7 @@ public partial class Editor : Node2D
             string.Join(Localization.Get("editor.launch.and"), missing));
     }
 
-    private void UpdateStatus()
+    private void UpdateStatus(bool allowTutorialRecord = true)
     {
         // Las etiquetas fijas —hoy el titulo de la paleta— se reescriben desde la
         // tabla con cada cambio de la nave: si el idioma cambia, no queda una
@@ -2320,7 +2321,7 @@ public partial class Editor : Node2D
         // El progreso completado viaja en la partida: se marca una sola vez, al
         // cerrar el ultimo paso, y una partida que ya lo trae no lo vuelve a
         // empezar en la sesion siguiente.
-        if (_buildTutorial.IsComplete && !_buildTutorialRecorded)
+        if (allowTutorialRecord && _buildTutorial.IsComplete && !_buildTutorialRecorded)
         {
             _buildTutorialRecorded = true;
             GameFlow.CompleteTutorial(BuildTutorial.TutorialId);
@@ -2432,6 +2433,14 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_namedPlansOverlay is { Visible: true })
+        {
+            if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape })
+                CancelNamedPlan();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is InputEventKey { Pressed: true } key)
         {
             // F7 abre y cierra la tienda de mejoras; es la unica tecla que
