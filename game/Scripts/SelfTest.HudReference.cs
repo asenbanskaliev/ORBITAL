@@ -22,6 +22,8 @@ public static partial class SelfTest
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
         if (tree.CurrentScene is not Main main)
             throw new InvalidOperationException("sin HUD de la escena de vuelo");
+        if (System.Environment.GetEnvironmentVariable("ORS_HUD_TRENDS") == "1")
+            return await main.CheckPlayerFlightTrends();
         return await main.CheckPlayerHudReference();
     }
 }
