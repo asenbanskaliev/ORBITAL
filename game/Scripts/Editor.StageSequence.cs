@@ -223,7 +223,7 @@ public partial class Editor
             : StageText("Automático · orden de arriba a abajo", "Automatic · top to bottom");
         string key = string.Join("|", new[] { _sequenceIsRehearsal.ToString(), StageDraftActive.ToString(),
             StageText("es", "en"), string.Join(",", groups.Select(g => g.Index)),
-            string.Join(",", entries.Select(p => $"{p.Id}:{StageAssignment(p)}:{p.Definition.DisplayName}")) });
+            string.Join(",", entries.Select(p => $"{p.Id}:{StageAssignment(p)}:{AtlasName(p.Definition)}")) });
         if (key != _sequenceRowsKey)
         {
             _sequenceRowsKey = key;
@@ -273,13 +273,13 @@ public partial class Editor
                     int id = part.Id;
                     var row = SequenceButton($"StageSequencePart{id}", () => SelectSequencePart(id));
                     string verb = part.IsEngine ? StageText("Encender", "Start") : StageText("Separar", "Separate");
-                    row.Text = $"  {verb} · {part.Definition.DisplayName}";
+                    row.Text = $"  {verb} · {AtlasName(part.Definition)}";
                     row.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
                     row.Alignment = HorizontalAlignment.Left;
                     row.MouseDefaultCursorShape = StageDraftActive ? Control.CursorShape.Drag : Control.CursorShape.PointingHand;
                     row.TooltipText = StageDraftActive
-                        ? StageText($"{verb} · {part.Definition.DisplayName}. Arrastra a una etapa (↑/↓).", $"{verb} · {part.Definition.DisplayName}. Drag to a stage (↑/↓).")
-                        : $"{verb} · {part.Definition.DisplayName}";
+                        ? StageText($"{verb} · {AtlasName(part.Definition)}. Arrastra a una etapa (↑/↓).", $"{verb} · {AtlasName(part.Definition)}. Drag to a stage (↑/↓).")
+                        : $"{verb} · {AtlasName(part.Definition)}";
                     _sequencePartRows.Add(id, row);
                     _sequenceRows.AddChild(row);
                 }

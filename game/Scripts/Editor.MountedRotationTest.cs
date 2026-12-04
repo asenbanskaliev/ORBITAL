@@ -178,8 +178,10 @@ public partial class Editor
                 int initial = lower.StageIndex;
                 Click(_sequencePartRows[lower.Id].GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_stageDraftSelection?.Id == lower.Id,
-                    "La fila no selecciona el motor del lienzo.");
+                CheckCornerTest(_stageDraftSelection?.Id == lower.Id &&
+                    _sequencePartRows[lower.Id].Text.Contains(AtlasName(lower.Definition)) &&
+                    (es || !_sequencePartRows[lower.Id].Text.Contains("Motor Kolibri")),
+                    "La fila no selecciona el motor del lienzo o no coincide con el idioma del catálogo.");
                 await Capture("compact-stages");
                 Click(_stageDraftToggle.GetGlobalRect().GetCenter());
                 await Wait();

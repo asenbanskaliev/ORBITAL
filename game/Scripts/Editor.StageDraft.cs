@@ -266,8 +266,8 @@ public partial class Editor
         if (_stageDraftSelection is { } part)
         {
             draft = assignments[part.Id];
-            selected = StageText($"{part.Definition.DisplayName} · real {part.StageIndex + 1} · borrador {draft + 1}",
-                $"{part.Definition.DisplayName} · live {part.StageIndex + 1} · draft {draft + 1}");
+            selected = StageText($"{AtlasName(part.Definition)} · real {part.StageIndex + 1} · borrador {draft + 1}",
+                $"{AtlasName(part.Definition)} · live {part.StageIndex + 1} · draft {draft + 1}");
         }
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
