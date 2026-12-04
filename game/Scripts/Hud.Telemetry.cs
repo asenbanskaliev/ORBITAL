@@ -18,6 +18,9 @@ public partial class Hud : CanvasLayer
     /// etiqueta que ve el jugador: el desborde depende de la fuente y del
     /// tamano de la ventana, no del fotograma.
     /// </summary>
+    internal System.Func<bool> IsPracticeMapOpen { get; set; } = static () => false;
+    internal System.Func<bool> CanOfferPracticeSeparation { get; set; } = static () => false;
+
     private string TelemetryText()
     {
         // Los modos son vocabulario del nucleo (FlightMode), asi que se traducen
@@ -189,10 +192,11 @@ public partial class Hud : CanvasLayer
             burnInfo +
             CrewText +
             ChallengeText +
-            LunarPracticeGuide.TelemetryLine(Sim, Target, Transfer) +
+            LunarPracticeGuide.TelemetryLine(Sim, Target, Transfer,
+                IsPracticeMapOpen(), Guidance is not null, CanOfferPracticeSeparation()) +
             CareerText +
             sandbox +
-            TutorialText +
+            (LunarPracticeGuide.HelpVisible && !LunarPracticeGuide.Enabled ? TutorialText : string.Empty) +
             destroyed;
     }
 

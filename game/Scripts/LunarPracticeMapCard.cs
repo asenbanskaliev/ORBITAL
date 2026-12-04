@@ -450,21 +450,22 @@ internal partial class LunarPracticeMapCard : PanelContainer
             Proposal.Text = Text($"PROPUESTA · {BodyName(target)}\nDisponible. No es el rumbo actual.",
                 $"PROPOSAL · {BodyName(target)}\nAvailable. Not the current path.");
         else if (current.CodeName == "Moon")
-            Proposal.Text = Text("SIN PROPUESTA A TIERRA\nSalida manual; revisa el pronóstico.",
-                "NO EARTH PROPOSAL\nDepart manually; check the forecast.");
+            Proposal.Text = Text("SIN PROPUESTA A TIERRA", "NO EARTH PROPOSAL");
         else if (!orbit)
-            Proposal.Text = Text("SIN PROPUESTA\nPrimero alcanza una órbita segura.",
-                "NO PROPOSAL\nReach a safe orbit first.");
+            Proposal.Text = LunarPracticeGuide.HelpVisible
+                ? Text("SIN PROPUESTA\nPrimero alcanza una órbita segura.", "NO PROPOSAL\nReach a safe orbit first.")
+                : Text("SIN PROPUESTA", "NO PROPOSAL");
         else if (target is null)
-            Proposal.Text = Text("SIN PROPUESTA\nElige Luna y pulsa Fijar destino.",
-                "NO PROPOSAL\nPick the Moon and select Set target.");
+            Proposal.Text = LunarPracticeGuide.HelpVisible
+                ? Text("SIN PROPUESTA\nElige Luna y pulsa Fijar destino.", "NO PROPOSAL\nPick the Moon and select Set target.")
+                : Text("SIN PROPUESTA", "NO PROPOSAL");
         else
             Proposal.Text = Text("SIN PROPUESTA\nEl planificador no ofrece una ruta.",
                 "NO PROPOSAL\nThe planner has no route.");
 
         if (!pathShown)
         {
-            Forecast.Text = Text("PRONÓSTICO · Abre la vista orbital.", "FORECAST · Open orbital view.");
+            Forecast.Text = Text("PRONÓSTICO · Vista orbital no mostrada.", "FORECAST · Orbital view not shown.");
             return;
         }
         if (!moving)
@@ -522,10 +523,11 @@ internal partial class LunarPracticeMapCard : PanelContainer
         {
             // Reusa la segunda fila de propuesta: la tarjeta ya comparte el
             // lateral con el selector de destinos en 720p.
-            Proposal.Text = Text("SIN PROPUESTA A TIERRA\n×1 → ajusta en vuelo → mapa.",
-                "NO EARTH PROPOSAL\n×1 → adjust in flight → map.");
-            Forecast.Text = Text("PRONÓSTICO · Sin cruce.\nEspera «Escape a Tierra».",
-                "FORECAST · No crossing.\nWait for “Escape to Earth”.");
+            if (LunarPracticeGuide.HelpVisible)
+                Proposal.Text += orbit
+                    ? Text("\nAbre la vista previa de regreso.", "\nOpen the return preview.")
+                    : Text("\nVuelve al vuelo a tiempo real.", "\nReturn to flight at real time.");
+            Forecast.Text = Text("PRONÓSTICO · Sin cruce.", "FORECAST · No crossing.");
         }
         else if (target is not null)
         {

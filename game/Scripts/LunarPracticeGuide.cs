@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using System.Linq;
 using Ors.Core.Career;
 using Ors.Core.Physics;
@@ -13,6 +15,54 @@ internal static class LunarPracticeGuide
     private static FlightSimulator? _observed;
     private static bool _seenMoonAirborne;
     private static bool _seenMoonTouch;
+    private static bool _moonDeparture;
+    private static string? _helpProfile;
+    private static bool _helpVisible = true;
+
+    internal static bool HelpVisible
+    {
+        get
+        {
+            string profile = GameFlow.UserDataDir;
+            if (string.Equals(profile, _helpProfile, StringComparison.Ordinal))
+                return _helpVisible;
+            _helpProfile = profile;
+            _helpVisible = true; // perfiles anteriores y nuevos conservan la ayuda
+            try
+            {
+                string path = Path.Combine(profile, "guia-vuelo.txt");
+                if (File.Exists(path))
+                    _helpVisible = File.ReadAllText(path).Trim() != "off";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Godot.GD.PushWarning("No se pudo leer la preferencia de guía.");
+            }
+            return _helpVisible;
+        }
+    }
+
+    internal static bool ToggleHelp()
+    {
+        bool next = !HelpVisible;
+        string folder = GameFlow.UserDataDir;
+        string path = Path.Combine(folder, "guia-vuelo.txt");
+        string pathAux = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(pathAux, next ? "on\n" : "off\n");
+            File.Move(pathAux, path, overwrite: true);
+            _helpVisible = next;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(pathAux); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            return false;
+        }
+    }
 
     internal static bool Enabled { get; private set; }
 
@@ -22,6 +72,7 @@ internal static class LunarPracticeGuide
         _observed = null;
         _seenMoonAirborne = false;
         _seenMoonTouch = false;
+        _moonDeparture = false;
     }
 
     internal static string Text(string es, string en) => Localization.Current == Language.English ? en : es;
@@ -62,79 +113,85 @@ internal static class LunarPracticeGuide
                 + "Choose Build when ready. The guide does not buy, fly or award anything and lasts only for this session.");
     }
 
-    internal static string TelemetryLine(FlightSimulator flight, CelestialBody? target, TransferPlan? plan)
+    internal static string TelemetryLine(FlightSimulator flight, CelestialBody? target, TransferPlan? plan,
+        bool mapOpen = false, bool ascendingWithPilot = false, bool canSeparate = false)
     {
         if (!Enabled) return string.Empty;
-        if (!object.ReferenceEquals(_observed, flight))
+        if (!ReferenceEquals(_observed, flight))
         {
-            // Volver desde F5 o un punto reconstruye el simulador. Los pasos
-            // anteriores quedan sin observar, en vez de aparentar que se guardaron.
             _observed = flight;
             _seenMoonAirborne = false;
             _seenMoonTouch = false;
+            _moonDeparture = false;
         }
 
         string body = flight.CurrentBody.CodeName;
         bool orbit = flight.CurrentOrbit is { IsClosed: true } path
-            && path.Periapsis > flight.CurrentBody.Radius + System.Math.Max(0, flight.CurrentBody.AtmosphereHeight);
-        bool protectedStack = flight.Vessel.Stages.Count == 3
-            && flight.Vessel.Parts.Any(part => part.Attached && part.StageIndex == 2 && part.Definition.Id == "heat_shield_2x1")
-            && flight.Vessel.Parts.Count(part => part.Attached && part.StageIndex == 2 && part.Definition.HasParachute) == 3;
+            && path.Periapsis > flight.CurrentBody.Radius + Math.Max(0, flight.CurrentBody.AtmosphereHeight);
+        if (body == "Moon")
+        {
+            if (flight.Mode == FlightMode.Landed)
+                _seenMoonTouch = true;
+            if (flight.Mode is FlightMode.Physics or FlightMode.OnRails)
+            {
+                _seenMoonAirborne = true;
+                _moonDeparture |= _seenMoonTouch || ascendingWithPilot
+                    || (flight.AltitudeAboveSeaLevel < 5_000 && flight.VerticalSpeed > 1);
+            }
+        }
+
+        // La tarjeta del mapa tiene prioridad allí. La opción de ayuda nunca
+        // cambia Enabled: deben sobrevivir todos los mandos de esta práctica.
+        if (!HelpVisible || mapOpen)
+            return string.Empty;
+
         string hint;
         if (flight.Mode == FlightMode.Destroyed)
             hint = Text("Consulta la recuperación del vuelo.", "See flight recovery.");
         else if (body == "Moon")
         {
-            if ((flight.Mode is FlightMode.Physics or FlightMode.OnRails) && flight.Altitude > 1_000)
-                _seenMoonAirborne = true;
-            if (_seenMoonAirborne && flight.Mode == FlightMode.Landed && flight.LastImpactSpeed > 0)
-                _seenMoonTouch = true;
-
-            hint = flight.Mode == FlightMode.Landed
-                ? Text("Enter: despegue lunar manual.", "Enter: manual lunar liftoff.")
-                : _seenMoonTouch && orbit && flight.CurrentOrbit!.Periapsis > flight.CurrentBody.Radius + 5_000
-                    ? Text("M: verifica trayectoria a Tierra. G no la dirige.", "M: check the path to Earth. G does not guide it.")
-                : _seenMoonTouch
-                    ? Text("Apoapsis 14–18 km: corta y gira al horizonte.", "Apoapsis 14–18 km: cut thrust and turn horizontal.")
-                : orbit
-                    ? protectedStack && flight.Vessel.ActiveStageIndex == 0
-                        ? Text("Espacio: separa la etapa de traslado.", "Space: separate the transfer stage.")
-                        : Text("M: baja el periapsis lunar; frena con W/S.", "M: lower lunar periapsis; slow down with W/S.")
-                    : Text("Frena antes del contacto lunar.", "Brake before lunar contact.");
+            if (flight.Mode == FlightMode.Landed)
+                hint = Text("Pulsa «Despegar de la Luna».", "Select “Lift off from the Moon.”");
+            else if (ascendingWithPilot)
+                hint = Text("Ascenso asistido en curso.", "Assisted ascent in progress.");
+            else if (_moonDeparture && orbit)
+                hint = Text("Abre el mapa para preparar el regreso.", "Open the map to prepare the return.");
+            else if (_moonDeparture)
+                hint = Text("Establece una órbita lunar con los mandos de vuelo.", "Establish lunar orbit with the flight controls.");
+            else if (orbit && canSeparate)
+                hint = Text("Pulsa «Separar etapa».", "Select “Separate stage.”");
+            else if (orbit)
+                hint = Text("Abre el mapa para revisar la aproximación lunar.", "Open the map to review the lunar approach.");
+            else
+                hint = Text("Frena antes del contacto lunar.", "Brake before lunar contact.");
         }
         else if (body == "Earth")
         {
             if (flight.Mode == FlightMode.Splashed)
                 hint = Text("Amerizaje: contacto en agua.", "Splashdown: water contact.");
-            else if (_seenMoonTouch && flight.Mode == FlightMode.Landed && flight.LastImpactSpeed > 0)
+            else if (_seenMoonAirborne && flight.Mode == FlightMode.Landed && flight.LastImpactSpeed > 0)
                 hint = Text("Contacto en tierra; la ruta probada amerizó.", "Ground contact; the tested route splashed down.");
             else if (flight.Mode == FlightMode.Landed)
-                hint = Text("Enter: despega. Busca una órbita terrestre.", "Enter: launch. Aim for Earth orbit.");
-            else if (_seenMoonTouch && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight)
-                hint = protectedStack && flight.Vessel.ActiveStageIndex == 1
-                    && flight.AltitudeAboveSeaLevel > 150_000 && flight.VerticalSpeed < 0
-                    && flight.CurrentOrbit is { IsClosed: true } entry
-                    && entry.Periapsis > flight.CurrentBody.Radius
-                    && entry.Periapsis < flight.CurrentBody.Radius + flight.CurrentBody.AtmosphereHeight
-                    ? Text("Espacio: separa el módulo de reentrada.", "Space: separate the reentry module.")
-                    : Text("Verifica periapsis y prepara el escudo.", "Check periapsis and prepare the heat shield.");
-            else if (_seenMoonTouch)
-                hint = flight.Vessel.DeployedParachuteArea > 0
-                    ? Text("Campanas abiertas: vigila el descenso.", "Chutes open: monitor the descent.")
-                    : ParachuteRules.CanDeploy(flight).CanDeploy
-                        ? Text("F: despliega los paracaídas.", "F: deploy the parachutes.")
-                        : Text("A/D: escudo al aire; vigila el calor.", "A/D: face the shield into the airflow.");
+                hint = Text("Despega para buscar una órbita terrestre.", "Lift off to reach Earth orbit.");
+            else if (_seenMoonAirborne && canSeparate && flight.VerticalSpeed < 0)
+                hint = Text("Pulsa «Separar etapa» para preparar la reentrada.", "Select “Separate stage” to prepare for re-entry.");
+            else if (_seenMoonAirborne && flight.Vessel.DeployedParachuteArea > 0)
+                hint = Text("Campanas abiertas: vigila el descenso.", "Chutes open: monitor the descent.");
+            else if (_seenMoonAirborne && ParachuteRules.CanDeploy(flight).CanDeploy)
+                hint = Text("Pulsa «Desplegar paracaídas».", "Select “Deploy parachutes.”");
+            else if (_seenMoonAirborne && flight.AltitudeAboveSeaLevel > flight.CurrentBody.AtmosphereHeight)
+                hint = Text("Abre el mapa para revisar la aproximación terrestre.", "Open the map to review the Earth approach.");
+            else if (_seenMoonAirborne)
+                hint = Text("Vigila la orientación del escudo.", "Watch the shield alignment.");
             else if (orbit)
-                hint = target?.CodeName == "Moon"
-                    ? plan is { HasWindow: true }
-                        ? Text("G: inicia la transferencia lunar.", "G: start the lunar transfer.")
-                        : Text("M: todavía no hay una ventana lunar.", "M: no lunar transfer window yet.")
-                    : Text("M: abre mapa. Tab: elige la Luna.", "M: map. Tab: select the Moon.");
+                hint = target?.CodeName == "Moon" && plan is { HasWindow: true }
+                    ? Text("Consulta la propuesta lunar en el mapa.", "Review the lunar proposal on the map.")
+                    : Text("Abre el mapa para elegir la Luna.", "Open the map to select the Moon.");
             else
                 hint = Text("Sube y establece una órbita terrestre.", "Climb and establish Earth orbit.");
         }
         else
-            hint = Text("Consulta tu cuerpo y trayectoria en M.", "Check your body and trajectory with M.");
+            hint = Text("Abre el mapa para consultar la trayectoria.", "Open the map to check your path.");
 
         return "\n" + Text("Práctica: ", "Practice: ") + hint;
     }

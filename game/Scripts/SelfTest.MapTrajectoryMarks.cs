@@ -274,8 +274,8 @@ public partial class Main
                         scene.UpdatePrediction();
                     await DrawFrames();
                     NeedMapUi(card.IsVisibleInTree() && card.Forecast.Text.Contains(missing, StringComparison.Ordinal)
-                        && card.Proposal.Text.Contains(es ? "×1 → ajusta en vuelo → mapa." : "×1 → adjust in flight → map.", StringComparison.Ordinal)
-                        && card.Forecast.Text.Contains(es ? "Espera «Escape a Tierra»" : "Wait for “Escape to Earth”", StringComparison.Ordinal),
+                        && card.Proposal.Text.Contains(es ? "Abre la vista previa de regreso." : "Open the return preview.", StringComparison.Ordinal)
+                        && !scene._hud.MeasureTelemetry().Text.Contains(es ? "Práctica: " : "Practice: ", StringComparison.Ordinal),
                         $"Sin siguiente paso visible: {card.Forecast.Text}");
                     NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
                         $"la explicación queda fuera: {card.GetGlobalRect()} vs {tree.Root.GetVisibleRect()}");
@@ -655,6 +655,8 @@ public partial class Main
                     var vessel = flight.Vessel;
                     var retained = vessel.Parts.Where(p => p.Attached).ToArray();
                     double initial = flight.Time;
+                    if (System.Environment.GetEnvironmentVariable("ORS_CI_HELP_TOGGLE") == "1")
+                        await VerifyHelpToggle();
                     await Capture(prefix + "-lunar-surface-before");
                     scene.SetProcess(true);
                     await MapUiClick(tree, launch.GetGlobalRect().GetCenter());
@@ -662,6 +664,13 @@ public partial class Main
                         && flight.Mode == FlightMode.Physics && launch.Text.Contains(es ? "Cancelar" : "Cancel", StringComparison.Ordinal),
                         "el clic de despegue no inició vuelo real en la nave apoyada");
                     TraceAtlas("CONTINUOUS SURFACE_LIFTOFF same=True uiClick=True");
+                    if (System.Environment.GetEnvironmentVariable("ORS_CI_HELP_TOGGLE") == "1")
+                    {
+                        NeedMapUi(Telemetry().Contains(es ? "Ascenso asistido en curso." : "Assisted ascent in progress.", StringComparison.Ordinal)
+                            && !Telemetry().Contains(es ? "Frena antes del contacto lunar." : "Brake before lunar contact.", StringComparison.Ordinal),
+                            "el HUD sí mostró un aviso de alunizaje después de despegar");
+                        GD.Print($"LUNARGUIDETST LIFTOFF {prefix} stale=False assistedHint=True");
+                    }
                     await Capture(prefix + "-lunar-surface-liftoff");
                     await Near(true);
                     string fast = es ? "Ritmo elegido: ×5" : "Selected rate: ×5";
@@ -693,6 +702,57 @@ public partial class Main
                     TraceAtlas(FormattableString.Invariant(
                         $"CONTINUOUS SURFACE_ORBIT same=True noReload=True periAboveM={flight.CurrentOrbit!.Periapsis - moon.Radius:F1}"));
                     await Capture(prefix + "-lunar-surface-orbit");
+
+                    async Task VerifyHelpToggle()
+                    {
+                        var toggle = browser.GuideButton;
+                        var chute = browser.Parachutes;
+                        string on = es ? "Guía: sí" : "Guide: on";
+                        string off = es ? "Guía: no" : "Guide: off";
+                        string mark = es ? "Práctica: " : "Practice: ";
+                        string profile = GameFlow.UserDataDir;
+                        string preference = Path.Combine(profile, "guia-vuelo.txt");
+                        double fuel = flight.Vessel.FuelMass;
+                        NeedMapUi(toggle.IsVisibleInTree() && toggle.Text == on && Telemetry().Contains(mark, StringComparison.Ordinal)
+                            && chute.IsVisibleInTree() && chute.DeployButton.Disabled && chute.Status.Text.Length > 0,
+                            "faltan ayuda inicial, mando o mensaje natural de bloqueo");
+                        string blocked = chute.Status.Text;
+                        await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                        NeedMapUi(toggle.Text == off && !Telemetry().Contains(mark, StringComparison.Ordinal)
+                            && chute.IsVisibleInTree() && chute.DeployButton.Disabled && chute.Status.Text == blocked
+                            && File.ReadAllText(preference).Trim() == "off",
+                            "la ayuda apagada dejó texto, quitó un aviso o no persistió");
+                        await Capture(prefix + "-lunar-guide-off-flight");
+
+                        // Obliga a releer la configuración, como sucede al
+                        // reabrir el juego. No se toca ningún archivo de vuelo.
+                        try
+                        {
+                            GameFlow.UseUserDataDir(profile + "-legacy");
+                            NeedMapUi(LunarPracticeGuide.HelpVisible, "un perfil previo sin preferencia no conserva la ayuda");
+                        }
+                        finally
+                        {
+                            GameFlow.UseUserDataDir(profile);
+                        }
+                        NeedMapUi(!LunarPracticeGuide.HelpVisible, "no se recuperó la preferencia del disco");
+                        await Near(true);
+                        NeedMapUi(toggle.IsVisibleInTree() && toggle.Text == off
+                            && !Telemetry().Contains(mark, StringComparison.Ordinal) && card.Forecast.IsVisibleInTree(),
+                            "el paso al mapa perdió la preferencia o quitó el pronóstico");
+                        await Capture(prefix + "-lunar-guide-off-map");
+                        await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                        NeedMapUi(toggle.Text == on && File.ReadAllText(preference).Trim() == "on"
+                            && !Telemetry().Contains(mark, StringComparison.Ordinal), "rehabilitar en mapa duplicó el consejo de vuelo");
+                        await Near(false);
+                        NeedMapUi(toggle.Text == on && Telemetry().Contains(mark, StringComparison.Ordinal)
+                            && ReferenceEquals(flight, scene._sim) && ReferenceEquals(vessel, flight.Vessel)
+                            && flight.Time == initial && flight.Vessel.FuelMass == fuel
+                            && chute.Status.Text == blocked,
+                            "mutar la ayuda alteró nave, reloj, combustible, seguridad o continuidad");
+                        await Capture(prefix + "-lunar-guide-on-flight");
+                        GD.Print($"LUNARGUIDETST TOGGLE {prefix} persistent=True mapFlight=True unchanged=True safetyReason=True");
+                    }
                 }
 
                 async Task FlyVisibleManoeuvre(FlightSimulator flight, double initialFuel)
