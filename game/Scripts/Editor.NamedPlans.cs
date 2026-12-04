@@ -17,7 +17,9 @@ public partial class Editor
     private LineEdit _namedPlanName = null!;
     private ItemList _namedPlanItems = null!;
     private Button _namedPlanSave = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
-    private Control _namedPlanPreview = null!;
+    private Panel _namedPlanPreview = null!;
+    private readonly Dictionary<Guid, PlanPreviewPiece[]> _planPreviewCache = new();
+    private PlanPreviewPiece[] _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
     private IReadOnlyList<NamedVesselDesign> _namedPlanEntries = Array.Empty<NamedVesselDesign>();
     private Guid? _namedPlanPending;
     private string? _namedPlansDirectoryOverride;
@@ -67,13 +69,14 @@ public partial class Editor
         _namedPlanPreview = new Panel
         {
             Name = "PlansPreview",
-            CustomMinimumSize = new Vector2(100, 0),
+            CustomMinimumSize = new Vector2(174, 0),
             MouseFilter = Control.MouseFilterEnum.Ignore,
             ClipContents = true
         };
         _namedPlanPreview.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(.07f, .13f, .19f) });
         body.AddChild(_namedPlanPreview);
-        _namedPlanPreview.Resized += DrawNamedPlanPreview;
+        _namedPlanPreview.Resized += _namedPlanPreview.QueueRedraw;
+        _namedPlanPreview.Draw += DrawNamedPlanPreview;
 
         _namedPlansNotice = UtilityLabel(stack, "PlansNotice");
         _namedPlansNotice.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
@@ -106,7 +109,7 @@ public partial class Editor
         Vector2 view = GetViewportRect().Size;
         _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, 530), Mathf.Min(view.Y - 30, 390));
         _namedPlansPanel.Position = (view - _namedPlansPanel.Size) * .5f;
-        DrawNamedPlanPreview();
+        _namedPlanPreview.QueueRedraw();
     }
 
     private void ShowNamedPlans()
@@ -124,6 +127,7 @@ public partial class Editor
     private void RefreshNamedPlans(Guid? prefer = null)
     {
         _namedPlanItems.Clear();
+        _planPreviewCache.Clear();
         _namedPlanEntries = Array.Empty<NamedVesselDesign>();
         try
         {
@@ -131,10 +135,16 @@ public partial class Editor
             _namedPlanEntries = result.Entries;
             var repeated = _namedPlanEntries.GroupBy(plan => plan.Name, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+            var copies = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (var plan in _namedPlanEntries)
             {
-                string extra = repeated[plan.Name] > 1 ? $" [{plan.Id.ToString("N")[..6]}]" : "";
-                _namedPlanItems.AddItem($"{plan.Name}{extra}  ·  {plan.PartCount} {DeckText("piezas", "parts")}");
+                int count = copies.GetValueOrDefault(plan.Name) + 1;
+                copies[plan.Name] = count;
+                string extra = repeated[plan.Name] > 1
+                    ? $" · {DeckText("Copia", "Copy")} {count}/{repeated[plan.Name]}" : "";
+                string parts = plan.PartCount == 1 ? DeckText("pieza", "part") : DeckText("piezas", "parts");
+                int item = _namedPlanItems.AddItem($"{plan.Name}{extra}  ·  {plan.PartCount} {parts}");
+                _namedPlanItems.SetItemTooltip(item, $"{plan.Name}{extra}\n{plan.PartCount} {parts}");
             }
             if (_namedPlanEntries.Count > 0)
             {
@@ -143,7 +153,7 @@ public partial class Editor
                 _namedPlanItems.Select(Math.Max(0, index));
             }
             _namedPlansNotice.Text = result.UnreadableCount > 0
-                ? DeckText("Hay planos no legibles o recuperados desde su respaldo.", "Some blueprints are unreadable or recovered from backup.")
+                ? DeckText("Hay planos que no se han podido leer.", "Some blueprints could not be read.")
                 : _namedPlanEntries.Count == 0
                     ? DeckText("Aún no tienes planos guardados con nombre.", "No named blueprints yet.") : string.Empty;
         }
@@ -151,7 +161,7 @@ public partial class Editor
         {
             _namedPlansNotice.Text = DeckText("No se pudo leer la biblioteca.", "The library could not be read.");
         }
-        DrawNamedPlanPreview();
+        LoadNamedPlanPreview();
         UpdateNamedPlanButtons();
     }
 
@@ -169,7 +179,7 @@ public partial class Editor
             _namedPlanPending = null;
             _namedPlansNotice.Text = string.Empty;
         }
-        DrawNamedPlanPreview();
+        LoadNamedPlanPreview();
         UpdateNamedPlanButtons();
     }
 
@@ -244,45 +254,105 @@ public partial class Editor
         _editorMenu.GrabFocus();
     }
 
+    private void LoadNamedPlanPreview()
+    {
+        _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
+        if (SelectedNamedPlan() is NamedVesselDesign plan)
+        {
+            if (!_planPreviewCache.TryGetValue(plan.Id, out PlanPreviewPiece[]? preview))
+            {
+                try
+                {
+                    var copy = NamedVesselDesignStore.OpenPreview(NamedPlansDirectory, plan.Id);
+                    var widths = AdaptationRules.AdaptablePieces(copy).ToDictionary(
+                        part => part.Id, part => AdaptationRules.AdaptedWidth(copy, part));
+                    preview = copy.Parts.Take(160).Select(part =>
+                    {
+                        GridRect box = GridRect.Of(part);
+                        if (widths.TryGetValue(part.Id, out double width))
+                        {
+                            double center = (box.MinX + box.MaxX) * .5;
+                            box = new GridRect(center - width * .5, box.MinY, center + width * .5, box.MaxY);
+                        }
+                        return new PlanPreviewPiece(box, part.Definition.Category, part.Rotation, PartColors.Of(part));
+                    }).ToArray();
+                }
+                catch (Exception error) when (error is DesignException or IOException or UnauthorizedAccessException)
+                {
+                    preview = Array.Empty<PlanPreviewPiece>();
+                }
+                _planPreviewCache[plan.Id] = preview;
+            }
+            _planPreviewPieces = preview;
+        }
+        _namedPlanPreview.QueueRedraw();
+    }
+
+    private readonly record struct PlanPreviewPiece(GridRect Box, PartCategory Category, int Rotation, Color Color);
+
     private void DrawNamedPlanPreview()
     {
-        foreach (Node old in _namedPlanPreview.GetChildren())
-        {
-            _namedPlanPreview.RemoveChild(old);
-            old.QueueFree();
-        }
-        if (!_namedPlansOverlay.Visible || SelectedNamedPlan() is not NamedVesselDesign plan)
+        var canvas = _namedPlanPreview;
+        Vector2 space = canvas.Size;
+        var gridInk = new Color(.26f, .42f, .50f, .24f);
+        var outline = new Color(.03f, .06f, .09f, .96f);
+        for (float x = space.X / 2 % 16; x < space.X; x += 16)
+            canvas.DrawLine(new Vector2(x, 0), new Vector2(x, space.Y), gridInk);
+        for (float y = space.Y / 2 % 16; y < space.Y; y += 16)
+            canvas.DrawLine(new Vector2(0, y), new Vector2(space.X, y), gridInk);
+        canvas.DrawLine(new Vector2(space.X / 2, 0), new Vector2(space.X / 2, space.Y), gridInk.Lightened(.2f));
+        if (_planPreviewPieces.Length == 0 || space.X < 36 || space.Y < 36)
             return;
-        try
+        double left = _planPreviewPieces.Min(p => p.Box.MinX), right = _planPreviewPieces.Max(p => p.Box.MaxX);
+        double low = _planPreviewPieces.Min(p => p.Box.MinY), high = _planPreviewPieces.Max(p => p.Box.MaxY);
+        if (right <= left || high <= low)
+            return;
+        double scale = Math.Min(30, Math.Min((space.X - 30) / (right - left), (space.Y - 30) / (high - low)));
+        double x0 = (space.X - (right - left) * scale) * .5;
+        double y0 = (space.Y - (high - low) * scale) * .5;
+        foreach (var part in _planPreviewPieces)
         {
-            var vessel = NamedVesselDesignStore.OpenCopy(NamedPlansDirectory, plan.Id);
-            var boxes = vessel.Parts.Select(GridRect.Of).ToArray();
-            if (boxes.Length == 0)
-                return;
-            double left = boxes.Min(b => b.MinX), right = boxes.Max(b => b.MaxX);
-            double low = boxes.Min(b => b.MinY), high = boxes.Max(b => b.MaxY);
-            Vector2 space = _namedPlanPreview.Size;
-            if (space.X <= 16 || space.Y <= 16 || right <= left || high <= low)
-                return;
-            double scale = Math.Min((space.X - 16) / (right - left), (space.Y - 16) / (high - low));
-            double x0 = (space.X - (right - left) * scale) / 2;
-            double y0 = (space.Y - (high - low) * scale) / 2;
-            foreach (GridRect b in boxes.Take(160))
+            GridRect b = part.Box;
+            Vector2 origin = new((float)(x0 + (b.MinX - left) * scale), (float)(y0 + (high - b.MaxY) * scale));
+            Vector2 size = new((float)((b.MaxX - b.MinX) * scale), (float)((b.MaxY - b.MinY) * scale));
+            if (size.X < 1 || size.Y < 1)
+                continue;
+            Vector2 Point(Vector2 point)
             {
-                _namedPlanPreview.AddChild(new ColorRect
-                {
-                    Color = new Color(.47f, .75f, .81f),
-                    MouseFilter = Control.MouseFilterEnum.Ignore,
-                    Position = new Vector2((float)(x0 + (b.MinX - left) * scale),
-                                           (float)(y0 + (high - b.MaxY) * scale)),
-                    Size = new Vector2((float)Math.Max(0, (b.MaxX - b.MinX) * scale - 1),
-                                       (float)Math.Max(0, (b.MaxY - b.MinY) * scale - 1))
-                });
+                for (int turn = 0; turn < part.Rotation; turn++)
+                    point = new Vector2(point.Y, 1 - point.X);
+                return origin + point * size;
+            }
+            Vector2[] polygon = ShapeOfPlanPiece(part.Category).Select(Point).ToArray();
+            Color color = part.Category == PartCategory.Engine ? part.Color.Lightened(.26f) : part.Color;
+            canvas.DrawColoredPolygon(polygon, color);
+            canvas.DrawPolyline(polygon.Append(polygon[0]).ToArray(), outline, 1.15f, true);
+            if (size.X < 8 || size.Y < 8)
+                continue;
+            Color highlight = color.Lightened(.30f);
+            switch (part.Category)
+            {
+                case PartCategory.Command:
+                    canvas.DrawLine(Point(new Vector2(.31f, .53f)), Point(new Vector2(.69f, .53f)),
+                        new Color(.10f, .31f, .42f), Math.Clamp(size.X * .095f, 1.2f, 3f), true);
+                    break;
+                case PartCategory.FuelTank:
+                    canvas.DrawLine(Point(new Vector2(.21f, .16f)), Point(new Vector2(.21f, .84f)), highlight, 2, true);
+                    canvas.DrawLine(Point(new Vector2(.09f, .78f)), Point(new Vector2(.91f, .78f)), color.Darkened(.23f), 1.4f, true);
+                    break;
+                case PartCategory.Engine:
+                    canvas.DrawLine(Point(new Vector2(.18f, .84f)), Point(new Vector2(.82f, .84f)), outline, 1.6f, true);
+                    break;
             }
         }
-        catch (Exception error) when (error is DesignException or IOException or UnauthorizedAccessException)
-        {
-            // Si el archivo cambió externamente, la acción Abrir explica el error.
-        }
     }
+
+    private static Vector2[] ShapeOfPlanPiece(PartCategory category) => category switch
+    {
+        PartCategory.Command => [new(.40f, 0), new(.60f, 0), new(.93f, .70f), new(.93f, .96f), new(.07f, .96f), new(.07f, .70f)],
+        PartCategory.Engine => [new(.17f, .03f), new(.83f, .03f), new(.70f, .36f), new(.94f, .89f), new(.94f, .98f), new(.06f, .98f), new(.06f, .89f), new(.30f, .36f)],
+        PartCategory.Aerodynamic => [new(.25f, .03f), new(.75f, .03f), new(.96f, .36f), new(.96f, .96f), new(.04f, .96f), new(.04f, .36f)],
+        PartCategory.Separator or PartCategory.Docking => [new(.12f, .12f), new(.88f, .12f), new(.97f, .37f), new(.97f, .63f), new(.88f, .88f), new(.12f, .88f), new(.03f, .63f), new(.03f, .37f)],
+        _ => [new(.12f, .02f), new(.88f, .02f), new(.98f, .12f), new(.98f, .88f), new(.88f, .98f), new(.12f, .98f), new(.02f, .88f), new(.02f, .12f)]
+    };
 }
