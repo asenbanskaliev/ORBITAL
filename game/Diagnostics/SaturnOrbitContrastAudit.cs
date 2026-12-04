@@ -38,7 +38,7 @@ public partial class SaturnOrbitContrastAudit : Node
         }
         var root = tree.Root;
         var flight = Seed("Saturn");
-        var renderer = new WorldRenderer { MapMode = true, Zoom = 1, Sim = flight, Fleet = new[] { flight } };
+        var renderer = new WorldRenderer { MapMode = true, Zoom = .1, Visible = false, Sim = flight, Fleet = new[] { flight } };
         AddChild(renderer);
         foreach (var size in new[] { new Vector2I(1280,720), new Vector2I(1920,1080) })
         {
@@ -50,7 +50,36 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.Sim = flight;
             renderer.Fleet = new[] {flight};
             renderer.SaturnRingOrbitContrastEnabled = false;
-            await Draw(36);
+            // Estabilizar el tamaño nativo antes de solicitar el SubViewport cercano.
+            renderer.Visible = false;
+            renderer.Zoom = .1;
+            await Draw(4);
+            renderer.Visible = true;
+            await Draw(4);
+            int cachedBefore = renderer.MapPlanetVolumeCompleted;
+            int ringLoadsBefore = renderer.SaturnRingLoadAttempts;
+            var warmup = Stopwatch.StartNew();
+            renderer.SaturnRingEnabled = false;
+            renderer.Zoom = 1;
+            await Draw(48);
+            // En el primer tamaño la caché debe hornearse en esta fase. En el
+            // segundo el mismo renderer ya conserva la textura de Saturno.
+            if (size.Y == 720)
+            {
+                Need(cachedBefore == 0 && ringLoadsBefore == 0,
+                    "Saturno no debe hornearse ni solicitar anillos mientras está oculto o lejano.");
+                while (renderer.MapPlanetVolumeCompleted == 0 && warmup.Elapsed < TimeSpan.FromSeconds(8))
+                    await Draw(1);
+                Need(renderer.MapPlanetVolumeRequested == 1 && renderer.MapPlanetVolumeCompleted == 1,
+                    $"Saturno no inicializó la textura antes del A/B: solicitadas={renderer.MapPlanetVolumeRequested} listas={renderer.MapPlanetVolumeCompleted} pendiente={renderer.MapPlanetVolumePending}.");
+            }
+            else
+                Need(renderer.MapPlanetVolumeCompleted == cachedBefore && cachedBefore > 0,
+                    "La caché de Saturno debe conservarse al cambiar de tamaño.");
+            renderer.SaturnRingEnabled = true;
+            await Draw(3);
+            Need(renderer.SaturnRingLoadAttempts == 1, "No se prepararon los anillos antes del A/B.");
+            GD.Print($"CONTRASTE SATURNO CACHE {name} solicitadas={renderer.MapPlanetVolumeRequested} listas={renderer.MapPlanetVolumeCompleted}");
             var baseline = await Capture(name+"-antes", size);
             var view = new Vector2(size.X,size.Y);
             var disc = renderer.MapDiscFor(view);
@@ -59,10 +88,15 @@ public partial class SaturnOrbitContrastAudit : Node
             var labels = renderer.MapLabels.ToArray();
             var marker = markers.Single(m => m.Active).Position;
             int ship = ((int)marker.Y * size.X + (int)marker.X) * 4;
+            Need(renderer.SaturnRingOrbitContrastOrdersInCurrentDraw == 0, "El control no debe emitir el contorno.");
             int outlines = renderer.SaturnRingOrbitContrastDraws;
             renderer.SaturnRingOrbitContrastEnabled = true;
             var outlined = await Capture(name+"-despues", size);
-            Need(outlines + 1 == renderer.SaturnRingOrbitContrastDraws, "Debe ser exactamente una orden añadida.");
+            // Godot puede redibujar el elemento por su cuenta entre los cinco fotogramas
+            // del framebuffer. Medimos órdenes por dibujo, no por intervalo de captura.
+            int drawn = renderer.SaturnRingOrbitContrastDraws - outlines;
+            int orders = renderer.SaturnRingOrbitContrastOrdersInCurrentDraw;
+            Need(drawn > 0 && orders == 1, $"Debe ser exactamente una orden añadida por dibujo: órdenes={orders} total={drawn}.");
             Need(state.Equals(Snapshot()) && disc.Equals(renderer.MapDiscFor(view))
                 && labels.SequenceEqual(renderer.MapLabels) && markers.SequenceEqual(renderer.MapMarkers)
                 && baseline.AsSpan(ship,4).SequenceEqual(outlined.AsSpan(ship,4)),

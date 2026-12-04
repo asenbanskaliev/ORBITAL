@@ -7,6 +7,7 @@ public partial class WorldRenderer
 {
     internal bool SaturnRingOrbitContrastEnabled { get; set; } = true;
     internal int SaturnRingOrbitContrastDraws { get; private set; }
+    internal int SaturnRingOrbitContrastOrdersInCurrentDraw { get; private set; }
 
     private const int RingOrbitSamples = 256;
     private const int OrbitRailRows = 3;
@@ -62,6 +63,7 @@ public partial class WorldRenderer
         RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), RingContrastIndices, _saturnOrbitContrastPoints,
             _saturnOrbitContrastInk, Array.Empty<Vector2>(), Array.Empty<int>(), Array.Empty<float>(), default);
         SaturnRingOrbitContrastDraws++;
+        SaturnRingOrbitContrastOrdersInCurrentDraw++;
     }
 
     private static int[] BuildRingContrastIndices()
