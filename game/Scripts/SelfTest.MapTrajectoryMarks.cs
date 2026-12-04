@@ -691,6 +691,7 @@ public partial class Main
                                                             await ReleaseHeld();
                                                         }
 
+                                                        await MapUiFrames(tree, 18);
                                                         var afterCorrection = ReadBearingFromPixels();
                                                         last = Gap(afterCorrection);
                                                         settled = panel.TurnReadout.Contains(steady, StringComparison.Ordinal);
