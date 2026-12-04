@@ -14,7 +14,7 @@ public partial class WorldRenderer
     private const int ObservatoryPlanetTextureSize = 512;
     private readonly bool _mapPlanetLegacyLook
         = System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_LEGACY_LOOK") == "1";
-    private const int MapPlanetSlots = 17;
+    private const int MapPlanetSlots = 18;
     private readonly Texture2D?[] _mapPlanetTextures = new Texture2D?[MapPlanetSlots];
     private readonly bool[] _mapPlanetPending = new bool[MapPlanetSlots];
     private readonly bool[] _mapPlanetUnavailable = new bool[MapPlanetSlots];
@@ -49,6 +49,10 @@ public partial class WorldRenderer
             case "Io": case "Europa": GetGalileanMoonPaint(code, ref paint); break;
             case "Ganymede": case "Callisto": GetOuterGalileanMoonPaint(code, ref paint); break;
             case "Enceladus": case "Dione": GetSaturnIcePlanetPaint(code, ref paint); break;
+            case "Triton":
+                paint = new("res://Shaders/map_planet_triton_observado.gdshader",
+                    "res://Assets/PlanetMaps/triton-encounter.webp", null, new Color(.028f, .029f, .032f));
+                break;
             case "Mercury": case "Venus": GetInnerPlanetPaint(code, ref paint); break;
             case "Jupiter": case "Saturn": case "Uranus": case "Neptune":
                 GetGiantPlanetPaint(code, ref paint); break;
@@ -67,7 +71,7 @@ public partial class WorldRenderer
             "Jupiter" => 5, "Saturn" => 6, "Uranus" => 7, "Neptune" => 8,
             "Ceres" => 9, "Pluto" => 10,
             "Io" => 11, "Europa" => 12, "Ganymede" => 13, "Callisto" => 14,
-            "Enceladus" => 15, "Dione" => 16, _ => -1,
+            "Enceladus" => 15, "Dione" => 16, "Triton" => 17, _ => -1,
         };
         if (slot < 0 || !MapPlanetVolumeEnabled || MapPlanetVolumeForceUnavailableForTest
             || !center.IsFinite() || !float.IsFinite(radius) || radius < MapPlanetVolumeMinRadius
