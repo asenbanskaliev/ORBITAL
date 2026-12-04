@@ -223,6 +223,9 @@ public partial class Main
                     && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FRESH_PREDICTION") == "1";
                 bool verifyPostBurnRefresh = freshPredictionTrial
                     && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_VERIFY_PREDICTION_FIX") == "1";
+                string? drainTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_DRAIN_TRIAL");
+                NeedMapUi(drainTrial is null || (atlasDeparture && drainTrial is "natural" or "reversed"),
+                    "el banco de drenaje exige el mando Atlas y un orden conocido");
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -282,6 +285,11 @@ public partial class Main
                     await HoldForReading(PracticeManualCommand.More, 100);
                     TraceAtlas("full-thrust");
                     await Capture(prefix + "-lunar-next-thrust-up");
+                    if (drainTrial is not null)
+                    {
+                        await VerifyProtectedFuelDrain(drainTrial);
+                        return;
+                    }
                     await Near(true);
 
                     // Sólo la etiqueta visible puede cerrar esta espera: no se
@@ -383,6 +391,57 @@ public partial class Main
                     string forecast = card.Forecast.Text.Replace('\n', '|');
                     File.AppendAllText(Path.Combine(screenDir, "atlas-protected-flight.txt"),
                         $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
+                }
+
+                async Task VerifyProtectedFuelDrain(string order)
+                {
+                    var flight = startFlight ?? throw new InvalidOperationException("sin nave inicial");
+                    var left = flight.Vessel.Parts.Single(p => p.Attached && p.Definition.Id == "tank_1x2" && p.GridX == -1);
+                    var right = flight.Vessel.Parts.Single(p => p.Attached && p.Definition.Id == "tank_1x2" && p.GridX == 0);
+                    var first = order == "natural" ? left : right;
+                    var second = ReferenceEquals(first, left) ? right : left;
+
+                    // Mismo encendido a 100% y ocho segundos sin tocar el giro.
+                    // Sólo el orden de inserción de los dos tanques se fija en
+                    // el punto inicial. No se toca la nave durante la prueba.
+                    Sample("full", expectedThrottle: 1);
+                    for (int step = 1; step <= 4; step++)
+                    {
+                        await MapUiFrames(tree, 120);
+                        Sample($"burn-{step}", expectedThrottle: 1);
+                    }
+                    NeedMapUi(first.Fuel < 4.4 && second.Fuel == 4.5,
+                        "no se observó el vaciado lateral fijado por el orden inicial");
+                    double moment = flight.RigidBody.AngularVelocity;
+                    int sign = order == "natural" ? -1 : 1;
+                    NeedMapUi(sign * moment > 0.1 && sign * flight.Vessel.CenterOfMass.X < 0,
+                        "no se observó la inversión del giro y del centro de masa con el primer tanque");
+                    await HoldForReading(PracticeManualCommand.Less, 0);
+                    Sample("cut", expectedThrottle: 0);
+                    await Capture(prefix + "-drain-cut");
+                    double beforeOpen = flight.Time;
+                    await Near(true);
+                    var (cached, fresh) = ObservePrediction("drain-fresh-map");
+                    NeedMapUi(scene._predictionTime >= beforeOpen && cached == fresh
+                        && card.Forecast.IsVisibleInTree() && ShowsEscape() == fresh,
+                        "el mapa de control no publicó la traza fresca tras cortar");
+                    await Capture(prefix + "-drain-fresh-map");
+                    string result = FormattableString.Invariant(
+                        $"DRAINTRIAL END order={order} heldTurn=0 body={flight.CurrentBody.CodeName} same=True firstX={first.GridX:R} firstFuel={first.Fuel:R} secondFuel={second.Fuel:R} comX={flight.Vessel.CenterOfMass.X:R} spinAtThrust={moment:R} spinAfterCut={flight.RigidBody.AngularVelocity:R} freshEarth={fresh}");
+                    TraceAtlas(result);
+                    GD.Print(result);
+
+                    void Sample(string phase, double expectedThrottle)
+                    {
+                        NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody.CodeName == "Moon"
+                            && flight.Mode == FlightMode.Physics && flight.TurnAxis == 0 && scene._turn == 0
+                            && flight.Throttle == expectedThrottle && scene._throttle == expectedThrottle
+                            && flight.Warp.Speed == 1 && scene.Warp.Speed == 1
+                            && scene._burnPilot is null && scene._transferPilot is null,
+                            "cambiaron el mando, la nave, el cuerpo o el reloj durante la comparación");
+                        TraceAtlas(FormattableString.Invariant(
+                            $"DRAINTRIAL SAMPLE phase={phase} order={order} left={left.Fuel:R} right={right.Fuel:R} comX={flight.Vessel.CenterOfMass.X:R} inertialX={flight.RigidBody.LocalCenterOfMass.X:R}"));
+                    }
                 }
 
                 async Task VerifyPredictionWindow(double preCutCacheEpoch)
@@ -551,7 +610,10 @@ public partial class Main
                         foreach (int x in new[] { -1, 0 })
                         {
                             vessel.AddPart(PartCatalog.Require("engine_kolibri"), x, 9);
-                            vessel.AddPart(PartCatalog.Require("tank_1x2"), x, 10);
+                            // Conserva posiciones, orden de motores, masas y
+                            // componentes. Sólo invierte el orden de los tanques.
+                            int tankX = drainTrial == "reversed" ? -1 - x : x;
+                            vessel.AddPart(PartCatalog.Require("tank_1x2"), tankX, 10);
                         }
                         vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 12);
                         var fleet = new VesselFleet(scene._system);
