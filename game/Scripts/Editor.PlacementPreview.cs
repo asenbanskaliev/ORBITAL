@@ -31,7 +31,28 @@ public partial class Editor
     private PlacementKind? _drawnPlacement;
     private Rect2 _drawnPlacementCard;
 
-    private bool PlacementMode => !_selectMounted && AtlasCatalogAvailable;
+    private Vector2? _placementPointer;
+    private Vector2 _placementViewport;
+
+    private bool PlacementMode => !_selectMounted && AtlasCatalogAvailable && !_atlasCategory.GetPopup().Visible;
+
+    public override void _Input(InputEvent input)
+    {
+        if (input is InputEventMouse { Position: var position } && position.IsFinite())
+        {
+            // El mismo espacio de coordenadas que el clic de _UnhandledInput.
+            // Consultar el cursor global puede devolver otra posición cuando
+            // el contenedor reescala o redirige eventos de entrada.
+            _placementPointer = position;
+            _placementViewport = GetViewportRect().Size;
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMMouseExit || what == NotificationWMWindowFocusOut || what == NotificationApplicationFocusOut)
+            _placementPointer = null;
+    }
 
     private static bool InsideGrid(Vec2d grid) => double.IsFinite(grid.X) && double.IsFinite(grid.Y)
         && grid.X >= -GridHalfWidth && grid.X < GridHalfWidth && grid.Y >= GridBottom && grid.Y < GridTop;
@@ -118,8 +139,8 @@ public partial class Editor
         _drawnPlacementCard = default;
         if (!PlacementMode)
             return;
-        Vector2 cursor = GetViewport().GetMousePosition();
-        if (!cursor.IsFinite() || !GetViewportRect().HasPoint(cursor)
+        if (_placementPointer is not Vector2 cursor || _placementViewport != GetViewportRect().Size ||
+            !GetViewportRect().HasPoint(cursor)
             || GetViewport().GuiGetHoveredControl() is Control { MouseFilter: not Control.MouseFilterEnum.Ignore })
             return;
         Vec2d grid = ToGrid(cursor);
