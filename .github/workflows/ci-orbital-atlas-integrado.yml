@@ -374,7 +374,7 @@ jobs:
             }
           }
           if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 16) { throw 'Faltan capturas.' }
-      - name: Empuje visible: extremos reales y órdenes parciales
+      - name: "Empuje visible: extremos reales y órdenes parciales"
         shell: pwsh
         run: |
           $bin = $env:ORS_COMBINED_EXE
