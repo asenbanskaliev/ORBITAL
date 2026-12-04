@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1280 720">
+  <title>Orbital: hangar Atlas</title>
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#0e1621"/><stop offset=".48" stop-color="#1b2b3b"/><stop offset="1" stop-color="#141f2b"/></linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop stop-color="#141f2b"/><stop offset=".48" stop-color="#2a3c4d"/><stop offset="1" stop-color="#121c28"/></linearGradient>
+    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#223343"/><stop offset=".44" stop-color="#172432"/><stop offset="1" stop-color="#101923"/></linearGradient>
+    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#1b2b3a"/><stop offset="1" stop-color="#111b27"/></linearGradient>
+    <radialGradient id="pool"><stop stop-color="#4f738b" stop-opacity=".48"/><stop offset=".52" stop-color="#37536a" stop-opacity=".22"/><stop offset="1" stop-color="#233746" stop-opacity="0"/></radialGradient>
+    <radialGradient id="shadow"><stop stop-color="#05080e" stop-opacity=".8"/><stop offset="1" stop-color="#05080e" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path fill="url(#wall)" d="M0 0h1280v720H0z"/>
+  <ellipse fill="url(#pool)" cx="630" cy="270" rx="568" ry="360"/>
+  <path fill="url(#floor)" d="M0 493L1280 510v210H0z"/>
+  <ellipse fill="url(#shadow)" cx="650" cy="655" rx="345" ry="35"/>
+  <ellipse fill="url(#pool)" cx="614" cy="561" rx="304" ry="42"/>
+  <path fill="none" stroke="#283e50" stroke-opacity=".48" d="M0 545h1280M0 578h1280M0 623h1280M0 685h1280M366 502L116 720M458 505L331 720M536 507L484 720M754 510l48 210M833 511l114 209M914 512l235 208"/>
+  <path fill="#101a25" d="M0 0h1280v58H0zm0 49 372 77 474 0 434-71v-11l-435 60H375L0 27z"/>
+  <path fill="url(#beam)" d="M0 60l355 78 536 0 389-76v13l-387 84H353L0 77zM376 158h22v351h-22zm483 0h22v351h-22z"/>
+  <path fill="#0c141e" opacity=".8" d="M371 159h5v349h-5zm510 0h8v353h-8z"/>
+  <path fill="url(#side)" stroke="#2b4052" stroke-opacity=".55" d="M274 177l69 18v259l-69 27zm640 16 81-18v307l-81-29z"/>
+  <path fill="#101d2a" d="M279 206l48 8v218l-48 18zm653 6 50-8v242l-50-14z"/>
+  <path fill="none" stroke="#34495b" stroke-opacity=".59" d="M285 228l35 5m-35 7 35 5m-35 7 35 5m618-24 37-6m-37 18 37-6m-37 18 37-6"/>
+  <path fill="none" stroke="#58798f" stroke-opacity=".49" stroke-width="2" d="M353 139h58m442 0h55"/>
+  <path fill="none" stroke="#526778" stroke-opacity=".38" stroke-width="2" d="M374 503h27m454 0h30"/>
+  <path fill="none" stroke="#72593b" stroke-opacity=".5" stroke-width="3" d="M300 547h39m-47 8h39m619-8h32m-25 8h32"/>
+  <path fill="#0b121a" opacity=".54" d="M0 0h246l-27 720H0zm1009 0h271v720h-245z"/>
+</svg>
