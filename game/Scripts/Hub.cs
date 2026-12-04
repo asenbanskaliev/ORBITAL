@@ -128,6 +128,7 @@ public partial class Hub : Control
         _upgradeTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         heading.AddChild(_upgradeTitle);
         _upgradeCount = Help("CareerUpgradeCount");
+        _upgradeCount.AutowrapMode = TextServer.AutowrapMode.Off;
         _upgradeCount.VerticalAlignment = VerticalAlignment.Center;
         heading.AddChild(_upgradeCount);
         _upgradeRows = Rows();
@@ -259,7 +260,9 @@ public partial class Hub : Control
         }
         else
         {
-            _balance.AddChild(Line(Localization.Get("hub.noCareer"), 13));
+            var noCareer = Line(Localization.Get("hub.noCareer"), 13);
+            noCareer.AutowrapMode = TextServer.AutowrapMode.Off;
+            _balance.AddChild(noCareer);
             _headerRows.AddChild(Line(Localization.Get("hub.noCareer.body"), 12));
         }
         if (Notice.Length > 0)
@@ -413,6 +416,7 @@ public partial class Hub : Control
                 button.CustomMinimumSize = new Vector2(104, 45);
                 var badge = Line(owned ? Text("Comprada", "Bought")
                     : missing ? Text("Requisito", "Requires") : Text("Sin comprar", "Not bought"), 12);
+                badge.AutowrapMode = TextServer.AutowrapMode.Off;
                 badge.AddThemeColorOverride("font_color", ink);
                 badge.HorizontalAlignment = HorizontalAlignment.Center;
                 tile.AddChild(badge);
