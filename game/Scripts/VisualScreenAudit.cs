@@ -62,15 +62,16 @@ public partial class VisualScreenAudit : Node
                 "ventana o idioma inicial incorrectos");
             await Click("menu.career");
             var hub = await Screen<Hub>();
-            var resume = FindNamed<Button>("CareerResume");
+            var resume = hub.FindChild("CareerResume", true, false) as Button
+                ?? throw new InvalidOperationException("Falta Reanudar en la escena real.");
             var build = FindNamed<Button>("CareerBuild");
-            Need(!hub.HasCareer && string.IsNullOrEmpty(hub.Notice) && resume.Disabled
+            Need(!hub.HasCareer && string.IsNullOrEmpty(hub.Notice) && resume.Disabled && !resume.IsVisibleInTree()
                 && GetViewport().GuiGetFocusOwner() == build, "la carrera vacía propone reanudar o no destaca Construir");
             Need(!File.Exists(GameFlow.CareerPath) && !File.Exists(GameFlow.UpgradePath)
                 && !File.Exists(GameFlow.ChallengePath), "entrar a Carrera escribió en un perfil sin progreso");
             Need(Controls<ProgressBar>(hub).Count() == 3 && Controls<ProgressBar>(hub).All(p => p.Value == 0),
                 "el perfil vacío muestra barras con progreso no guardado");
-            await Capture("04-centro-carrera", "Carrera real sin progreso; Reanudar deshabilitado y Construir con foco.");
+            await Capture("04-centro-carrera", "Carrera real sin progreso; Reanudar oculto si no hay guardado y Construir con foco.");
             await Click("hub.action.back");
             await Screen<Menu>();
             await Click("menu.quick");
