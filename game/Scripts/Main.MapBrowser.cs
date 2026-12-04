@@ -75,6 +75,8 @@ public partial class Main
                     ChangeMapView(_renderer.SystemView ? FixedKeyRole.Map : FixedKeyRole.SystemView);
             },
             SetTarget = SelectMapBrowserTarget,
+            ReadMapCenter = () => _renderer.MapCenter,
+            ChangeMapCenter = center => _renderer.SetMapCenter(center),
         };
         AddChild(_mapBrowser);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;

@@ -53,6 +53,11 @@ public partial class Main
                 await MapUiClick(tree, ui.BodyButton(moon).GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
                 NeedMapUi(scene._target == moon && scene._plan is not null, "falta un destino local y una propuesta real de control");
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
+                {
+                    await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
+                    await VerifyMapCenter(prefix, spanish, earth, moon);
+                }
                 var oldPlan = scene._plan;
                 var oldFlight = scene._sim;
                 var oldMode = scene._renderer.MapMode;
@@ -112,6 +117,72 @@ public partial class Main
             }
             GD.Print($"CATALOGUETST CAPTURES OK count={(motionEnabled ? 16 : portraitEnabled ? 8 : 4)} diagnosticOff={(!portraitEnabled)}");
             SelfTest.Quit(0);
+
+            async System.Threading.Tasks.Task VerifyMapCenter(string prefix, bool spanish, CelestialBody earth, CelestialBody moon)
+            {
+                scene.UpdatePrediction();
+                var renderer = scene._renderer;
+                renderer.QueueRedraw();
+                await MapUiFrames(tree, 4);
+                var sim = scene._sim;
+                var position = sim.RigidBody.Position;
+                var velocity = sim.RigidBody.Velocity;
+                var time = sim.Time;
+                var warp = scene.Warp.Index;
+                var target = scene._target;
+                var plan = scene._plan;
+                var prediction = renderer.Prediction;
+                var node = scene._node;
+                var inspected = ui.Inspected;
+                var zoom = renderer.Zoom;
+                var size = tree.Root.GetVisibleRect().Size;
+                var defaultDisc = renderer.MapDiscFor(size);
+                var defaultShip = renderer.MapPointFor(size, position);
+                var screenCenter = size * 0.5f;
+                NeedMapUi(target == moon && plan is not null && prediction is { Count: > 0 }
+                    && inspected != moon && defaultShip.DistanceTo(screenCenter) > 20,
+                    "falta un control con destino, consulta y predicción distintos del encuadre");
+                await Change(OrbitalMapCenter.Ship, spanish ? "Nave" : "Ship");
+                NeedMapUi(renderer.MapPointFor(size, position).DistanceTo(screenCenter) < 0.1f
+                    && System.Linq.Enumerable.Any(renderer.MapMarkers,
+                        m => m.Active && m.Position.DistanceTo(screenCenter) < 0.1f)
+                    && renderer.MapDiscFor(size).Scale == defaultDisc.Scale, "la nave activa no quedó centrada en el dibujo");
+                await Capture(prefix + "-center-ship");
+
+                await Change(OrbitalMapCenter.Moon, spanish ? "Luna" : "Moon");
+                var moonOffset = moon.SolarSystemPosition(sim.Time) - earth.SolarSystemPosition(sim.Time);
+                NeedMapUi(renderer.MapPointFor(size, moonOffset).DistanceTo(screenCenter) < 0.1f
+                    && renderer.HitBodyMarker(screenCenter) == moon
+                    && renderer.MapDiscFor(size).Scale <= defaultDisc.Scale,
+                    "la Luna no quedó centrada con marca seleccionable");
+                await Capture(prefix + "-center-moon");
+
+                await Change(OrbitalMapCenter.Earth, spanish ? "Tierra" : "Earth");
+                NeedMapUi(renderer.MapDiscFor(size) == defaultDisc
+                    && renderer.HitBodyMarker(screenCenter) == earth, "la Tierra no recuperó su encuadre");
+                await Capture(prefix + "-center-earth");
+
+                await Change(OrbitalMapCenter.Normal, spanish ? "Normal" : "Default");
+                NeedMapUi(renderer.MapDiscFor(size) == defaultDisc
+                    && renderer.MapPointFor(size, position) == defaultShip, "el botón Normal no restituyó la proyección exacta");
+                GD.Print($"MAPCENTERTST OK {prefix} orbit=True ship=True earth=True moon=True restored=True preserved=True");
+
+                async System.Threading.Tasks.Task Change(OrbitalMapCenter center, string label)
+                {
+                    var b = ui.MapCenterButton(center);
+                    var rect = b.GetGlobalRect();
+                    NeedMapUi(b.IsVisibleInTree() && !b.Disabled && b.Text == label
+                        && tree.Root.GetVisibleRect().Encloses(rect), $"control invisible o mal localizado: {center}");
+                    await MapUiClick(tree, rect.GetCenter());
+                    NeedMapUi(b.ButtonPressed && renderer.MapCenter == center && renderer.MapMode && !renderer.SystemView
+                        && ReferenceEquals(scene._sim, sim) && scene._sim.CurrentBody == earth
+                        && sim.Time == time && sim.RigidBody.Position.Equals(position) && sim.RigidBody.Velocity.Equals(velocity)
+                        && renderer.Zoom == zoom && scene.Warp.Index == warp && scene._target == target
+                        && ReferenceEquals(scene._plan, plan) && ReferenceEquals(renderer.Prediction, prediction)
+                        && ReferenceEquals(scene._node, node) && ui.Inspected == inspected,
+                        $"centrar cambió navegación, tiempo o consulta: {center}");
+                }
+            }
 
             async System.Threading.Tasks.Task VerifyOrbitalPortrait(string prefix, bool spanish, CelestialBody earth, CelestialBody moon, CelestialBody mars)
             {

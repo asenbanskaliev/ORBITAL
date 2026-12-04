@@ -1524,3 +1524,9 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+
+## Mapa orbital: encuadre separado del destino
+
+- Candidato aislado: controles de ratón Normal, Nave, Tierra y Luna. No modifican estado de navegación, simulación ni guardado.
+- La puerta Windows comprueba el panel a 720p ES y 1080p EN con destino, propuesta y predicción conservados. No se marca el corte completo hasta comprobar el resultado del SHA exacto.
