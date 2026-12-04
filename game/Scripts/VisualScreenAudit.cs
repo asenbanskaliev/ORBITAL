@@ -18,9 +18,18 @@ public partial class VisualScreenAudit : Node
     private Vector2I _expected;
     private bool _english;
     private readonly List<string> _manifest = new();
-    public override void _EnterTree()
+    internal static void Install(Menu menu)
     {
         if (!OS.GetCmdlineUserArgs().Contains("--visual-screen-audit")) return;
+        var root = menu.GetTree().Root;
+        if (root.GetNodeOrNull<VisualScreenAudit>("OrsVisualAudit") is not null) return;
+        var audit = new VisualScreenAudit { Name = "OrsVisualAudit" };
+        audit.Prepare(root);
+        root.CallDeferred(Node.MethodName.AddChild, audit);
+    }
+
+    private void Prepare(Window root)
+    {
         _out = System.Environment.GetEnvironmentVariable("ORS_SCREEN_OUT");
         _english = System.Environment.GetEnvironmentVariable("ORS_SCREEN_ENGLISH") == "1";
         _expected = _english ? new(1920, 1080) : new(1280, 720);
@@ -34,7 +43,7 @@ public partial class VisualScreenAudit : Node
             UiLanguage = _english ? Language.English : Language.Spanish,
             Resolution = new VideoResolution(_expected.X, _expected.Y),
         }, Path.Combine(profile, "ajustes.json"));
-        GetTree().Root.ContentScaleSize = _expected;
+        root.ContentScaleSize = _expected;
     }
 
     public override void _Ready()
@@ -73,8 +82,10 @@ public partial class VisualScreenAudit : Node
             await Click("ship.service");
             var flight = await Screen<Main>();
             double pad = flight.AuditAltitude;
-            Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap, "el ejemplo no partió de la base");
-            await Capture("05-cabina-en-base", "Nave de servicio de ejemplo elegida con ratón, aún en superficie.");
+            Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
+                && Math.Abs(flight.AuditGroundHeight) <= 8,
+                $"el ejemplo no partió junto a la superficie: {flight.AuditMode}, {flight.AuditGroundHeight:0.00} m");
+            await Capture("05-cabina-en-base", $"Nave de servicio de ejemplo elegida con ratón; a {flight.AuditGroundHeight:0.0} m de la superficie.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
             KeyEvent(Key.W, true);
             for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
@@ -192,6 +203,6 @@ public partial class VisualScreenAudit : Node
             observation += $" Telemetría: {rows} líneas; franja {width:0}×{height:0}; opacidad {opacity:P0}.";
         }
         _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
-        File.WriteAllLines(Path.Combine(_out!, "casos.tsv"), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
+        File.WriteAllLines(Path.Combine(_out!, Path.ChangeExtension("casos", "tsv")), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
     }
 }
