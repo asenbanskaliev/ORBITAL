@@ -12,6 +12,8 @@ public partial class Editor
     private static Texture2D? _editorSeparatorArt;
     private static Texture2D? _editorShieldArt;
     private static Texture2D? _editorChuteArt;
+    private static Texture2D? _editorCapsuleArt;
+    private static Texture2D? _editorProbeArt;
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> TankArtCache = new();
 
     private Texture2D? EditorPieceArt(string id)
@@ -33,6 +35,8 @@ public partial class Editor
             "decoupler_2x1" => _editorSeparatorArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/decoupler-2x1.svg"),
             "heat_shield_2x1" => _editorShieldArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/heat-shield-2x1.svg"),
             "parachute_2x1" => _editorChuteArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/parachute-2x1.svg"),
+            "capsule_small" => _editorCapsuleArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/capsule-small.svg"),
+            "probe_core" => _editorProbeArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/probe-core.svg"),
             _ => null,
         };
     }
@@ -93,12 +97,20 @@ public partial class Editor
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             _vessel = new Vessel(DeckText("Muestra de montaje", "Assembly sample"));
             bool recovery = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_RECOVERY") == "1";
-            string firstId = recovery ? "heat_shield_2x1" : "decoupler_2x1";
-            string secondId = recovery ? "parachute_2x1" : "strut_1x1";
+            bool command = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_COMMAND") == "1";
+            string firstId = command ? "capsule_small" : recovery ? "heat_shield_2x1" : "decoupler_2x1";
+            string secondId = command ? "probe_core" : recovery ? "parachute_2x1" : "strut_1x1";
             PartInstance horizontal;
             PartInstance vertical;
             PartInstance alternate;
-            if (recovery)
+            if (command)
+            {
+                Add("tank_4x8", -1, 0);
+                horizontal = Add(firstId, 0, 8);
+                alternate = Add(secondId, 2, 8);
+                vertical = Add(firstId, 3, 5, 1);
+            }
+            else if (recovery)
             {
                 horizontal = Add(firstId, 0, 5);
                 Add("capsule_small", 0, 6);
@@ -159,7 +171,7 @@ public partial class Editor
                 || funds != _career.Funds || mass != _vessel.TotalMass)
                 throw new System.InvalidOperationException("El arte, catálogo, giro o aislamiento no pasó.");
 
-            string subjects = recovery ? "escudo=True paracaidas=True" : "soporte=True separador=True";
+            string subjects = command ? "capsula=True sonda=True" : recovery ? "escudo=True paracaidas=True" : "soporte=True separador=True";
             GD.Print($"EDITORARTE OK size={size.X}x{size.Y} {subjects} giro=True catalogo=True sinCambios=True");
             GetTree().Quit();
         }
