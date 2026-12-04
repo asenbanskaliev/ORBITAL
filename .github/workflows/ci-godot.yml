@@ -120,6 +120,34 @@ jobs:
           try {
             pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
             $resultado = $LASTEXITCODE
+            if ($resultado -ne 0) {
+              # Separar el cierre normal del banco, manteniendo el veredicto original.
+              foreach ($modo in @('normal','banco')) {
+                $perfil = Join-Path $env:RUNNER_TEMP ("orbital-hud-$modo-" + [guid]::NewGuid().ToString("N"))
+                $null = New-Item -ItemType Directory -Path $perfil
+                $env:APPDATA=$perfil; $env:LOCALAPPDATA=$perfil
+                $salida = Join-Path $perfil 'godot.log'
+                $errores = Join-Path $perfil 'godot-error.log'
+                $opciones = @('--path','game','--verbose','--audio-driver','Dummy')
+                if ($modo -eq 'normal') { $opciones += @('--quit-after','240','res://Scenes/Main.tscn') }
+                else { $opciones += @('--quit-after','200000','--','--hud-test') }
+                $p = Start-Process -FilePath $env:RUTA_GODOT -ArgumentList $opciones -PassThru `
+                  -RedirectStandardOutput $salida -RedirectStandardError $errores
+                try {
+                  if (!$p.WaitForExit(45000)) {
+                    $p.Kill($true); $null = $p.WaitForExit(5000)
+                    Write-Host "CI HUD DIAGNOSTICO modo=$modo timeout=True"
+                  } else {
+                    $p.Refresh()
+                    Write-Host "CI HUD DIAGNOSTICO modo=$modo salida=$($p.ExitCode)"
+                  }
+                  foreach ($archivo in @($salida,$errores)) {
+                    Get-Content -LiteralPath $archivo | Select-String -Pattern 'leak|Leaked instance|Orphan StringName|HUDTEST|ERROR' |
+                      Select-Object -Last 80 | ForEach-Object { Write-Host $_.Line }
+                  }
+                } finally { $p.Dispose() }
+              }
+            }
           } finally {
             Remove-Item -LiteralPath $ajustes
           }
