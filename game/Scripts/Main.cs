@@ -300,6 +300,7 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        InstallMapPilot();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -322,6 +323,7 @@ public partial class Main : Node2D, IFixedKeySink
         _sandboxPanel = new SandboxPanel();
         AddChild(_sandboxPanel);
         InstallSandboxScreen(_sandboxPanel, _pause, _hud);
+        InstallStageControls();
 
         // La carrera se lee una sola vez (item 477): de ese estado salen la
         // tolerancia de aterrizaje que hereda la flota y la economia que paga
@@ -354,6 +356,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--map-flight-controls-test"))
+            CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--manual-flight-staging-test"))
+            CallDeferred(nameof(RunManualFlightStagingTest));
     }
 
     /// <summary>
@@ -910,6 +916,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Process(double delta)
     {
+        RefreshStageControls();
         if (_renderer is null || _paused)
         {
             return;
@@ -955,6 +962,8 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 _turn -= 1;
             }
+
+            ApplyMapPilotInput(delta);
 
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
@@ -1106,6 +1115,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleStageShelfKey(key.Keycode))
+            return;
+
         if (ApplyPauseKey(key.Keycode, _paused, out bool pausedAfter))
         {
             if (pausedAfter)
@@ -1200,6 +1212,11 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleManualStagingKey(key))
+        {
+            return;
+        }
+
         if (ApplyManoeuvreKey(
                 key.Keycode,
                 _sim,
@@ -1217,24 +1234,15 @@ public partial class Main : Node2D, IFixedKeySink
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
-        {
-            _hud.ShowMessage(windowMessage);
+        if (HandleMapTransferJump(key.Keycode, key.ShiftPressed))
             return;
-        }
 
         if (ApplyTransferKey(
                 key.Keycode,
                 _sim,
                 _vessel,
                 _target,
-                _plan,
+                IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan,
                 out TransferAutopilot? transferPilot,
                 out string transferMessage))
         {
@@ -1444,6 +1452,12 @@ public partial class Main : Node2D, IFixedKeySink
         ActivationZone? zone = ActivationZones.Zones(_vessel, _sim, _fleet!)
             .FirstOrDefault(candidate => ReferenceEquals(candidate.Part, picked));
 
+        if (BlockUnscheduledEngineClick(picked))
+        {
+            _hud.ShowMessage(StageText("Usa el mando de encendido de la etapa.", "Use the stage ignition control."));
+            return;
+        }
+
         if (!ActivationZones.TryActivate(_vessel, picked, _sim, _fleet!, out string reason))
         {
             _hud.ShowMessage($"{picked.Definition.DisplayName}: {reason}");
@@ -1457,6 +1471,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapPilot?.CancelInteraction();
         _paused = true;
         _pause.Open(DescribeStatus());
     }
@@ -1558,6 +1573,12 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void ToggleAutopilot()
     {
+        if (ManualStageCommandsActive)
+        {
+            _hud.ShowMessage(StageText("Desactiva el encendido manual antes de usar el piloto.",
+                "Turn off manual staging before using the autopilot."));
+            return;
+        }
         _guidance = _guidance is null ? new AscentGuidance() : null;
         _hud.Guidance = _guidance;
 
@@ -2895,6 +2916,12 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        ExecuteLaunch(sim, vessel, revert);
+        return true;
+    }
+
+    private static void ExecuteLaunch(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
@@ -2902,7 +2929,6 @@ public partial class Main : Node2D, IFixedKeySink
 
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
     }
 
     /// <summary>
@@ -3732,6 +3758,8 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _renderer.MapMode = mapAfter;
+        if (!mapAfter)
+            _mapPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
 
         if (message.Length > 0)
@@ -3955,6 +3983,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void ActivateFlight(FlightSimulator sim)
     {
+        if (!ReferenceEquals(_sim, sim))
+            ResetManualStageControls();
         _sim = sim;
         _vessel = sim.Vessel;
 
@@ -4314,6 +4344,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.Transfer = _plan;
         _hud.Target = _target;
         _hud.Transfer = _plan;
+        ApplyMapWindowRoute();
     }
 
     /// <summary>

@@ -196,6 +196,7 @@ public partial class WorldRenderer : Node2D
         if (SystemView)
         {
             _hasFlightFrame = false;
+            DrawMapBackdrop(size);
             DrawSystemView(size);
             return;
         }
@@ -203,6 +204,7 @@ public partial class WorldRenderer : Node2D
         if (MapMode)
         {
             _hasFlightFrame = false;
+            DrawMapBackdrop(size);
             DrawMap(size);
             return;
         }
@@ -1302,10 +1304,10 @@ public partial class WorldRenderer : Node2D
             DrawTarget(Target, center, mapScale);
         }
 
-        if (Transfer is not null)
-        {
+        if (ReadableOrbitalMap)
+            DrawMapTransferRoute(center, mapScale, body);
+        else if (Transfer is not null)
             DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time);
-        }
 
         if (ReadableOrbitalMap && ShowOrbitalApsides && MapApsides(orbit, body.Radius) is { } apsides)
         {
