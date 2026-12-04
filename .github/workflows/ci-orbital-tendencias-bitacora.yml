@@ -1,0 +1,85 @@
+name: ORBITAL - tendencias de bitácora
+on:
+  push:
+    branches: [ui/orbital-tendencias-bitacora-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-tendencias-bitacora-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  exported-hud-trends:
+    if: github.ref == 'refs/heads/ui/orbital-tendencias-bitacora-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Verificar curvas de bitácora y cambio de nave
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = Join-Path $env:RUNNER_TEMP ('checkpoint-pause-' + [guid]::NewGuid().ToString('N'))
+          $out = (New-Item -ItemType Directory -Path 'hud-trend-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export') -Force).FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch 'profile')).FullName
+          $binary = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No compiló el candidato.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $binary
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $binary -PathType Leaf)) { throw 'Falló la exportación.' }
+            "RECOVERY EXE SHA256=$((Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash)"
+            foreach ($height in @('720','1080')) {
+              $profileForRun = (New-Item -ItemType Directory -Path (Join-Path $profile "hud-$height")).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($binary)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profileForRun
+              $info.Environment['LOCALAPPDATA'] = $profileForRun
+              $info.Environment['ORS_HUD_TRENDS'] = '1'
+              $info.Environment['ORS_HUD_REFERENCE_HEIGHT'] = $height
+              $info.Environment['ORS_HUD_REFERENCE_EVIDENCE'] = $out
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--hud-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Agotado el banco $height" }
+                $logText = Get-Content -LiteralPath $log -Raw
+                Write-Host $logText
+                if ($proc.ExitCode -ne 0 -or
+                    ([regex]::Matches($logText,"(?m)^HUDTRENDS OK ${height}p (Spanish|English) rendered=True bounds=True bothSeries=True isolated=True empty=True").Count -ne 2) -or
+                    $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|HUDTEST FALLIDO:)') { throw "Faltó evidencia $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 8) { throw 'Faltan capturas.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar sólo capturas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-tendencias-bitacora
+          path: hud-trend-evidence/
+          if-no-files-found: warn
+          retention-days: 7

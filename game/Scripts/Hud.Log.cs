@@ -160,6 +160,7 @@ public partial class Hud
 
     /// <summary>Indica si el panel esta abierto. La tecla de la tabla alterna este estado.</summary>
     internal bool LogOpen => _log is not null && _log.Visible;
+    internal HudFlightTrends? FlightTrends { get; private set; }
 
     /// <summary>
     /// Abre o cierra el panel y, al abrirlo, refresca su texto en el acto: sin
@@ -173,6 +174,8 @@ public partial class Hud
         }
 
         _log.Visible = open;
+        if (!open && FlightTrends is not null)
+            FlightTrends.Hide();
 
         if (open)
         {
@@ -202,6 +205,29 @@ public partial class Hud
 
         SetText(_log, LogText(), LogMaxWidth());
         _log.Position = LogPosition();
+        RefreshFlightTrends();
+    }
+
+    private void RefreshFlightTrends()
+    {
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        float width = Mathf.Min(320, LogMaxWidth());
+        float left = viewport.X - LogRightMargin - width;
+        float top = _log.Position.Y + _log.GetMinimumSize().Y + 10;
+        bool fits = LogOpen && width >= 275 && top + HudFlightTrends.BoxHeight <= viewport.Y - 14
+            && !new Rect2(left, top, width, HudFlightTrends.BoxHeight).Intersects(_strip.GetRect());
+        if (!fits)
+        {
+            FlightTrends?.Hide();
+            return;
+        }
+        if (FlightTrends is null)
+        {
+            FlightTrends = new HudFlightTrends { MouseFilter = Control.MouseFilterEnum.Ignore };
+            AddChild(FlightTrends);
+        }
+        FlightTrends.Present(Telemetry, new Rect2(left, top, width, HudFlightTrends.BoxHeight));
+        FlightTrends.Show();
     }
 
     /// <summary>
