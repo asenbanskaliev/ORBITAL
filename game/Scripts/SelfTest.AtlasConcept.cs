@@ -1,0 +1,194 @@
+using System;
+using System.Globalization;
+using Godot;
+
+namespace Ors.Game;
+
+// Sólo se instala desde la prueba de captura. Ningún mando ni escena de juego cambia.
+internal partial class FlightAtlasConcept : Control
+{
+    internal const float DeckWidth = 908, DeckHeight = 146;
+    internal bool Spanish { get; set; }
+    internal double Throttle { get; set; }
+    internal double Altitude { get; set; }
+    internal double Speed { get; set; }
+    internal double Heading { get; set; }
+    internal double Elapsed { get; set; }
+    internal double Rate { get; set; }
+    internal int Tier { get; set; }
+    internal int Tiers { get; set; }
+
+    private static readonly Color Ink = new("#f0f7fe");
+    private static readonly Color Muted = new("#9fb3c5");
+    private static readonly Color Panel = new("#101b28");
+    private static readonly Color Surface = new("#182736");
+    private static readonly Color Border = new("#3a5368");
+    private static readonly Color Accent = new("#6fe2d2");
+    private static readonly Color ActionEdge = new("#6a8798");
+    private static readonly CultureInfo English = CultureInfo.InvariantCulture;
+    private static readonly CultureInfo SpanishNumbers = CultureInfo.GetCultureInfo("es-ES");
+    private CultureInfo Numbers => Spanish ? SpanishNumbers : English;
+
+    public override void _Draw()
+    {
+        Box(0, 0, 208, DeckHeight, Panel, Border, 14);
+        Box(220, 0, 430, DeckHeight, Panel, Border, 14);
+        Box(662, 0, 246, DeckHeight, Panel, Border, 14);
+        DrawThrottle();
+        DrawFlight();
+        DrawClock();
+    }
+
+    private void DrawThrottle()
+    {
+        Text(18, 30, Spanish ? "EMPUJE" : "THROTTLE", 15, Muted);
+        Sep(18, 44, 190, 44);
+        double throttle = Math.Clamp(Throttle, 0, 1);
+        Text(18, 95, $"{PracticeManualControls.ThrottlePercent(throttle)}", 39, Ink);
+        Text(Measure($"{PracticeManualControls.ThrottlePercent(throttle)}", 39) + 22, 94, "%", 18, Accent);
+
+        const float top = 60, bottom = 123;
+        const int center = 161;
+        Box(center - 4, top - 4, 8, bottom - top + 8, Surface, ActionEdge, 4);
+        for (int i = 0; i <= 4; i++)
+        {
+            float y = top + (bottom - top) * i / 4f;
+            DrawLine(new Vector2(118, y), new Vector2(i is 0 or 4 ? 132 : 126, y), Border, 1, true);
+            DrawLine(new Vector2(i is 0 or 4 ? 182 : 189, y), new Vector2(195, y), Border, 1, true);
+        }
+        Text(92, top + 4, "100", 11, Muted);
+        Text(108, bottom + 4, "0", 11, Muted);
+        float knob = bottom - (bottom - top) * (float)throttle;
+        DrawLine(new Vector2(center, bottom), new Vector2(center, knob), Accent, 2, true);
+        Box(center - 18, knob - 9, 36, 18, new Color("#253e49"), Accent, 5);
+        DrawLine(new Vector2(center - 12, knob - 6), new Vector2(center + 12, knob - 6),
+            new Color("#61918f"), 1, true);
+        for (int i = -1; i <= 1; i++)
+            DrawLine(new Vector2(center - 7, knob + i * 3), new Vector2(center + 7, knob + i * 3), Accent, 1, true);
+    }
+
+    private void DrawFlight()
+    {
+        Text(238, 30, Spanish ? "VUELO" : "FLIGHT", 15, Muted);
+        // La silueta no es una brújula fija: gira con la actitud del cuerpo.
+        float cx = 435, cy = 51;
+        Box(cx - 36, cy - 36, 72, 72, Surface, Border, 13);
+        Sep(cx, cy - 32, cx, cy - 25);
+        Sep(cx, cy + 25, cx, cy + 32);
+        Sep(cx - 32, cy, cx - 25, cy);
+        Sep(cx + 25, cy, cx + 32, cy);
+        var rocket = new Vector2[] { new(0, -20), new(6, -13), new(8, -4), new(8, 8), new(14, 16),
+            new(6, 16), new(3, 12), new(-3, 12), new(-6, 16), new(-14, 16), new(-8, 8), new(-8, -4), new(-6, -13), new(0, -20) };
+        Vector2 center = new(cx, cy);
+        float heading = (float)Heading;
+        for (int i = 0; i < rocket.Length; i++)
+            rocket[i] = center + rocket[i].Rotated(heading);
+        DrawColoredPolygon(rocket[..^1], new Color("#34525e"));
+        DrawPolyline(rocket, Accent, 1.8f, true);
+        DrawCircle(center + new Vector2(0, -4).Rotated(heading), 2.8f, Ink, true, -1, true);
+        TurnButton(335, 27, false);
+        TurnButton(487, 27, true);
+
+        Sep(238, 93, 632, 93);
+        Sep(435, 104, 435, 132);
+        DrawAltitudeIcon(new Vector2(258, 119));
+        DrawSpeedIcon(new Vector2(472, 120));
+        if (Altitude < 1000) DisplayNumber(282, Altitude, "0", "m");
+        else DisplayNumber(282, Altitude / 1000, "0.00", "km");
+        DisplayNumber(495, Speed, "0", "m/s");
+    }
+
+    private void DisplayNumber(float x, double number, string format, string unit)
+    {
+        var value = number.ToString(format, Numbers);
+        Text(x, 129, value, 27, Ink);
+        Text(x + Measure(value, 27) + 7, 128, unit, 14, Muted);
+    }
+
+    private void DrawAltitudeIcon(Vector2 p)
+    {
+        DrawLine(p + new Vector2(-11, 10), p + new Vector2(11, 10), Muted, 1.5f, true);
+        DrawLine(p + new Vector2(0, -10), p + new Vector2(0, 4), Accent, 1.5f, true);
+        DrawPolyline(new[] { p + new Vector2(-5, -5), p + new Vector2(0, -10), p + new Vector2(5, -5) }, Accent, 1.6f, true);
+        DrawPolyline(new[] { p + new Vector2(-4, 0), p + new Vector2(0, 4), p + new Vector2(4, 0) }, Accent, 1.6f, true);
+    }
+
+    private void DrawSpeedIcon(Vector2 p)
+    {
+        DrawArc(p, 11, Mathf.Pi, Mathf.Tau, 22, Muted, 1.6f, true);
+        DrawLine(p + new Vector2(-11, 3), p + new Vector2(11, 3), Muted, 1.5f, true);
+        DrawLine(p, p + new Vector2(5, -7), Accent, 1.7f, true);
+        DrawCircle(p, 2, Accent, true, -1, true);
+    }
+
+    private void TurnButton(float x, float y, bool right)
+    {
+        Box(x, y, 48, 48, Surface, ActionEdge, 9);
+        float dx = right ? 1 : -1;
+        var center = new Vector2(x + 24, y + 24);
+        var points = new Vector2[23];
+        for (int i = 0; i < points.Length; i++)
+        {
+            float angle = 2.6f + 3.27f * i / (points.Length - 1);
+            points[i] = center + new Vector2(dx * MathF.Cos(angle), MathF.Sin(angle)) * 10;
+        }
+        DrawPolyline(points, Ink, 2, true);
+        Vector2 head = points[^1];
+        Vector2 tangent = (head - points[^2]).Normalized();
+        Vector2 normal = new(-tangent.Y, tangent.X);
+        DrawPolyline(new[] { head - tangent * 6 + normal * 4, head,
+            head - tangent * 6 - normal * 4 }, Ink, 2, true);
+    }
+
+    private void DrawClock()
+    {
+        Text(680, 30, Spanish ? "TIEMPO DE VUELO" : "FLIGHT TIME", 15, Muted);
+        var elapsed = TimeSpan.FromSeconds(Math.Max(0, Elapsed));
+        string hhmmss = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
+        Text(680, 64, hhmmss, 26, Ink);
+        string rate = "×" + Rate.ToString("0.#", Numbers);
+        Text(890 - Measure(rate, 20), 63, rate, 20, Accent);
+        int n = Math.Clamp(Tiers, 1, 16);
+        const float pitch = 13;
+        float start = 785 - ((n - 1) * pitch + 8) / 2;
+        for (int i = 0; i < n; i++)
+            DrawRect(new Rect2(start + i * pitch, 77, 8, 2), i <= Tier ? Accent : Border);
+        ClockButton(680, "−", Tier <= 0);
+        ClockButton(753, "×1", Tier <= 0);
+        ClockButton(826, "+", Tier >= Tiers - 1);
+    }
+
+    private void ClockButton(float x, string text, bool disabled)
+    {
+        Box(x, 91, 64, 44, disabled ? Panel : Surface, disabled ? Border : ActionEdge, 9);
+        Text(x + (64 - Measure(text, 20)) / 2, 119, text, 20, disabled ? Muted : Ink);
+    }
+
+    private void Text(float x, float baseline, string text, int size, Color ink)
+    {
+        // Rasteriza el texto al tamaño final del framebuffer. Escalar un atlas
+        // de glifos de 720p desenfoca los contornos en la captura a 1080p.
+        float scale = Scale.X;
+        DrawSetTransform(new Vector2(x, baseline), 0, Vector2.One / scale);
+        DrawString(ThemeDB.FallbackFont, Vector2.Zero, text,
+            HorizontalAlignment.Left, -1, Mathf.RoundToInt(size * scale), ink);
+        DrawSetTransform(Vector2.Zero);
+    }
+
+    private float Measure(string text, int size) =>
+        ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1,
+            Mathf.RoundToInt(size * Scale.X)).X / Scale.X;
+    private void Sep(float x1, float y1, float x2, float y2) =>
+        DrawLine(new Vector2(x1, y1), new Vector2(x2, y2), Border, 1, true);
+    private void Box(float x, float y, float w, float h, Color fill, Color outline, int radius)
+    {
+        DrawStyleBox(new StyleBoxFlat
+        {
+            BgColor = fill, BorderColor = outline,
+            BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
+            CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius,
+            CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
+            CornerDetail = 10,
+        }, new Rect2(x, y, w, h));
+    }
+}
