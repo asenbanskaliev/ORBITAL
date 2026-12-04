@@ -118,7 +118,7 @@ public partial class Main
 
     private static void C22SteerForAscent(FlightSimulator flight, ref Key? held)
     {
-        RigidBody2D body = flight.RigidBody;
+        var body = flight.RigidBody;
         double vertical = body.Position.AngleRadians - System.Math.PI / 2.0;
         double tilt = MathUtil.NormalizeAngle(body.Angle - vertical);
         double predictedTilt = tilt + 0.4 * body.AngularVelocity;
