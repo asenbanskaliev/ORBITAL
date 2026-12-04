@@ -1,0 +1,114 @@
+name: ORBITAL · Comparación del tema mate del editor
+on:
+  push:
+    branches: [candidate/orbital-editor-tema-mate-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: visual-atlas-mate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  editor-theme-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar un solo ejecutable y comprobar dos temas
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $root = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-atlas-mate')).FullName
+          $exe = Join-Path $root 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'atlas-mate-evidence').FullName
+          function Manifest {
+            Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+            }
+          }
+          $before = @(Manifest)
+          "HEAD=$env:GITHUB_SHA" | Set-Content (Join-Path $out 'manifest.txt')
+          $before | Add-Content (Join-Path $out 'manifest.txt')
+          foreach ($size in @('1280x720','1920x1080')) {
+            foreach ($variant in @('actual','mate')) {
+              $folder = (New-Item -ItemType Directory -Path (Join-Path $out "$size-$variant")).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-atlas-$size-$variant")).FullName
+              $log = Join-Path $folder 'editor.log'
+              $params = [Diagnostics.ProcessStartInfo]::new($exe)
+              $params.UseShellExecute = $false
+              $params.WorkingDirectory = $root
+              $params.Environment['APPDATA'] = $profile
+              $params.Environment['LOCALAPPDATA'] = $profile
+              $params.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+              $params.Environment['ORS_EDITOR_VISUAL_SIZE'] = $size
+              $params.Environment['ORS_EDITOR_THEME_EVIDENCE'] = '1'
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',$log,'--','--editor-test')) { $params.ArgumentList.Add($arg) }
+              if ($variant -eq 'mate') { $params.ArgumentList.Add('--editor-matte-preview') }
+              $p = [Diagnostics.Process]::Start($params)
+              try {
+                if (!$p.WaitForExit(160000)) { throw "Editor agotado en $size/$variant" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $matte = $variant -eq 'mate'
+                if ($p.ExitCode -ne 0 -or $trace -notmatch 'EDITORTEST OK' -or
+                    $trace -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
+                    $trace -notmatch "EDITORTHEME matte=$matte focus=True keyboardStages=True reduced=True local=True" -or
+                    $trace -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
+                    @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 4) {
+                  throw "Prueba incompleta en $size/$variant"
+                }
+              } finally {
+                if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+                $p.Dispose()
+              }
+            }
+          }
+          if (Compare-Object $before @(Manifest)) { throw 'La exportación cambió entre variantes' }
+          Add-Type -AssemblyName System.Drawing
+          foreach ($size in @('1280x720','1920x1080')) {
+            $a = [Drawing.Bitmap]::new((Join-Path $out "$size-actual/atlas-$size-plegado.png"))
+            $b = [Drawing.Bitmap]::new((Join-Path $out "$size-mate/atlas-$size-plegado.png"))
+            try {
+              $same = 0; $ui = 0
+              $mid = [int]($a.Width / 2)
+              for ($y=172; $y -lt ($a.Height * .80); $y+=7) {
+                for ($x=$mid-176; $x -lt $mid+176; $x+=7) {
+                  if ($a.GetPixel($x, $y).ToArgb() -ne $b.GetPixel($x, $y).ToArgb()) { throw "La rejilla o la nave cambió en $size a $x,$y" }
+                  $same++
+                }
+                foreach ($x in @(20,55,96,135,182,$mid-220,$mid+220,$mid)) {
+                  if ($a.GetPixel($x,$y).ToArgb() -ne $b.GetPixel($x,$y).ToArgb()) { $ui++ }
+                }
+              }
+              foreach ($x in @($mid-222,$mid-180,$mid,$mid+180,$mid+222)) {
+                if ($a.GetPixel($x,$a.Height-10).ToArgb() -ne $b.GetPixel($x,$a.Height-10).ToArgb()) { throw "El fondo A/B cambió en $size" }
+              }
+              if ($ui -lt 100) { throw "Faltan cambios visuales de los mandos en $size" }
+              "$size grid_samples_unchanged=$same ui_samples_changed=$ui floor_samples_unchanged=5" | Tee-Object -Append -FilePath (Join-Path $out 'comparison.txt')
+            } finally { $a.Dispose(); $b.Dispose() }
+          }
+      - name: Conservar evidencia nativa
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-tema-mate
+          path: atlas-mate-evidence/
+          if-no-files-found: error
+          retention-days: 7
