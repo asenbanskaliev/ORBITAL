@@ -30,6 +30,10 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Button PreviewFly { get; private set; } = null!;
     internal Button PreviewConfirm { get; private set; } = null!;
     internal Action<FlightSimulator, ManoeuvreNode> FlyLunarPreview { get; set; } = null!;
+    internal Action<bool> MoveLunarMoment { get; set; } = static _ => { };
+    internal Button PreviewLater { get; private set; } = null!;
+    internal Button PreviewSooner { get; private set; } = null!;
+    private bool _canShiftMoment;
     private HBoxContainer _departureRow = null!;
     private ManoeuvreNode? _entryPreview;
     private ManoeuvreNode? _confirmedPreview;
@@ -109,6 +113,12 @@ internal partial class LunarPracticeMapCard : PanelContainer
         });
         _departureRow = new HBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         col.AddChild(_departureRow);
+        PreviewSooner = ClockButton("PreviewSooner");
+        PreviewLater = ClockButton("PreviewLater");
+        PreviewSooner.Pressed += () => MoveLunarMoment(false);
+        PreviewLater.Pressed += () => MoveLunarMoment(true);
+        _departureRow.AddChild(PreviewSooner);
+        _departureRow.AddChild(PreviewLater);
         PreviewFly = ClockButton("PreviewFly");
         PreviewConfirm = ClockButton("PreviewConfirm");
         _departureRow.AddChild(PreviewFly);
@@ -143,7 +153,13 @@ internal partial class LunarPracticeMapCard : PanelContainer
     {
         if (!ReferenceEquals(_confirmedPreview, _entryPreview))
             _confirmedPreview = null;
-        _departureRow.Visible = _entryPreview is not null;
+        _departureRow.Visible = _canShiftMoment || _entryPreview is not null;
+        PreviewFly.Visible = _entryPreview is not null;
+        PreviewSooner.Visible = PreviewLater.Visible = _canShiftMoment && _confirmedPreview is null;
+        PreviewSooner.Text = Text("Nodo −", "Node −");
+        PreviewLater.Text = Text("Nodo +", "Node +");
+        PreviewSooner.TooltipText = Text("Adelantar el momento del nodo; no aplica empuje.", "Move the node earlier; does not apply thrust.");
+        PreviewLater.TooltipText = Text("Retrasar el momento del nodo; no aplica empuje.", "Move the node later; does not apply thrust.");
         PreviewFly.Text = _confirmedPreview is null ? Text("Preparar maniobra", "Prepare manoeuvre") : Text("Cancelar", "Cancel");
         PreviewConfirm.Visible = _confirmedPreview is not null;
         PreviewConfirm.Text = Text("Ejecutar maniobra", "Execute manoeuvre");
@@ -186,6 +202,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
     private bool RefreshPreview(FlightSimulator flight, bool orbitalMap, IReadOnlyList<PredictedSegment>? actualPath)
     {
         _entryPreview = null;
+        _canShiftMoment = false;
         _previewRow.Visible = CanPreview(flight, orbitalMap);
         if (!_previewRow.Visible)
         {
@@ -231,6 +248,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
 
         if (lunar)
         {
+            _canShiftMoment = node.ReferenceOrbit.IsClosed;
             RefreshLunarPreview(flight, node, actualPath);
             RefreshDepartureButtons();
             return true;

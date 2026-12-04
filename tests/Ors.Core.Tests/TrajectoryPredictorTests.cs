@@ -61,7 +61,7 @@ public class TrajectoryPredictorTests
             double at = i * 173.125;
             var towardEarth = (earth.SolarSystemPosition(at) - moon.SolarSystemPosition(at))
                 .Normalized.Rotate((i - 15.5) * 0.0125);
-            var state = new OrbitalState(at, towardEarth * (moon.SphereOfInfluence * 0.97), towardEarth * 700);
+            var state = new OrbitalState(at, towardEarth * (moon.SphereOfInfluence * 0.97), towardEarth.Rotate(0.15) * 700);
             var legs = TrajectoryPredictor.Predict(World, moon, state, maxSegments: 2);
             Assert.True(legs.Count == 2, $"falta la salida de Luna para la muestra {i}");
             Assert.Same(earth, legs[0].NextBody);

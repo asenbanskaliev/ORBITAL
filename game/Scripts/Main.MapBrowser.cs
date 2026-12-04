@@ -130,6 +130,7 @@ public partial class Main
         AddChild(_mapBrowser);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
         _mapBrowser.PracticeCard.FlyLunarPreview = StartLunarPracticeManoeuvre;
+        _mapBrowser.PracticeCard.MoveLunarMoment = MoveLunarPracticeMoment;
         _mapBrowser.PracticeCard.CanBeginLunarPreview = () => _node is null;
         _mapBrowser.EarthApproach.ReadBearingNode = ReadPracticeBearingNode;
         AddChild(new MapBodyClickInput
@@ -169,6 +170,24 @@ public partial class Main
                 _previewOnly = false;
             HandleManoeuvreOutcome(pilot, message);
         }
+    }
+
+    private void MoveLunarPracticeMoment(bool later)
+    {
+        if (!CanEditPracticePreview || !_previewOnly || !ReferenceEquals(_sim, _previewNodeFlight)
+            || !ReferenceEquals(_sim.CurrentBody, _previewNodeBody) || _sim.CurrentBody.CodeName != "Moon"
+            || _nodeOrbit is not { IsClosed: true } orbit || !double.IsFinite(orbit.Period))
+            return;
+
+        double minimum = _sim.Time + NodePreviewLead;
+        double period = orbit.Period;
+        if (period <= 0)
+            return;
+        double offset = (_nodeTime - minimum + (later ? period : -period) / 16) % period;
+        if (offset < 0)
+            offset += period;
+        HandleNodeOutcome(new NodePlan(orbit, minimum + offset, _nodePrograde, _nodeRadial), false, string.Empty);
+        _previewOnly = _node is not null;
     }
 
     private void EditPracticePreview(KeyAction action)

@@ -463,7 +463,8 @@ public partial class Main
                                 || (pair.First.km < 0 && pair.Second.km > 0)));
                     bool bracketed = bracket.Second.click == bracket.First.click + 1;
                     int start = bracketed ? bracket.First.click : coarse.click;
-                    int fineSteps = bracketed ? (verifyFineResolution ? 50 : 25) : (verifyFineResolution ? 48 : 24);
+                    int fineSteps = bracketed ? (verifyFineResolution ? 50 : 25)
+                        : surfaceTrial ? 128 : (verifyFineResolution ? 48 : 24);
                     for (int undo = 14; undo > start; undo--)
                         await Click(card.PreviewLess);
                     await Capture(prefix + "-lunar-selected-coarse-visible");
@@ -499,13 +500,16 @@ public partial class Main
                     var fine = fineSamples.OrderBy(sample => Score(sample.km, sample.band)).First();
                     for (int undo = fineSteps; undo > fine.click; undo--)
                         await Click(card.PreviewLess);
+                    bool eligible = fine.band;
+                    if (surfaceTrial && !eligible)
+                        eligible = await FindTimedCorridor();
                     string best = card.Forecast.Text.Replace('\n', '|');
                     bool timeEdit = card.PreviewNearby.IsVisibleInTree();
                     bool clockAvailable = card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled;
                     await Capture(prefix + "-lunar-selected-fine-visible");
                     if (completeTrial)
                     {
-                        NeedMapUi(fine.band && card.PreviewFly.IsVisibleInTree() && !card.PreviewConfirm.IsVisibleInTree(),
+                        NeedMapUi(eligible && card.PreviewFly.IsVisibleInTree() && !card.PreviewConfirm.IsVisibleInTree(),
                             "el corredor elegido no ofrece una preparación explícita");
                         await Click(card.PreviewFly);
                         NeedMapUi(card.PreviewConfirm.IsVisibleInTree(), "falta un botón independiente de confirmación");
@@ -529,6 +533,67 @@ public partial class Main
                         $" fineWindow={(bracketed ? "visible-bracket" : "around-best")} startCoarse={start} lastFineStep={fineSteps} chosenFineStep={fine.click} selected={best}");
                     GD.Print(result + detail);
                     TraceAtlas(result + detail);
+
+                    async Task<bool> FindTimedCorridor()
+                    {
+                        // La segunda pasada usa sólo botones y lecturas del mapa:
+                        // cambia el momento, intenta varios niveles de ajuste
+                        // y afina a partir de las alturas observadas.
+                        for (int moment = 1; moment <= 16; moment++)
+                        {
+                            await Click(card.PreviewLater);
+                            if (card.PreviewFly.IsVisibleInTree())
+                                return true;
+
+                            if (card.PreviewFine.ButtonPressed)
+                                await Click(card.PreviewFine);
+                            for (int shift = 0; shift < 20 && VisiblePreviewPrograde() > 200; shift++)
+                                await Click(card.PreviewLess);
+                            for (int shift = 0; shift < 20 && VisiblePreviewPrograde() < 150; shift++)
+                                await Click(card.PreviewMore);
+
+                            var phaseSamples = new List<(int click, double km, bool band)>();
+                            const int span = 10;
+                            for (int step = 0; step <= span; step++)
+                            {
+                                ReadScreen($"moment-{moment}-coarse", step, phaseSamples);
+                                if (card.PreviewFly.IsVisibleInTree())
+                                    return true;
+                                if (step < span)
+                                    await Click(card.PreviewMore);
+                            }
+                            if (phaseSamples.Count == 0)
+                                continue;
+                            var phaseBest = phaseSamples.OrderBy(sample => Score(sample.km, sample.band)).First();
+                            var bracket = phaseSamples.Zip(phaseSamples.Skip(1))
+                                .FirstOrDefault(pair => pair.Second.click == pair.First.click + 1
+                                    && Math.Sign(pair.First.km) != Math.Sign(pair.Second.km));
+                            bool hasBracket = bracket.Second.click == bracket.First.click + 1;
+                            if (!hasBracket && Math.Abs(phaseBest.km) > 900)
+                                continue;
+                            int index = hasBracket ? bracket.First.click : phaseBest.click;
+                            for (int step = span; step > index; step--)
+                                await Click(card.PreviewLess);
+                            await Click(card.PreviewFine);
+                            if (!hasBracket)
+                            {
+                                for (int step = 0; step < 20; step++)
+                                    await Click(card.PreviewLess);
+                            }
+
+                            var narrow = new List<(int click, double km, bool band)>();
+                            int narrowSpan = hasBracket ? 50 : 80;
+                            for (int step = 0; step <= narrowSpan; step++)
+                            {
+                                ReadScreen($"moment-{moment}-fine", step, narrow);
+                                if (card.PreviewFly.IsVisibleInTree())
+                                    return true;
+                                if (step < narrowSpan)
+                                    await Click(card.PreviewMore);
+                            }
+                        }
+                        return false;
+                    }
 
                     double Score(double km, bool band)
                         => band ? (surfaceTrial ? Math.Abs(km - 15) - 100 : 0) : Math.Abs(km) + 1e-6;
