@@ -69,13 +69,18 @@ public partial class Main
             return manoeuvre is not { } target || !padded.Intersects(KeepClear(target, 16));
         }
 
-        if (heldPosition is { } held && (held + size * .5f).DistanceTo(marker) < 70 && Fits(held))
+        if (heldPosition is { } held && (held + size * .5f).DistanceTo(marker) < 85 && Fits(held))
             return held;
         Vector2 centered = (marker - new Vector2(size.X * .5f, size.Y + 22)).Round();
         if (Fits(centered)) return centered;
         Vector2 upperLeft = (marker - new Vector2(size.X + 11, size.Y + 12)).Round();
         if (Fits(upperLeft)) return upperLeft;
-        return null;
+        // La nave puede estar junto al borde superior o al aviso de misión.
+        // Busca un hueco lateral antes de caer al mando inferior.
+        Vector2 lowerLeft = (marker + new Vector2(-size.X - 8, 21)).Round();
+        if (Fits(lowerLeft)) return lowerLeft;
+        Vector2 lowerRight = (marker + new Vector2(17, 21)).Round();
+        return Fits(lowerRight) ? lowerRight : null;
 
         static Rect2 KeepClear(Vector2 point, float radius) =>
             new(point - new Vector2(radius, radius), new Vector2(radius * 2, radius * 2));

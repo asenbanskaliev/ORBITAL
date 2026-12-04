@@ -244,7 +244,7 @@ public partial class Main
             {
                 var place = fold.GetGlobalRect().Grow(4);
                 var marker = _renderer.MapPointFor(size, _sim.RigidBody.Position);
-                return place.GetCenter().Y < marker.Y && place.GetCenter().DistanceTo(marker) < 70
+                return place.GetCenter().DistanceTo(marker) < 85
                     && !place.HasPoint(marker) && !_renderer.MapLabels.Any(label => place.Intersects(label.Rect));
             }
             
