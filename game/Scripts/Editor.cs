@@ -2650,7 +2650,7 @@ public partial class Editor : Node2D
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                if (!SelectMountedAt(grid)) Place(grid);
+                if (!SelectMountedAt(grid)) PlaceFromPointer(grid);
             }
             else if (mouse.ButtonIndex == MouseButton.Right && !_selectMounted)
             {
@@ -2922,14 +2922,9 @@ public partial class Editor : Node2D
         DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
 
         DrawGrid();
-        DrawVessel();
-
-        // Vista previa de la pieza en el cursor.
-        if (!_selectMounted && GetViewport().GetMousePosition().IsFinite())
-        {
-            Vec2d grid = ToGrid(GetViewport().GetMousePosition());
-            DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
-        }
+        StructureReport structure = _vessel.Validate();
+        DrawVessel(structure);
+        DrawPlacementPreview(structure);
         DrawCornerJoins();
     }
 
@@ -2966,9 +2961,8 @@ public partial class Editor : Node2D
         DrawLine(ToScreen(-GridHalfWidth, 0), ToScreen(GridHalfWidth, 0), new Color(0.45f, 0.75f, 0.45f, 0.8f), 2.0f);
     }
 
-    private void DrawVessel()
+    private void DrawVessel(StructureReport report)
     {
-        StructureReport report = _vessel.Validate();
         _partMarks.Clear();
 
         // Las piezas que adaptan se dibujan con el ancho de su vecina de arriba
@@ -3017,39 +3011,6 @@ public partial class Editor : Node2D
             DrawStagePreviewOutline(corners, part.Id);
             DrawStageDraftSelection(corners, part.Id);
             DrawMountedOrientation(corners, part);
-        }
-    }
-
-    private void DrawGhost(double x, double y)
-    {
-        double width = _rotation % 2 == 0 ? _selected.Width : _selected.Height;
-        double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
-
-        Color color = PartColors.For(_selected.Category);
-        color.A = 0.45f;
-
-        var corners = new[]
-        {
-            ToScreen(x, y),
-            ToScreen(x + width, y),
-            ToScreen(x + width, y + height),
-            ToScreen(x, y + height),
-        };
-
-        DrawColoredPolygon(corners, color);
-
-        if (_symmetry)
-        {
-            color.A = 0.22f;
-            var mirrored = new[]
-            {
-                ToScreen(-x - width, y),
-                ToScreen(-x, y),
-                ToScreen(-x, y + height),
-                ToScreen(-x - width, y + height),
-            };
-
-            DrawColoredPolygon(mirrored, color);
         }
     }
 

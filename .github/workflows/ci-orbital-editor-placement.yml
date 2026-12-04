@@ -1,0 +1,111 @@
+name: ORBITAL · vista previa de colocación del editor Atlas
+on:
+  push:
+    branches: [qa/orbital-editor-placement-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-editor-placement-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  atlas-placement-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Una exportación Windows y dos recorridos del Atlas
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+          DOTNET_NOLOGO: 'true'
+          DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('atlas-catalog-' + [guid]::NewGuid().ToString('N')))).FullName
+          $out = (New-Item -ItemType Directory -Path 'atlas-placement-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Godot import failed' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Export failed' }
+            "exe sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Set-Content (Join-Path $out 'export-sha256.txt')
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-atlas-$height"))).FullName
+              $log = Join-Path $out "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_ATLAS_PROFILE'] = $profile
+              $info.Environment['ORS_ATLAS_HEIGHT'] = $height
+              $info.Environment['ORS_ATLAS_EVIDENCE'] = $out
+              $info.Environment['ORS_EDITOR_PLACEMENT_QA'] = '1'
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-atlas-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Timeout $height" }
+                $text = Get-Content -LiteralPath $log -Raw
+                Write-Host $text
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch "ATLASCATALOG MENU BUILD OK" -or $text -notmatch "ATLASCATALOG OK $label " -or $text -notmatch "ATLASPLACEMENT OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|ATLASCATALOG FAIL)') { throw "Failed evidence $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 18) { throw 'Missing snapshots' }
+            $rotationOut = (New-Item -ItemType Directory -Path (Join-Path $out 'rotation-regression')).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-rotation-$height"))).FullName
+              $log = Join-Path $rotationOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
+              $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $rotationOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Rotation timeout $height" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "MOUNTEDROTATION OK $label " -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Failed rotation regression $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $rotationOut -Filter '*.png').Count -ne 8) { throw 'Missing rotation snapshots' }
+
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar evidencia de la revisión
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-placement
+          path: atlas-placement-evidence/
+          if-no-files-found: warn
+          retention-days: 7
