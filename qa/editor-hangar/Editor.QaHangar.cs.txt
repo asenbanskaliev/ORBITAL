@@ -1,0 +1,42 @@
+using Godot;
+
+namespace Ors.Game;
+
+// Injected in disposable CI checkout only. One opaque, cached backdrop draw;
+// no input Control, per-frame animation, shader pass or camera attachment.
+public partial class Editor
+{
+    private Texture2D? _qaHangarBackdrop;
+    private static readonly bool QaHangarEnabled =
+        System.Environment.GetEnvironmentVariable("ORS_HANGAR_VARIANT") == "hangar";
+
+    private void DrawQaHangar(Vector2 size)
+    {
+        if (!QaHangarEnabled)
+        {
+            DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
+            return;
+        }
+
+        _qaHangarBackdrop ??= GD.Load<Texture2D>("res://QA/Hangar/atlas-hangar.svg");
+        DrawTextureRect(_qaHangarBackdrop, new Rect2(Vector2.Zero, size), false);
+    }
+
+    private static async System.Threading.Tasks.Task QaMeasureHangar(SceneTree tree)
+    {
+        for (int i = 0; i < 12; ++i)
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+        var samples = new double[120];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < samples.Length; ++i)
+        {
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            samples[i] = clock.Elapsed.TotalMilliseconds;
+            clock.Restart();
+        }
+        System.Array.Sort(samples);
+        GD.Print(System.FormattableString.Invariant(
+            $"HANGAR PERF p50_ms={samples[59]:F3} p95_ms={samples[113]:F3} draws={RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)}"));
+    }
+}
