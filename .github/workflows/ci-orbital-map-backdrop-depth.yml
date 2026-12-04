@@ -1,0 +1,136 @@
+name: ORBITAL · Profundidad del cielo · comparación Windows
+on:
+  push:
+    branches: [candidate/orbital-entorno-fondo-profundidad-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: fondo-estelar-mapa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar .NET 8, probar el núcleo y exportar
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Comparar mapas anterior y estelar, entrar y volver con ratón
+        shell: pwsh
+        run: |
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF -ErrorAction SilentlyContinue
+          $null = New-Item -ItemType Directory -Path 'orbital-map-backdrop-evidence'
+          $pairs = @{}
+          foreach ($variant in @('anterior','nuevo')) {
+          Remove-Item Env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK,Env:ORS_DIAG_MAP_BACKDROP_DEPTH,Env:ORS_DIAG_MAP_BACKDROP_OFF -ErrorAction SilentlyContinue
+          if ($variant -eq 'nuevo') { $env:ORS_DIAG_MAP_BACKDROP_DEPTH='1' }
+          $env:ORS_MAIN_MAP_DEPTH_PROBE='1'
+          foreach ($case in @(@{Size='1280x720'; Label='720p'; English='0'}, @{Size='1920x1080'; Label='1080p'; English='1'})) {
+          foreach ($body in @('Earth','Moon','Jupiter')) {
+            $folder = (New-Item -ItemType Directory -Path "orbital-map-backdrop-evidence/$variant-$($case.Label)-$body").FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-map-$variant-$($case.Label)-$body")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+            $env:ORS_MAIN_MAP_CAPTURE_NAME=$case.Label
+            $env:ORS_MAIN_MAP_ENGLISH=$case.English
+            $env:ORS_MAIN_MAP_READABILITY='1'
+            $env:ORS_MAIN_MAP_NODE_PREVIEW='1'
+            $env:ORS_MAIN_MAP_WARP_STEPS='1'
+            $env:ORS_MAIN_MAP_BODY=$body
+            $env:ORS_MAIN_MAP_BACKDROP_ZOOM='1'
+            $log = Join-Path $folder 'map.log'
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado en el mapa $($case.Label)" }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            $metric='MAINMAPDEPTH METRIC body=\w+ edge=(\w+) hud=(\w+) all=(\w+) protected=(\d+) blue=([\d.]+) buildMs=([\d.]+) builds=1'
+            if ($trace -notmatch $metric) { throw 'Faltan métricas de cielo' }
+            $m=@($Matches[1],$Matches[2],$Matches[3],[int]$Matches[4],[double]$Matches[5],[double]$Matches[6])
+            $id="$($case.Label)-$body"
+            if ($variant -eq 'anterior') { $pairs[$id]=$m }
+            else {
+              $prior=$pairs[$id]
+              if ($prior[0] -ne $m[0] -or $prior[1] -ne $m[1] -or $prior[2] -eq $m[2] -or $m[3] -lt 550000 -or
+                  $prior[4]-$m[4] -lt 1 -or $m[5] -gt (50+2*$prior[5])) {
+                throw "A/B falló en ${id}: anterior $prior vs nuevo $m"
+              }
+              Write-Host "CIELOAB OK $id protegidos=$($m[3]) centroAzul=$($prior[4])->$($m[4]) ms=$($prior[5])->$($m[5])"
+            }
+            if ($body -eq 'Jupiter') {
+              if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPDEPTHOUTER OK body=Jupiter orbit=True marker=True zoom=True' -or
+                  $trace -notmatch 'MAINMAPBACKDROPZOOM OK body=Jupiter key=True cache=True skyPixels=4096') { throw 'Falló perfil exterior' }
+              continue
+            }
+            if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
+                $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
+                $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
+                $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
+                $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True" -or
+                $trace -notmatch "MAINMAPBACKDROPZOOM OK body=$body key=True cache=True skyPixels=4096" -or
+                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 9) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
+          }
+          }
+          }
+          if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
+      - name: Verificar ejecutable, PCK y bibliotecas de la prueba
+        shell: pwsh
+        run: |
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-backdrop.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre bancos' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
+          $after | Add-Content -LiteralPath 'orbital-map-backdrop-evidence/integridad.txt'
+      - name: Conservar evidencia nativa en español
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-map-depth-win-es
+          path: |
+            orbital-map-backdrop-evidence/*-720p-*
+            orbital-map-backdrop-evidence/integridad.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Conservar evidencia nativa en inglés
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-map-depth-win-en
+          path: |
+            orbital-map-backdrop-evidence/*-1080p-*
+            orbital-map-backdrop-evidence/integridad.txt
+          if-no-files-found: warn
+          retention-days: 7

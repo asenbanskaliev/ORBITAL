@@ -28,10 +28,12 @@ public partial class Main
             bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool warpSteps = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_WARP_STEPS") == "1";
             bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
-            if (lunar)
+            bool exterior = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Jupiter";
+            if (lunar || exterior)
             {
-                var moon = _system.Require("Moon");
-                var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
+                var moon = _system.Require(exterior ? "Jupiter" : "Moon");
+                var start = exterior ? ConicOrbit.Circular(moon.Radius * 1.65, moon.Mass, 0, .3).Origin
+                    : new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
                 var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
                 _fleet!.Clear();
                 _fleet.Adopt(lunarFlight);
@@ -48,14 +50,14 @@ public partial class Main
             }
 
             await Frames();
-            await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
+            if (!exterior) await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
             if (readability)
             {
                 // Caso de la elipse; no sustituye la nave ni cambia el resultado
                 // de los mandos. La altura de cada marca sale del estado real.
                 _sim.RigidBody.Velocity *= 1.0125;
-                Need(_sim.CurrentBody.HasAtmosphere != lunar, "cuerpo atmosférico incorrecto");
+                Need(exterior || _sim.CurrentBody.HasAtmosphere != lunar, "cuerpo atmosférico incorrecto");
             }
             await Press(FixedKey(KeyBindings.Fixed.Map));
             Need(_renderer.MapMode && !_renderer.SystemView, "la tecla de mapa dejó de funcionar");
@@ -92,7 +94,7 @@ public partial class Main
                 "el aviso no quedó debajo de las lecturas");
             _hud.ShowMessage(string.Empty);
             await Frames();
-            if (!string.IsNullOrWhiteSpace(output))
+            if (!exterior && !string.IsNullOrWhiteSpace(output))
             {
                 Need(disc.Radius >= WorldRenderer.MapPlanetVolumeMinRadius,
                     "la vista para la captura quedó demasiado lejos para mostrar volumen");
@@ -102,6 +104,19 @@ public partial class Main
                     "el mapa compacto no llegó a mostrar el volumen antes de la captura");
             }
             await Capture("plegado");
+            bool depthProbe = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_DEPTH_PROBE") == "1";
+            if (depthProbe)
+                ProbeMapBackdrop();
+            if (exterior && depthProbe)
+            {
+                Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor)
+                    && WorldRenderer.MapApsides(_sim.CurrentOrbit, _sim.CurrentBody.Radius) is not null,
+                    "el mapa exterior no muestra nave activa u órbita válida");
+                await VerifyBackdropZoom();
+                GD.Print("MAINMAPDEPTHOUTER OK body=Jupiter orbit=True marker=True zoom=True");
+                tree.Quit(0);
+                return;
+            }
             var discBeforeMenu = _renderer.MapDiscFor(viewport.Size);
             var activeBody = _sim.CurrentBody;
             var zoomBeforeMenu = _renderer.Zoom;
@@ -202,6 +217,9 @@ public partial class Main
             }
 
             if (readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BACKDROP_ZOOM") == "1")
+                await VerifyBackdropZoom();
+
+            async Task VerifyBackdropZoom()
             {
                 double oldZoom = _renderer.Zoom;
                 float oldRadius = _renderer.MapDiscFor(viewport.Size).Radius;
@@ -231,6 +249,45 @@ public partial class Main
             static void Need(bool condition, string error)
             {
                 if (!condition) throw new InvalidOperationException(error);
+            }
+
+            void ProbeMapBackdrop()
+            {
+                Need(_renderer.MapBackdropBuilds == 1, "el cielo no usa una sola textura");
+                var tex = _renderer.MapBackdropTextureForTest ?? throw new InvalidOperationException("sin cielo");
+                using var sky = tex.GetImage();
+                sky.Convert(Image.Format.Rgb8);
+                var rgb = sky.GetData();
+                byte[] gutter = new byte[rgb.Length];
+                int idx = 0;
+                long centerBlue = 0;
+                int corePixels = 0;
+                for (int y = 0; y < sky.GetHeight(); y++)
+                for (int x = 0; x < sky.GetWidth(); x++)
+                {
+                    float u = (x + .5f) / sky.GetWidth();
+                    float v = (y + .5f) / sky.GetHeight();
+                    int p = (y * sky.GetWidth() + x) * 3;
+                    if (u < .129f || u > .771f || v < .239f || v > .791f)
+                    {
+                        gutter[idx++] = rgb[p];
+                        gutter[idx++] = rgb[p + 1];
+                        gutter[idx++] = rgb[p + 2];
+                    }
+                    if (u > .42f && u < .54f && v > .43f && v < .55f)
+                    {
+                        centerBlue += rgb[p + 2];
+                        corePixels++;
+                    }
+                }
+                using var frame = GetViewport().GetTexture().GetImage();
+                Rect2 r = close.GetGlobalRect();
+                var crop = new Rect2I((int)r.Position.X + 2, (int)r.Position.Y + 2, (int)r.Size.X - 4, (int)r.Size.Y - 4);
+                using var button = frame.GetRegion(crop);
+                string edge = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(gutter.AsSpan(0, idx)));
+                string hud = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(button.GetData()));
+                string all = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rgb));
+                GD.Print(FormattableString.Invariant($"MAINMAPDEPTH METRIC body={_sim.CurrentBody.CodeName} edge={edge} hud={hud} all={all} protected={idx / 3} blue={centerBlue / (double)corePixels:F2} buildMs={_renderer.MapBackdropBuildMs:F2} builds={_renderer.MapBackdropBuilds}"));
             }
 
             byte[] SampleSky()

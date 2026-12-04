@@ -11,7 +11,12 @@ public partial class WorldRenderer
     private static readonly bool MapBackdropFirstLook =
         OS.GetEnvironment("ORS_DIAG_MAP_BACKDROP_FIRST_LOOK") == "1";
 
+    private static readonly bool MapBackdropDepth =
+        OS.GetEnvironment("ORS_DIAG_MAP_BACKDROP_DEPTH") == "1";
+
     private ImageTexture? _mapBackdrop;
+    internal double MapBackdropBuildMs { get; private set; }
+    internal int MapBackdropBuilds { get; private set; }
     internal ImageTexture? MapBackdropTextureForTest => _mapBackdrop;
 
     private void DrawMapBackdrop(Vector2 size)
@@ -19,7 +24,13 @@ public partial class WorldRenderer
         if (MapBackdropDisabled || size.X <= 0f || size.Y <= 0f)
             return;
 
-        _mapBackdrop ??= MapBackdropFirstLook ? CreateFirstMapBackdrop() : CreateMapBackdrop();
+        if (_mapBackdrop is null)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            _mapBackdrop = MapBackdropFirstLook ? CreateFirstMapBackdrop() : CreateMapBackdrop(MapBackdropDepth);
+            MapBackdropBuildMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            MapBackdropBuilds++;
+        }
         DrawTextureRect(_mapBackdrop, new Rect2(Vector2.Zero, size), false);
     }
 
@@ -83,11 +94,30 @@ public partial class WorldRenderer
         return ImageTexture.CreateFromImage(image);
     }
 
-    private static ImageTexture CreateMapBackdrop()
+    private static ImageTexture CreateMapBackdrop(bool depth)
     {
         const int width = 1280;
         const int height = 720;
         var pixels = new byte[width * height * 3];
+
+        // Contraste atmosférico: un velo ancho y difuso queda detrás del campo
+        // existente. Sustracción suave en el centro y luz a los flancos; nada
+        // cambia en los márgenes de los mandos ni en las posiciones de estrellas.
+        var depthColumns = new float[width];
+        var depthRows = new float[height];
+        if (depth)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                float u = (x + .5f) / width;
+                depthColumns[x] = Mathf.SmoothStep(.13f, .29f, u) * (1f - Mathf.SmoothStep(.61f, .77f, u));
+            }
+            for (int y = 0; y < height; y++)
+            {
+                float v = (y + .5f) / height;
+                depthRows[y] = Mathf.SmoothStep(.24f, .36f, v) * (1f - Mathf.SmoothStep(.68f, .79f, v));
+            }
+        }
 
         // La trama se suaviza antes de dibujar: el polvo resta luz localmente,
         // mientras la banda lejana y los huecos no forman una cenefa repetida.
@@ -104,11 +134,18 @@ public partial class WorldRenderer
                 float dust = 1f - .64f * RiftWeight(u, v);
                 float cool = cloud * dust;
                 float warm = cloud * (.38f + .62f * drift);
+                float veil = 0f;
+                if (depth && depthRows[y] > 0f && depthColumns[x] > 0f)
+                {
+                    float lowDetail = Field(u * 3.2f + 4f, v * 3.7f + 2.4f);
+                    float center = 1f - Mathf.SmoothStep(.08f, .26f, Mathf.Abs(u - .48f) + .5f * Mathf.Abs(v - .49f));
+                    veil = depthColumns[x] * depthRows[y] * ((lowDetail - .18f) * 5.5f - 6.5f * center);
+                }
                 int grain = (int)(Hash((uint)(y * width + x)) >> 31);
                 int p = (y * width + x) * 3;
-                pixels[p] = (byte)(4 + Mathf.RoundToInt(cool * 6f + warm * 6f) + grain);
-                pixels[p + 1] = (byte)(7 + Mathf.RoundToInt(cool * 10f + warm * 3f) + grain);
-                pixels[p + 2] = (byte)(15 + Mathf.RoundToInt(cool * 16f) + grain);
+                pixels[p] = (byte)Mathf.Max(2, 4 + Mathf.RoundToInt(cool * 6f + warm * 6f + veil * .44f) + grain);
+                pixels[p + 1] = (byte)Mathf.Max(3, 7 + Mathf.RoundToInt(cool * 10f + warm * 3f + veil * .68f) + grain);
+                pixels[p + 2] = (byte)(15 + Mathf.RoundToInt(cool * 16f + veil) + grain);
             }
         }
 
