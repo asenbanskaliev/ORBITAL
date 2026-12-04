@@ -186,7 +186,8 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         Vector2 size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
+        if (!TryDrawDirectJupiter(size))
+            DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
         {
@@ -1256,8 +1257,11 @@ public partial class WorldRenderer : Node2D
         double mapScale = disc.Scale;
 
         // Cuerpo central.
-        DrawCircle(center, disc.Radius, Color(body.MapColor));
-        DrawMapPlanetVolume(body, center, disc.Radius, size);
+        if (!_jupiterDirectActive)
+        {
+            DrawCircle(center, disc.Radius, Color(body.MapColor));
+            DrawMapPlanetVolume(body, center, disc.Radius, size);
+        }
 
         if (body.HasAtmosphere)
         {
