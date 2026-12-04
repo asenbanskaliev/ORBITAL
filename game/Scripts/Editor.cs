@@ -155,12 +155,6 @@ public partial class Editor : Node2D
             return;
         }
 
-        if (OS.GetCmdlineUserArgs().Contains(MountedRotationTestFlag))
-        {
-            RunMountedRotationTest();
-            return;
-        }
-
         if (OS.GetCmdlineUserArgs().Contains(PersistStageDraftTestFlag))
         {
             RunPersistStageDraftTest();

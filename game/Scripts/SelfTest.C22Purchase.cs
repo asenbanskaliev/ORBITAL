@@ -17,6 +17,19 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (SelfTest.HasFlag("--editor-mounted-rotation-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor normal.");
+                GD.Print("MOUNTEDROTATION MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunMountedRotationTest();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_CI_MENU_FREE_FLIGHT") == "1"
                 && System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_FREE_FLIGHT") == "1")
             {

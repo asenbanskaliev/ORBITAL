@@ -11,9 +11,7 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private const string MountedRotationTestFlag = "--editor-mounted-rotation-test";
-
-    private async void RunMountedRotationTest()
+    internal async void RunMountedRotationTest()
     {
         SceneTree tree = GetTree();
         try

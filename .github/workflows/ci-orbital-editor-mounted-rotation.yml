@@ -56,14 +56,14 @@ jobs:
               $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
               $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
               $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $out
-              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'res://Scenes/Editor.tscn','--','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
               $proc = [Diagnostics.Process]::Start($info)
               try {
                 if (!$proc.WaitForExit(90000)) { throw "Timeout $height" }
                 $text = Get-Content -LiteralPath $log -Raw
                 Write-Host $text
                 $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
-                if ($proc.ExitCode -ne 0 -or $text -notmatch "MOUNTEDROTATION OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Failed evidence $height" }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch "MOUNTEDROTATION MENU BUILD OK" -or $text -notmatch "MOUNTEDROTATION OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Failed evidence $height" }
               } finally {
                 try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
                 finally { $proc.Dispose() }
