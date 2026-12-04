@@ -105,6 +105,7 @@ public partial class WorldRenderer
         float unit = GetViewportRect().Size.Y / 720;
         var viewport = GetViewportRect().Size;
         DrawPolyline(surface, MoonEdge, 2.25f * unit, true);
+        if (ApplyMoonMotionFacets(body, angle, surface)) return;
         // Facetas internas al perfil lunar, no dibujan obstáculos por encima.
         const int step = 22;
         for (int i = 0, segment = 0; i < step; i++)
