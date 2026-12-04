@@ -410,7 +410,7 @@ public partial class Main
                 var fallback = await MarsCapture(null);
                 _renderer.MapPlanetVolumeForceUnavailableForTest = false;
                 Need(before.AsSpan().SequenceEqual(fallback), "no se recuperó el disco plano exacto");
-                GD.Print($"MAINMAPMARSVISUAL PIXELS {stem} inside={inside} outside={outside} bright={bright} orbit={orbit}");
+                GD.Print($"MAINMAPMARSVISUAL PIXELS {stem} inside={inside} outside={outside} warm={warm} orbit={orbit}");
             }
 
             async Task<byte[]> MarsCapture(string? name)
