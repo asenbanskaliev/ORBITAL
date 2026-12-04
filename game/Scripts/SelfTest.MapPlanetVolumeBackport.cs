@@ -84,7 +84,11 @@ public static partial class SelfTest
                             renderer.Target, renderer.Zoom, renderer.Prediction)), "Cambió la geometría o el estado.");
 
                     int changed = 0, outside = 0, orbit = 0, blue = 0;
-                    float radiusSafe = disc.Radius - 1f;
+                    // El acabado nuevo también tiñe el píxel del borde del
+                    // mismo disco. Se discrimina el círculo rasterizado del
+                    // halo/espacio exterior por media diagonal de píxel.
+                    bool legacy = System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_LEGACY_LOOK") == "1";
+                    float radiusSafe = disc.Radius + (legacy ? -1f : .71f);
                     for (int y = 0; y < size.Y; y++)
                     for (int x = 0; x < size.X; x++)
                     {
