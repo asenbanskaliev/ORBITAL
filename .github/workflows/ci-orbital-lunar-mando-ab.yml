@@ -1,0 +1,117 @@
+name: ORBITAL - comparación A/B del mando de regreso lunar
+on:
+  push:
+    branches: [qa/orbital-lunar-mando-ab-20261204]
+concurrency:
+  group: orbital-lunar-mando-ab-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/qa/orbital-lunar-mando-ab-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Comparar ambos mandos sobre el mismo ejecutable
+        shell: pwsh
+        run: |
+          $env:ORS_CI_CONTINUOUS_PROTECTED='1'
+          $evidence=Join-Path $env:GITHUB_WORKSPACE 'atlas-control-ab-evidence'
+          $null=New-Item -ItemType Directory -Path $evidence
+          $errors=@()
+          $checkpoints=@{}
+          foreach ($arm in @('traditional','atlas')) {
+            $scratch=Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            $null=New-Item -ItemType Directory -Path $scratch
+            $out=Join-Path $evidence $arm
+            $null=New-Item -ItemType Directory -Path $out
+            $env:APPDATA=$scratch
+            $env:LOCALAPPDATA=$scratch
+            $env:ORS_CI_C22_PROFILE=$scratch
+            $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$out
+            $env:ORS_CI_LUNAR_CONTROL_TRIAL=$arm
+            $log=Join-Path $out 'capture.log'
+            $trace=Join-Path $out 'atlas-protected-flight.txt'
+            $process=$null
+            try {
+              $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+                -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                  '--','--map-trajectory-marks-test')
+              if (!$process.WaitForExit(360000)) { throw "Agotado el banco $arm" }
+              $process.Refresh()
+              $code=$process.ExitCode
+              "arm=$arm nativeExit=$code" | Set-Content -LiteralPath (Join-Path $out 'process-exit.txt')
+              if (!(Test-Path -LiteralPath $trace -PathType Leaf)) { throw "Falta la traza $arm" }
+              $output=Get-Content -LiteralPath $trace -Raw
+              Write-Host $output
+              $native=Get-Content -LiteralPath $log -Raw
+              if ($native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "Un error del ejecutable invalida $arm" }
+              foreach ($phase in @('checkpoint','before-thrust','full-thrust','before-cut','after-cut')) {
+                if ($output -notmatch "(?m)^720p arm=$arm $phase ") { throw "Falta fase $phase en $arm" }
+              }
+              $state=[regex]::Match($output,"(?m)^720p arm=$arm checkpoint (.*?) forecastVisible=")
+              if (!$state.Success) { throw "No se pudo contrastar el punto inicial de $arm" }
+              $checkpoints[$arm]=$state.Groups[1].Value
+              if ($code -eq 0 -and $output -match '(?m)^720p arm=\w+ result=arrived ') {
+                "Resultado ${arm}: cambio a Tierra observado. Esta prueba no cubre reentrada ni agua." | Add-Content $env:GITHUB_STEP_SUMMARY
+              } elseif ($code -eq 1 -and $output -match '(?m)^720p arm=\w+ result=failed ') {
+                "Resultado ${arm}: no llegó a Tierra; se conserva el motivo en la traza." | Add-Content $env:GITHUB_STEP_SUMMARY
+              } else { throw "No hay resultado interpretable $arm (salida $code)" }
+            } catch {
+              $errors+="$arm : $($_.Exception.Message)"
+            } finally {
+              try {
+                if ($process -and !$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+              } finally {
+                if ($process) { $process.Dispose() }
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if ($errors.Count -gt 0) { throw ($errors -join '; ') }
+          if ($checkpoints['traditional'] -cne $checkpoints['atlas']) {
+            throw 'Los dos recorridos no partieron del mismo estado medido; no atribuir diferencias al mando.'
+          }
+          'Comparación completada: estado inicial coincidente; verde significa trazas completas, no regreso completado.' | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: Conservar trazas, capturas y resultado de cada brazo
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-lunar-mando-ab-evidence
+          path: atlas-control-ab-evidence/
+          if-no-files-found: warn
+          retention-days: 7
