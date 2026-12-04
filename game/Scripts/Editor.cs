@@ -2339,6 +2339,7 @@ public partial class Editor : Node2D
         }
 
         _selected = part;
+        LeaveMountedSelection();
         UpdateStatus();
     }
 
@@ -2623,6 +2624,12 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Escape:
+                    if (LeaveMountedSelection())
+                    {
+                        RefreshMountedRotation();
+                        QueueRedraw();
+                        return;
+                    }
                     if (WorkshopActive)
                     {
                         LeaveLocalWorkshop();
@@ -2964,6 +2971,9 @@ public partial class Editor : Node2D
     private void DrawVessel(StructureReport report)
     {
         _partMarks.Clear();
+        _drawnMountedOutline = null;
+        PartInstance? focus = null;
+        Vector2[]? focusCorners = null;
 
         // Las piezas que adaptan se dibujan con el ancho de su vecina de arriba
         // y no con el de catalogo. El ancho se pide una vez por cuadro porque
@@ -3010,8 +3020,16 @@ public partial class Editor : Node2D
                 new Color(0, 0, 0, 0.55f), 1.0f);
             DrawStagePreviewOutline(corners, part.Id);
             DrawStageDraftSelection(corners, part.Id);
-            DrawMountedOrientation(corners, part);
+            bool selected = _selectMounted && ReferenceEquals(_mounted, part) && !_atlasCategory.GetPopup().Visible;
+            PartEmblem.Draw(this, corners, part, previewUnmarked: selected);
+            if (selected)
+            {
+                focus = part;
+                focusCorners = corners;
+            }
         }
+        if (focus is not null && focusCorners is not null)
+            DrawMountedFocus(focusCorners, focus);
     }
 
     // -----------------------------------------------------------------------
@@ -3036,6 +3054,7 @@ public partial class Editor : Node2D
 
     public override void _Process(double delta)
     {
+        LayoutMountedContext();
         QueueRedraw();
     }
 }
