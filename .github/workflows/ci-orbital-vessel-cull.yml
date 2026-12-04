@@ -1,0 +1,127 @@
+name: ORBITAL - mismo caso de flota #174 base y corrección
+on:
+  push:
+    branches: [fix/orbital-offscreen-vessel-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-vessel-cull-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/fix/orbital-offscreen-vessel-20261204'
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [base, fixed]
+    runs-on: windows-latest
+    timeout-minutes: 26
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c94ffcd21ed66ef9c2e3139f8e86701d8db90395
+          path: historical
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: historical/global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Repetir exactamente el escenario histórico de flota
+        shell: pwsh
+        working-directory: historical
+        env:
+          STUDY: ${{ matrix.renderer }}
+        run: |
+          $renderer = 'game/Scripts/WorldRenderer.cs'
+          $reference = (git hash-object $renderer).Trim()
+          if ($reference -ne 'e4a40f6f45e33e3a62929d643a801d0e352a1f87') { throw 'El WorldRenderer histórico no coincide con #145.' }
+          if ($env:STUDY -eq 'fixed') {
+            Copy-Item -LiteralPath (Join-Path $env:GITHUB_WORKSPACE $renderer) -Destination $renderer
+            if ((git hash-object $renderer).Trim() -eq $reference) { throw 'No se instaló el candidato.' }
+          }
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $output = (New-Item -ItemType Directory -Path 'atlas-turn-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-atlas-export')).FullName
+          $bin = Join-Path $export 'OrbitalRocketSimulator.exe'
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló Atlas.' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $bin
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $bin -PathType Leaf)) { throw 'Falló la exportación.' }
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('en')) {
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_EXPIRY'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(180000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    ($logText -split "`n" | Where-Object { $_ -match 'ATLASEXPIRY OK|FAIL' }) | Write-Host
+                    $kind = if ($lang -eq 'es') { 'clear' } else { 'switch' }
+                    $expected = "ATLASEXPIRY OK ${h}p $lang live=True expiredDuringHeld=True sameCraft=True mode=$kind noThrust=True"
+                    Add-Type -AssemblyName System.Drawing
+                    $frame = Join-Path $output "${h}p-en-cleared.png"
+                    $img = [Drawing.Bitmap]::new($frame)
+                    try {
+                      $cx = [int]($img.Width / 2); $cy = [int]($img.Height / 2)
+                      $ink = 0
+                      for ($dx = -2; $dx -le 2; $dx++) {
+                        for ($dy = -2; $dy -le 2; $dy++) {
+                          $rgb = $img.GetPixel($cx + $dx, $cy + $dy)
+                          if ([Math]::Abs($rgb.R - 230) -le 3 -and [Math]::Abs($rgb.G - 235) -le 3 -and [Math]::Abs($rgb.B - 242) -le 3) { $ink++ }
+                        }
+                      }
+                      if ($ink -lt 1) { throw "No hay marcador de la nave seleccionada en el centro en ${h}p." }
+                      Write-Host "Marcador visible de nave seleccionada ${h}p: $ink píxeles"
+                    } finally { $img.Dispose() }
+                    $errors = @($logText -split "`n" | Where-Object { $_ -match '(?i)triangulation failed' }).Count
+                    Write-Host "$env:STUDY ${h}p errores de triangulación=$errors"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected)) { throw 'No pasó el ciclo de selección y regreso de la nave original.' }
+                    if ($env:STUDY -eq 'fixed' -and $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'Error del render corregido.' }
+                    if ($env:STUDY -eq 'base' -and $h -eq '720' -and ($errors -eq 0 -or $logText -notmatch 'WorldRenderer\.DrawVessel')) { throw 'No se reprodujo la triangulación histórica en el control.' }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 8) { throw 'Faltan capturas.' }
+      - name: Conservar solo capturas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: vessel-cull-live-${{ matrix.renderer }}
+          path: historical/atlas-turn-evidence/
+          if-no-files-found: warn
+          retention-days: 7
