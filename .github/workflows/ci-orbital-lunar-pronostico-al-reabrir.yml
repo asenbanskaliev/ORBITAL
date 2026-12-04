@@ -1,0 +1,104 @@
+name: ORBITAL - renovar el pronóstico lunar tras cortar
+on:
+  push:
+    branches: [fix/orbital-lunar-pronostico-al-reabrir-20261204]
+concurrency:
+  group: orbital-lunar-pronostico-al-reabrir-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/fix/orbital-lunar-pronostico-al-reabrir-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 24
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Observar lectura visible y cálculo fresco sin avanzar el reloj
+        shell: pwsh
+        run: |
+          $scratch=Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          $null=New-Item -ItemType Directory -Path $scratch
+          $out=Join-Path $env:GITHUB_WORKSPACE 'lunar-postburn-prediction-evidence'
+          $null=New-Item -ItemType Directory -Path $out
+          $env:APPDATA=$scratch
+          $env:LOCALAPPDATA=$scratch
+          $env:ORS_CI_C22_PROFILE=$scratch
+          $env:ORS_CI_TRAJECTORY_SCREEN_DIR=$out
+          $env:ORS_CI_CONTINUOUS_PROTECTED='1'
+          $env:ORS_CI_LUNAR_CONTROL_TRIAL='atlas'
+          $env:ORS_CI_LUNAR_FRESH_PREDICTION='1'
+          $env:ORS_CI_LUNAR_VERIFY_PREDICTION_FIX='1'
+          $log=Join-Path $out 'capture.log'
+          $trace=Join-Path $out 'atlas-protected-flight.txt'
+          $process=$null
+          try {
+            $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                '--','--map-trajectory-marks-test')
+            if (!$process.WaitForExit(360000)) { throw 'Agotado el banco de diagnóstico' }
+            $process.Refresh()
+            $code=$process.ExitCode
+            "nativeExit=$code" | Set-Content -LiteralPath (Join-Path $out 'process-exit.txt')
+            $output=Get-Content -LiteralPath $trace -Raw
+            Write-Host $output
+            $native=Get-Content -LiteralPath $log -Raw
+            Write-Host $native
+            if ($code -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'No se completó el diagnóstico' }
+            if ($output -notmatch '(?m)^720p arm=atlas PREDICTIONWINDOW END samples=13 span=\S+ updates=[1-9]\d* cachedOnly=\d+ freshOnly=\d+ sameShip=True clock=1') {
+              throw 'Faltó comprobar la ventana con muestras independientes'
+            }
+            if ($output -notmatch '(?m)^720p arm=atlas PREDICTIONPOSTBURN OK freshOnOpen=True noFalseCross=True steadyRefreshes=1 sameShip=True') {
+              throw 'No se verificó la renovación única después del corte'
+            }
+            $line=($output -split '\r?\n' | Where-Object { $_ -match 'PREDICTIONWINDOW END' })[0]
+            "Diagnóstico a reloj ×1: $line" | Add-Content $env:GITHUB_STEP_SUMMARY
+            'Esto no prueba llegada a Tierra, reentrada ni amerizaje.' | Add-Content $env:GITHUB_STEP_SUMMARY
+          } finally {
+            try {
+              if ($process -and !$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+            } finally {
+              if ($process) { $process.Dispose() }
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
+          }
+      - name: Conservar muestras y capturas del diagnóstico
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-lunar-pronostico-al-reabrir-evidence
+          path: lunar-postburn-prediction-evidence/
+          if-no-files-found: warn
+          retention-days: 7
