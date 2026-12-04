@@ -1,0 +1,83 @@
+name: ORBITAL - P9 sistema propio en partida normal
+on:
+  push:
+    branches: [test/orbital-p9-sistema-jugable-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-p9-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_ROLL_FORWARD: LatestMajor
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+jobs:
+  playable-custom-system:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar un ejecutable de prueba y jugar tres perfiles aislados
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/${native}_console.exe"
+          $scratch = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("orbital-p9-" + [guid]::NewGuid().ToString('N')))
+          $out = (New-Item -ItemType Directory -Path 'p9-evidence').FullName
+          $exe = Join-Path $scratch.FullName 'OrbitalP9.exe'
+          Copy-Item 'tests/Windows/P9SystemFileProbe.gd' 'game/ci_p9_system_probe.gd'
+          & dotnet build Ors.slnx --configuration Debug --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Build de prueba falló' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Importación falló' }
+          # El comando de prueba --script pertenece al export de depuración.
+          & $godot --headless --path game --export-debug 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Export único falló' }
+          $testSystem = @{
+            Version = 1; Name = 'Constelacion Cuaderno de Juego'; Bodies = @(
+              @{ Code = 'Earth'; DisplayName = 'Cuaderno P9'; Radius = 500000; Gravity = 5; Color = '#578B93' },
+              @{ Code = 'P9Kite'; DisplayName = 'Cometa Artesanal'; Parent = 'Earth'; Radius = 50000; Gravity = 1; SemiMajorAxis = 10000000; Color = '#D5A76C' }
+            )
+          } | ConvertTo-Json -Depth 6
+          foreach ($case in @('custom', 'corrupt', 'stock')) {
+            $app = (New-Item -ItemType Directory -Path (Join-Path $scratch.FullName $case)).FullName
+            $env:APPDATA = $app
+            $env:LOCALAPPDATA = $app
+            $profile = (New-Item -ItemType Directory -Force -Path (Join-Path $app 'Godot/app_userdata/Orbital Rocket Simulator')).FullName
+            $system = Join-Path $profile 'sistema.json'
+            if ($case -eq 'custom') { Set-Content -LiteralPath $system -Value $testSystem -Encoding utf8NoBOM }
+            if ($case -eq 'corrupt') { Set-Content -LiteralPath $system -Value '{"Version": 1, "Bodies": [' -Encoding utf8NoBOM }
+            $before = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
+            $stdout = Join-Path $out "$case.log"
+            $arglist = @('--resolution', '1280x720', '--fixed-fps', '60', '--audio-driver', 'Dummy', '--log-file', ('"' + $stdout + '"'), '--script', 'res://ci_p9_system_probe.gd',
+              '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'))
+            $p = Start-Process -FilePath $exe -WorkingDirectory $scratch.FullName -ArgumentList $arglist -PassThru
+            if (!$p.WaitForExit(45000)) { $p.Kill($true); throw "Prueba agotada: $case" }
+            $p.WaitForExit()
+            Get-Content -LiteralPath $stdout
+            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -LiteralPath $stdout -Pattern ("^P9 PASS " + $case + " authentic-menu=true stock-controls="))) { throw "P9 no confirmado: $case" }
+            if (Select-String -Quiet -LiteralPath $stdout -Pattern '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "Error de ejecución: $case" }
+            if (!(Test-Path -LiteralPath (Join-Path $out "$case.png"))) { throw "Captura ausente: $case" }
+            $after = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
+            if ($before -ne $after) { throw "Se alteró el archivo de entrada: $case" }
+            foreach ($name in @('carrera.json','partida.json','desafios.json','mejoras.json')) {
+              if (Test-Path -LiteralPath (Join-Path $profile $name)) { throw "Escritura inesperada en $name, caso $case" }
+            }
+          }
+      - name: Evidencia de menú, mapa y aislamiento
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: orbital-p9-sistema-jugable-evidence
+          path: p9-evidence/
+          if-no-files-found: warn

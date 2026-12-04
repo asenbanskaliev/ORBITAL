@@ -1,0 +1,141 @@
+extends SceneTree
+# QA-only entrypoint copied into a single disposable Windows export.
+# It drives the shipped Menu and Main scenes with ordinary mouse events.
+
+const HOME_BODY = "Archipielago P9"
+const VISITOR = "Linterna P9"
+var scenario := ""
+var evidence_dir := ""
+var failure := ""
+var click_count := 0
+
+func _initialize() -> void:
+    call_deferred("_probe")
+
+func _require(condition: bool, message: String) -> bool:
+    if condition:
+        return true
+    failure = message
+    printerr("P9 FAIL ", scenario, " ", message)
+    quit(1)
+    return false
+
+func _frames(n: int) -> void:
+    for i in range(n):
+        await process_frame
+
+func _children(node: Node) -> Array[Node]:
+    var result: Array[Node] = [node]
+    for child in node.get_children():
+        result.append_array(_children(child))
+    return result
+
+func _button(words: Array) -> Button:
+    for node in _children(current_scene):
+        if node is Button and node.is_visible_in_tree() and not node.disabled:
+            for word in words:
+                if node.text.to_lower().contains(word.to_lower()):
+                    return node
+    return null
+
+func _labels() -> String:
+    var s := ""
+    for node in _children(current_scene):
+        if node is Label and node.is_visible_in_tree():
+            s += node.text + "\n"
+    return s
+
+func _label(words: Array) -> Label:
+    for node in _children(current_scene):
+        if node is Label and node.is_visible_in_tree():
+            var ok := true
+            for word in words:
+                if not node.text.to_lower().contains(word.to_lower()):
+                    ok = false
+            if ok:
+                return node
+    return null
+
+func _inside(control: Control) -> bool:
+    return is_instance_valid(control) and root.get_visible_rect().encloses(control.get_global_rect())
+
+func _click(button: Button) -> bool:
+    if not _require(_inside(button), "button missing or outside viewport"):
+        return false
+    var where := button.get_global_rect().get_center()
+    var motion := InputEventMouseMotion.new()
+    motion.position = where
+    motion.global_position = where
+    Input.parse_input_event(motion)
+    await _frames(1)
+    for is_pressed in [true, false]:
+        var event := InputEventMouseButton.new()
+        event.position = where
+        event.global_position = where
+        event.button_index = MOUSE_BUTTON_LEFT
+        event.pressed = is_pressed
+        Input.parse_input_event(event)
+        await _frames(2)
+    click_count += 1
+    return true
+
+func _capture() -> bool:
+    await RenderingServer.frame_post_draw
+    var img := root.get_texture().get_image()
+    if not _require(img != null and not img.is_empty(), "render produced no pixels"):
+        return false
+    return _require(img.save_png(evidence_dir.path_join(scenario + ".png")) == OK, "could not save render")
+
+func _probe() -> void:
+    var args := OS.get_cmdline_user_args()
+    if not _require(args.size() == 3, "missing scenario/profile/evidence args"):
+        return
+    scenario = args[0]
+    evidence_dir = args[2]
+    var expected_profile := args[1].replace("\\", "/").to_lower().trim_suffix("/")
+    var actual_profile := OS.get_user_data_dir().replace("\\", "/").to_lower().trim_suffix("/")
+    if not _require(scenario in ["custom", "corrupt", "stock"] and actual_profile == expected_profile,
+            "refuse to use any profile outside the declared disposable user-data directory"):
+        return
+    if not _require(change_scene_to_file("res://Scenes/Menu.tscn") == OK, "could not open shipped main menu"):
+        return
+    await _frames(22)
+    if not await _click(_button(["partida rápida", "partida rapida", "quick start"])):
+        return
+    await _frames(36)
+    if not _require(current_scene.scene_file_path == "res://Scenes/Main.tscn", "normal quick start did not open flight"):
+        return
+    if scenario == "corrupt":
+        var notice := _labels().to_lower()
+        if not _require(notice.contains("se usa el de fabrica"), "malformed fixture did not show ordinary stock-fallback notice"):
+            return
+        if not await _capture():
+            return
+    if not await _click(_button(["abrir mapa", "open map"])):
+        return
+    await _frames(12)
+    var visible := _labels()
+    if scenario == "custom":
+        if not _require(visible.contains(HOME_BODY), "custom home name missing from actual map HUD"):
+            return
+        if not await _click(_button([VISITOR])):
+            return
+        await _frames(7)
+        if not await _click(_button(["fijar destino", "set destination", "set target"])):
+            return
+        await _frames(12)
+        var target := _label(["destino:", VISITOR])
+        if target == null:
+            target = _label(["destination:", VISITOR])
+        if not _require(_inside(target), "the selected custom target is missing or clipped in the viewport"):
+            return
+        if not await _capture():
+            return
+    else:
+        if not _require(not visible.contains(HOME_BODY) and _button([VISITOR]) == null
+                and (visible.contains("Tierra") or visible.contains("Earth")), "stock map contaminated or absent"):
+            return
+        if scenario == "stock" and not await _capture():
+            return
+    print("P9 PASS ", scenario, " authentic-menu=true stock-controls=", click_count, " isolated-profile=true")
+    quit(0)
