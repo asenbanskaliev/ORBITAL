@@ -161,6 +161,21 @@ public partial class Menu : Control
             // jugador lo lee y tiene que seguir el idioma, que es lo que
             // `Remember` logra al reescribirlo cuando se cambia en los ajustes.
             examples.AddChild(MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship)));
+            if (ship.Id == ExampleVessels.ServiceId)
+            {
+                const string noteKey = "ship.service.purpose";
+                var note = new Label
+                {
+                    Text = Localization.Get(noteKey),
+                    CustomMinimumSize = new Vector2(260, 0),
+                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                note.AddThemeFontSizeOverride("font_size", 13);
+                note.Modulate = new Color(.73f, .8f, .89f);
+                Remember(note, noteKey);
+                examples.AddChild(note);
+            }
         }
 
         AddChild(examples);
@@ -188,8 +203,9 @@ public partial class Menu : Control
         // que cada nave de ejemplo se puede armar y lanzar sin error.
         if (SelfTest.HasFlag("--menu-test"))
         {
-            // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 1;
+            int shipButtons = 0;
+            foreach (Node child in examples.GetChildren())
+                if (child is Button) shipButtons++;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
