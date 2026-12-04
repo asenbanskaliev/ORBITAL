@@ -549,7 +549,8 @@ public partial class Main
                     {
                         NeedMapUi(button.IsVisibleInTree() && !button.Disabled
                             && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
-                            $"no se alcanza el mando de mapa {button.Name}");
+                            $"no se alcanza el mando de mapa {button.Name}: rect={button.GetGlobalRect()}"
+                            + $" card={card.GetGlobalRect()} viewport={tree.Root.GetVisibleRect()} visible={button.IsVisibleInTree()} disabled={button.Disabled}");
                         await MapUiClick(tree, button.GetGlobalRect().GetCenter());
                         await DrawFrames();
                         NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody.CodeName == "Moon"
