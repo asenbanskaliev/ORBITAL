@@ -28,6 +28,7 @@ public partial class Main
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
+        bool endpoints = System.Environment.GetEnvironmentVariable("ORS_ATLAS_ENDPOINTS") == "1";
         bool expiry = System.Environment.GetEnvironmentVariable("ORS_ATLAS_EXPIRY") == "1";
         bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
@@ -37,6 +38,8 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
+        if (endpoints)
+            vessel.SetEngines(false);
         var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck || expiry ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
         var vessels = new List<FlightSimulator> { fixture };
         FlightSimulator? alternate = null;
@@ -50,6 +53,9 @@ public partial class Main
             vessels.Add(alternate);
         }
         ApplyLoadedFlight(new LoadedSave(vessels, _system, _world, null, 0, GameFlow.Tutorials));
+        // Orden de banco declarada antes del primer fotograma medido. Motor apagado.
+        if (endpoints)
+            _throttle = es ? .003 : .997;
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
         // Solo el control público de acercar cambia la cámara tras cargar el banco.
@@ -67,6 +73,11 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
+        if (endpoints)
+        {
+            await VerifyThrottleEndpoints();
+            return;
+        }
         if (feedback || fineCheck || expiry)
         {
             await Feedback();
@@ -142,6 +153,35 @@ public partial class Main
         NeedMapUi(atlas.IsVisibleInTree() && !atlas.Hint.Visible && _turn == 0,
             "al volver, la ayuda insistió o quedó un giro activo");
         GD.Print($"ATLASTURN OK {h}p {lang} hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True");
+
+        async Task VerifyThrottleEndpoints()
+        {
+            string prefix = es ? "EMPUJE " : "THRUST ";
+            string near = prefix + (es ? "1%" : "99%");
+            string reached = prefix + (es ? "0%" : "100%");
+            var readout = atlas.GetChildren().OfType<Label>().SingleOrDefault(l =>
+                l.IsVisibleInTree() && l.Text.StartsWith(prefix, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException("no hay lectura visible de empuje");
+            double fuel = fixture.Vessel.FuelMass;
+            int speed = fixture.Warp.Index;
+            await Capture("endpoint-near");
+            NeedMapUi(readout.Text == near && _throttle == (es ? .003 : .997) && (fixture.Throttle == _throttle)
+                && fixture.Vessel.ActiveThrust == 0 && _turn == 0,
+                $"la lectura redondeó un valor parcial al extremo: {readout.Text}");
+            Button button = es ? atlas.ThrustLess : atlas.ThrustMore;
+            Vector2 position = button.GetGlobalRect().GetCenter();
+            await MovePoint(position, false);
+            await AtlasButton(position, true, alt: false);
+            for (int frames = 0; frames < 30 && readout.Text != reached; frames++)
+                await MapUiFrames(tree, 1);
+            await AtlasButton(position, false, alt: false);
+            await Capture("endpoint-reached");
+            NeedMapUi(readout.Text == reached && _throttle == (es ? 0 : 1) && fixture.Throttle == _throttle
+                && fixture.Vessel.ActiveThrust == 0 && fixture.Vessel.FuelMass == fuel
+                && fixture.Warp.Index == speed && ReferenceEquals(_sim, fixture) && _turn == 0,
+                $"el extremo mostrado no coincide con lo que dejó el mando nativo: {readout.Text}");
+            GD.Print($"ATLASENDPOINT OK {h}p {lang} near={near} exact={reached} native=True noThrust=True");
+        }
 
         async Task Feedback()
         {
