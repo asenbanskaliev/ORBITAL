@@ -29,10 +29,18 @@ public partial class Main
         var moon = _system.Require("Moon");
         var vessel = new Vessel("Banco interfaz Atlas");
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
-        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, .3).Origin);
+        vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
+        vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
+        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + 4_500, moon.Mass, 0, .3).Origin);
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world, null, 0, GameFlow.Tutorials));
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
+        // Solo el control público de acercar cambia la cámara tras cargar el banco.
+        for (int i = 0; i < 19; i++)
+            C22TapFlightKey(Key.Equal);
+        await MapUiFrames(tree, 4);
+        NeedMapUi(_renderer.Zoom >= 48 && !_hud.AtlasLegacyVisible && _hud.AtlasDetails.IsVisibleInTree(),
+            "el acercamiento del jugador o el HUD compacto no se aplicaron");
         var atlas = _atlasFlightDial;
         var manual = _mapBrowser.ManualControls;
         var bounds = atlas.GetGlobalRect();
@@ -79,6 +87,14 @@ public partial class Main
             && !clockPanel.GetGlobalRect().Intersects(bounds) && clockPanel.Up.Size.Y >= 44
             && atlas.ThrustMore.Size.Y >= 44 && !manual.IsVisibleInTree(),
             "reloj, empuje o dial no caben juntos, o quedan mandos duplicados");
+        await Tap(_hud.AtlasDetails);
+        NeedMapUi(_hud.AtlasLegacyVisible && _hud.AtlasDetails.HasFocus(), "no se puede abrir el HUD completo");
+        await Tap(_hud.AtlasDetails);
+        NeedMapUi(!_hud.AtlasLegacyVisible, "el HUD completo no volvió a plegarse");
+        var clockText = clockPanel.Details;
+        float clockTextWidth = clockText.GetThemeFont("font").GetStringSize(clockText.Text,
+            HorizontalAlignment.Left, -1, clockText.GetThemeFontSize("font_size")).X;
+        NeedMapUi(clockTextWidth <= clockText.Size.X, "el rótulo exacto de límite del reloj no cabe");
         int before = Warp.Index;
         await Tap(clockPanel.Up);
         NeedMapUi(Warp.Index > before && fixture.Throttle == throttle, "subir tiempo no usa el mando nativo");
@@ -97,7 +113,7 @@ public partial class Main
         await Capture("after");
         C22TapFlightKey(Key.M);
         await MapUiFrames(tree, 5);
-        NeedMapUi(!atlas.IsVisibleInTree() && manual.ButtonFor(PracticeManualCommand.Left).Visible,
+        NeedMapUi(!atlas.IsVisibleInTree() && _hud.AtlasLegacyVisible && manual.ButtonFor(PracticeManualCommand.Left).Visible,
             "abrir mapa retuvo el dial o no restituyó el mando antiguo");
         C22TapFlightKey(Key.M);
         await MapUiFrames(tree, 6);

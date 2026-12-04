@@ -46,7 +46,7 @@ internal partial class FlightTimeControls : PanelContainer
 
     private static Label Line(Container parent, int size, Color color)
     {
-        var label = new Label { MouseFilter = MouseFilterEnum.Ignore, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis };
+        var label = new Label { MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeFontSizeOverride("font_size", size);
         label.AddThemeColorOverride("font_color", color);
         parent.AddChild(label);
@@ -99,15 +99,15 @@ internal partial class FlightTimeControls : PanelContainer
         // Compare the native tiers, not only speeds: two tiers can display ×5.
         bool differs = selected.Index != applied.Index || selected.IsPhysicsMode != applied.IsPhysicsMode;
         if (differs)
-            Details.Text = Text("Nave: ", "Ship: ") + Rate(applied) + Text(" · ritmo limitado", " · rate limited");
+            Details.Text = Text("Límite: ", "Limited: ") + Rate(applied);
         else if (pilot)
-            Details.Text = Text("Piloto activo: ritmo automático.", "Autopilot active: automatic rate.");
+            Details.Text = Text("El piloto fija el ritmo", "Autopilot sets the rate");
         else if (selected.Index == 0)
-            Details.Text = Text("Tiempo real: mínimo de la escala.", "Real time: lowest rate.");
+            Details.Text = Text("Mínimo: tiempo real", "Minimum: real time");
         else if (Up.Disabled)
-            Details.Text = Text("Máximo de la escala.", "Highest rate.");
+            Details.Text = Text("Ritmo máximo", "Maximum rate");
         else
-            Details.Text = Text("Ritmo aplicado a la nave.", "Rate applied to the ship.");
+            Details.Text = Text("Ritmo aplicado", "Rate applied");
 
         _nextLayout -= delta;
         Vector2 viewport = GetViewportRect().Size;

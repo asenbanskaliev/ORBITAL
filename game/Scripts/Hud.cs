@@ -103,6 +103,11 @@ public partial class Hud : CanvasLayer
     private Label _controls = null!;
     private Label _message = null!;
     private Label _log = null!;
+    private Button _atlasDetails = null!;
+    private bool _atlasVisible;
+    private bool _atlasExpanded;
+    internal Button AtlasDetails => _atlasDetails;
+    internal bool AtlasLegacyVisible => _telemetry.Visible && _strip.Visible;
 
     /// <summary>
     /// Banda opaca que el HUD reserva detras de la telemetria. El mapa se dibuja
@@ -165,6 +170,17 @@ public partial class Hud : CanvasLayer
         _log = CreateLabel(new Vector2(0, 14), 13);
         _log.Visible = false;
         _log.Modulate = new Color(1, 1, 1, 0.85f);
+        _atlasDetails = new Button { Name = "AtlasDetails", Position = new Vector2(18, 14),
+            Size = new Vector2(164, 44), FocusMode = Control.FocusModeEnum.All, Visible = false,
+            MouseForcePassScrollEvents = false };
+        _atlasDetails.Pressed += () =>
+        {
+            if (!_atlasVisible) return;
+            _atlasExpanded = !_atlasExpanded;
+            UpdateAtlasDetails();
+            PlaceMessage();
+        };
+        AddChild(_atlasDetails);
 
         UpdateControls();
         PlaceMessage();
@@ -415,7 +431,25 @@ public partial class Hud : CanvasLayer
     /// Requiere que el nodo ya este en el arbol: <see cref="_Ready"/> es quien
     /// crea la etiqueta.
     /// </summary>
-    internal void ShowKeyboardHintsWithAtlas(bool atlasVisible) => _controls.Visible = !atlasVisible;
+    internal void ShowKeyboardHintsWithAtlas(bool atlasVisible)
+    {
+        _atlasVisible = atlasVisible;
+        if (!atlasVisible)
+            _atlasExpanded = false;
+        UpdateAtlasDetails();
+    }
+
+    private void UpdateAtlasDetails()
+    {
+        _atlasDetails.Visible = _atlasVisible;
+        _atlasDetails.Text = _atlasExpanded
+            ? LunarPracticeGuide.Text("Ocultar detalles", "Hide details")
+            : LunarPracticeGuide.Text("Ver detalles", "Show details");
+        _telemetry.Visible = !_atlasVisible || _atlasExpanded;
+        _strip.Visible = _telemetry.Visible;
+        _controls.Visible = !_atlasVisible || _atlasExpanded;
+        _telemetry.Position = new Vector2(18, _atlasVisible && _atlasExpanded ? 67 : 14);
+    }
 
     internal (string Text, Rect2 Bounds) MeasureControls()
     {
