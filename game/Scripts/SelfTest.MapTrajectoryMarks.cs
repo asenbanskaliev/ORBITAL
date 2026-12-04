@@ -45,6 +45,12 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_ALIGNMENT_STATE") == "1")
+                {
+                    await VerifyLunarMapPreview(prefix, "alignment");
+                    await VerifyLunarMapPreview(prefix, "expiry");
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FLIGHT_REFERENCE") == "1")
                 {
                     await VerifyLunarMapPreview(prefix, "expiry");
@@ -2384,6 +2390,11 @@ public partial class Main
                         RequireUnchanged();
                         NeedMapUi(!reference.IsVisibleInTree(), "volvió una referencia de un nodo ya descartado");
                     }
+                    else if (scenario == "alignment")
+                    {
+                        await VerifyLiveAlignment(reference);
+                        return;
+                    }
                     else
                     {
                         await Near(true);
@@ -2400,10 +2411,18 @@ public partial class Main
                             await Click(card.RealTime);
                             await Near(false);
                             NeedMapUi(ReferenceEquals(scene._sim, flight) && ReferenceEquals(body, flight.CurrentBody)
-                                && !reference.IsVisibleInTree() && flight.Vessel.FuelMass == fuel
-                                && flight.Throttle == throttle && scene._burnPilot is null && scene._transferPilot is null
+                                && reference.IsVisibleInTree() && !reference.Bearing.IsVisibleInTree()
+                                && reference.Alignment.Text == (es ? "Propuesta vencida. Revisa el mapa." : "Preview expired. Check the map.")
+                                && tree.Root.GetVisibleRect().Encloses(reference.GetGlobalRect())
+                                && flight.Vessel.FuelMass == fuel && flight.Throttle == throttle
+                                && scene._burnPilot is null && scene._transferPilot is null
                                 && scene.Warp.Index == rate && flight.Warp.Index == appliedRate,
-                                "la referencia vencida reapareció o cambió el modo de vuelo");
+                                "la propuesta vencida no se distinguió o cambió el modo de vuelo");
+                            if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_ALIGNMENT_STATE") == "1")
+                            {
+                                await Capture(prefix + "-lunar-alignment-expired");
+                                GD.Print($"LUNARALIGNMENT OK {prefix} expiry=True noThrust=True");
+                            }
                         }
                         finally
                         {
@@ -2432,6 +2451,121 @@ public partial class Main
                             }
                             return count;
                         }
+                    }
+                }
+
+                async Task VerifyLiveAlignment(PracticeLunarDeparturePanel reference)
+                {
+                    var manual = browser.ManualControls;
+                    string steady = es ? "nave estable" : "steady";
+                    string almost = es ? "giro casi quieto" : "turn nearly stopped";
+                    string aligned = es ? "Morro alineado con la propuesta." : "Nose aligned with the preview.";
+                    string lost = es ? "Se perdió la alineación del morro." : "Nose alignment lost.";
+                    Vector2? heldAt = null;
+                    scene.SetProcess(true);
+                    try
+                    {
+                        for (int attempt = 0; attempt < 6
+                            && !(reference.Alignment.Text == aligned && IsSteady()); attempt++)
+                        {
+                            var (nose, goal) = Arrows();
+                            bool right = nose.Cross(goal) < 0;
+                            await Hold(right ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                            float gap = Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(nose.Dot(goal), -1f, 1f)));
+                            int frames = Math.Clamp((int)(10 * Math.Sqrt(gap)), 20, 92);
+                            await MapUiFrames(tree, frames);
+                            await Release();
+                            await Brake();
+                            await MapUiFrames(tree, 18);
+                        }
+                        NeedMapUi(IsSteady() && reference.Alignment.Text == aligned && Fits(),
+                            $"no se confirmó alineación visible con giro estable: {reference.Alignment.Text} / {manual.TurnReadout}");
+                        await Capture(prefix + "-lunar-alignment-aligned");
+
+                        await Hold(PracticeManualCommand.Left);
+                        for (int ticks = 0; ticks < 150 && reference.Alignment.Text != lost; ticks++)
+                            await MapUiFrames(tree, 1);
+                        await Release();
+                        await Brake();
+                        await MapUiFrames(tree, 18);
+                        NeedMapUi(IsSteady() && reference.Alignment.Text == lost && Fits()
+                            && ReferenceEquals(flight, scene._sim) && flight.CurrentBody == body
+                            && flight.Vessel.FuelMass == fuel && flight.Throttle == throttle
+                            && flight.Warp.Index == appliedRate && scene.Warp.Index == rate
+                            && scene._burnPilot is null && scene._transferPilot is null,
+                            $"la interfaz no separó morro y giro, o tocó el vuelo: {reference.Alignment.Text} / {manual.TurnReadout}");
+                        await Capture(prefix + "-lunar-alignment-lost");
+                        GD.Print($"LUNARALIGNMENT OK {prefix} aligned=True lostWhileSteady=True noThrust=True");
+                    }
+                    finally
+                    {
+                        await Release();
+                        scene.SetProcess(false);
+                    }
+
+                    bool IsSteady() => manual.TurnReadout.Contains(steady, StringComparison.Ordinal);
+                    bool Fits() => reference.Alignment.IsVisibleInTree()
+                        && tree.Root.GetVisibleRect().Encloses(reference.GetGlobalRect())
+                        && reference.GetGlobalRect().Encloses(reference.Alignment.GetGlobalRect());
+
+                    async Task Brake()
+                    {
+                        for (int brake = 0; brake < 3 && !IsSteady(); brake++)
+                        {
+                            string text = manual.TurnReadout;
+                            NeedMapUi(text.EndsWith("→", StringComparison.Ordinal) || text.EndsWith("←", StringComparison.Ordinal),
+                                "no hay indicación visible del giro residual");
+                            await Hold(text.EndsWith("→", StringComparison.Ordinal)
+                                ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                            for (int i = 0; i < 110 && manual.ActiveMotionReadout != almost; i++)
+                                await MapUiFrames(tree, 1);
+                            await Release();
+                        }
+                    }
+
+                    (Vector2, Vector2) Arrows()
+                    {
+                        NeedMapUi(reference.Bearing.IsVisibleInTree(), "la referencia dejó de verse");
+                        Image image = tree.Root.GetTexture().GetImage();
+                        Rect2 r = reference.Bearing.GetGlobalRect();
+                        return (Read(0.25f, 239, 246, 219), Read(0.75f, 174, 221, 239));
+                        Vector2 Read(float x, int red, int green, int blue)
+                        {
+                            Vector2 center = r.Position + new Vector2(r.Size.X * x, r.Size.Y / 2);
+                            Vector2 total = Vector2.Zero;
+                            for (int i = (int)center.Y - 19; i <= (int)center.Y + 19; i++)
+                            for (int j = (int)center.X - 19; j <= (int)center.X + 19; j++)
+                            {
+                                Color pixel = image.GetPixel(j, i);
+                                if (Math.Abs(pixel.R * 255 - red) <= 2 && Math.Abs(pixel.G * 255 - green) <= 2
+                                    && Math.Abs(pixel.B * 255 - blue) <= 2)
+                                    total += new Vector2(j, i) - center;
+                            }
+                            NeedMapUi(total.LengthSquared() > 25, "no se distinguieron las flechas en el cuadro");
+                            return total.Normalized();
+                        }
+                    }
+
+                    async Task Hold(PracticeManualCommand command)
+                    {
+                        Button button = manual.ButtonFor(command);
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, "mando de giro no visible");
+                        Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                        MapUiMouse(point, true);
+                        heldAt = point;
+                        Input.FlushBufferedEvents();
+                    }
+
+                    async Task Release()
+                    {
+                        if (heldAt is not Vector2 at) return;
+                        MapUiMouse(at, false);
+                        heldAt = null;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 3);
                     }
                 }
 

@@ -10,7 +10,11 @@ internal partial class PracticeLunarDeparturePanel : PanelContainer
 {
     internal PracticePreviewBearing Bearing { get; private set; } = null!;
     internal Label Heading { get; private set; } = null!;
+    internal Label Alignment { get; private set; } = null!;
     private Label _legend = null!;
+    private ManoeuvreNode? _lastReference;
+    private FlightSimulator? _lastFlight;
+    private bool _wasAligned;
 
     public override void _Ready()
     {
@@ -32,6 +36,7 @@ internal partial class PracticeLunarDeparturePanel : PanelContainer
         _legend = Line(column);
         Bearing = new PracticePreviewBearing();
         column.AddChild(Bearing);
+        Alignment = Line(column);
     }
 
     private static Label Line(Container parent)
@@ -47,17 +52,41 @@ internal partial class PracticeLunarDeparturePanel : PanelContainer
         return label;
     }
 
-    internal void Refresh(FlightSimulator flight, ManoeuvreNode? reference)
+    internal void Refresh(FlightSimulator flight, bool show, ManoeuvreNode? reference)
     {
+        if (!ReferenceEquals(flight, _lastFlight) || !ReferenceEquals(reference, _lastReference))
+        {
+            _lastFlight = flight;
+            _lastReference = reference;
+            _wasAligned = false;
+        }
+
         double frame = flight.RigidBody.Position.AngleRadians;
         double nose = flight.RigidBody.Angle + Math.PI / 2 - frame;
-        Visible = reference is not null && double.IsFinite(nose)
-            && double.IsFinite(reference.BurnDirection.SqrMagnitude) && reference.BurnDirection.SqrMagnitude > 0;
+        bool expired = reference is not null && reference.Time <= flight.Time;
+        Visible = show && reference is not null && (expired || double.IsFinite(nose)
+            && double.IsFinite(reference.BurnDirection.SqrMagnitude) && reference.BurnDirection.SqrMagnitude > 0);
         if (!Visible || reference is null)
             return;
 
         Heading.Text = LunarPracticeGuide.Text("REGRESO · PROPUESTA SIN APLICAR", "RETURN · PREVIEW NOT APPLIED");
+        Bearing.Visible = _legend.Visible = !expired;
+        if (expired)
+        {
+            Alignment.Text = LunarPracticeGuide.Text("Propuesta vencida. Revisa el mapa.", "Preview expired. Check the map.");
+            return;
+        }
+
         _legend.Text = LunarPracticeGuide.Text("Morro sólido · propuesta discontinua", "Solid nose · dashed proposal");
         Bearing.SetDirections(nose, reference.BurnDirection.AngleRadians - frame);
+        if (Bearing.ArrowsAligned)
+        {
+            _wasAligned = true;
+            Alignment.Text = LunarPracticeGuide.Text("Morro alineado con la propuesta.", "Nose aligned with the preview.");
+        }
+        else
+            Alignment.Text = _wasAligned
+                ? LunarPracticeGuide.Text("Se perdió la alineación del morro.", "Nose alignment lost.")
+                : LunarPracticeGuide.Text("Morro sin alinear con la propuesta.", "Nose not aligned with the preview.");
     }
 }
