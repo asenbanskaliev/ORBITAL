@@ -63,6 +63,9 @@ public partial class Main
         Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
             "La vista raíz no dibujó al Sol y las ocho órbitas.");
         await Capture("sistema");
+        Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
+        if (size.X <= 960)
+            Need(_renderer.LastSuppressedSystemGuideCount > 0, "No se separaron las guías densas en vista compacta.");
         var target = _target;
         await Click(FindButton("ExploreSaturn"));
         Need(_target == target && _renderer.SystemFocus is null, "Seleccionar cambió foco o destino.");
@@ -76,6 +79,13 @@ public partial class Main
             foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
                 Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
         await Capture("saturno-titan");
+        Need(_renderer.LastDrawnSystemGuideSelection == "Titan", "No se dibujó la guía de Titán al seleccionarlo.");
+        foreach (var moon in new[] { "Titan", "Enceladus", "Tethys", "Rhea", "Iapetus" })
+        {
+            await Click(FindButton("Explore" + moon));
+            Need(_systemSelection?.CodeName == moon && _target == target, "La etiqueta no seleccionó su satélite: " + moon);
+        }
+        await Click(FindButton("ExploreTitan"));
         await Click(FindButton("SystemTarget"));
         Need(_target?.CodeName == "Titan" && _plan is null && _renderer.SystemView,
             "No se distingue el destino remoto de una transferencia.");

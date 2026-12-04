@@ -19,6 +19,8 @@ public partial class Main
     {
         if (_paused || !_renderer.SystemView) return;
         _systemSelection = body;
+        _renderer.SystemGuideSelection = body;
+        _renderer.QueueRedraw();
     }
 
     private void CenterSystemBody(CelestialBody? body)
@@ -26,6 +28,7 @@ public partial class Main
         if (_paused || !_renderer.SystemView) return;
         _renderer.SystemFocus = body;
         _systemSelection = null;
+        _renderer.SystemGuideSelection = null;
         _renderer.QueueRedraw();
     }
 

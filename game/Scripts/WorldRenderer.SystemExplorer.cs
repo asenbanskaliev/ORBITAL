@@ -11,11 +11,14 @@ public partial class WorldRenderer
 {
     internal bool SystemExplorerEnabled { get; set; }
     internal CelestialBody? SystemFocus { get; set; }
+    internal CelestialBody? SystemGuideSelection { get; set; }
     internal string? LastDrawnSystemFocus { get; private set; }
     internal IReadOnlySet<string> LastDrawnSystemOrbits => _lastDrawnSystemOrbits;
     private readonly HashSet<string> _lastDrawnSystemOrbits = new();
+    internal string? LastDrawnSystemGuideSelection { get; private set; }
+    internal int LastSuppressedSystemGuideCount { get; private set; }
 
-    internal readonly record struct SystemMarker(CelestialBody Body, Vector2 Point, Rect2 Label);
+    internal readonly record struct SystemMarker(CelestialBody Body, Vector2 Point, Rect2 Label, bool Crowded);
     internal CelestialBody SystemFocusBody()
         => SystemFocus is { } focus && Sim.World.Bodies.Contains(focus) ? focus : Sim.World.Root;
 
@@ -79,20 +82,34 @@ public partial class WorldRenderer
                 for (float y = top; y <= bottom; y += height + gap)
                     for (float x = edge; x <= right; x += width + gap)
                         Consider(new Vector2(x, y));
-            if (pick is { } rect) result.Add(new(bodies[i], point, rect));
+            // Las posiciones reales próximas no tienen espacio para líneas simultáneas.
+            // Conserva sus botones; al seleccionar uno aparece su enlace inequívoco.
+            bool crowded = centers.Where((_, j) => i != j)
+                .Any(other => other.DistanceSquaredTo(point) < 20f * 20f);
+            if (pick is { } rect) result.Add(new(bodies[i], point, rect, crowded));
         }
         return result;
     }
 
     private void PaintSystemGuides(IReadOnlyList<SystemMarker> markers)
     {
+        LastDrawnSystemGuideSelection = null;
+        LastSuppressedSystemGuideCount = 0;
         var color = new Color(.40f, .57f, .70f, .76f);
         foreach (var marker in markers)
         {
+            bool selected = ReferenceEquals(marker.Body, SystemGuideSelection);
+            if (marker.Crowded && !selected)
+            {
+                LastSuppressedSystemGuideCount++;
+                continue;
+            }
+            if (selected) LastDrawnSystemGuideSelection = marker.Body.CodeName;
+            var guideColor = selected ? new Color(.57f, .82f, 1f) : color;
             Vector2 closest = new(Mathf.Clamp(marker.Point.X, marker.Label.Position.X, marker.Label.End.X),
                 Mathf.Clamp(marker.Point.Y, marker.Label.Position.Y, marker.Label.End.Y));
-            DrawLine(marker.Point, closest, color, 1, true);
-            DrawCircle(marker.Point, 2.5f, color);
+            DrawLine(marker.Point, closest, guideColor, selected ? 1.5f : 1f, true);
+            DrawCircle(marker.Point, selected ? 3f : 2.5f, guideColor);
         }
     }
 }
