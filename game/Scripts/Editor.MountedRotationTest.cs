@@ -228,6 +228,8 @@ public partial class Editor
                     await Wait();
                     CheckCornerTest(_sequenceMoving && (_sequenceDropIndex is not null) == expectMove,
                         "Arrastre sin destino indicado, o se aceptó soltar fuera.");
+                    if (expectMove)
+                        await Capture("compact-drag");
                     SubmitButton(destination, false);
                     await Wait();
                     CheckCornerTest(_sequenceDragId is null && !_sequenceMoving, "El arrastre quedó activo.");
@@ -269,6 +271,50 @@ public partial class Editor
                 CheckCornerTest(originalContext.SequenceEqual(File.ReadAllBytes(_designPath)) &&
                     File.ReadAllBytes(GameFlow.CareerPath).SequenceEqual(careerBefore) && !File.Exists(GameFlow.SavePath),
                     "Los paneles cambiaron el plano, la carrera o el vuelo.");
+                string fixturePath = _designPath;
+                try
+                {
+                    _designPath = Path.Combine(profile!, $"sequence-draft-{size.Y}.json");
+                    File.WriteAllBytes(_designPath, originalContext);
+                    Press(Key.F3);
+                    await Wait();
+                    Click(_stageDraftToggle.GetGlobalRect().GetCenter());
+                    await Wait();
+                    await DragForSave(lower.Id);
+                    CheckCornerTest(!_stageDraftKeep.Disabled && File.ReadAllBytes(_designPath).SequenceEqual(originalContext),
+                        "Mover escribió antes de guardar el borrador.");
+                    Click(_stageDraftKeep.GetGlobalRect().GetCenter());
+                    await Wait();
+                    CheckCornerTest(!StageDraftActive && _savedStageDraft is not null &&
+                        _savedStageDraft.TargetByRuntimePart.TryGetValue(lower.Id, out int assigned) && assigned == 1 &&
+                        !File.ReadAllBytes(_designPath).SequenceEqual(originalContext), "No guardó la propuesta v3.");
+                    Press(Key.Escape);
+                    Press(Key.F9);
+                    await Wait();
+                    var reloaded = _vessel.Stages[0].Parts.First(p => p.IsEngine);
+                    CheckCornerTest(reloaded.StageIndex == 0 && StageAssignment(reloaded) == 1,
+                        "Reabrir confundió borrador guardado y etapa física.");
+                }
+                finally
+                {
+                    _designPath = fixturePath;
+                    Press(Key.Escape);
+                    Press(Key.F9);
+                    await Wait();
+                }
+
+                async System.Threading.Tasks.Task DragForSave(int id)
+                {
+                    Vector2 origin = _sequencePartRows[id].GetGlobalRect().GetCenter();
+                    Vector2 destination = _sequenceTargets[1].GetGlobalRect().GetCenter();
+                    MoveMouse(origin);
+                    SubmitButton(origin, true);
+                    MoveMouse(destination);
+                    await Wait();
+                    SubmitButton(destination, false);
+                    await Wait();
+                }
+
                 var reduced = new Vector2I(960, 540);
                 tree.Root.ContentScaleSize = reduced;
                 tree.Root.Size = reduced;
@@ -311,7 +357,7 @@ public partial class Editor
                         draft.Encloses(_sequenceOrder.GetGlobalRect()) && draft.Encloses(_sequenceRehearse.GetGlobalRect());
                 }
 
-                GD.Print($"ATLASMINI OK {size.X}x{size.Y} {(es ? "es" : "en")} width={_buildDeck.Size.X:0} height={_buildDeck.Size.Y:0} two_stages=1 preview_and_rehearsal=1 drag=1 blocked_drop=1 reversible=1 combined_menu=1 no_write=1 reduced=1");
+                GD.Print($"ATLASMINI OK {size.X}x{size.Y} {(es ? "es" : "en")} width={_buildDeck.Size.X:0} height={_buildDeck.Size.Y:0} two_stages=1 preview_and_rehearsal=1 drag=1 blocked_drop=1 reversible=1 draft_reopen=1 combined_menu=1 no_write=1 reduced=1");
                 Click(_mountedSelectButton.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(_selectMounted && !_mountedContext.IsVisibleInTree() && _drawnMountedOutline is null,

@@ -173,6 +173,7 @@ public partial class Editor
     private void CancelStageDraft()
     {
         _stageDraft = null;
+        _sequenceFeedback = string.Empty;
         ClearSequenceDrag();
         _stageDraftSelection = null;
         _stageDraftPrevious = null;
@@ -195,6 +196,7 @@ public partial class Editor
             return;
         _stageDraftPrevious = (selected.Id, previous);
         assignments[selected.Id] = target;
+        _sequenceFeedback = StageText($"Movido a etapa {target + 1}. Puedes deshacerlo.", $"Moved to stage {target + 1}. You can undo it.");
         ResetStageDraftStep();
         UpdateStageDraft(_vessel.Validate());
         QueueRedraw();
@@ -205,6 +207,7 @@ public partial class Editor
         if (_stageDraft is not { } assignments || _stageDraftPrevious is not { } edit)
             return;
         assignments[edit.PartId] = edit.Before;
+        _sequenceFeedback = StageText("Orden anterior restaurado.", "Previous order restored.");
         ResetStageDraftStep();
         _stageDraftPrevious = null;
         _stageDraftSelection = _vessel.Parts.First(p => p.Id == edit.PartId);
@@ -259,8 +262,8 @@ public partial class Editor
         if (_stageDraftSelection is { } part)
         {
             draft = assignments[part.Id];
-            selected = string.Format(Localization.Get("editor.stageDraft.selected"), part.Definition.DisplayName,
-                part.StageIndex + 1, draft + 1);
+            selected = StageText($"{part.Definition.DisplayName} · real {part.StageIndex + 1} · borrador {draft + 1}",
+                $"{part.Definition.DisplayName} · live {part.StageIndex + 1} · draft {draft + 1}");
         }
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
@@ -396,13 +399,12 @@ public partial class Editor
             return false;
         if (input is InputEventKey { Pressed: true, Echo: false } stroke)
         {
-            if (_sequenceIsRehearsal && stroke.Keycode == Key.Left) ChangeSequenceStep(-1);
-            else if (_sequenceIsRehearsal && stroke.Keycode == Key.Right) ChangeSequenceStep(1);
-            else if (_sequenceIsRehearsal && stroke.Keycode == Key.Home) ResetSequenceStep();
-            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.Keycode == Key.Up) MoveDraftStage(-1);
-            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.Keycode == Key.Down) MoveDraftStage(1);
-            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.CtrlPressed && stroke.Keycode == Key.Z) UndoDraftStage();
-            else if (stroke.Keycode == Key.F3) SetStageShelf(false);
+            if (HandleStageSequenceKeys(stroke))
+            {
+                GetViewport().SetInputAsHandled();
+                return true;
+            }
+            if (stroke.Keycode == Key.F3) SetStageShelf(false);
             else if (stroke.Keycode == Key.Escape) SetStageShelf(false);
             else if (stroke.Keycode == Key.Tab) return false;
             GetViewport().SetInputAsHandled();
@@ -417,6 +419,8 @@ public partial class Editor
         else if (!_sequenceIsRehearsal && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse)
         {
             var part = PartAt(ToGrid(mouse.Position));
+            _sequenceGroupSelection.Clear();
+            _sequenceFeedback = string.Empty;
             _stageDraftSelection = part is not null && (part.IsEngine || part.Definition.IsDecoupler) ? part : null;
             UpdateStageDraft(_vessel.Validate());
             QueueRedraw();

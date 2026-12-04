@@ -120,13 +120,13 @@ jobs:
                 $trace = Get-Content -LiteralPath $log -Raw
                 Write-Host $trace
                 $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
-                if ($proc.ExitCode -ne 0 -or $trace -notmatch "ATLASCONTEXT OK $label " -or $trace -notmatch "ATLASMINI OK $label .*drag=1 blocked_drop=1 reversible=1" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Falló la comprobación del inspector $height" }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "ATLASCONTEXT OK $label " -or $trace -notmatch "ATLASMINI OK $label .*drag=1 blocked_drop=1 reversible=1 draft_reopen=1" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Falló la comprobación del inspector $height" }
               } finally {
                 try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
                 finally { $proc.Dispose() }
               }
             }
-            if (@(Get-ChildItem -LiteralPath $contextOut -Filter '*.png').Count -ne 14) { throw 'Faltan capturas del inspector y los mandos mínimos' }
+            if (@(Get-ChildItem -LiteralPath $contextOut -Filter '*.png').Count -ne 16) { throw 'Faltan capturas del inspector y los mandos mínimos' }
 
             $atlasOut = $out
             $out = (New-Item -ItemType Directory -Path (Join-Path $atlasOut 'hangar')).FullName

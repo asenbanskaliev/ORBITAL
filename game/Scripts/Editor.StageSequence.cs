@@ -29,6 +29,8 @@ public partial class Editor
     private Vector2 _sequencePress;
     private Vector2 _sequencePointer;
     private string _sequenceRowsKey = "";
+    private string _sequenceFeedback = "";
+    private readonly HashSet<int> _sequenceGroupSelection = new();
 
     private static Color StageMint => new("#7ce5cd");
     private static Color StageAmber => new("#ffbf7a");
@@ -88,6 +90,8 @@ public partial class Editor
         _sequenceStep = -1;
         _sequenceIsRehearsal = false;
         _sequencePicture = System.Array.Empty<StagePicture>();
+        _sequenceFeedback = string.Empty;
+        _sequenceGroupSelection.Clear();
         ClearSequenceDrag();
     }
 
@@ -102,7 +106,6 @@ public partial class Editor
         // incluyendo el acoplamiento real de separar y arrancar la siguiente.
         if (rehearsal)
             _sequencePicture = CaptureStagePicture();
-        RefreshStageSequence(_vessel.Validate());
         UpdateStageDraft(_vessel.Validate());
         QueueRedraw();
     }
@@ -197,6 +200,15 @@ public partial class Editor
                         RefreshStageSequence(_vessel.Validate());
                         QueueRedraw();
                     }
+                    else if (!_sequenceIsRehearsal)
+                    {
+                        _stageDraftSelection = null;
+                        _sequenceGroupSelection.Clear();
+                        _sequenceGroupSelection.UnionWith(_vessel.Parts.Where(p => p.Attached && StageAssignment(p) == index).Select(p => p.Id));
+                        _sequenceFeedback = StageText($"Etapa {index + 1} · {_sequenceGroupSelection.Count} piezas", $"Stage {index + 1} · {_sequenceGroupSelection.Count} parts");
+                        UpdateStageDraft(_vessel.Validate());
+                        QueueRedraw();
+                    }
                 });
                 head.Text = _sequenceIsRehearsal ? groupTitle : $"{index + 1}  /  {groupTitle}";
                 head.Alignment = HorizontalAlignment.Left;
@@ -265,22 +277,40 @@ public partial class Editor
                     ? StageText($"Suelta para mover a etapa {target + 1}.", $"Drop to move to stage {target + 1}.")
                     : StageText("Lleva la acción al encabezado de una etapa.", "Move the action onto a stage heading.");
             else
-                _sequenceStatus.Text = StageText("Arrastra una acción al encabezado. Deshacer restaura el último cambio.",
-                    "Drag an action onto a heading. Undo restores the last edit.");
+                _sequenceStatus.Text = _sequenceFeedback.Length > 0 ? _sequenceFeedback :
+                    StageText("Arrastra una acción al encabezado. Deshacer restaura el último cambio.",
+                        "Drag an action onto a heading. Undo restores the last edit.");
         }
         else if (groups.Length == 1)
             _sequenceStatus.Text = StageText("Una etapa · añade un separador para reordenar acciones.",
                 "One stage · add a separator to reorder actions.");
         else
-            _sequenceStatus.Text = StageText("Selecciona una acción para localizar su pieza.", "Select an action to locate its part.");
+            _sequenceStatus.Text = _sequenceFeedback.Length > 0 ? _sequenceFeedback :
+                StageText("Selecciona una acción para localizar su pieza.", "Select an action to locate its part.");
     }
 
     private void SelectSequencePart(int id)
     {
+        _sequenceFeedback = string.Empty;
+        _sequenceGroupSelection.Clear();
         _stageDraftSelection = _vessel.Parts.FirstOrDefault(part => part.Id == id && part.Attached &&
             (part.IsEngine || part.Definition.IsDecoupler));
         UpdateStageDraft(_vessel.Validate());
         QueueRedraw();
+    }
+
+    private bool HandleStageSequenceKeys(InputEvent input)
+    {
+        if (!_stageShelfOpen || input is not InputEventKey { Pressed: true, Echo: false } key)
+            return false;
+        if (_sequenceIsRehearsal && key.Keycode == Key.Left) ChangeSequenceStep(-1);
+        else if (_sequenceIsRehearsal && key.Keycode == Key.Right) ChangeSequenceStep(1);
+        else if (_sequenceIsRehearsal && key.Keycode == Key.Home) ResetSequenceStep();
+        else if (!_sequenceIsRehearsal && StageDraftActive && key.Keycode == Key.Up) MoveDraftStage(-1);
+        else if (!_sequenceIsRehearsal && StageDraftActive && key.Keycode == Key.Down) MoveDraftStage(1);
+        else if (!_sequenceIsRehearsal && StageDraftActive && key.CtrlPressed && key.Keycode == Key.Z) UndoDraftStage();
+        else return false;
+        return true;
     }
 
     private bool HandleStageSequencePointer(InputEvent input)
@@ -309,7 +339,10 @@ public partial class Editor
                 if (target is int destination && _stageDraftSelection?.Id == source)
                     MoveDraftTo(destination);
                 else
+                {
+                    _sequenceFeedback = StageText("Orden sin cambios.", "Order unchanged.");
                     RefreshStageSequence(_vessel.Validate());
+                }
                 return true;
             }
         }
@@ -317,6 +350,14 @@ public partial class Editor
         {
             _sequencePointer = motion.Position;
             _sequenceMoving |= motion.Position.DistanceTo(_sequencePress) >= 8f;
+            var range = _stageDraftScroll.GetGlobalRect();
+            if (_sequenceMoving && range.HasPoint(motion.Position))
+            {
+                if (motion.Position.Y < range.Position.Y + 20f)
+                    _stageDraftScroll.ScrollVertical -= 10;
+                else if (motion.Position.Y > range.End.Y - 20f)
+                    _stageDraftScroll.ScrollVertical += 10;
+            }
             int? next = _sequenceMoving ? PickSequenceDrop(motion.Position) : null;
             if (next != _sequenceDropIndex || _sequenceMoving)
             {
@@ -374,7 +415,7 @@ public partial class Editor
         Vector2[] outline = { corners[0], corners[1], corners[2], corners[3], corners[0] };
         if (!_sequenceIsRehearsal)
         {
-            if (_stageDraftSelection?.Id == partId)
+            if (_stageDraftSelection?.Id == partId || _sequenceGroupSelection.Contains(partId))
                 DrawPolyline(outline, StageMint, 4f);
             return;
         }
