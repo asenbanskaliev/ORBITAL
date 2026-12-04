@@ -32,7 +32,8 @@ public partial class Main
             if (lunar || exterior)
             {
                 var moon = _system.Require(exterior ? "Jupiter" : "Moon");
-                var start = new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
+                var start = exterior ? ConicOrbit.Circular(moon.Radius * 1.65, moon.Mass, 0, .3).Origin
+                    : new OrbitalState(0, new Vec2d(moon.Radius + 1, 0), Vec2d.Zero);
                 var lunarFlight = new FlightSimulator(_system, _sim.Vessel, moon, start);
                 _fleet!.Clear();
                 _fleet.Adopt(lunarFlight);
@@ -49,7 +50,7 @@ public partial class Main
             }
 
             await Frames();
-            await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
+            if (!exterior) await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
             if (readability)
             {
