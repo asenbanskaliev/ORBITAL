@@ -19,6 +19,8 @@ public partial class Editor
     private Button _sequenceBack = null!;
     private Button _sequenceNext = null!;
     private Button _sequenceReset = null!;
+    private Label _sequenceTitle = null!;
+    private Button _sequenceClose = null!;
     private Label _sequenceDash = null!;
     private Label _sequenceStatus = null!;
     private bool _sequenceIsRehearsal;
@@ -32,6 +34,19 @@ public partial class Editor
     private string _sequenceFeedback = "";
     private readonly HashSet<int> _sequenceGroupSelection = new();
 
+    private readonly StyleBoxFlat _sequenceTabOn = new()
+    {
+        BgColor = new Color("#76e5d7"), BorderColor = new Color("#9ff4e8"),
+        CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
+        BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
+    };
+    private readonly StyleBoxFlat _sequenceTabOff = new()
+    {
+        BgColor = new Color("#172a39"), BorderColor = new Color("#314c5e"),
+        CornerRadiusTopLeft = 7, CornerRadiusTopRight = 7, CornerRadiusBottomLeft = 7, CornerRadiusBottomRight = 7,
+        BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1,
+    };
+
     private static Color StageMint => new("#7ce5cd");
     private static Color StageAmber => new("#ffbf7a");
     private static Color StageDim => new("#9caec2");
@@ -39,10 +54,17 @@ public partial class Editor
 
     private void BuildStageSequence(VBoxContainer header, VBoxContainer parent, VBoxContainer footer)
     {
-        var title = new Label { Name = "StageSequenceTitle" };
-        title.AddThemeFontSizeOverride("font_size", 20);
-        title.AddThemeColorOverride("font_color", new Color("#e6f4ff"));
-        header.AddChild(title);
+        var titleBar = new HBoxContainer();
+        _sequenceTitle = new Label { Name = "StageSequenceTitle", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _sequenceTitle.AddThemeFontSizeOverride("font_size", 20);
+        _sequenceTitle.AddThemeColorOverride("font_color", new Color("#e6f4ff"));
+        _sequenceClose = SequenceButton("StageSequenceClose", () => SetStageShelf(false));
+        _sequenceClose.Text = "×";
+        _sequenceClose.CustomMinimumSize = new Vector2(30f, 27f);
+        _sequenceClose.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        titleBar.AddChild(_sequenceTitle);
+        titleBar.AddChild(_sequenceClose);
+        header.AddChild(titleBar);
         // Idioma reflejado también cuando se cambia desde el editor.
         _sequenceDash = new Label { Name = "StageSequenceMode", AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _sequenceDash.AddThemeFontSizeOverride("font_size", 12);
@@ -171,12 +193,15 @@ public partial class Editor
     {
         if (_sequenceRows is null || !_stageShelfOpen)
             return;
-        if (_sequenceDash.GetParent().GetChild(0) is Label title)
-            title.Text = StageText("Etapas", "Stages");
+        _sequenceTitle.Text = StageText("Etapas", "Stages");
+        _sequenceClose.AccessibilityName = StageText("Cerrar etapas", "Close stages");
+        _sequenceClose.TooltipText = StageDraftActive && DraftChanges().Count > 0
+            ? StageText("Cerrar sin guardar este cambio (Esc)", "Close without saving this change (Esc)")
+            : StageText("Cerrar etapas (Esc)", "Close stages (Esc)");
         _sequenceOrder.Text = StageText("Ordenar", "Order");
         _sequenceRehearse.Text = StageText("Ensayar", "Rehearse");
-        _sequenceOrder.Modulate = _sequenceIsRehearsal ? Colors.White : StageMint;
-        _sequenceRehearse.Modulate = _sequenceIsRehearsal ? StageMint : Colors.White;
+        ApplySequenceTabSkin(_sequenceOrder, !_sequenceIsRehearsal);
+        ApplySequenceTabSkin(_sequenceRehearse, _sequenceIsRehearsal);
         _sequenceBack.Text = StageText("Anterior", "Previous");
         _sequenceNext.Text = StageText("Siguiente", "Next");
         _sequenceReset.Text = StageText("Reiniciar", "Reset");
@@ -321,6 +346,16 @@ public partial class Editor
                 StageText("Selecciona una acción para localizar su pieza.", "Select an action to locate its part.");
     }
 
+    private void ApplySequenceTabSkin(Button tab, bool active)
+    {
+        StyleBoxFlat style = active ? _sequenceTabOn : _sequenceTabOff;
+        Color ink = active ? new Color("#0b2831") : new Color("#e6f4ff");
+        foreach (string state in new[] { "normal", "hover", "pressed" })
+            tab.AddThemeStyleboxOverride(state, style);
+        foreach (string state in new[] { "font_color", "font_hover_color", "font_pressed_color" })
+            tab.AddThemeColorOverride(state, ink);
+    }
+
     private void SelectSequencePart(int id)
     {
         _sequenceFeedback = string.Empty;
@@ -434,7 +469,8 @@ public partial class Editor
         Vector2 size = font.GetStringSize(text, HorizontalAlignment.Left, -1, fontSize);
         Vector2 viewport = GetViewportRect().Size;
         float width = System.Math.Min(size.X + 20f, 232f);
-        Vector2 at = new(System.Math.Clamp(_sequencePointer.X - width - 18f, 8f, viewport.X - width - 8f),
+        float leftOfPanel = _stageDraftPanel.GetGlobalRect().Position.X - width - 8f;
+        Vector2 at = new(System.Math.Clamp(System.Math.Min(_sequencePointer.X - width - 18f, leftOfPanel), 8f, viewport.X - width - 8f),
             System.Math.Clamp(_sequencePointer.Y - 36f, 8f, viewport.Y - 36f));
         var box = new Rect2(at, new Vector2(width, 28f));
         DrawRect(box, new Color("#0e2830"));

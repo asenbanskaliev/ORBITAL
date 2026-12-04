@@ -116,6 +116,7 @@ public partial class Editor
         _stageShelf.AddThemeConstantOverride("separation", 6);
         _stageShelf.AddChild(_stageDraftPanel);
         AddChild(_stageShelf);
+        column.MinimumSizeChanged += () => LayoutStageDraft(GetViewportRect().Size);
     }
 
     private static Button DraftButton(string name, System.Action action)
@@ -133,7 +134,10 @@ public partial class Editor
         float top = _buildDeck.GetGlobalRect().End.Y + 10f;
         float limit = System.Math.Max(110f, viewport.Y - top - 184f);
         // Cabecera y navegación fijas, solo se desplaza el contenido.
-        _stageDraftScroll.CustomMinimumSize = new Vector2(0, System.Math.Min(limit, 430f));
+        float wanted = _stageDraftScroll.GetChild<Control>(0).GetCombinedMinimumSize().Y + 10f;
+        float contentHeight = System.Math.Clamp(wanted, 64f, System.Math.Min(limit, 430f));
+        if (System.Math.Abs(_stageDraftScroll.CustomMinimumSize.Y - contentHeight) > 1f)
+            _stageDraftScroll.CustomMinimumSize = new Vector2(0, contentHeight);
         _stageShelf.Position = new Vector2(viewport.X - width - 12f, top);
         _stageShelf.Size = new Vector2(width, 0f);
     }
@@ -250,7 +254,7 @@ public partial class Editor
         _stageDraftEarlier.TooltipText = StageText("Subir una etapa (↑)", "Move up one stage (↑)");
         _stageDraftLater.Text = StageText("Bajar", "Move down");
         _stageDraftLater.TooltipText = StageText("Bajar una etapa (↓)", "Move down one stage (↓)");
-        _stageDraftUndo.Text = Localization.Get("editor.stageDraft.undo");
+        _stageDraftUndo.Text = StageText("Deshacer", "Undo");
         _stageDraftUndo.Disabled = _stageDraftPrevious is null;
         RefreshStageSequence(report);
         LayoutStageDraft(GetViewportRect().Size);

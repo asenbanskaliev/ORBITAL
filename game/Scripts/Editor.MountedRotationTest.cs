@@ -216,8 +216,9 @@ public partial class Editor
                 byte[]? backupBefore = File.Exists(backupPath) ? File.ReadAllBytes(backupPath) : null;
                 Click(_sequenceRehearse.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled && StageShelfFits(),
-                    "El ensayo no empieza en reposo.");
+                CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled && StageShelfFits() &&
+                    _stageDraftPanel.GetGlobalRect().Size.Y < size.Y * 0.65f,
+                    "El ensayo no empieza en reposo o deja un panel desproporcionado.");
                 Click(_sequenceNext.GetGlobalRect().GetCenter());
                 await Wait();
                 string firstStep = _sequenceStatus.Text;
