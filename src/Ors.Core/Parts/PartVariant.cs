@@ -169,7 +169,7 @@ public static class PartVariants
                 {
                     Id = part.Id,
                     BasePartId = basePartId,
-                    DisplayName = part.DisplayName,
+                    DisplayName = part.StableDisplayName,
                     Width = part.Width,
                     Height = part.Height,
                     Cost = costOf(part),

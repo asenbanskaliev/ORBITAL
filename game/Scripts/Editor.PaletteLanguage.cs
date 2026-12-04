@@ -13,9 +13,7 @@ public partial class Editor
     {
         ["capsule_small"] = "Small capsule", ["probe_core"] = "Probe core",
         ["tank_1x2"] = "Tank 1×2", ["tank_2x4"] = "Tank 2×4", ["tank_2x8"] = "Tank 2×8", ["tank_4x8"] = "Tank 4×8",
-        ["engine_kolibri"] = "Kolibri engine", ["engine_hawk"] = "Hawk engine", ["engine_valiant"] = "Valiant engine",
-        ["engine_frontier"] = "Frontier engine", ["engine_titan"] = "Titan engine",
-        ["rcs_thruster"] = "RCS thruster", ["booster_solid_1x2"] = "Solid booster 1×2",
+        ["rcs_thruster"] = "RCS thruster", 
         ["strut_1x1"] = "Strut 1×1", ["strut_1x4"] = "Strut 1×4", ["gravity_ring_4x2"] = "Gravity ring 4×2",
         ["fuel_pipe_1x1"] = "Fuel pipe 1×1", ["wheel_1x1"] = "Wheel 1×1", ["escape_tower_1x2"] = "Escape tower 1×2",
         ["decoupler_2x1"] = "Decoupler 2×1", ["fairing_2x2"] = "Fairing 2×2", ["nose_cone_2x2"] = "Nose cone 2×2", ["fin_small"] = "Small fin",
@@ -29,6 +27,13 @@ public partial class Editor
     private static string EditorPartName(PartDefinition part)
         => Localization.Current == Language.English && EditorEnglishParts.TryGetValue(part.Id, out string? name)
             ? name : part.DisplayName;
+
+    // Solo cambia el rótulo de un motor del catálogo dentro del aviso.
+    // La razón y los identificadores de carrera siguen siendo del núcleo.
+    private static string EditorEngineNameInReason(string reason, PartDefinition part)
+        => part.Category == PartCategory.Engine && part.DisplayName.Contains(" ORB-", System.StringComparison.Ordinal)
+            ? reason.Replace($"'{part.Id}'", $"'{EditorPartName(part)}'", System.StringComparison.Ordinal)
+            : reason;
 
     private void RefreshEditorPaletteLanguage()
     {
