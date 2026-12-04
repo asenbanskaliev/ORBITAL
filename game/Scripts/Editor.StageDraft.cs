@@ -103,8 +103,11 @@ public partial class Editor
 
     private void LayoutStageDraft(Vector2 viewport)
     {
-        float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 260f, 375f);
-        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, viewport.Y - (StageDraftActive ? 448f : _savedStageDraft is null ? 325f : 375f));
+        float width = System.Math.Clamp(viewport.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 224f, 332f);
+        float y = _buildDeck.GetGlobalRect().End.Y + 10f;
+        if (_stagePreviewPanel is not null && _stagePreviewPanel.Visible)
+            y = System.Math.Max(y, _stagePreviewPanel.GetGlobalRect().End.Y + 6f);
+        _stageDraftPanel.Position = new Vector2(viewport.X - width - 12f, y);
         _stageDraftPanel.Size = new Vector2(width, 0f);
     }
 
@@ -118,6 +121,8 @@ public partial class Editor
         if (WorkshopActive || _shop.IsOpen || _vessel.Stages.Count < 2 || !_vessel.Validate().IsValid)
             return;
 
+        _stageShelfOpen = true;
+        LeaveMountedSelection();
         _stageDraft = _vessel.Stages
             .SelectMany(stage => stage.Parts.Where(p => p.Attached).Select(p => (p.Id, stage.Index)))
             .ToDictionary(entry => entry.Id, entry => entry.Index);
@@ -180,7 +185,7 @@ public partial class Editor
     {
         bool eligible = report.IsValid && _vessel.Stages.Count > 1;
         bool workshopFlight = WorkshopActive && report.IsValid && _vessel.HasAttachedEngine;
-        _stageDraftPanel.Visible = eligible || workshopFlight || _savedStageDraft is not null;
+        _stageDraftPanel.Visible = _stageShelfOpen && (eligible || workshopFlight || _savedStageDraft is not null);
         _constructionUndoButton.Visible = !StageDraftActive;
         _stageDraftInfo.Visible = eligible && StageDraftActive;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;

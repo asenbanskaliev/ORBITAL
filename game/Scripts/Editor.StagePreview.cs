@@ -52,6 +52,7 @@ public partial class Editor
         _stagePreviewPanel.AddChild(column);
         AddChild(_stagePreviewPanel);
         GetViewport().SizeChanged += LayoutStagePreview;
+        _stagePreviewPanel.Resized += () => LayoutStageDraft(GetViewportRect().Size);
         LayoutStagePreview();
     }
 
@@ -60,10 +61,10 @@ public partial class Editor
         Vector2 size = GetViewportRect().Size;
         LayoutConstructionUndo(size);
         LayoutMountedRotation(size);
-        LayoutStageDraft(size);
-        float width = System.Math.Clamp(size.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 220f, 375f);
-        _stagePreviewPanel.Position = new Vector2(size.X - width - 12f, size.Y - 138f);
+        float width = System.Math.Clamp(size.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 224f, 332f);
+        _stagePreviewPanel.Position = new Vector2(size.X - width - 12f, _buildDeck.GetGlobalRect().End.Y + 10f);
         _stagePreviewPanel.Size = new Vector2(width, 0f);
+        LayoutStageDraft(size);
     }
 
     public override void _ExitTree()
@@ -76,7 +77,7 @@ public partial class Editor
         _previewStageParts.Clear();
         int count = _vessel.Stages.Count;
         bool canPreview = structure.IsValid && count > 1;
-        _stagePreviewPanel.Visible = canPreview && !StageDraftActive;
+        _stagePreviewPanel.Visible = _stageShelfOpen && canPreview && !StageDraftActive;
         if (!canPreview || _previewStageIndex >= count)
             _previewStageIndex = -1;
 

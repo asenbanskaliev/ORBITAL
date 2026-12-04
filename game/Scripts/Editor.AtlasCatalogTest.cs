@@ -149,13 +149,10 @@ public partial class Editor
                 byte[] original = File.ReadAllBytes(_designPath);
                 byte[] career = File.ReadAllBytes(_careerPath);
                 CheckCornerTest(!_status.Visible && !_buildPopover.Visible && _buildLaunch.Visible &&
-                    _buildHeading.Text == (es ? "Resumen de la nave" : "Ship summary") &&
                     _buildLaunch.Text == (es ? "Lanzar" : "Launch") &&
                     _buildHelp.Text == (es ? "Ayuda" : "Help") &&
                     _buildDetails.Text == (es ? "Detalles" : "Details") &&
-                    _buildMetrics.Text.Contains(es ? "1 pieza" : "1 part") &&
-                    _buildState.Text == Localization.Get("editor.state.valid") &&
-                    _buildMessage.Text.StartsWith(LaunchNotice(), StringComparison.Ordinal) && Fits(), "El estado resumido es falso, queda fuera o tapa el lienzo.");
+                    _buildStatusButton.TooltipText.Contains(LaunchNotice(), StringComparison.Ordinal) && Fits(), "El estado resumido es falso, queda fuera o tapa el lienzo.");
                 await Capture("atlas-clean");
                 _status.Show();
                 _buildDeck.Hide();
@@ -165,6 +162,9 @@ public partial class Editor
                 _buildDeck.Show();
                 await Wait();
 
+                Click(_buildMenu.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Menu && _buildHelp.IsVisibleInTree(), "El menú no mostró Ayuda.");
                 Click(_buildHelp.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(_buildPopoverMode == BuildPopover.Help &&
@@ -192,8 +192,15 @@ public partial class Editor
                 // Un clic en Lanzar no salta la validación ni guarda un plano vacío.
                 Press(Key.Delete);
                 await Wait();
-                CheckCornerTest(_buildState.Text == Localization.Get("editor.state.invalid") &&
-                    _buildMessage.Text.Length > 0 && _buildLaunch.Visible, "Falta un motivo visible para el plano inválido.");
+                CheckCornerTest(_buildStatusButton.Text == (es ? "Revisar nave ›" : "Check ship ›") &&
+                    _buildStatusButton.TooltipText.Contains(Localization.Get("editor.state.invalid")) && _buildLaunch.Visible,
+                    "Falta un motivo visible para el plano inválido.");
+                Click(_buildStatusButton.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_buildPopoverMode == BuildPopover.Details &&
+                    _buildPopoverText.Text.Contains(_vessel.Validate().Errors.First()), "El motivo real no se abrió al pulsar el estado.");
+                Press(Key.Escape);
+                await Wait();
                 Click(_buildLaunch.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(tree.CurrentScene == stage && _vessel.Parts.Count == 0 &&
@@ -224,7 +231,7 @@ public partial class Editor
                 bool Fits()
                 {
                     var box = _buildDeck.GetGlobalRect();
-                    return GetViewportRect().Encloses(box) && box.Encloses(_buildLaunch.GetGlobalRect()) &&
+                    return GetViewportRect().Encloses(box) && box.Size.X <= 150 && box.Encloses(_buildLaunch.GetGlobalRect()) &&
                         box.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit;
                 }
                 void PointOutside() => Click(ToScreen(.5, 2.5));

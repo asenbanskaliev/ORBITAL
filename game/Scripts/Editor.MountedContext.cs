@@ -80,7 +80,8 @@ public partial class Editor
         // mandos conservan su ubicación izquierda y la ficha queda informativa.
         if (_mountedContext is null || _stageDraftPanel is null || _stagePreviewPanel is null)
             return;
-        bool active = _selectMounted && MountedSelectionAvailable && !AtlasFilterPopupVisible;
+        bool active = _selectMounted && MountedSelectionAvailable && !AtlasFilterPopupVisible
+            && !_stageShelfOpen && _buildPopoverMode == BuildPopover.Closed;
         PartInstance? selected = active ? _mounted : null;
         bool turn = selected is not null && SupportsMountedRotation(selected);
         bool flip = selected is { SupportsVisualReflection: true };
