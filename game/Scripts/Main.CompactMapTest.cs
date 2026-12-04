@@ -501,6 +501,7 @@ public partial class Main
                     "Io" => warm > 1000 && blue == 0,
                     "Europa" => warm < inside * .72 && blue == 0,
                     "Ganymede" or "Callisto" => bright > 100 && bright < inside * .92 && blue == 0,
+                    "Triton" => bright > 100 && bright < inside * .92 && warm == 0 && blue == 0,
                     "Enceladus" or "Dione" => bright > 100 && bright < inside * .92,
                     _ => false,
                 };
