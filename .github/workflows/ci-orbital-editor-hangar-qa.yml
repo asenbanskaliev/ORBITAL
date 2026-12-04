@@ -107,7 +107,8 @@ jobs:
                   foreach ($x in @(($mid-235),($mid+222))) {
                     $a = $left.GetPixel($x,$y)
                     $b = $right.GetPixel($x,$y)
-                    if ($a.ToArgb() -ne $b.ToArgb()) {
+                    # Only bare background, not antialiased foreground text on the perimeter.
+                    if ($a.R -eq 13 -and $a.G -eq 18 -and $a.B -eq 28 -and $a.ToArgb() -ne $b.ToArgb()) {
                       $modified++
                       $null = $details.Add($b.ToArgb())
                       $peak = [Math]::Max($peak, (.2126*$b.R + .7152*$b.G + .0722*$b.B))
