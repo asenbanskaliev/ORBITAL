@@ -12,6 +12,8 @@ namespace Ors.Game;
 public partial class Main
 {
     private PanelContainer _stageMousePanel = null!;
+    private Button _stageShelfToggle = null!;
+    private bool _stageShelfOpen;
     private CheckButton _stageManualChoice = null!;
     private Label _stageMouseStatus = null!;
     private Button _stageLiftoff = null!, _stageSeparate = null!, _stageIgnite = null!;
@@ -25,6 +27,26 @@ public partial class Main
 
     private void InstallStageControls()
     {
+        _stageShelfToggle = new Button
+        {
+            Name = "FlightStagingMenu",
+            FocusMode = Control.FocusModeEnum.None,
+            ToggleMode = true,
+        };
+        _stageShelfToggle.AddThemeFontSizeOverride("font_size", 14);
+        _hud.AddChild(_stageShelfToggle);
+        _stageShelfToggle.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight);
+        _stageShelfToggle.OffsetLeft = -134;
+        _stageShelfToggle.OffsetRight = -18;
+        _stageShelfToggle.OffsetTop = -52;
+        _stageShelfToggle.OffsetBottom = -16;
+        _stageShelfToggle.Pressed += () =>
+        {
+            if (!StageControlsVisible()) return;
+            _stageShelfOpen = !_stageShelfOpen;
+            RefreshStageControls();
+        };
+
         _stageMousePanel = new PanelContainer { Name = "FlightStaging", MouseFilter = Control.MouseFilterEnum.Stop };
         _hud.AddChild(_stageMousePanel);
         _stageMousePanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight);
@@ -97,6 +119,7 @@ public partial class Main
         // cargada o revertida no recibe cambios de formato ni enciende nada.
         _manualStageIgnition = false;
         _stageAwaitingIgnition = false;
+        _stageShelfOpen = false;
     }
 
     private void SetManualStageChoice(bool pressed)
@@ -131,7 +154,13 @@ public partial class Main
         if (_stageMousePanel is null)
             return;
 
-        _stageMousePanel.Visible = StageControlsVisible();
+        bool visible = StageControlsVisible();
+        _stageShelfToggle.Visible = visible;
+        _stageShelfToggle.Text = StageText("Etapas", "Stages");
+        _stageShelfToggle.TooltipText = StageText("Abre el panel; no despega ni activa motores.",
+            "Opens the panel without launching or firing engines.");
+        _stageShelfToggle.SetPressedNoSignal(_stageShelfOpen);
+        _stageMousePanel.Visible = visible && _stageShelfOpen;
         if (!_stageMousePanel.Visible) return;
 
         bool grounded = _sim.Mode == FlightMode.Landed;

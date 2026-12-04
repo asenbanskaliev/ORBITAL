@@ -34,7 +34,7 @@ public partial class Main
 
             var lower = flight.Vessel.Parts.First(p => p.StageIndex == 0 && p.IsEngine);
             var upper = flight.Vessel.Parts.First(p => p.StageIndex == 1 && p.IsEngine);
-            var nextTank = flight.Vessel.Parts.First(p => p.StageIndex == 1 && p.IsTank);
+            var nextTank = flight.Vessel.Parts.First(p => p.StageIndex == 1 && p.Definition.IsTank);
             await LiftSameFlight(flight);
             NeedStage(lower.EngineOn && !upper.EngineOn && flight.Vessel.ActiveThrust > 0,
                 "el lanzamiento no encendió solo el motor inferior");
@@ -133,8 +133,13 @@ public partial class Main
         for (int i = 0; i < 180 && flight.Mode != FlightMode.Landed; i++)
             await StageFrames(1);
         await StageFrames(5);
-        NeedStage(flight.Mode == FlightMode.Landed && !_stageLiftoff.Disabled,
-            $"la nave no llegó a contacto con la plataforma: {flight.Mode}, {_stageMouseStatus.Text}");
+        NeedStage(flight.Mode == FlightMode.Landed,
+            $"la nave no llegó a contacto con la plataforma: {flight.Mode}");
+        NeedStage(_stageShelfToggle.Visible && !_stageMousePanel.Visible, "el acceso no está plegado al llegar a plataforma");
+        await StageClick(_stageShelfToggle.GetGlobalRect().GetCenter());
+        NeedStage(flight.Mode == FlightMode.Landed && _stageMousePanel.Visible && !_stageLiftoff.Disabled
+            && !flight.Vessel.Parts.Any(p => p.IsEngine && p.EngineOn),
+            $"el acceso no abrió o alteró la nave: {_stageMouseStatus.Text}");
         return flight;
     }
 
@@ -153,6 +158,7 @@ public partial class Main
     {
         Rect2 actual = GetViewport().GetVisibleRect();
         NeedStage(actual.Encloses(_stageMousePanel.GetGlobalRect()) && _stageMousePanel.Visible
+            && actual.Encloses(_stageShelfToggle.GetGlobalRect()) && !_stageMousePanel.GetGlobalRect().Intersects(_stageShelfToggle.GetGlobalRect())
             && _stageLiftoff.Text == StageText("Despegar", "Lift off"), "geometría o traducción de mandos incorrecta");
     }
 
