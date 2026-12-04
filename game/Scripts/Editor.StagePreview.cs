@@ -11,6 +11,7 @@ public partial class Editor
     private PanelContainer _stagePreviewPanel = null!;
     private Button _stagePreviewNext = null!;
     private Label _stagePreviewInfo = null!;
+    private ScrollContainer _stagePreviewDetails = null!;
     private int _previewStageIndex = -1;
     private readonly HashSet<int> _previewStageParts = new();
 
@@ -47,10 +48,20 @@ public partial class Editor
             MaxLinesVisible = 3,
         };
         _stagePreviewInfo.AddThemeFontSizeOverride("font_size", 15);
+        _stagePreviewInfo.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _stagePreviewDetails = new ScrollContainer
+        {
+            Visible = false,
+            CustomMinimumSize = new Vector2(0, 55),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
+        };
+        _stagePreviewDetails.AddChild(_stagePreviewInfo);
         column.AddChild(_stagePreviewNext);
-        column.AddChild(_stagePreviewInfo);
+        column.AddChild(_stagePreviewDetails);
         _stagePreviewPanel.AddChild(column);
-        AddChild(_stagePreviewPanel);
+        _stageShelf.AddChild(_stagePreviewPanel);
+        _stageShelf.MoveChild(_stagePreviewPanel, 0);
         GetViewport().SizeChanged += LayoutStagePreview;
         LayoutStagePreview();
     }
@@ -61,9 +72,6 @@ public partial class Editor
         LayoutConstructionUndo(size);
         LayoutMountedRotation(size);
         LayoutStageDraft(size);
-        float width = System.Math.Clamp(size.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 220f, 375f);
-        _stagePreviewPanel.Position = new Vector2(size.X - width - 12f, size.Y - 138f);
-        _stagePreviewPanel.Size = new Vector2(width, 0f);
     }
 
     public override void _ExitTree()
@@ -76,11 +84,11 @@ public partial class Editor
         _previewStageParts.Clear();
         int count = _vessel.Stages.Count;
         bool canPreview = structure.IsValid && count > 1;
-        _stagePreviewPanel.Visible = canPreview && !StageDraftActive;
+        _stagePreviewPanel.Visible = _stageShelfOpen && canPreview && !StageDraftActive;
         if (!canPreview || _previewStageIndex >= count)
             _previewStageIndex = -1;
 
-        _stagePreviewInfo.Visible = _stagePreviewPanel.Visible && _previewStageIndex >= 0;
+        _stagePreviewInfo.Visible = _stagePreviewDetails.Visible = _stagePreviewPanel.Visible && _previewStageIndex >= 0;
         _stagePreviewNext.Text = _previewStageIndex < 0
             ? string.Format(Localization.Get("editor.stagePreview.open"), count)
             : Localization.Get(_previewStageIndex == count - 1 ? "editor.stagePreview.close" : "editor.stagePreview.next");

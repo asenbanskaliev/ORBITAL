@@ -2597,6 +2597,14 @@ public partial class Editor : Node2D
                     ToggleBuildPopover(BuildPopover.Details);
                     return;
 
+                case Key.F3:
+                    ToggleStageShelf();
+                    return;
+
+                case Key.F4:
+                    ToggleBuildPopover(BuildPopover.Menu);
+                    return;
+
                 case Key.R:
                     _rotation = (_rotation + 1) % 4;
                     UpdateStatus();
