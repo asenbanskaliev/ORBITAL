@@ -74,14 +74,21 @@ jobs:
           $env:LOCALAPPDATA=$scratch
           $env:ORS_CI_C22_PROFILE=$scratch
           $env:ORS_CI_TERRAIN_READABILITY='1'
+          $env:ORS_CI_PAD_VISUAL='1'
+          $env:ORS_CI_PAD_VISUAL_SIZE='720p'
+          $env:ORS_CI_HORIZON_VISUAL='1'
           $env:ORS_CI_TERRAIN_READABILITY_OUT=Join-Path $env:RUNNER_TEMP 'ors-terrain-evidence'
           New-Item -ItemType Directory -Path $env:ORS_CI_TERRAIN_READABILITY_OUT | Out-Null
           $log = Join-Path $env:ORS_CI_TERRAIN_READABILITY_OUT 'scene.log'
           try {
             $p = Start-Process -FilePath $env:ORS_TERRAIN_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_TERRAIN_EXE) -PassThru `
               -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file', ('"{0}"' -f $log),
-                '--', '--c22-build-launch-test')
-            if (!$p.WaitForExit(180000)) { $p.Kill($true); $p.WaitForExit(); throw 'Sin resultado de la comparación' }
+                '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$p.WaitForExit(90000)) {
+              $p.Kill($true); $p.WaitForExit()
+              if (Test-Path -LiteralPath $log -PathType Leaf) { Get-Content -LiteralPath $log -Tail 30 | Write-Host }
+              throw 'Sin resultado de la comparación'
+            }
             $p.Refresh()
             if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Sin registro de la escena' }
             $output = Get-Content -LiteralPath $log -Raw
