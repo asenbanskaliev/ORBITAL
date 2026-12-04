@@ -63,7 +63,7 @@ jobs:
           $scenarios = @(
             @{Label='carrera'; Marker='CAREERVISUAL OK'; Count=6; Claims='empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True'},
             @{Label='menu'; Marker='MENUMODAL OK'; Count=4; Claims='inline=True opaque=True clickShield=True focusCycle=True muteSave=True back=True narrow=True'},
-            @{Label='cabina'; Marker='VISUALSCREENS OK'; Count=14; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True'},
+            @{Label='cabina'; Marker='VISUALSCREENS OK'; Count=16; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True'},
             @{Label='pausa'; Marker='PAUSEVISUAL OK'; Count=12; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True pauseActions=True saveLoad=True narrow=True sameSurfaceHeight=True'}
           )
           $failures = [System.Collections.Generic.List[string]]::new()

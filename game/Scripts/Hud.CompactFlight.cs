@@ -25,8 +25,13 @@ public partial class Hud
     private enum FlightReadout { Closed, Data, Keys }
     private FlightReadout _flightReadout;
 
-    internal void InstallCompactFlight()
+    private FlightSimulator? _initialPadFlight;
+    private bool _initialPadSettled;
+
+    internal void InstallCompactFlight(bool startsOnPad)
     {
+        _initialPadFlight = startsOnPad ? Sim : null;
+        _initialPadSettled = false;
         if (_flightReadings is not null) return;
         _flightReadings = new PanelContainer { Name = "FlightReadings", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _flightReadings.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .94f)));
@@ -111,6 +116,15 @@ public partial class Hud
     private void RefreshCompactFlight(Vector2 viewport)
     {
         if (_flightReadings is null || _flightInfo is null) return;
+        // El marcador de plataforma no altera la simulación. Se sigue incluso
+        // mientras la cabina está oculta para no revivirlo al cerrar el mapa.
+        if (ReferenceEquals(_initialPadFlight, Sim))
+        {
+            if (Sim.Mode == FlightMode.Landed)
+                _initialPadSettled = true;
+            else if (_initialPadSettled || Sim.Mode is FlightMode.OnRails or FlightMode.Splashed)
+                _initialPadFlight = null;
+        }
         bool active = !_mapHudActive;
         _flightReadings.Visible = active;
         _flightInfo.Visible = active && _flightReadout != FlightReadout.Closed;
@@ -157,8 +171,17 @@ public partial class Hud
             if (heat > limit * .7)
                 priority.Add(TelemetryLine("hud.telemetry.thermal", heat, limit) + Localized("hud.telemetry.thermal.alarm"));
         }
-        if (Sim.Mode is FlightMode.OnRails or FlightMode.Splashed)
-            priority.Add(Sim.Mode == FlightMode.OnRails ? Localized("hud.telemetry.mode.rails") : Localized("hud.telemetry.mode.splashed"));
+        string surface = Sim.Mode switch
+        {
+            FlightMode.Landed when ReferenceEquals(_initialPadFlight, Sim) => T("En plataforma", "On launch pad"),
+            FlightMode.Landed when Sim.LastImpactSpeed > 0 => Localized("hud.telemetry.mode.landed"),
+            FlightMode.Landed => T("En superficie", "On surface"),
+            FlightMode.Splashed => Localized("hud.telemetry.mode.splashed"),
+            FlightMode.OnRails => Localized("hud.telemetry.mode.rails"),
+            _ => "",
+        };
+        if (surface.Length > 0)
+            priority.Insert(0, T("Estado: ", "Status: ") + surface);
         string pilot = AutopilotMark(Guidance).Trim();
         if (pilot.Length > 0) priority.Add(pilot);
         if (Burn is not null)

@@ -299,7 +299,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
-        _hud.InstallCompactFlight();
+        _hud.InstallCompactFlight(startsOnPad: loaded is null);
         InstallCompactMapHud();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir

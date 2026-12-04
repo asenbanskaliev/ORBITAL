@@ -97,7 +97,9 @@ public partial class CockpitScreenAudit : Node
             double pad = flight.AuditAltitude;
             Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap
                 && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no se apoyó en la plataforma");
-            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en superficie.");
+            string padText = _english ? "On launch pad" : "En plataforma";
+            Need(CabinaShows(padText), "La cabina no identifica la plataforma inicial");
+            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en plataforma.");
             KeyEvent(Key.W, true);
             await Frames(90);
             Need(flight.AuditMode == FlightMode.Landed, "Acelerar antes de lanzar no debe soltar la plataforma");
@@ -107,6 +109,7 @@ public partial class CockpitScreenAudit : Node
             KeyEvent(Key.W, false);
             Need(flight.AuditAltitude >= pad + 12 && flight.AuditMode == FlightMode.Physics && !flight.AuditMap,
                 $"no se observó ascenso físico: modo={flight.AuditMode}, altura={flight.AuditGroundHeight:0.0}, cambio={flight.AuditAltitude - pad:0.0}");
+            Need(!CabinaShows(padText), "La cabina conserva «En plataforma» después de despegar");
             await Capture("07-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             Need(flight.AuditPaused, "no se abrió la pausa");
@@ -159,7 +162,26 @@ public partial class CockpitScreenAudit : Node
             Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
                 $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
             await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True");
+            foreach (bool water in new[] { false, true })
+            {
+                flight.AuditWriteContactFixture(water);
+                await KeyPress(KeyMap.KeyFor(KeyAction.Load));
+                for (int i = 0; i < 300 && flight.AuditMode == FlightMode.Physics; i++)
+                    await Frames(1);
+                var contact = water ? FlightMode.Splashed : FlightMode.Landed;
+                string status = Localization.Get(water ? "hud.telemetry.mode.splashed" : "hud.telemetry.mode.landed");
+                Need(ReferenceEquals(Current, flight) && !flight.AuditMap && flight.AuditMode == contact
+                    && flight.AuditBody == (water ? "Earth" : "Moon") && flight.AuditImpact > 0
+                    && CabinaShows(status) && !CabinaShows(padText),
+                    $"La cabina no distingue el contacto {status}: modo={flight.AuditMode} cuerpo={flight.AuditBody} impacto={flight.AuditImpact:0.00}");
+                await Capture(water ? "16-cabina-agua" : "15-cabina-suelo",
+                    $"Descenso corto de prueba desde un archivo aislado. Contacto físico {status}, impacto {flight.AuditImpact:0.00} m/s; mapa cerrado.");
+            }
+
+            bool CabinaShows(string value) => Controls<Label>(Current).Any(label => label.Name == "FlightPriority"
+                && label.IsVisibleInTree() && label.Text.Contains(value, StringComparison.Ordinal));
+
+            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True");
             GetTree().Quit();
         }
         catch (Exception ex)
