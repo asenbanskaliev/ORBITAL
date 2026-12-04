@@ -46,13 +46,25 @@ public partial class Editor
             _placementPointer = position;
             _placementViewport = GetViewportRect().Size;
         }
+        if (HandleStageSequencePointer(input))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         HandleBuildPopoverInput(input);
     }
 
     public override void _Notification(int what)
     {
         if (what == NotificationWMMouseExit || what == NotificationWMWindowFocusOut || what == NotificationApplicationFocusOut)
+        {
             _placementPointer = null;
+            if (_sequenceDragId is not null)
+            {
+                ClearSequenceDrag();
+                RefreshStageSequence(_vessel.Validate());
+            }
+        }
     }
 
     private static bool InsideGrid(Vec2d grid) => double.IsFinite(grid.X) && double.IsFinite(grid.Y)
@@ -136,6 +148,7 @@ public partial class Editor
 
     private void DrawPlacementPreview(StructureReport structure)
     {
+        DrawSequenceDragCue();
         _drawnPlacement = null;
         _drawnPlacementCard = default;
         if (!PlacementMode)

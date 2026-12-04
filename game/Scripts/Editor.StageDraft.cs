@@ -40,14 +40,19 @@ public partial class Editor
         _stageDraftPanel = new PanelContainer { Visible = false };
         var surface = new StyleBoxFlat
         {
-            BgColor = new Color(0.10f, 0.08f, 0.15f, 0.97f),
-            BorderColor = new Color(0.53f, 0.36f, 0.72f),
+            BgColor = new Color("#111e29"),
+            BorderColor = new Color("#385263"),
             BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 1, BorderWidthLeft = 1,
             CornerRadiusTopLeft = 6, CornerRadiusTopRight = 6, CornerRadiusBottomLeft = 6, CornerRadiusBottomRight = 6,
             ContentMarginLeft = 9, ContentMarginRight = 9, ContentMarginTop = 8, ContentMarginBottom = 8,
         };
         _stageDraftPanel.AddThemeStyleboxOverride("panel", surface);
+        var frame = new VBoxContainer();
+        frame.AddThemeConstantOverride("separation", 6);
+        var header = new VBoxContainer();
         var column = new VBoxContainer();
+        var footer = new VBoxContainer();
+        var saveRow = new HBoxContainer();
         _stageDraftToggle = DraftButton("StageDraftToggle", ToggleStageDraft);
         _stageDraftInfo = new Label
         {
@@ -82,14 +87,18 @@ public partial class Editor
         _stageDraftActions.AddChild(_stageDraftEarlier);
         _stageDraftActions.AddChild(_stageDraftLater);
         _stageDraftActions.AddChild(_stageDraftUndo);
-        column.AddChild(_stageDraftToggle);
+        BuildStageSequence(header, column, footer);
+        saveRow.AddChild(_stageDraftToggle);
+        saveRow.AddChild(_stageDraftKeep);
+        saveRow.AddChild(_stageDraftAutomatic);
+        footer.AddChild(saveRow);
+        foreach (Button button in new[] { _stageDraftToggle, _stageDraftKeep, _stageDraftAutomatic })
+            button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         column.AddChild(_stageDraftInfo);
         column.AddChild(_stageDraftActions);
         column.AddChild(_stageDraftStep);
         column.AddChild(_stageDraftStepResult);
         column.AddChild(_stageDraftFlyPractice);
-        column.AddChild(_stageDraftKeep);
-        column.AddChild(_stageDraftAutomatic);
         column.AddChild(_stageLaunchModes);
         column.AddChild(_stageDraftFreeFlight);
         column.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -99,7 +108,10 @@ public partial class Editor
             VerticalScrollMode = ScrollContainer.ScrollMode.Auto,
         };
         _stageDraftScroll.AddChild(column);
-        _stageDraftPanel.AddChild(_stageDraftScroll);
+        frame.AddChild(header);
+        frame.AddChild(_stageDraftScroll);
+        frame.AddChild(footer);
+        _stageDraftPanel.AddChild(frame);
         _stageShelf = new VBoxContainer { Name = "StageShelf", MouseFilter = Control.MouseFilterEnum.Ignore };
         _stageShelf.AddThemeConstantOverride("separation", 6);
         _stageShelf.AddChild(_stageDraftPanel);
@@ -119,11 +131,9 @@ public partial class Editor
         // Un solo contenedor ordena los paneles después de medir su tamaño real.
         // Así un cambio de texto, idioma o etapa no deja botones tapados.
         float top = _buildDeck.GetGlobalRect().End.Y + 10f;
-        bool preview = _stagePreviewPanel is not null && _stagePreviewPanel.Visible;
-        float limit = System.Math.Max(90f, viewport.Y - top - (preview ? 110f : 0f) - 30f);
-        float preferred = StageDraftActive ? 430f : _savedStageDraft is not null ? 175f : 145f;
-        // La altura del texto envuelto no puede arrastrar el menú fuera de la ventana.
-        _stageDraftScroll.CustomMinimumSize = new Vector2(0, System.Math.Min(limit, preferred));
+        float limit = System.Math.Max(110f, viewport.Y - top - 184f);
+        // Cabecera y navegación fijas, solo se desplaza el contenido.
+        _stageDraftScroll.CustomMinimumSize = new Vector2(0, System.Math.Min(limit, 430f));
         _stageShelf.Position = new Vector2(viewport.X - width - 12f, top);
         _stageShelf.Size = new Vector2(width, 0f);
     }
@@ -163,6 +173,7 @@ public partial class Editor
     private void CancelStageDraft()
     {
         _stageDraft = null;
+        ClearSequenceDrag();
         _stageDraftSelection = null;
         _stageDraftPrevious = null;
         ResetStageDraftStep();
@@ -172,15 +183,18 @@ public partial class Editor
 
     private void MoveDraftStage(int direction)
     {
-        if (_stageDraft is not { } assignments || _stageDraftSelection is not { } selected)
-            return;
-        int previous = assignments[selected.Id];
-        int next = previous + direction;
-        if (next < 0 || next >= _vessel.Stages.Count)
-            return;
+        if (_stageDraftSelection is { } selected)
+            MoveDraftTo(StageAssignment(selected) + direction);
+    }
 
+    private void MoveDraftTo(int target)
+    {
+        if (_sequenceIsRehearsal || _stageDraft is not { } assignments || _stageDraftSelection is not { } selected
+            || !assignments.TryGetValue(selected.Id, out int previous) || target == previous
+            || target < 0 || target >= _vessel.Stages.Count)
+            return;
         _stageDraftPrevious = (selected.Id, previous);
-        assignments[selected.Id] = next;
+        assignments[selected.Id] = target;
         ResetStageDraftStep();
         UpdateStageDraft(_vessel.Validate());
         QueueRedraw();
@@ -202,36 +216,40 @@ public partial class Editor
     {
         bool eligible = report.IsValid && _vessel.Stages.Count > 1;
         bool workshopFlight = WorkshopActive && report.IsValid && _vessel.HasAttachedEngine;
-        _stageDraftPanel.Visible = _stageShelfOpen && (eligible || workshopFlight || _savedStageDraft is not null);
+        _stageDraftPanel.Visible = _stageShelfOpen;
         _constructionUndoButton.Visible = !StageDraftActive;
-        _stageDraftInfo.Visible = eligible && StageDraftActive;
+        _stageDraftInfo.Visible = eligible && StageDraftActive && !_sequenceIsRehearsal;
         _stageDraftActions.Visible = _stageDraftInfo.Visible;
-        _stageDraftStep.Visible = _stageDraftInfo.Visible;
-        _stageDraftFlyPractice.Visible = _stageDraftInfo.Visible;
-        _stageDraftFreeFlight.Visible = !StageDraftActive && (eligible || workshopFlight) && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
+        _stageDraftStep.Visible = false;
+        _stageDraftFlyPractice.Visible = false;
+        _stageDraftFreeFlight.Visible = _sequenceIsRehearsal && !StageDraftActive && (eligible || workshopFlight) && _vessel.Parts.Any(p => p.Attached && p.IsEngine);
         _stageDraftFreeFlight.Text = Localization.Get(_savedStageDraft is not null && !WorkshopActive
             ? "editor.stageDraft.testSavedOrder" : "editor.stageDraft.freeFlight");
         _stageDraftFreeFlight.TooltipText = Localization.Get("editor.stageDraft.freeFlightHint");
-        _stageLaunchModes.Visible = !StageDraftActive && eligible && !WorkshopActive;
+        _stageLaunchModes.Visible = false;
         _stageLaunchModes.Text = Localization.Get("editor.stageDraft.normalScope") + "\n" +
             Localization.Get(_savedStageDraft is null ? "editor.stageDraft.freeAutomaticScope" : "editor.stageDraft.freeSavedScope");
         _stageDraftFlyPractice.Text = Localization.Current == Language.English
             ? "Open flight practice" : "Abrir práctica de vuelo";
-        _stageDraftStepResult.Visible = _stageDraftInfo.Visible && _stageDraftStepIndex >= 0;
+        _stageDraftStepResult.Visible = false;
         _stageDraftStep.Text = Localization.Get(_stageDraftStepIndex == _vessel.Stages.Count - 1
             ? "editor.stageDraft.restartSteps" : "editor.stageDraft.step");
-        _stageDraftToggle.Visible = eligible && !WorkshopActive;
-        _stageDraftToggle.Text = Localization.Get(StageDraftActive ? "editor.stageDraft.cancel" :
-            _savedStageDraft is not null ? "editor.stageDraft.reopen" : "editor.stageDraft.open");
-        _stageDraftKeep.Text = Localization.Get("editor.stageDraft.keep");
+        _stageDraftToggle.Visible = !_sequenceIsRehearsal && eligible && !WorkshopActive;
+        _stageDraftToggle.Text = StageDraftActive ? StageText("Cancelar", "Cancel") : StageText("Personalizar", "Customize");
+        _stageDraftToggle.TooltipText = StageText("Editar solo el borrador, sin cambiar el vuelo", "Edit the draft only, without changing flight");
+        _stageDraftKeep.Text = StageText("Guardar borrador", "Save draft");
         _stageDraftKeep.Visible = _stageDraftInfo.Visible;
         _stageDraftKeep.Disabled = DraftChanges().Count == 0;
         _stageDraftAutomatic.Text = Localization.Get("editor.stageDraft.automatic");
-        _stageDraftAutomatic.Visible = !StageDraftActive && _savedStageDraft is not null;
-        _stageDraftEarlier.Text = Localization.Get("editor.stageDraft.earlier");
-        _stageDraftLater.Text = Localization.Get("editor.stageDraft.later");
+        _stageDraftAutomatic.Visible = !_sequenceIsRehearsal && !StageDraftActive && _savedStageDraft is not null;
+        _stageDraftAutomatic.Text = StageText("Automático", "Automatic");
+        _stageDraftEarlier.Text = StageText("Subir", "Move up");
+        _stageDraftEarlier.TooltipText = StageText("Subir una etapa (↑)", "Move up one stage (↑)");
+        _stageDraftLater.Text = StageText("Bajar", "Move down");
+        _stageDraftLater.TooltipText = StageText("Bajar una etapa (↓)", "Move down one stage (↓)");
         _stageDraftUndo.Text = Localization.Get("editor.stageDraft.undo");
         _stageDraftUndo.Disabled = _stageDraftPrevious is null;
+        RefreshStageSequence(report);
         LayoutStageDraft(GetViewportRect().Size);
         if (_stageDraft is not { } assignments)
             return;
@@ -246,7 +264,7 @@ public partial class Editor
         }
         _stageDraftEarlier.Disabled = draft < 1;
         _stageDraftLater.Disabled = draft < 0 || draft + 1 >= _vessel.Stages.Count;
-        _stageDraftInfo.Text = Localization.Get("editor.stageDraft.scope") + "\n" + selected;
+        _stageDraftInfo.Text = selected;
     }
 
     private void OpenStageDraftFlight()
@@ -374,13 +392,29 @@ public partial class Editor
             GetViewport().SetInputAsHandled();
             return true;
         }
+        if (!_stageShelfOpen)
+            return false;
+        if (input is InputEventKey { Pressed: true, Echo: false } stroke)
+        {
+            if (_sequenceIsRehearsal && stroke.Keycode == Key.Left) ChangeSequenceStep(-1);
+            else if (_sequenceIsRehearsal && stroke.Keycode == Key.Right) ChangeSequenceStep(1);
+            else if (_sequenceIsRehearsal && stroke.Keycode == Key.Home) ResetSequenceStep();
+            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.Keycode == Key.Up) MoveDraftStage(-1);
+            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.Keycode == Key.Down) MoveDraftStage(1);
+            else if (!_sequenceIsRehearsal && StageDraftActive && stroke.CtrlPressed && stroke.Keycode == Key.Z) UndoDraftStage();
+            else if (stroke.Keycode == Key.F3) SetStageShelf(false);
+            else if (stroke.Keycode == Key.Escape) SetStageShelf(false);
+            else if (stroke.Keycode == Key.Tab) return false;
+            GetViewport().SetInputAsHandled();
+            return true;
+        }
         if (!StageDraftActive)
             return false;
         if (input is InputEventKey { Pressed: true, Keycode: Key.Escape })
         {
             CancelStageDraft();
         }
-        else if (input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse)
+        else if (!_sequenceIsRehearsal && input is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mouse)
         {
             var part = PartAt(ToGrid(mouse.Position));
             _stageDraftSelection = part is not null && (part.IsEngine || part.Definition.IsDecoupler) ? part : null;
@@ -395,13 +429,6 @@ public partial class Editor
 
     private void DrawStageDraftSelection(Vector2[] corners, int partId)
     {
-        if (!StageDraftActive)
-            return;
-        if (_stageDraftCuedParts.Contains(partId))
-            DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
-                new Color(0.39f, 0.96f, 0.74f), 5f);
-        else if (_stageDraftSelection?.Id == partId)
-            DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
-                new Color(0.82f, 0.54f, 1f), 3f);
+        DrawStageSequenceOutline(corners, partId);
     }
 }

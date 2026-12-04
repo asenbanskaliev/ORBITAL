@@ -174,24 +174,75 @@ public partial class Editor
                 Click(_buildStages.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(StageShelfFits(), $"La estantería de etapas no se abrió fuera de la rejilla: {StageLayoutTrace()}");
-                Click(_stagePreviewNext.GetGlobalRect().GetCenter());
+                var lower = _vessel.Stages[0].Parts.First(p => p.IsEngine);
+                int initial = lower.StageIndex;
+                Click(_sequencePartRows[lower.Id].GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_previewStageIndex == 0 && _stagePreviewInfo.IsVisibleInTree(), "No se abrió la primera etapa.");
-                Click(_stagePreviewNext.GetGlobalRect().GetCenter());
-                await Wait();
-                CheckCornerTest(_previewStageIndex == 1 && StageShelfFits(), "Siguiente no avanzó a la segunda etapa.");
+                CheckCornerTest(_stageDraftSelection?.Id == lower.Id,
+                    "La fila no selecciona el motor del lienzo.");
                 await Capture("compact-stages");
                 Click(_stageDraftToggle.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(StageDraftActive && !_stagePreviewPanel.Visible &&
-                    GetViewportRect().Encloses(_stageDraftPanel.GetGlobalRect()), "Ensayar no sustituyó a la vista o quedó recortado.");
-                Click(ToScreen(.5, .5));
+                CheckCornerTest(StageDraftActive && _sequenceDash.Text.Contains(es ? "no se aplica" : "not applied"),
+                    "Editar no distinguió el borrador del vuelo real.");
+                await DragPart(lower.Id, ToScreen(-4.5, 6.5), expectMove: false);
+                CheckCornerTest(StageAssignment(lower) == initial && _stageDraftPrevious is null,
+                    "Soltar en el lienzo modificó el orden.");
+                await DragPart(lower.Id, _sequenceTargets[1].GetGlobalRect().GetCenter(), expectMove: true);
+                CheckCornerTest(StageAssignment(lower) == 1 && lower.StageIndex == initial &&
+                    _vessel.Parts.Count == stageFixture.Parts.Count, "Arrastrar no cambió solo el borrador.");
+                Click(_stageDraftUndo.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_stageDraftSelection?.IsEngine == true, "No se pudo seleccionar la pieza en el ensayo.");
-                Click(_stageDraftStep.GetGlobalRect().GetCenter());
+                CheckCornerTest(StageAssignment(lower) == initial && _stageDraftPrevious is null, "Deshacer no restauró el borrador.");
+                Click(_sequenceRehearse.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(_stageDraftStepResult.Visible, "El ensayo no evaluó una etapa.");
+                var state = _vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel, p.StageIndex)).ToArray();
+                CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled && StageShelfFits(),
+                    "El ensayo no empieza en reposo.");
+                Click(_sequenceNext.GetGlobalRect().GetCenter());
+                await Wait();
+                string firstStep = _sequenceStatus.Text;
+                Click(_sequenceNext.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_sequenceStep == 1 && _sequenceStatus.Text.Contains(es ? "Se suelta" : "Drops") &&
+                    _sequenceTargets[1].Text.Contains(es ? "Separar 1" : "Separate 1") &&
+                    _sequenceTargets[1].Text.Contains(es ? "encender 2" : "start 2"),
+                    "El ensayo no muestra separación y encendido combinado.");
                 await Capture("compact-rehearsal");
+                Click(_sequenceBack.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_sequenceStep == 0 && _sequenceStatus.Text == firstStep &&
+                    state.SequenceEqual(_vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel, p.StageIndex))),
+                    "Volver al paso anterior no es reversible o cambió el estado real.");
+                Click(_sequenceReset.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(_sequenceStep == -1 && _sequenceReset.Disabled &&
+                    originalContext.SequenceEqual(File.ReadAllBytes(_designPath)), "Reiniciar escribió o no restauró inicio.");
+
+                async System.Threading.Tasks.Task DragPart(int id, Vector2 destination, bool expectMove)
+                {
+                    Vector2 origin = _sequencePartRows[id].GetGlobalRect().GetCenter();
+                    MoveMouse(origin);
+                    SubmitButton(origin, true);
+                    MoveMouse(destination);
+                    await Wait();
+                    CheckCornerTest(_sequenceMoving && (_sequenceDropIndex is not null) == expectMove,
+                        "Arrastre sin destino indicado, o se aceptó soltar fuera.");
+                    SubmitButton(destination, false);
+                    await Wait();
+                    CheckCornerTest(_sequenceDragId is null && !_sequenceMoving, "El arrastre quedó activo.");
+                }
+
+                void SubmitButton(Vector2 where, bool down)
+                {
+                    Vector2 position = GetViewport().GetFinalTransform() * where;
+                    Input.ParseInputEvent(new InputEventMouseButton
+                    {
+                        Position = position, GlobalPosition = position,
+                        ButtonIndex = MouseButton.Left, Pressed = down,
+                    });
+                    Input.FlushBufferedEvents();
+                }
                 Press(Key.Escape);
                 await Wait();
                 CheckCornerTest(Stowed() && !StageDraftActive && tree.CurrentScene is Editor, "Escape no cerró el ensayo dentro del editor.");
@@ -253,15 +304,14 @@ public partial class Editor
                 bool StageShelfFits()
                 {
                     Rect2 draft = _stageDraftPanel.GetGlobalRect();
-                    Rect2 preview = _stagePreviewPanel.GetGlobalRect();
                     float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
-                    return _stageShelfOpen && _stagePreviewPanel.Visible && _stageDraftPanel.Visible &&
-                        !_buildPopover.Visible && !_mountedContext.Visible && !draft.Intersects(preview) &&
-                        draft.Position.X >= gridRight && preview.Position.X >= gridRight &&
-                        GetViewportRect().Encloses(draft) && GetViewportRect().Encloses(preview);
+                    return _stageShelfOpen && !_stagePreviewPanel.Visible && _stageDraftPanel.Visible &&
+                        !_buildPopover.Visible && !_mountedContext.Visible &&
+                        draft.Position.X >= gridRight && GetViewportRect().Encloses(draft) &&
+                        draft.Encloses(_sequenceOrder.GetGlobalRect()) && draft.Encloses(_sequenceRehearse.GetGlobalRect());
                 }
 
-                GD.Print($"ATLASMINI OK {size.X}x{size.Y} {(es ? "es" : "en")} width={_buildDeck.Size.X:0} height={_buildDeck.Size.Y:0} two_stages=1 preview_and_rehearsal=1 combined_menu=1 no_write=1 reduced=1");
+                GD.Print($"ATLASMINI OK {size.X}x{size.Y} {(es ? "es" : "en")} width={_buildDeck.Size.X:0} height={_buildDeck.Size.Y:0} two_stages=1 preview_and_rehearsal=1 drag=1 blocked_drop=1 reversible=1 combined_menu=1 no_write=1 reduced=1");
                 Click(_mountedSelectButton.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(_selectMounted && !_mountedContext.IsVisibleInTree() && _drawnMountedOutline is null,

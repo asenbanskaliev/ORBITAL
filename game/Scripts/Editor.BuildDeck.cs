@@ -166,7 +166,7 @@ public partial class Editor
         string primaryReason = topError ?? details;
         _buildStatusButton.Text = !report.IsValid || _launchSaveRefused
             ? WorkshopText("Revisar nave ›", "Check ship ›")
-            : StageDraftActive ? WorkshopText("En ensayo", "Rehearsing")
+            : StageDraftActive ? WorkshopText("Borrador de etapas", "Stage draft")
             : sandbox ? WorkshopText("Taller local", "Local workshop")
             : !_vessel.IsFlyable ? WorkshopText("No vuela ›", "Won’t fly ›")
             : notice.Length > 0 ? WorkshopText("Ver aviso ›", "See notice ›")
@@ -179,8 +179,7 @@ public partial class Editor
         _buildStages.TooltipText = WorkshopText("Ver o ensayar etapas (F3)", "View or rehearse stages (F3)");
         _buildMenu.AccessibilityName = WorkshopText("Menú del editor", "Editor menu");
         _buildMenu.TooltipText = WorkshopText("Detalles y ayuda (F4)", "Details and help (F4)");
-        _buildStages.Disabled = !StageDraftActive && !(report.IsValid && (stages > 1 || sandbox && _vessel.HasAttachedEngine))
-            && _savedStageDraft is null;
+        _buildStages.Disabled = _shop.IsOpen || _workshopModal.Visible;
         _buildDetails.Text = WorkshopText("Detalles", "Details");
         _buildHelp.Text = WorkshopText("Ayuda", "Help");
         _buildHelp.TooltipText = WorkshopText("Tutorial y atajos (F1)", "Tutorial and shortcuts (F1)");
@@ -257,6 +256,8 @@ public partial class Editor
         if (_stageShelfOpen == open)
             return;
         _stageShelfOpen = open;
+        ResetStageSequence();
+        _stageDraftSelection = null;
         _previewStageIndex = -1;
         CloseBuildPopover();
         LeaveMountedSelection();
@@ -272,6 +273,13 @@ public partial class Editor
         bool inPopover = _buildPopoverMode != BuildPopover.Closed;
         if (!inPopover && !_stageShelfOpen)
             return;
+        if (@event is InputEventKey { Pressed: true, Echo: false } dragCancel && dragCancel.Keycode == Key.Escape && _sequenceDragId is not null)
+        {
+            ClearSequenceDrag();
+            RefreshStageSequence(_vessel.Validate());
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (@event is InputEventKey { Pressed: true, Echo: false } key
             && (key.Keycode == Key.Escape || _stageShelfOpen && StageDraftActive && key.Keycode == Key.F3))
         {
@@ -285,7 +293,7 @@ public partial class Editor
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } mouse
             || _buildDeck.GetGlobalRect().HasPoint(mouse.Position)
             || inPopover && _buildPopover.GetGlobalRect().HasPoint(mouse.Position)
-            || _stageShelfOpen && (StageDraftActive || _stagePreviewPanel.Visible && _stagePreviewPanel.GetGlobalRect().HasPoint(mouse.Position)
+            || _stageShelfOpen && (StageDraftActive && !_sequenceIsRehearsal || _stagePreviewPanel.Visible && _stagePreviewPanel.GetGlobalRect().HasPoint(mouse.Position)
                 || _stageDraftPanel.Visible && _stageDraftPanel.GetGlobalRect().HasPoint(mouse.Position)))
             return;
         if (_stageShelfOpen)
