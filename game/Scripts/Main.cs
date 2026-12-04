@@ -300,6 +300,7 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        InstallSystemExplorer();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -1075,6 +1076,13 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (_renderer is null)
         {
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
+            && TrySelectSystemBody(systemClick.Position))
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -4287,7 +4295,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void UpdateTransferPlan()
     {
-        if (_target is null)
+        if (_target is null || _target.Parent != _sim.CurrentBody)
         {
             _plan = null;
             ApplyTarget();

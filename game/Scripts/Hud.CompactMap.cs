@@ -162,6 +162,7 @@ public partial class Hud
     {
         if (_mapPresentation is null) return;
         var (view, clock, physics) = _mapPresentation();
+        RefreshSystemExplorer(viewport, view == MapHudView.System, Localization.Current != Language.English);
         _mapHudActive = view != MapHudView.Flight;
         _compactMapControls.Visible = _mapHudActive;
 
@@ -229,7 +230,7 @@ public partial class Hud
                 ? (es ? "Vista del sistema" : "System view")
                 : (es ? "Mapa orbital" : "Orbital map");
             _compactMapNextTarget.Text = es ? "Siguiente destino" : "Next destination";
-            _compactMapNextTarget.Visible = Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody);
+            _compactMapNextTarget.Visible = view == MapHudView.Orbital && Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody);
             _compactMapClearTarget.Text = es ? "Quitar destino" : "Clear destination";
             _compactMapClearTarget.Visible = Target is not null;
             bool showApsides = _apsidesVisible?.Invoke() == true;
