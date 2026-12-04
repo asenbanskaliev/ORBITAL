@@ -2380,14 +2380,7 @@ public partial class Editor : Node2D
             Localization.Get("editor.keys.strip");
 
         UpdateCompactDeck(report, state, details);
-        if (report.IsValid)
-        {
-            _status.Modulate = new Color(0.7f, 1.0f, 0.7f);
-        }
-        else
-        {
-            _status.Modulate = new Color(1.0f, 0.75f, 0.65f);
-        }
+        ApplyEditorStatusTone(_status, report.IsValid, brief: false);
     }
 
     /// <summary>

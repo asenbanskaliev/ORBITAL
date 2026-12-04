@@ -53,6 +53,7 @@ public partial class Editor
         rows.AddChild(_editorStageList);
         GetViewport().SizeChanged += LayoutCompactDeck;
         _editorDeck.Resized += LayoutCompactDeck;
+        ApplyEditorMattePreview();
         LayoutCompactDeck();
     }
 
@@ -125,7 +126,7 @@ public partial class Editor
         _editorMenu.TooltipText = DeckText("Detalles y ayuda", "Details and help");
         _editorBrief.Text = _notice.Length > 0 ? _notice : state;
         _editorBrief.TooltipText = _notice.Length > 0 ? _notice : details;
-        _editorBrief.Modulate = report.IsValid ? new Color(0.76f, 0.96f, 0.83f) : new Color(1f, 0.79f, 0.66f);
+        ApplyEditorStatusTone(_editorBrief, report.IsValid, brief: true);
 
         var stages = _vessel.Stages.Where(stage => !stage.Jettisoned && stage.Parts.Any(part => part.Attached));
         string header = DeckText("Etapas automáticas", "Automatic stages");
@@ -191,6 +192,7 @@ public partial class Editor
         bool details = _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree();
         PressKey(Key.Escape);
         bool restored = !_editorDetails.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
+        bool themePreview = await ReportEditorThemePreview();
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");
         if (restore is not null)
         {
@@ -204,7 +206,7 @@ public partial class Editor
             if (!capturedHangar)
                 return false;
         }
-        return closed && stages && details && restored && foldedImage && stagesImage;
+        return closed && stages && details && restored && foldedImage && stagesImage && themePreview;
     }
 
     private async System.Threading.Tasks.Task<bool> CaptureEditorDeck(string label)
