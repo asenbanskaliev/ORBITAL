@@ -31,5 +31,15 @@ public partial class Main
             _turn -= 1;
         else if (pointer == PracticeManualCommand.Right)
             _turn -= strength;
+
+        if (MathMatchesAtlasTurn())
+            GameFlow.MarkAtlasDialUsed();
+
+        bool MathMatchesAtlasTurn()
+            => _atlasFlightDial is { Visible: true } && _sim.Mode == FlightMode.Physics
+            && _mapBrowser.ManualControls.HeldOnAtlas
+            && !Input.IsKeyPressed(Key.A) && !Input.IsKeyPressed(Key.D)
+            && ((pointer == PracticeManualCommand.Left && _turn > 0)
+                || (pointer == PracticeManualCommand.Right && _turn < 0));
     }
 }

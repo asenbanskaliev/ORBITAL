@@ -415,6 +415,8 @@ public partial class Hud : CanvasLayer
     /// Requiere que el nodo ya este en el arbol: <see cref="_Ready"/> es quien
     /// crea la etiqueta.
     /// </summary>
+    internal void ShowKeyboardHintsWithAtlas(bool atlasVisible) => _controls.Visible = !atlasVisible;
+
     internal (string Text, Rect2 Bounds) MeasureControls()
     {
         UpdateControls();
