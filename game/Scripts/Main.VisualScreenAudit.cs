@@ -10,4 +10,13 @@ public partial class Main
     internal bool AuditMap => _renderer.MapMode;
     internal bool AuditPaused => _pause.IsOpen;
     internal string AuditMessage => _hud.MessageText;
+    internal (int Rows, float Width, float Height, float Opacity) AuditTelemetry
+    {
+        get
+        {
+            var (text, _) = _hud.MeasureTelemetry();
+            var (strip, color) = _hud.MeasureTelemetryStrip();
+            return (text.Split('\n').Length, strip.Size.X, strip.Size.Y, color.A);
+        }
+    }
 }

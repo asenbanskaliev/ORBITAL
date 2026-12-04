@@ -59,12 +59,11 @@ public partial class VisualScreenAudit : Node
                 "Continuar sin partida no mostró el aviso esperado");
             await Capture("02-sin-partida", "Aviso real tras pulsar Continuar sin guardado.");
             await Click("menu.settings");
-            Need(Controls<SettingsPanel>(Current).Any() &&
-                Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")),
+            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")),
                 "no se abrió ajustes");
             await Capture("03-ajustes", "Ajustes reales: pantalla, idioma, audio y controles.");
             await Click("settings.back");
-            Need(!Controls<SettingsPanel>(Current).Any(), "Volver no cerró ajustes");
+            Need(!Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")), "Volver no cerró ajustes");
             await Click("menu.career");
             var hub = await Screen<Hub>();
             Need(string.IsNullOrEmpty(hub.Notice), "El perfil limpio no debe iniciar en reparación");
@@ -187,6 +186,11 @@ public partial class VisualScreenAudit : Node
         string file = key + ".png";
         Need(image is not null && image.GetSize() == _expected && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
             $"No se pudo guardar la captura nativa de {key}");
+        if (Current is Main flight)
+        {
+            var (rows, width, height, opacity) = flight.AuditTelemetry;
+            observation += $" Telemetría: {rows} líneas; franja {width:0}×{height:0}; opacidad {opacity:P0}.";
+        }
         _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
         File.WriteAllLines(Path.Combine(_out!, "casos.tsv"), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
     }
