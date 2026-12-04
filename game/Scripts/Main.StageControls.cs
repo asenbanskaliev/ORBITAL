@@ -237,7 +237,10 @@ public partial class Main
 
         ExecuteLaunch(_sim, _vessel, _revert);
         // El mando de ratón es Despegar, no el histórico Enter con acelerador aparte.
-        _sim.Throttle = 1.0;
+        // El siguiente fotograma copia el eje del piloto al simulador.
+        // Si solo se escribe Throttle aquí, esa copia lo devolvería a cero.
+        _throttle = 1.0;
+        _sim.Throttle = _throttle;
         RefreshStageControls();
     }
 
