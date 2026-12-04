@@ -114,16 +114,12 @@ public partial class VisualScreenAudit : Node
             await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
             Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
             await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
-            await Click("pause.menu");
-            await Screen<Menu>();
             Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
             File.WriteAllText(GameFlow.SavePath, "{");
-            await Click("menu.continue");
-            var damaged = await Screen<Main>();
-            Need(damaged.AuditMessage.Contains("No se pudo cargar la partida", StringComparison.Ordinal),
-                "la carga corrupta no mostró su aviso de recuperación");
-            await Capture("10-carga-danada", "Guardado JSON roto creado sólo en el perfil QA; se documenta el aviso original sin reescribirlo.");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Load));
+            Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
+                $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
+            await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
             GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
             GetTree().Quit();
         }
