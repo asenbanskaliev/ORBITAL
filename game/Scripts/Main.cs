@@ -300,6 +300,7 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        _hud.InstallCompactFlight();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
