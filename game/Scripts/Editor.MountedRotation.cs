@@ -13,6 +13,7 @@ public partial class Editor
     private Button _mountedSelectButton = null!;
     private Button _mountedRotateButton = null!;
     private Label _mountedReadout = null!;
+    private Button _reflectHorizontal = null!, _reflectVertical = null!;
 
     private static bool SupportsMountedRotation(PartInstance part)
         => part.Definition.Id is "strut_1x4" or "landing_leg";
@@ -31,6 +32,9 @@ public partial class Editor
             QueueRedraw();
         });
         _mountedRotateButton = DraftButton("RotateMountedPart", RotateMountedPart);
+        _reflectHorizontal = DraftButton("ReflectMountedHorizontal", () => ReflectMounted(VisualReflection.Horizontal));
+        _reflectVertical = DraftButton("ReflectMountedVertical", () => ReflectMounted(VisualReflection.Vertical));
+        _reflectHorizontal.ToggleMode = _reflectVertical.ToggleMode = true;
         _mountedReadout = new Label
         {
             Name = "MountedOrientation",
@@ -41,16 +45,21 @@ public partial class Editor
         AddChild(_mountedSelectButton);
         AddChild(_mountedRotateButton);
         AddChild(_mountedReadout);
+        AddChild(_reflectHorizontal);
+        AddChild(_reflectVertical);
     }
 
     private void LayoutMountedRotation(Vector2 viewport)
     {
         LayoutAtlasCatalog(viewport);
-        _mountedSelectButton.Position = new Vector2(12, viewport.Y - 131);
-        _mountedRotateButton.Position = new Vector2(12, viewport.Y - 99);
+        _mountedSelectButton.Position = new Vector2(12, viewport.Y - 163);
+        _mountedRotateButton.Position = new Vector2(12, viewport.Y - 131);
         _mountedReadout.Position = new Vector2(12, viewport.Y - 66);
         _mountedSelectButton.Size = _mountedRotateButton.Size = new Vector2(240, 30);
         _mountedReadout.Size = new Vector2(240, 20);
+        _reflectHorizontal.Position = new Vector2(12, viewport.Y - 99);
+        _reflectVertical.Position = new Vector2(134, viewport.Y - 99);
+        _reflectHorizontal.Size = _reflectVertical.Size = new Vector2(118, 30);
     }
 
     private void RefreshMountedRotation()
@@ -66,6 +75,15 @@ public partial class Editor
         _mountedSelectButton.Text = Localization.Get(_selectMounted ? "editor.mounted.done" : "editor.mounted.select");
         _mountedRotateButton.Text = Localization.Get("editor.mounted.turn");
         _mountedRotateButton.Disabled = _mounted is not { } candidate || !SupportsMountedRotation(candidate);
+        _reflectHorizontal.Visible = _reflectVertical.Visible =
+            available && _selectMounted && _mounted is { SupportsVisualReflection: true };
+        _reflectHorizontal.Text = Localization.Get("editor.reflect.h");
+        _reflectVertical.Text = Localization.Get("editor.reflect.v");
+        _reflectHorizontal.TooltipText = Localization.Get("editor.reflect.hintH");
+        _reflectVertical.TooltipText = Localization.Get("editor.reflect.hintV");
+        var axes = _mounted?.Reflection ?? VisualReflection.None;
+        _reflectHorizontal.SetPressedNoSignal((axes & VisualReflection.Horizontal) != 0);
+        _reflectVertical.SetPressedNoSignal((axes & VisualReflection.Vertical) != 0);
         _mountedReadout.Text = _mounted switch
         {
             null => Localization.Get("editor.mounted.hint"),
@@ -118,9 +136,23 @@ public partial class Editor
         QueueRedraw();
     }
 
+    private void ReflectMounted(VisualReflection axis)
+    {
+        if (!MountedSelectionAvailable || !_selectMounted || _mounted is not { Attached: true, SupportsVisualReflection: true } part ||
+            !_vessel.Parts.Contains(part))
+            return;
+        RememberConstructionEdit();
+        _ = part.TryToggleVisualReflection(axis);
+        _notice = Localization.Get("editor.reflect.cosmetic");
+        UpdateStatus();
+        QueueRedraw();
+    }
+
     private void DrawMountedOrientation(Vector2[] corners, PartInstance part)
     {
-        if (!_selectMounted || !ReferenceEquals(_mounted, part))
+        bool selected = _selectMounted && ReferenceEquals(_mounted, part);
+        PartEmblem.Draw(this, corners, part, previewUnmarked: selected);
+        if (!selected)
             return;
 
         var highlight = new Color(0.86f, 0.94f, 1f);
