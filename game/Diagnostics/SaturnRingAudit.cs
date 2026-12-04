@@ -28,7 +28,7 @@ public partial class SaturnRingAudit : Node
         var system = DefaultSolarSystem.Create();
         var body = system.Require("Saturn");
         var flight = new FlightSimulator(system, DemoRocket.Build(), body,
-            ConicOrbit.Circular(body.Radius * 1.47, body.Mass, 0, -.35).Origin);
+            ConicOrbit.Circular(body.Radius * 1.47, body.Mass, 0, 1.99).Origin);
         var root = tree.Root;
         var renderer = new WorldRenderer { MapMode = true, Zoom = .1, Visible = false, Sim = flight, Fleet = new[] { flight } };
         AddChild(renderer);
@@ -58,7 +58,12 @@ public partial class SaturnRingAudit : Node
             var markers = renderer.MapMarkers.ToArray();
             Need(markers.Any(marker => marker.Active) && labels.Length > 0, "Faltan nave o rótulos.");
             int Pixel(Vector2 pt) => (Math.Clamp((int)pt.Y,0,size.Y-1)*size.X + Math.Clamp((int)pt.X,0,size.X-1))*4;
-            int shipPixel = Pixel(markers.First(marker => marker.Active).Position);
+            var shipMarker = markers.First(marker => marker.Active);
+            var (shipRingRadius, shipRingDepth, _, _, _) = WorldRenderer.SaturnRingProjection(
+                (shipMarker.Position-disc.Center)/disc.Radius);
+            Need(shipRingRadius > 1.3 && shipRingRadius < 2.2 && shipRingDepth > 0.1,
+                "La prueba necesita superponer la nave deliberadamente sobre la corona cercana.");
+            int shipPixel = Pixel(shipMarker.Position);
 
             renderer.SaturnRingEnabled = true;
             byte[] ring = await Capture(name + "-con-anillo", size);
@@ -114,7 +119,7 @@ public partial class SaturnRingAudit : Node
             Need(global.AsSpan().SequenceEqual(globalWithSwitch), "Cambió el anillo esquemático de sistema.");
             renderer.SystemView = false;
             pairs++;
-            GD.Print($"SATURNO A/B {name} cerca={near} lejos={far} sombra={shadow} fuera={outside} sombraFuera={shadowOutside} nave=True global=True");
+            GD.Print($"SATURNO A/B {name} cerca={near} lejos={far} sombra={shadow} fuera={outside} sombraFuera={shadowOutside} naveSolapada=True global=True");
         }
         Need(pairs == 2 && renderer.SaturnRingLoadAttempts == 1 && renderer.MapPlanetVolumeRequested == 1,
             "No se reutilizaron texturas entre casos.");
