@@ -98,16 +98,16 @@ internal partial class FlightAtlasDeck : Control
         var rocket = new Vector2[] { new(0, -20), new(6, -13), new(8, -4), new(8, 8), new(14, 16),
             new(6, 16), new(3, 12), new(-3, 12), new(-6, 16), new(-14, 16), new(-8, 8), new(-8, -4), new(-6, -13), new(0, -20) };
         Vector2 center = new(cx, cy);
-        float heading = double.IsFinite(Heading) ? (float)Heading : 0;
+        float heading = double.IsFinite(Heading) ? Radians(Heading) : 0;
         for (int i = 0; i < rocket.Length; i++)
             rocket[i] = center + rocket[i].Rotated(heading);
         DrawColoredPolygon(rocket[..^1], new Color("#34525e"));
         DrawPolyline(rocket, Accent, 1.8f, true);
         DrawCircle(center + new Vector2(0, -4).Rotated(heading), 2.8f, Ink, true, -1, true);
         if (MotionOffset is double motion && double.IsFinite(motion))
-            DrawBearing(center, heading + (float)motion, 21, 25, Muted);
+            DrawBearing(center, heading + Radians(motion), 21, 25, Muted);
         if (PreviewOffset is double offset && double.IsFinite(offset))
-            DrawBearing(center, heading + (float)offset, 27, 33,
+            DrawBearing(center, heading + Radians(offset), 27, 33,
                 PreviewExpired ? new Color("#a49caf") : new Color("#d0b6ff"));
         TurnButton(335, 27, false, LeftHeld);
         TurnButton(487, 27, true, RightHeld);
@@ -121,6 +121,8 @@ internal partial class FlightAtlasDeck : Control
         DisplayNumber(495, Speed, "0", "m/s");
     }
 
+    private static float Radians(double angle) => (float)Math.IEEERemainder(angle, Math.Tau);
+
     private void DrawBearing(Vector2 center, float angle, float inner, float outer, Color color)
     {
         Vector2 unit = new(MathF.Sin(angle), -MathF.Cos(angle));
@@ -129,7 +131,7 @@ internal partial class FlightAtlasDeck : Control
 
     private void DisplayNumber(float x, double number, string format, string unit)
     {
-        var value = number.ToString(format, Numbers);
+        var value = CompactNumber(number, format);
         Text(x, 129, value, 27, Ink);
         Text(x + Measure(value, 27) + 7, 128, unit, 14, Muted);
     }
@@ -177,10 +179,8 @@ internal partial class FlightAtlasDeck : Control
             string note = ClockLocked ? (Spanish ? "PILOTO" : "PILOT") : (Spanish ? "LÍMITE" : "LIMIT");
             Text(890 - Measure(note, 11), 30, note, 11, Muted);
         }
-        var elapsed = TimeSpan.FromSeconds(Math.Max(0, Elapsed));
-        string hhmmss = $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
-        Text(680, 64, hhmmss, 26, Ink);
-        string rate = "×" + Rate.ToString("0.#", Numbers);
+        Text(680, 64, FormatElapsed(Elapsed), 26, Ink);
+        string rate = "×" + CompactNumber(Rate, "0.#");
         Text(890 - Measure(rate, 20), 63, rate, 20, Accent);
         int n = Math.Clamp(Tiers, 1, 16);
         const float pitch = 13;
@@ -190,6 +190,22 @@ internal partial class FlightAtlasDeck : Control
         ClockButton(680, "−", ClockLocked || RequestedTier <= 0);
         ClockButton(753, "×1", ClockLocked || RequestedTier <= 0);
         ClockButton(826, "+", ClockLocked || RequestedTier >= Tiers - 1);
+    }
+
+    private string CompactNumber(double value, string format) => double.IsFinite(value)
+        ? value.ToString(Math.Abs(value) >= 100000 ? "0.#E+0" : format, Numbers)
+        : "—";
+
+    // Una partida importada admite tiempos finitos mayores que TimeSpan.
+    // El reloj no debe fallar ni cubrir el multiplicador en esos casos.
+    private string FormatElapsed(double seconds)
+    {
+        if (!double.IsFinite(seconds) || seconds < 0)
+            return "—";
+        if (seconds >= 360_000)
+            return CompactNumber(seconds / 86400, "0.#") + " d";
+        var elapsed = TimeSpan.FromSeconds(seconds);
+        return $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
     private void ClockButton(float x, string text, bool disabled)
@@ -221,10 +237,10 @@ internal partial class FlightAtlasDeck : Control
         {
             skin = new StyleBoxFlat
             {
-            BgColor = fill, BorderColor = outline,
-            BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
-            CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius,
-            CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
+                BgColor = fill, BorderColor = outline,
+                BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
+                CornerRadiusTopLeft = radius, CornerRadiusTopRight = radius,
+                CornerRadiusBottomLeft = radius, CornerRadiusBottomRight = radius,
                 CornerDetail = 10,
             };
             _skins.Add(key, skin);

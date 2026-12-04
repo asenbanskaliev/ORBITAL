@@ -26,6 +26,7 @@ internal partial class FlightAtlasDial
     private object? _leverOwner;
     private float _leverStart;
     private double _leverThrottle;
+    private Vector2 _leverViewport;
     private bool? _modernLayout;
 
     private void BuildDeck()
@@ -50,6 +51,7 @@ internal partial class FlightAtlasDial
                 _leverOwner = craft;
                 _leverStart = (_lever.Position + click.Position).Y;
                 _leverThrottle = ReadInstruments().Throttle;
+                _leverViewport = GetViewportRect().Size;
                 _lever.AcceptEvent();
             }
         };
@@ -111,7 +113,7 @@ internal partial class FlightAtlasDial
 
     private void ValidateThrottleOwner()
     {
-        if (_leverOwner is not null && (!ShowModernDeck || !Allowed()
+        if (_leverOwner is not null && (!ShowModernDeck || !Allowed() || _leverViewport != GetViewportRect().Size
             || !ReferenceEquals(_leverOwner, ReadCraftOwner())))
             CancelThrottleLever();
     }
@@ -140,7 +142,13 @@ internal partial class FlightAtlasDial
         Place(_clockDown, FlightAtlasDeck.ClockTarget(0));
         Place(_clockRealTime, FlightAtlasDeck.ClockTarget(1));
         Place(_clockUp, FlightAtlasDeck.ClockTarget(2));
-        if (!modern)
+        if (modern)
+        {
+            Hint.Position = new Vector2(220, -26);
+            Hint.Size = new Vector2(430, 23);
+            Hint.AddThemeFontSizeOverride("font_size", 14);
+        }
+        else
         {
             Scale = Vector2.One;
             Hint.Position = new Vector2(5, 71);
@@ -154,9 +162,6 @@ internal partial class FlightAtlasDial
         float scale = Math.Min(1.35f, Math.Min(view.X / (FlightAtlasDeck.DeckWidth + 32), Math.Max(1f, view.Y / 720)));
         Scale = Vector2.One * scale;
         Position = new Vector2((view.X - Size.X * scale) / 2, view.Y - (Size.Y + 20) * scale);
-        Hint.Position = new Vector2(220, -26);
-        Hint.Size = new Vector2(430, 23);
-        Hint.AddThemeFontSizeOverride("font_size", 14);
         var (heading, elapsed, rate, requested, applied, tiers, clockLocked) = ReadDeckStatus();
         _deck.PixelScale = scale;
         _deck.Spanish = Localization.Current == Language.Spanish;

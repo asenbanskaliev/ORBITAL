@@ -190,7 +190,8 @@ internal partial class FlightAtlasDial : Control
         if (!shown)
             return;
         var viewport = GetViewportRect().Size;
-        Position = new Vector2((viewport.X - Size.X) / 2, viewport.Y - 135);
+        if (!ShowModernDeck)
+            Position = new Vector2((viewport.X - Size.X) / 2, viewport.Y - 135);
         var (throttle, altitude, speed) = ReadInstruments();
         _thrust.Text = LunarPracticeGuide.Text("EMPUJE ", "THRUST ")
             + PracticeManualControls.ThrottlePercent(throttle).ToString(System.Globalization.CultureInfo.InvariantCulture) + "%";
@@ -214,8 +215,11 @@ internal partial class FlightAtlasDial : Control
         FineTurn.TooltipText = LunarPracticeGuide.Text("Giro fino al mantener pulsado un lado",
             "Fine turn while holding a side");
         FineTurn.SetPressedNoSignal(_fineOwner is not null);
-        Hint.Size = new Vector2(FineTurn.Visible ? 203 : 294, 23);
-        Hint.AddThemeFontSizeOverride("font_size", FineTurn.Visible ? 12 : 14);
+        if (!ShowModernDeck)
+        {
+            Hint.Size = new Vector2(FineTurn.Visible ? 203 : 294, 23);
+            Hint.AddThemeFontSizeOverride("font_size", FineTurn.Visible ? 12 : 14);
+        }
         if (next.Motion != _directions.Motion || next.Preview != _directions.Preview
             || (next.Remaining is <= 0) != (_directions.Remaining is <= 0))
             QueueRedraw();
