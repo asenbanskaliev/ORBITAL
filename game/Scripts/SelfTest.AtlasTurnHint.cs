@@ -18,6 +18,8 @@ public partial class Main
     private async Task VerifyAtlasTurnHint(string state)
     {
         var tree = GetTree();
+        // Los modos heredados conservan su prueba de referencia de píxeles.
+        _atlasFlightDial.UseLegacyArt = System.Environment.GetEnvironmentVariable("ORS_ATLAS_LIVE_DECK") != "1";
         int h = System.Environment.GetEnvironmentVariable("ORS_ATLAS_HEIGHT") switch { "1080" => 1080, "576" => 576, _ => 720 };
         bool es = System.Environment.GetEnvironmentVariable("ORS_ATLAS_LANG") != "en";
         string lang = es ? "es" : "en";
@@ -26,6 +28,12 @@ public partial class Main
         tree.Root.ContentScaleSize = new Vector2I(h * 16 / 9, h);
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
+
+        if (!_atlasFlightDial.UseLegacyArt && state == "fresh")
+        {
+            await VerifyLiveDeck();
+            return;
+        }
 
         bool cameraCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_CAMERA") == "1";
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
@@ -609,6 +617,183 @@ public partial class Main
                 NeedMapUi(n > 2, "la marca de propuesta desapareció de la pantalla");
                 return Math.Atan2((sx / n - bounds.Position.X - 152) / 55,
                     (bounds.Position.Y + 48 - sy / n) / 13) * 180 / Math.PI;
+            }
+        }
+
+        async Task VerifyLiveDeck()
+        {
+            const double phase = .3;
+            var lunar = _system.Require("Moon");
+            var earth = _system.Require("Earth");
+            var craft = new Vessel("Banco cabina operativa Atlas");
+            craft.AddPart(PartCatalog.Require("engine_kolibri"), .5, 0);
+            craft.AddPart(PartCatalog.Require("tank_2x8"), 0, 1);
+            craft.AddPart(PartCatalog.Require("capsule_small"), 0, 9);
+            craft.SetEngines(false);
+            double radius = _system.SurfaceRadiusAt(lunar, phase) + 52;
+            var shot = new FlightSimulator(_system, craft, lunar, ConicOrbit.Circular(radius, lunar.Mass, 0, phase).Origin);
+            shot.RigidBody.Angle = phase - Math.PI / 2 + .26;
+            var other = new FlightSimulator(_system, craft.Clone("Prueba de relevo"), earth,
+                ConicOrbit.Circular(earth.Radius + 300_000, earth.Mass, 0, .7).Origin);
+            ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { shot, other }, _system, _world,
+                null, 0, GameFlow.Tutorials));
+            LunarPracticeGuide.SetEnabled(true);
+            _renderer.Zoom = 1.30;
+            await MapUiFrames(tree, 8);
+            var deck = _atlasFlightDial;
+            double fuel = shot.Vessel.FuelMass;
+            NeedMapUi(deck.IsVisibleInTree() && deck.ShowModernDeck && !_flightClock.IsVisibleInTree()
+                && GetViewportRect().Encloses(deck.GetGlobalRect()),
+                "cabina moderna ausente, fuera de pantalla o duplicada");
+            foreach (Control target in new Control[] { deck.Lever, deck.Left, deck.Right, deck.ClockRealTime, deck.ClockDown, deck.ClockUp })
+                NeedMapUi(target.IsVisibleInTree() && target.GetGlobalRect().Size is { X: >= 44, Y: >= 44 }
+                    && deck.GetGlobalRect().Encloses(target.GetGlobalRect()), "mando fuera de su módulo o por debajo de 44 px");
+
+            Vector2 track = deck.GetGlobalTransformWithCanvas() * new Vector2(161, FlightAtlasDeck.ThrottleTop);
+            await MovePoint(track, false);
+            await AtlasButton(track, true, alt: false);
+            await MovePoint(track + new Vector2(0, -50), true);
+            await AtlasButton(track + new Vector2(0, -50), false, alt: false);
+            NeedMapUi(!deck.LeverActive && shot.Throttle == 0, "clic en la pista aplicó empuje sin agarrar pomo");
+
+            Vector2 grab = await Grab();
+            NeedMapUi(shot.Throttle == 0, "agarrar el pomo produjo un salto");
+            Vector2 partial = Delta(grab, -.36f);
+            await MovePoint(partial, true);
+            await AtlasButton(partial, false, alt: false);
+            const double targetThrottle = .36;
+            NeedMapUi(!deck.LeverActive && Math.Abs(shot.Throttle - targetThrottle) < .02,
+                $"soltar alteró la orden relativa: {shot.Throttle}");
+            double retained = shot.Throttle;
+            Vector2 firstTurn = deck.Left.GetGlobalRect().GetCenter();
+            await MovePoint(firstTurn, false);
+            await AtlasButton(firstTurn, true, alt: false);
+            NeedMapUi(GameFlow.Settings.AtlasDialUsed && !deck.Hint.IsVisibleInTree() && shot.TurnAxis < 0,
+                "el primer giro no retiró naturalmente la ayuda");
+            await AtlasButton(firstTurn, false, alt: false);
+
+            Vector2 clockPlus = deck.ClockUp.GetGlobalRect().GetCenter();
+            await MovePoint(clockPlus, false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Hover && shot.Warp.Speed == 1,
+                "pasar sobre + cambió el tiempo o no marcó el mando");
+            if (es)
+                await Capture("atlas-reloj-hover");
+            await AtlasButton(clockPlus, true, alt: false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Pressed && shot.Warp.Speed == 1,
+                "el reloj no separa pulsación visual de aplicación de la acción");
+            if (es)
+                await Capture("atlas-reloj-pulsado");
+            await AtlasButton(clockPlus, false, alt: false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Hover
+                && shot.Warp.Speed == 2 && shot.Throttle == retained && shot.TurnAxis == 0,
+                "el reloj nuevo no seleccionó ×2 o contaminó otro mando");
+            double clockStarted = shot.Time;
+            for (int i = 0; i < 330 && (shot.Time - clockStarted < 1.7 || _hud.MessageText.Length != 0); i++)
+                await MapUiFrames(tree, 1);
+            NeedMapUi(shot.Time - clockStarted >= 1.7 && shot.Warp.Speed == 2 && _hud.MessageText.Length == 0
+                && ReferenceEquals(shot, _sim) && shot.Mode == FlightMode.Physics && shot.Altitude > 20
+                && shot.Throttle == retained && shot.Vessel.FuelMass == fuel
+                && !deck.Hint.IsVisibleInTree(), "no avanzó el reloj de misión en ×2 o el cuadro aún no está limpio");
+            await MovePoint(new Vector2(15, 15), false);
+            await Capture("atlas-jugable");
+            GD.Print(FormattableString.Invariant(
+                $"ATLASLIVE CLOCK {h}p {lang} simulatedSeconds={shot.Time - clockStarted:0.000} elapsed={shot.Time:0.000} applied={shot.Warp.Speed:0.###} firstUseHintGone=True"));
+            string realLabel = es ? "Tiempo real" : "Real time";
+            var realRect = deck.ClockRealTime.GetGlobalRect();
+            float labelWidth = ThemeDB.FallbackFont.GetStringSize(realLabel, HorizontalAlignment.Left, -1,
+                FlightAtlasDeck.RealTimeFontSize).X;
+            NeedMapUi(deck.ClockRealTime.Text == realLabel && realRect.Size.Y >= 44
+                && labelWidth <= FlightAtlasDeck.ClockTarget(1).Size.X - 8
+                && !realRect.Intersects(deck.ClockDown.GetGlobalRect())
+                && !realRect.Intersects(deck.ClockUp.GetGlobalRect()),
+                $"Tiempo real desbordó: texto='{deck.ClockRealTime.Text}', ancho={labelWidth:F1}, "
+                + $"real={realRect}, menos={deck.ClockDown.GetGlobalRect()}, más={deck.ClockUp.GetGlobalRect()}");
+            double missionClockBeforeReset = shot.Time;
+            await Tap(deck.ClockRealTime);
+            NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained
+                && shot.Time >= missionClockBeforeReset && deck.PaintedClockRealTime == AtlasControlPaint.Disabled,
+                "el botón Tiempo real reinició el cronómetro o tocó el empuje");
+            GD.Print($"ATLASCOMPACT OK {h}p {lang} height=134 realTimeLabel=True targetsClear=True clockKept=True tactile=True");
+
+            // Mapa abierto y cerrado antes de liberar: no hay reanudación ni
+            // entrega de la liberación al mapa o al control que queda debajo.
+            grab = await Grab();
+            C22TapFlightKey(Key.M);
+            await MapUiFrames(tree, 5);
+            NeedMapUi(!deck.IsVisibleInTree() && !deck.LeverActive && shot.Throttle == retained,
+                "abrir mapa dejó el pomo activo");
+            await MovePoint(Delta(grab, -.9f), true);
+            C22TapFlightKey(Key.M);
+            await MapUiFrames(tree, 5);
+            await MovePoint(Delta(grab, -.5f), true);
+            await AtlasButton(Delta(grab, -.5f), false, alt: false);
+            NeedMapUi(deck.IsVisibleInTree() && shot.Throttle == retained, "cerrar mapa rearmó el gesto");
+
+            // Notificación de Godot, no cambio físico de aplicación en CI.
+            grab = await Grab();
+            tree.Root.PropagateNotification((int)NotificationApplicationFocusOut);
+            await MovePoint(Delta(grab, -.9f), true);
+            await AtlasButton(Delta(grab, -.9f), false, alt: false);
+            NeedMapUi(!deck.LeverActive && shot.Throttle == retained, "perder foco dejó variar el empuje");
+
+            // Reutiliza el mandato de relevo comprobado de la flota.
+            grab = await Grab();
+            C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+            await MapUiFrames(tree, 5);
+            await MovePoint(Delta(grab, -.9f), true);
+            NeedMapUi(ReferenceEquals(other, _sim) && !deck.LeverActive && other.Throttle == 0 && shot.Throttle == 0,
+                "el pomo se transfirió a otra nave o aplicó empuje a la anterior");
+            C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+            await MapUiFrames(tree, 5);
+            await MovePoint(Delta(grab, -.8f), true);
+            await AtlasButton(Delta(grab, -.8f), false, alt: false);
+            NeedMapUi(ReferenceEquals(shot, _sim) && shot.Throttle == 0 && deck.IsVisibleInTree(),
+                "volver antes de soltar reanudó el gesto de la primera nave");
+
+            // Corte de la regresión #186: blanco real de giro, soltar fuera,
+            // no cambiar empuje ni reloj y volver a tomar el mando.
+            Vector2 left = deck.Left.GetGlobalRect().GetCenter();
+            Vector2 right = deck.Right.GetGlobalRect().GetCenter();
+            await MovePoint(left, false);
+            double angle = shot.RigidBody.Angle;
+            double spin = shot.RigidBody.AngularVelocity;
+            await AtlasButton(left, true, alt: false);
+            await MapUiFrames(tree, 6);
+            NeedMapUi(shot.TurnAxis < 0 && shot.RigidBody.Angle < angle && shot.RigidBody.AngularVelocity < spin,
+                "la flecha izquierda no giró a la izquierda según la cámara");
+            await MovePoint(right, true);
+            NeedMapUi(shot.TurnAxis == 0 && shot.Throttle == 0 && shot.Warp.Speed == 1,
+                "arrastrar transfirió el giro al blanco vecino");
+            await MovePoint(left, true);
+            await AtlasButton(left, false, alt: false);
+            await MovePoint(right, false);
+            await AtlasButton(right, true, alt: false);
+            NeedMapUi(shot.TurnAxis > 0 && shot.Vessel.FuelMass == fuel, "el lado opuesto no pudo tomar el giro");
+            await AtlasButton(right, false, alt: false);
+            NeedMapUi(shot.TurnAxis == 0 && !deck.LeverActive, "soltar dejó un mando latente");
+
+            // Mismo pomo, extremos exactos y nueva captura tras cancelaciones.
+            grab = await Grab();
+            Vector2 high = Delta(grab, -1.3f);
+            await MovePoint(high, true);
+            NeedMapUi(shot.Throttle == 1, "el arrastre no llegó exactamente al 100%");
+            Vector2 low = Delta(grab, .2f);
+            await MovePoint(low, true);
+            await AtlasButton(low, false, alt: false);
+            NeedMapUi(shot.Throttle == 0 && shot.Vessel.FuelMass == fuel && !deck.LeverActive,
+                "el arrastre no volvió al 0% o encendió el motor");
+            GD.Print($"ATLASLIVE OK {h}p {lang} native=True lever=True map=True focus=True vessel=True turn=True clockX1=True extremes=True");
+
+            Vector2 Delta(Vector2 point, float fraction) => point + new Vector2(0,
+                fraction * (FlightAtlasDeck.ThrottleBottom - FlightAtlasDeck.ThrottleTop) * deck.Scale.Y);
+
+            async Task<Vector2> Grab()
+            {
+                Vector2 point = deck.Lever.GetGlobalRect().GetCenter();
+                await MovePoint(point, false);
+                await AtlasButton(point, true, alt: false);
+                NeedMapUi(deck.LeverActive, "el pomo visible no capturó el ratón");
+                return point;
             }
         }
 

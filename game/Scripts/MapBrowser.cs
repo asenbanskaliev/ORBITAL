@@ -176,6 +176,7 @@ public partial class MapBrowser : CanvasLayer
         ClearButton = ButtonFor(() => { if (!CatalogOpen) SetTarget(null); });
         content.AddChild(SetButton);
         content.AddChild(ClearButton);
+        InstallOrbitalPortrait(content);
         PracticeCard = new LunarPracticeMapCard { Visible = false };
         content.AddChild(PracticeCard);
         PracticeCard.ReadFlight = () =>
@@ -202,6 +203,8 @@ public partial class MapBrowser : CanvasLayer
     {
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
+        RefreshOrbitalPortrait(allowed && mapOpen);
+        AdvanceOrbitalMotion(delta);
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
         StageControls.Refresh();
