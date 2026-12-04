@@ -45,6 +45,11 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FINE_TURN") == "1")
+                {
+                    await VerifyLunarMapPreview(prefix, "fine");
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_SLOW_TURN") == "1")
                 {
                     await VerifyLunarMapPreview(prefix, "neutral");
@@ -2285,7 +2290,7 @@ public partial class Main
                 // Declare the QA orbits before the measured inputs.
                 var parking = ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin;
                 FlightSimulator? second = null;
-                if (handoff == "switch")
+                if (handoff is "switch" or "fine")
                 {
                     var first = new FlightSimulator(scene._system, scene._sim.Vessel.Clone("A"), moon, parking);
                     second = new FlightSimulator(scene._system, scene._sim.Vessel.Clone("B"), moon,
@@ -2399,6 +2404,11 @@ public partial class Main
                         RequireUnchanged();
                         NeedMapUi(!reference.IsVisibleInTree(), "volvió una referencia de un nodo ya descartado");
                     }
+                    else if (scenario == "fine")
+                    {
+                        await VerifyFineTurn(reference);
+                        return;
+                    }
                     else if (scenario is "neutral" or "residual" or "pointer")
                     {
                         await VerifySlowTurn(reference, scenario);
@@ -2465,6 +2475,181 @@ public partial class Main
                             }
                             return count;
                         }
+                    }
+                }
+
+                async Task VerifyFineTurn(PracticeLunarDeparturePanel reference)
+                {
+                    var manual = browser.ManualControls;
+                    var toggle = manual.FineTurnButton;
+                    string off = es ? "Giro fino: no" : "Fine turn: off";
+                    string on = es ? "Giro fino: sí" : "Fine turn: on";
+                    string aligned = es ? "Morro alineado con la propuesta." : "Nose aligned with the preview.";
+                    string held = es ? "Mando de giro activo." : "Turn input held.";
+                    Vector2? pressedAt = null;
+                    NeedMapUi(toggle.IsVisibleInTree() && toggle.Text == off
+                        && tree.Root.GetVisibleRect().Encloses(manual.GetGlobalRect()),
+                        "el modo normal no era el inicial o no cabía el control");
+                    scene.SetProcess(true);
+                    try
+                    {
+                        var (initial, targetArrow) = Arrows();
+                        await Hold(initial.Cross(targetArrow) < 0 ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        NeedMapUi(Math.Abs(flight.TurnAxis) == 1 && manual.TurnReadout == held,
+                            "el mando normal no conservó exactamente su entrada");
+                        await MapUiFrames(tree, 44);
+                        await Release();
+                        NeedMapUi(flight.TurnAxis == 0, "soltar dejó el mando normal pulsado");
+
+                        await Toggle();
+                        NeedMapUi(toggle.Text == on && flight.TurnAxis == 0 && manual.ReadHeld() is null, "activar Fino movió el mando");
+                        await Capture(prefix + "-lunar-fine-turn-armed");
+                        var fineDirection = DriftDirection(manual.TurnReadout) ?? 1;
+                        await Hold(fineDirection > 0 ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        double fineAxis = Math.Abs(flight.TurnAxis);
+                        NeedMapUi(fineAxis > 0 && fineAxis < 1 && manual.TurnReadout == held,
+                            "el modo Fino no limitó la misma entrada mantenida");
+                        await Release();
+                        NeedMapUi(flight.TurnAxis == 0, "soltar dejó el mando fino pulsado");
+
+                        bool sustained = false;
+                        int corrections = 0;
+                        for (; corrections < 10 && !sustained; corrections++)
+                        {
+                            await BrakeVisible();
+                            var (nose, goal) = Arrows();
+                            if (reference.Alignment.Text != aligned || Gap(nose, goal) >= 11)
+                            {
+                                await Hold(nose.Cross(goal) < 0 ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                                await MapUiFrames(tree, Math.Clamp((int)(18 * Math.Sqrt(Gap(nose, goal))), 16, 125));
+                                await Release();
+                                await BrakeVisible();
+                            }
+                            if (reference.Alignment.Text != aligned)
+                                continue;
+                            sustained = true;
+                            // Keep the original alignment threshold throughout two game seconds after release.
+                            for (int frames = 0; frames < 120; frames++)
+                            {
+                                await MapUiFrames(tree, 1);
+                                if (reference.Alignment.Text != aligned || !reference.Bearing.IsVisibleInTree())
+                                {
+                                    sustained = false;
+                                    break;
+                                }
+                                if (frames % 12 == 0)
+                                {
+                                    var (a, z) = Arrows();
+                                    if (Gap(a, z) >= 11) { sustained = false; break; }
+                                }
+                            }
+                        }
+                        GD.Print($"LUNARFINETURN ALIGN {prefix} sustained={sustained} corrections={corrections} fineAxis={fineAxis:F2} text={manual.TurnReadout}");
+                        NeedMapUi(sustained && flight.TurnAxis == 0 && flight.Throttle == throttle
+                            && flight.Vessel.FuelMass == fuel && flight.Warp.Index == appliedRate
+                            && scene.Warp.Index == rate && ReferenceEquals(flight, scene._sim)
+                            && scene._burnPilot is null && scene._transferPilot is null,
+                            "no se sostuvo la alineación visible dentro del margen anterior sin empuje");
+                        await Capture(prefix + "-lunar-fine-turn-sustained");
+
+                        await Hold(PracticeManualCommand.Right);
+                        manual.Notification(Node.NotificationApplicationFocusOut);
+                        await MapUiFrames(tree, 2);
+                        NeedMapUi(flight.TurnAxis == 0 && manual.ReadHeld() is null && toggle.Text == off,
+                            "el foco dejó giro fino pulsado");
+                        await Release();
+                        await Toggle();
+                        await Near(true);
+                        await Near(false);
+                        NeedMapUi(manual.ReadHeld() is null && flight.TurnAxis == 0
+                            && toggle.IsVisibleInTree() && toggle.Text == off,
+                            "abrir y cerrar el mapa no canceló el modo fino");
+                        await Toggle();
+                        await Hold(PracticeManualCommand.Right);
+                        C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                        await DrawFrames();
+                        NeedMapUi(second is not null && ReferenceEquals(scene._sim, second)
+                            && second.TurnAxis == 0 && flight.TurnAxis == 0
+                            && !toggle.IsVisibleInTree() && manual.ReadHeld() is null,
+                            "el giro fino o la pulsación cruzaron a otra nave");
+                        await Release();
+                        GD.Print($"LUNARFINETURN OK {prefix} normal=True toggleOnly=True sustained=True release=True map=True focus=True switched=True noThrust=True");
+                    }
+                    finally
+                    {
+                        await Release();
+                        scene.SetProcess(false);
+                    }
+
+                    async Task Toggle()
+                    {
+                        NeedMapUi(toggle.IsVisibleInTree() && tree.Root.GetVisibleRect().Encloses(toggle.GetGlobalRect()),
+                            "el botón de giro fino no está al alcance");
+                        await MapUiClick(tree, toggle.GetGlobalRect().GetCenter());
+                        await DrawFrames();
+                    }
+
+                    float Gap(Vector2 a, Vector2 z) => Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(a.Dot(z), -1f, 1f)));
+
+                    int? DriftDirection(string readout)
+                    {
+                        if (readout.EndsWith("→", StringComparison.Ordinal) || readout.Contains("↻", StringComparison.Ordinal)) return 1;
+                        if (readout.EndsWith("←", StringComparison.Ordinal) || readout.Contains("↺", StringComparison.Ordinal)) return -1;
+                        return null;
+                    }
+
+                    async Task BrakeVisible()
+                    {
+                        if (DriftDirection(manual.TurnReadout) is not int sign) return;
+                        await Hold(sign > 0 ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        for (int tick = 0; tick < 240 && DriftDirection(manual.ActiveMotionReadout) == sign; tick++)
+                            await MapUiFrames(tree, 1);
+                        await Release();
+                    }
+
+                    (Vector2, Vector2) Arrows()
+                    {
+                        Image image = tree.Root.GetTexture().GetImage();
+                        Rect2 rect = reference.Bearing.GetGlobalRect();
+                        return (Read(0.25f, 239, 246, 219), Read(0.75f, 174, 221, 239));
+                        Vector2 Read(float x, int red, int green, int blue)
+                        {
+                            Vector2 center = rect.Position + new Vector2(rect.Size.X * x, rect.Size.Y / 2);
+                            Vector2 total = Vector2.Zero;
+                            for (int i = (int)center.Y - 19; i <= (int)center.Y + 19; i++)
+                            for (int j = (int)center.X - 19; j <= (int)center.X + 19; j++)
+                            {
+                                Color pixel = image.GetPixel(j, i);
+                                if (Math.Abs(pixel.R * 255 - red) <= 2 && Math.Abs(pixel.G * 255 - green) <= 2
+                                    && Math.Abs(pixel.B * 255 - blue) <= 2)
+                                    total += new Vector2(j, i) - center;
+                            }
+                            NeedMapUi(total.LengthSquared() > 25, "no se distinguieron las flechas en el cuadro");
+                            return total.Normalized();
+                        }
+                    }
+
+                    async Task Hold(PracticeManualCommand command)
+                    {
+                        Button button = manual.ButtonFor(command);
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, "mando de giro no visible");
+                        Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                        MapUiMouse(point, true);
+                        pressedAt = point;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 2);
+                    }
+
+                    async Task Release()
+                    {
+                        if (pressedAt is not Vector2 at) return;
+                        MapUiMouse(at, false);
+                        pressedAt = null;
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 3);
                     }
                 }
 
