@@ -34,6 +34,10 @@ public partial class Main
             Need(flight.Mode == FlightMode.Physics && _renderer.MapMode && !_renderer.SystemView,
                 "el escenario no quedó en vuelo orbital");
             _vessel.SetEngines(false); // sólo preparación explícita del banco
+            var futureEngines = _vessel.Parts.Where(p => p.Attached && p.IsEngine
+                && p.StageIndex > _vessel.ActiveStageIndex).ToArray();
+            Need(futureEngines.Length > 0 && futureEngines.All(p => !p.EngineOn),
+                "el banco no tiene un motor futuro apagado");
             var fold = Find<Button>("MapPilotFold");
             var left = Find<Button>("MapPilotLeft");
             var right = Find<Button>("MapPilotRight");
@@ -121,6 +125,7 @@ public partial class Main
             await Release(less);
             Need(_throttle == 0 && !motor.Disabled && !EngineOn(), "bajar a cero no desbloqueó el control explícito");
             await Click(motor);
+            Need(futureEngines.All(p => !p.EngineOn), "el panel encendió un motor de una etapa futura");
             Need(EngineOn() && _sim.Throttle == 0 && motor.Text == (english ? "Switch engine off" : "Apagar motor")
                 && motor.TooltipText.Contains(english ? "Engine on" : "Motor encendido", StringComparison.Ordinal),
                 "el motor no se encendió explícitamente a cero o no explica estado/acción");
@@ -144,6 +149,7 @@ public partial class Main
             await Frames(85);
             await Release(less);
             await Click(motor);
+            Need(futureEngines.All(p => !p.EngineOn), "el panel encendió un motor de una etapa futura");
             Need(!EngineOn() && _throttle == 0, "apagar el motor no siguió la orden explícita");
 
             for (int step = 0; step < 7 && _sim.Warp.IsPhysicsMode; step++)
