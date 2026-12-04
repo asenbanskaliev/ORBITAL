@@ -1,0 +1,23 @@
+using Ors.Core.Physics;
+
+namespace Ors.Game;
+
+// Lecturas de la escena, sólo en el banco; no cambia ninguna acción.
+public partial class Main
+{
+    internal FlightMode AuditMode => _sim.Mode;
+    internal double AuditAltitude => _sim.AltitudeAboveSeaLevel;
+    internal double AuditGroundHeight => _sim.Altitude;
+    internal bool AuditMap => _renderer.MapMode;
+    internal bool AuditPaused => _pause.IsOpen;
+    internal string AuditMessage => _hud.MessageText;
+    internal (int Rows, float Width, float Height, float Opacity) AuditTelemetry
+    {
+        get
+        {
+            var (text, _) = _hud.MeasureTelemetry();
+            var (strip, color) = _hud.MeasureTelemetryStrip();
+            return (text.Split('\n').Length, strip.Size.X, strip.Size.Y, color.A);
+        }
+    }
+}

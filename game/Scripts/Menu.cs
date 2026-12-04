@@ -35,6 +35,7 @@ public partial class Menu : Control
             return;
         }
 
+        VisualScreenAudit.Install(this); // sólo existe con la bandera del banco QA
         GameFlow.EnsureKeyBindingsLoaded();
 
         // El menu es la escena de arranque, asi que aca se aplica lo guardado:
