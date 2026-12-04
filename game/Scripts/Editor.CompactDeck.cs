@@ -140,6 +140,37 @@ public partial class Editor
 
     private async System.Threading.Tasks.Task<bool> ReportCompactDeck()
     {
+        var fixtureSize = default(Vector2I);
+        Vessel? restore = null;
+        string notice = _notice;
+        Language oldLanguage = Localization.Current;
+        if (!string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE")))
+        {
+            bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_SIZE") == "1920x1080";
+            fixtureSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            GetWindow().ContentScaleSize = fixtureSize;
+            GetWindow().Size = fixtureSize;
+            Localization.SetLanguage(english ? Language.English : Language.Spanish);
+            RefreshTexts();
+            restore = _vessel;
+            _vessel = new Vessel("Linterna");
+            int y = 0;
+            foreach (string id in new[] { "engine_hawk", "tank_2x4", "decoupler_2x1", "engine_hawk", "tank_2x4", "capsule_small" })
+            {
+                var definition = PartCatalog.Require(id);
+                _vessel.AddPart(definition, 0, y);
+                y += (int)definition.Height;
+            }
+            _notice = string.Empty;
+            UpdateStatus();
+            QueueRedraw();
+            for (int i = 0; i < 10; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (GetWindow().Size != fixtureSize || !UseEditorHangar(GetViewportRect().Size)
+                || !_vessel.Validate().IsValid || _vessel.Stages.Count != 2)
+                throw new System.InvalidOperationException(
+                    $"No se preparó la bahía de dos etapas: tamaño={GetWindow().Size}, deseado={fixtureSize}, etapas={_vessel.Stages.Count}, plano={_vessel.Validate()}");
+        }
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         LayoutCompactDeck();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -161,6 +192,18 @@ public partial class Editor
         PressKey(Key.Escape);
         bool restored = !_editorDetails.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");
+        if (restore is not null)
+        {
+            bool capturedHangar = _editorHangar is not null;
+            _vessel = restore;
+            Localization.SetLanguage(oldLanguage);
+            _notice = notice;
+            UpdateStatus();
+            QueueRedraw();
+            GD.Print($"EDITORPHOTO size={fixtureSize} hangar={capturedHangar} twoStages=True");
+            if (!capturedHangar)
+                return false;
+        }
         return closed && stages && details && restored && foldedImage && stagesImage;
     }
 

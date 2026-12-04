@@ -53,6 +53,7 @@ jobs:
             $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-editor-$size")).FullName
             $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
             $env:ORS_EDITOR_VISUAL_EVIDENCE=$folder
+            $env:ORS_EDITOR_VISUAL_SIZE=$size
             $log = Join-Path $folder 'editor.log'
             $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
               -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--editor-test')
@@ -62,7 +63,8 @@ jobs:
             Write-Host $trace
             if ($p.ExitCode -ne 0 -or $trace -notmatch 'EDITORTEST OK' -or
                 $trace -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 2) { throw "Prueba incompleta en $size" }
+                $trace -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
+                (Get-ChildItem -LiteralPath $folder -Filter "atlas-$size-*.png").Count -ne 2) { throw "Prueba incompleta en $size" }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
       - name: Abrir el mapa, limpiar destino y volver a vuelo con ratón
