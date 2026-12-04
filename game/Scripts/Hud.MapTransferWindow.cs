@@ -29,6 +29,7 @@ public partial class Hud
         _compactMapControls.AddChild(markerLayer);
         _mapWindowMarker = MapButton(markerLayer, "MapWindowMarker", () => _mapWindowOpen = !_mapWindowOpen);
         _mapWindowMarker.Text = "○";
+        _mapWindowMarker.FocusMode = Control.FocusModeEnum.Click;
         _mapWindowMarker.CustomMinimumSize = new Vector2(26, 26);
         _mapWindowMarker.AddThemeFontSizeOverride("font_size", 22);
         foreach (string style in new[] { "normal", "pressed", "hover" })

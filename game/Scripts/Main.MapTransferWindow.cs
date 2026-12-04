@@ -26,6 +26,8 @@ public partial class Main
         bool es = Localization.Current != Language.English;
         var orbit = _sim.CurrentOrbit;
         var plan = _plan;
+        bool unstableApproach = orbit is not null
+            && orbit.Periapsis <= _sim.CurrentBody.Radius + _sim.CurrentBody.AtmosphereHeight;
         Vec2d position = _sim.RigidBody.Position;
         double? wait = null;
         Vector2? marker = null;
@@ -44,7 +46,7 @@ public partial class Main
                 {
                     wait = remaining;
                     marker = projected;
-                    if (detail && !ReferenceEquals(_mapWindowForecastPlan, plan))
+                    if (detail && !unstableApproach && !ReferenceEquals(_mapWindowForecastPlan, plan))
                     {
                         _mapWindowForecastPlan = plan;
                         _mapWindowEncounter = null;
@@ -98,11 +100,13 @@ public partial class Main
         string? blocked = MapWindowBlocked(es);
         if (why.Length == 0 && wait is not null && !rule.CanJump && !arrived)
             why = es ? "La ventana está fuera del alcance del salto." : "Window is beyond jump range.";
+        if (why.Length == 0 && wait is not null && unstableApproach)
+            why = es ? "La trayectoria puede cortar el avance." : "The trajectory may interrupt the advance.";
         return new(_target.DisplayName, marker, ship, wait,
             plan?.TransferTime, plan?.TotalDeltaV,
-            ReferenceEquals(_mapWindowForecastPlan, plan) ? _mapWindowEncounter : null,
+            !unstableApproach && ReferenceEquals(_mapWindowForecastPlan, plan) ? _mapWindowEncounter : null,
             wait is not null && rule.CanJump && blocked is null,
-            (wait is not null || arrived) && blocked is null, arrived, blocked ?? why);
+            (wait is not null || arrived) && blocked is null && !unstableApproach, arrived, blocked ?? why);
     }
 
     private string? MapWindowBlocked(bool es)
@@ -137,7 +141,7 @@ public partial class Main
         {
             Warp.Reset();
             _sim.Warp.Reset();
-            _mapWindowArrived = planned - elapsed <= 0.05;
+            _mapWindowArrived = elapsed > 0 && System.Math.Abs(planned - elapsed) <= 0.001;
             _mapWindowArrivalTarget = _target;
             _mapWindowArrivalBody = _sim.CurrentBody;
             _mapWindowArrivalFlight = _sim;

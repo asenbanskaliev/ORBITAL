@@ -479,8 +479,42 @@ public partial class Main
                     "el ratón no adelantó hasta la ventana, no volvió a tiempo real o hubo un encendido");
                 await Capture("ventana-llegada");
                 await Click(exit);
+
+                // Órbita osculante con Pe bajo. La ventana geométrica sigue
+                // siendo válida, pero los rieles se cortan antes por la trayectoria.
+                bool conflict = false;
+                for (int step = 0; step < 72; step++)
+                {
+                    _sim.SetOrbit(100_000, (step + 15) * (Math.PI / 36));
+                    _sim.RigidBody.Velocity *= 0.91;
+                    _plan = null;
+                    UpdateTransferPlan();
+                    await Frames();
+                    var candidate = ReadMapTransferWindow(viewport.Size, true);
+                    if (marker.IsVisibleInTree() && candidate is { CanJump: true, Wait: > 420, Encounter: null }
+                        && candidate.Value.Wait < 540)
+                    {
+                        conflict = true;
+                        break;
+                    }
+                }
+                Need(conflict, "no se preparó una trayectoria con corte natural antes de la ventana");
+                await Click(marker);
+                Need(status.Text.Contains(english ? "No encounter confirmed" : "Sin encuentro confirmado")
+                    && assist.Disabled && !jump.Disabled, "el caso sin encuentro ofrece piloto o no avisa");
+                await Capture("ventana-sin-encuentro");
+                double beforeCut = _sim.Time;
+                double planCut = _plan!.NextWindowTime;
+                await Click(jump);
+                Need(!_mapWindowArrived && _sim.Time > beforeCut + 1 && _sim.Time < planCut - 1
+                    && status.Text.Contains(english ? "Advance interrupted" : "Avance interrumpido")
+                    && _sim.Throttle == 0 && _sim.Warp.Index == 0 && !Piloting
+                    && fuel == _sim.Vessel.FuelMass && engines.SequenceEqual(_sim.Vessel.Parts.Select(p => p.EngineOn)),
+                    "el avance cortado se etiquetó como llegada, no informó tiempo efectivo o alteró la propulsión");
+                await Capture("ventana-avance-interrumpido");
+                await Click(exit);
                 await Click(options);
-                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True");
+                GD.Print($"MAINMAPWINDOW OK body={_sim.CurrentBody.CodeName} marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True");
             }
 
             async Task Capture(string suffix, bool verifyTraces = false)
