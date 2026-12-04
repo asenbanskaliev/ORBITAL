@@ -47,12 +47,7 @@ public partial class WorldRenderer
 
         float p = (float)(MapSunPhase * Mathf.Tau / 113d);
         float limit = MapSunEffectLimit(radius);
-        for (int i = 7; i >= 1; i--)
-        {
-            float t = i / 7f;
-            DrawCircle(center, radius + limit * .74f * t,
-                new Color(1f, .43f, .10f, .073f * (1f - .8f * t)), true, -1, true);
-        }
+        DrawMapSunCorona(center, radius, limit);
         DrawCircle(center, radius, new Color(.92f, .39f, .09f), true, -1, true);
         float e = radius * 2f;
         DrawTextureRect(_mapSunTexture, new Rect2(center - Vector2.One * radius, Vector2.One * e), false);
