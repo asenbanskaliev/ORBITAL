@@ -22,7 +22,16 @@ public partial class Editor
             string original = File.ReadAllText(_designPath);
             double funds = _career.Funds;
             _vessel = first;
-            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            string[] requestedSize = OS.GetEnvironment("ORS_PLANOS_RESOLUCION").Split('x');
+            if (requestedSize.Length == 2 && int.TryParse(requestedSize[0], out int width)
+                && int.TryParse(requestedSize[1], out int height))
+            {
+                var fixture = new Vector2I(width, height);
+                GetWindow().ContentScaleSize = fixture;
+                GetWindow().Size = fixture;
+            }
+            for (int frame = 0; frame < 10; frame++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Click(_editorMenu.GetGlobalRect().GetCenter());
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Click(_utilityPlans.GetGlobalRect().GetCenter());
@@ -77,7 +86,7 @@ public partial class Editor
                 string physical = $"{window.X}x{window.Y}";
                 string png = $"{captureImage.GetWidth()}x{captureImage.GetHeight()}";
                 GD.Print($"MIS PLANOS ENCUADRE: ventana={physical}; PNG={png}; lógico={GetViewportRect().Size}; panel={panel}");
-                CheckNamedPlans(physical == requested && png == requested, "la ventana o el PNG no coinciden con la resolución pedida");
+                CheckNamedPlans(physical == requested && png == requested && GetViewportRect().Size == new Vector2(window.X, window.Y), "la ventana o el PNG no coinciden con la resolución pedida");
                 CheckNamedPlans(captureImage.SavePng(capture) == Error.Ok, "no se pudo guardar la captura");
             }
 
