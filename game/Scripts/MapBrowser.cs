@@ -204,6 +204,7 @@ public partial class MapBrowser : CanvasLayer
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
         RefreshOrbitalPortrait(allowed && mapOpen);
+        AdvanceOrbitalMotion(delta);
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
         StageControls.Refresh();

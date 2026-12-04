@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using Godot;
 using Ors.Core.Orbital;
 using Ors.Core.Persistence;
@@ -26,6 +27,8 @@ public partial class Main
             string output = System.Environment.GetEnvironmentVariable("ORS_CI_CATALOGUE_SCREEN_DIR")
                 ?? throw new InvalidOperationException("falta destino temporal de evidencia");
             bool portraitEnabled = System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT") == "1";
+            bool motionEnabled = System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT_MOTION") == "1" && portraitEnabled;
+            NeedMapUi((ui.OrbitalMotionButton is not null) == motionEnabled, "la animación no debe aparecer sin permiso");
             NeedMapUi((ui.OrbitalPortraitButton is not null) == portraitEnabled, "la opción no está desactivada de fábrica");
             foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
             {
@@ -107,7 +110,7 @@ public partial class Main
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
                 GD.Print($"CATALOGUETST OK {prefix} optIn=True realScroll=True readOnly=True preserved=True solarEligible=True noTravel=True");
             }
-            GD.Print($"CATALOGUETST CAPTURES OK count={(portraitEnabled ? 8 : 4)} defaultOff={(!portraitEnabled)}");
+            GD.Print($"CATALOGUETST CAPTURES OK count={(motionEnabled ? 16 : portraitEnabled ? 8 : 4)} defaultOff={(!portraitEnabled)}");
             SelfTest.Quit(0);
 
             async System.Threading.Tasks.Task VerifyOrbitalPortrait(string prefix, bool spanish, CelestialBody earth, CelestialBody moon, CelestialBody mars)
@@ -145,6 +148,7 @@ public partial class Main
                     && ui.OrbitalPortraitCount == (entries == 0 ? 1 : entries), "la Tierra no queda visible en caché");
                 int earthBlue = BlueSurface();
                 await Capture(prefix + "-portrait-earth");
+                if (motionEnabled) await VerifyMotion("earth");
                 int earthRequests = ui.OrbitalPortraitRequested;
                 await MapUiFrames(tree, 24);
                 NeedMapUi(earthRequests == ui.OrbitalPortraitRequested && ui.OrbitalPortraitAllIdle,
@@ -157,11 +161,14 @@ public partial class Main
                 NeedMapUi(earthBlue > 10 && moonBlue < earthBlue * 0.2 && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
                     "los retratos no se distinguen o el catálogo no cabe en pantalla");
                 await Capture(prefix + "-portrait-moon");
+                if (motionEnabled) await VerifyMotion("moon");
 
                 int populated = ui.OrbitalPortraitRequested;
                 NeedMapUi(populated == 2 && ui.OrbitalPortraitCompleted == 2, "la caché excedió dos renderizados");
                 await Pick(mars);
+                int hiddenMotion = ui.OrbitalMotionUpdates;
                 await MapUiFrames(tree, 12);
+                NeedMapUi(!ui.OrbitalMotionPlaying && ui.OrbitalMotionUpdates == hiddenMotion, "animación activa fuera de vista");
                 NeedMapUi(!card.IsVisibleInTree() && !toggle.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
                     && ui.OrbitalPortraitRequested == populated, "un cuerpo no compatible renderizó estando oculto");
                 await Pick(earth);
@@ -183,6 +190,66 @@ public partial class Main
                     && ReferenceEquals(scene._plan, plan) && flight.Time == time && scene.Warp.Index == warp && scene._renderer.Zoom == zoom
                     && receiver.Unhandled == before, "consultar retrato cambió vuelo o propagó clic");
                 GD.Print($"CATALOGPORTRAIT OK {prefix} requests={populated} completed={ui.OrbitalPortraitCompleted} cached=True hiddenIdle=True fallback=True preserved=True earthBlue={earthBlue} moonBlue={moonBlue}");
+
+                async System.Threading.Tasks.Task VerifyMotion(string body)
+                {
+                    var animate = ui.OrbitalMotionButton ?? throw new InvalidOperationException("sin animación voluntaria");
+                    NeedMapUi(animate.IsVisibleInTree() && !ui.OrbitalMotionPlaying, "autoinicio o control no visible");
+                    int requested = ui.OrbitalPortraitRequested;
+                    double[] off = await SampleFrames();
+                    int start = ui.OrbitalMotionUpdates;
+                    await MapUiClick(tree, animate.GetGlobalRect().GetCenter());
+                    NeedMapUi(ui.OrbitalMotionPlaying, "el clic para animar no funcionó");
+                    await MapUiFrames(tree, 16);
+                    await Capture(prefix + "-motion-" + body + "-a");
+                    using var a = Pixels();
+                    double[] on = await SampleFrames();
+                    await Capture(prefix + "-motion-" + body + "-b");
+                    using var b = Pixels();
+                    int changed = 0;
+                    for (int y = 0; y < a.GetHeight(); y += 2)
+                    for (int x = 0; x < a.GetWidth(); x += 2)
+                    {
+                        Color ca = a.GetPixel(x, y), cb = b.GetPixel(x, y);
+                        if (Math.Abs(ca.R-cb.R)+Math.Abs(ca.G-cb.G)+Math.Abs(ca.B-cb.B) > 0.075f) changed++;
+                    }
+                    int ticks = ui.OrbitalMotionUpdates - start;
+                    double duration = ui.OrbitalMotionSeconds;
+                    NeedMapUi(changed > 8, "fotogramas visualmente idénticos: " + body + "/" + changed);
+                    NeedMapUi(ticks > 2 && ticks <= Math.Ceiling(duration * MapBrowser.OrbitalMotionUpdatesPerSecond) + 1
+                        && ui.OrbitalPortraitAllIdle && ui.OrbitalPortraitRequested == requested, "se excedió el presupuesto de actualización");
+                    await MapUiClick(tree, animate.GetGlobalRect().GetCenter());
+                    int paused = ui.OrbitalMotionUpdates;
+                    await MapUiFrames(tree, 12);
+                    NeedMapUi(!ui.OrbitalMotionPlaying && ui.OrbitalMotionUpdates == paused, "botón de pausa no detuvo las actualizaciones");
+                    await MapUiClick(tree, animate.GetGlobalRect().GetCenter());
+                    bool oldPaused = tree.Paused;
+                    int globalPause = ui.OrbitalMotionUpdates;
+                    try { tree.Paused = true; await MapUiFrames(tree, 12); }
+                    finally { tree.Paused = oldPaused; }
+                    NeedMapUi(ui.OrbitalMotionUpdates == globalPause, "se anima durante la pausa global");
+                    GD.Print(FormattableString.Invariant($"CATALOGMOTION OK {prefix} body={body} changed={changed} ticks={ticks} seconds={duration:F3} medianOffMs={off[20]:F2} medianOnMs={on[20]:F2} p95OffMs={off[37]:F2} p95OnMs={on[37]:F2} noRecache=True pause=True"));
+                }
+
+                async System.Threading.Tasks.Task<double[]> SampleFrames()
+                {
+                    var samples = new double[40];
+                    for (int i = 0; i < samples.Length; i++)
+                    {
+                        long t = Stopwatch.GetTimestamp();
+                        await MapUiFrames(tree, 1);
+                        samples[i] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+                    }
+                    Array.Sort(samples);
+                    return samples;
+                }
+
+                Image Pixels()
+                {
+                    var rect = image.GetGlobalRect();
+                    using var frame = tree.Root.GetTexture().GetImage();
+                    return frame.GetRegion(new Rect2I((int)rect.Position.X, (int)rect.Position.Y, (int)rect.Size.X, (int)rect.Size.Y));
+                }
 
                 async System.Threading.Tasks.Task Pick(CelestialBody body)
                 {
