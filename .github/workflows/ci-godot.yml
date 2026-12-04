@@ -138,6 +138,16 @@ jobs:
             throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
           }
 
+      - name: Conservar la atribución de Tritón junto al ejecutable
+        shell: pwsh
+        run: |
+          $origen = 'game/Assets/PlanetMaps/TRITON-CREDITO.md'
+          $destino = 'export/TRITON-CREDITO.md'
+          Copy-Item -LiteralPath $origen -Destination $destino
+          if ((Get-FileHash -LiteralPath $origen).Hash -ne (Get-FileHash -LiteralPath $destino).Hash) {
+            throw 'El aviso distribuido no coincide con la atribución original'
+          }
+
       - name: Publicar el ejecutable
         uses: actions/upload-artifact@v4
         with:

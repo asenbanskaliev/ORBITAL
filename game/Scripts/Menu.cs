@@ -157,6 +157,12 @@ public partial class Menu : Control
         _status.AddThemeFontSizeOverride("font_size", 14);
         _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
         AddChild(_status);
+        AddMapCreditsLink();
+        if (SelfTest.HasFlag("--triton-credito-export-test"))
+        {
+            Callable.From(TestTritonExportCredit).CallDeferred();
+            return;
+        }
 
         // Autotest del menu: comprueba que la escena construye su interfaz y
         // que cada nave de ejemplo se puede armar y lanzar sin error.
@@ -291,6 +297,7 @@ public partial class Menu : Control
     /// </summary>
     public void RefreshTexts()
     {
+        RefreshMapCreditsLink();
         foreach ((Control control, string key) in _texts)
         {
             string text = Localization.Get(key);
