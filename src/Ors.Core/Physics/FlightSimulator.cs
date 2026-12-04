@@ -1690,9 +1690,12 @@ public sealed class FlightSimulator
     /// Separa la etapa activa y aplica el impulso del separador a la nave que
     /// queda. Sin esto, separar era soltar peso sin que nada empujara.
     /// </summary>
-    public StageSeparation SeparateStage()
+    public StageSeparation SeparateStage() => SeparateStage(igniteNextStage: true);
+
+    /// <summary>Conserva escombros, masa e impulso; permite elegir cuándo encender la siguiente.</summary>
+    public StageSeparation SeparateStage(bool igniteNextStage)
     {
-        StageSeparation separation = _vessel.SeparateStage();
+        StageSeparation separation = _vessel.SeparateStage(igniteNextStage);
 
         if (!separation.Separated)
         {
