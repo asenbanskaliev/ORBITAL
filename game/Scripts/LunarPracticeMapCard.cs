@@ -27,6 +27,12 @@ internal partial class LunarPracticeMapCard : PanelContainer
     internal Button PreviewClear { get; private set; } = null!;
     internal Button PreviewNearby { get; private set; } = null!;
     internal Button PreviewFine { get; private set; } = null!;
+    internal Button PreviewFly { get; private set; } = null!;
+    internal Button PreviewConfirm { get; private set; } = null!;
+    internal Action<FlightSimulator, ManoeuvreNode> FlyLunarPreview { get; set; } = null!;
+    private HBoxContainer _departureRow = null!;
+    private ManoeuvreNode? _entryPreview;
+    private ManoeuvreNode? _confirmedPreview;
     private bool _finePreview;
     private HBoxContainer _previewRow = null!;
     private FlightSimulator? _previewFlight;
@@ -101,6 +107,48 @@ internal partial class LunarPracticeMapCard : PanelContainer
             _previewFlight = null;
             _finePreview = false;
         });
+        _departureRow = new HBoxContainer { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        col.AddChild(_departureRow);
+        PreviewFly = ClockButton("PreviewFly");
+        PreviewConfirm = ClockButton("PreviewConfirm");
+        _departureRow.AddChild(PreviewFly);
+        _departureRow.AddChild(PreviewConfirm);
+        PreviewFly.Pressed += () =>
+        {
+            if (ReadFlight() is { } flight && ReferenceEquals(flight, _previewFlight)
+                && _entryPreview is { } candidate && ReferenceEquals(candidate, ReadPreviewNode()))
+                _confirmedPreview = ReferenceEquals(candidate, _confirmedPreview) ? null : candidate;
+        };
+        (FlightSimulator Flight, ManoeuvreNode Node)? pressed = null;
+        PreviewConfirm.ButtonDown += () =>
+            pressed = ReadFlight() is { } flight && _confirmedPreview is { } node ? (flight, node) : null;
+        PreviewConfirm.Pressed += () =>
+        {
+            if (pressed is { } selected && ReferenceEquals(selected.Flight, _previewFlight)
+                && ReferenceEquals(selected.Node, _confirmedPreview) && ReferenceEquals(selected.Node, _entryPreview)
+                && ReferenceEquals(selected.Node, ReadPreviewNode()))
+            {
+                _confirmedPreview = null;
+                FlyLunarPreview(selected.Flight, selected.Node);
+            }
+            pressed = null;
+        };
+    }
+
+    internal bool IsLunarEntryPreview(FlightSimulator flight, ManoeuvreNode node)
+        => ReferenceEquals(flight, _previewFlight) && ReferenceEquals(node, _entryPreview)
+            && ReferenceEquals(node, ReadPreviewNode()) && node.Time > flight.Time;
+
+    private void RefreshDepartureButtons()
+    {
+        if (!ReferenceEquals(_confirmedPreview, _entryPreview))
+            _confirmedPreview = null;
+        _departureRow.Visible = _entryPreview is not null;
+        PreviewFly.Text = _confirmedPreview is null ? Text("Preparar maniobra", "Prepare manoeuvre") : Text("Cancelar", "Cancel");
+        PreviewConfirm.Visible = _confirmedPreview is not null;
+        PreviewConfirm.Text = Text("Ejecutar maniobra", "Execute manoeuvre");
+        PreviewConfirm.TooltipText = Text("Activa el piloto para este nodo; el pronóstico no garantiza la reentrada.",
+            "Starts the pilot for this node; the forecast does not guarantee re-entry.");
     }
 
     private void Dial(bool increase)
@@ -137,6 +185,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
 
     private bool RefreshPreview(FlightSimulator flight, bool orbitalMap, IReadOnlyList<PredictedSegment>? actualPath)
     {
+        _entryPreview = null;
         _previewRow.Visible = CanPreview(flight, orbitalMap);
         if (!_previewRow.Visible)
         {
@@ -144,6 +193,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
             _finePreview = false;
             _lunarForecastNode = null;
             _lunarForecast = null;
+            RefreshDepartureButtons();
             return false;
         }
 
@@ -174,13 +224,18 @@ internal partial class LunarPracticeMapCard : PanelContainer
         PreviewMore.Text = _finePreview ? Text("+ Fino", "+ Fine") : Text("+ Ajuste", "+ Adjust");
         PreviewClear.Text = Text("Borrar", "Clear");
         if (!editing || node is null || flight.CurrentOrbit is not { } current)
+        {
+            RefreshDepartureButtons();
             return false;
+        }
 
         if (lunar)
         {
             RefreshLunarPreview(flight, node, actualPath);
+            RefreshDepartureButtons();
             return true;
         }
+        RefreshDepartureButtons();
 
         double radius = flight.CurrentBody.Radius;
         double band = flight.CurrentBody.AtmosphereHeight;
@@ -249,7 +304,11 @@ internal partial class LunarPracticeMapCard : PanelContainer
             string status = known ? Classify(clearance, earth.AtmosphereHeight) : "";
             Forecast.Text += "\n" + Text($"Periapsis en Tierra: {periapsis}", $"Earth periapsis: {periapsis}");
             if (known)
+            {
                 Forecast.Text += " · " + status;
+                if (clearance > 0 && clearance < earth.AtmosphereHeight)
+                    _entryPreview = node;
+            }
         }
     }
 
@@ -304,7 +363,11 @@ internal partial class LunarPracticeMapCard : PanelContainer
         : periapsis >= band ? Text("fuera de la atmósfera", "outside the atmosphere")
         : Text("dentro de la atmósfera", "within the atmosphere");
 
-    internal void CancelAdvancePress() => _pressClockFlight = null;
+    internal void CancelAdvancePress()
+    {
+        _pressClockFlight = null;
+        _confirmedPreview = null;
+    }
 
     private static Button ClockButton(string name) => new Button
         {
