@@ -11,14 +11,29 @@ public static partial class SelfTest
     {
         var viewport = new Vector2(1280, 720);
         var center = viewport / 2;
-        var far = new Vec2d(-26843551.652, 26843547.272);
         const double angle = .98;
         const double scale = 5;
-        var legacy = WorldRenderer.LegacyDebrisProjection(far, angle, 2, 3, Vec2d.Zero, 0, center, scale);
-        bool hasFalsePass = WorldRenderer.ShortSideOf(legacy) >= WorldRenderer.MinPartSidePixels
-            && legacy.Distinct().Count() < 4 && Geometry2D.TriangulatePolygon(legacy).Length != 6;
-        bool farCulled = !WorldRenderer.TryDebrisProjection(far, angle, 2, 3,
-            Vec2d.Zero, 0, center, scale, viewport, out _);
+        bool hasFalsePass = false, farCulled = false;
+        // A la escala del píxel las conversiones pueden perder distintos
+        // vértices según el centro y giro representables. Usa un barrido
+        // acotado y pide el fracaso al triangulador del motor, no a una copia.
+        for (int exponent = 12; exponent <= 31 && !hasFalsePass; exponent++)
+        for (int slot = 0; slot < 256 && !hasFalsePass; slot++)
+        {
+            double px = Math.ScaleB(1, exponent);
+            double trialScale = slot % 3 == 0 ? 5 : slot % 3 == 1 ? 2.1 : 21.6;
+            double trialAngle = .09 + slot * .071;
+            double w = (slot % 3) + 1, h = ((slot / 3) % 4) + 1;
+            var far = new Vec2d(-(px + 22 + slot * .413) / trialScale, (px + slot * .418) / trialScale);
+            Vector2[] legacy = WorldRenderer.LegacyDebrisProjection(far, trialAngle, w, h, Vec2d.Zero, 0, center, trialScale);
+            if (WorldRenderer.ShortSideOf(legacy) < WorldRenderer.MinPartSidePixels
+                || Geometry2D.TriangulatePolygon(legacy).Length == 6)
+                continue;
+            hasFalsePass = true;
+            farCulled = !WorldRenderer.TryDebrisProjection(far, trialAngle, w, h,
+                Vec2d.Zero, 0, center, trialScale, viewport, out _);
+            GD.Print(FormattableString.Invariant($"ESCOMBROS FOCO giro={trialAngle:F3} distintos={legacy.Distinct().Count()} distancia={far.Magnitude:R} puntos={string.Join("|", legacy.Select(q => $"{q.X:R},{q.Y:R}"))}"));
+        }
         var nearby = new Vec2d(5, 6);
         var expected = WorldRenderer.LegacyDebrisProjection(nearby, angle, 2, 3, Vec2d.Zero, 0, center, scale);
         bool closeUnchanged = WorldRenderer.TryDebrisProjection(nearby, angle, 2, 3,
