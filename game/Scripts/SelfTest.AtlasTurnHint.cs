@@ -24,6 +24,7 @@ public partial class Main
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
+        bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
         bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
         // después de comenzar la interacción.
@@ -32,7 +33,7 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
-        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
+        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world, null, 0, GameFlow.Tutorials));
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
@@ -51,7 +52,7 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
-        if (feedback)
+        if (feedback || fineCheck)
         {
             await Feedback();
             return;
@@ -129,6 +130,8 @@ public partial class Main
 
         async Task Feedback()
         {
+            if (fineCheck)
+                NeedMapUi(!atlas.FineTurn.IsVisibleInTree(), "el modo fino no debe aparecer fuera de una propuesta");
             string visibleEarth = es ? "Sigue hacia Tierra" : "Continues to Earth";
             var card = _mapBrowser.PracticeCard;
             await Tap(_mapBrowser.ToggleButton);
@@ -140,6 +143,11 @@ public partial class Main
             NeedMapUi(card.Proposal.Text.Contains(visibleEarth, StringComparison.Ordinal), "no hay propuesta visible");
             await Tap(_mapBrowser.ToggleButton);
             await MapUiFrames(tree, 6);
+            if (fineCheck)
+            {
+                await Fine();
+                return;
+            }
             var beforeCue = await Cue("preview", " s");
             double fuelBefore = fixture.Vessel.FuelMass, throttleBefore = fixture.Throttle, timeBefore = fixture.Time;
             var turnPoint = atlas.Left.GetGlobalRect().GetCenter();
@@ -205,6 +213,128 @@ public partial class Main
                         $"la muestra de la marca y su lectura no coinciden: {line}");
                 }
                 return arrow;
+            }
+        }
+
+        async Task Fine()
+        {
+            string off = es ? "Fino: no" : "Fine: off", on = es ? "Fino: sí" : "Fine: on";
+            string align = es ? "Alineado" : "Aligned";
+            var mode = atlas.FineTurn;
+            var status = atlas.Hint;
+            NeedMapUi(mode.IsVisibleInTree() && mode.Text == off && bounds.Encloses(mode.GetGlobalRect())
+                && !status.GetGlobalRect().Intersects(mode.GetGlobalRect()), "el control fino no cabe en el mismo dial");
+            double fuel = fixture.Vessel.FuelMass, throttle = fixture.Throttle;
+            int rate = fixture.Warp.Index;
+            Button? held = null;
+            try
+            {
+                await Capture("before");
+                await Hold(Toward());
+                double coarseAxis = Math.Abs(fixture.TurnAxis);
+                await MapUiFrames(tree, 44);
+                await Release();
+                await Tap(mode);
+                NeedMapUi(mode.Text == on && fixture.TurnAxis == 0, "activar el modo fino aplicó giro sin pulsar un lado");
+                await Capture("armed");
+                await Hold(Spin() is int sign ? Opposite(sign) : Toward());
+                double fineAxis = Math.Abs(fixture.TurnAxis);
+                await Release();
+                NeedMapUi(coarseAxis == 1 && fineAxis == .25, "la misma pulsación no distinguió los dos modos");
+                bool sustained = false;
+                int passes = 0;
+                for (; passes < 10 && !sustained; passes++)
+                {
+                    await Brake();
+                    if (!IsAligned())
+                    {
+                        await Hold(Toward());
+                        await MapUiFrames(tree, Math.Clamp((int)(18 * Math.Sqrt(Math.Abs(MarkerDegrees()))), 16, 125));
+                        await Release();
+                        await Brake();
+                    }
+                    if (!IsAligned())
+                        continue;
+                    sustained = true;
+                    for (int frame = 0; frame < 120; frame++)
+                    {
+                        await MapUiFrames(tree, 1);
+                        if (!IsAligned()) { sustained = false; break; }
+                        if (frame % 12 == 0)
+                        {
+                            // Detect that the actual lilac cue is still rendered alongside the unchanged alignment test.
+                            _ = MarkerDegrees();
+                        }
+                    }
+                }
+                NeedMapUi(sustained && fixture.TurnAxis == 0 && fixture.Throttle == throttle
+                    && fixture.Vessel.FuelMass == fuel && ReferenceEquals(_sim, fixture) && fixture.Warp.Index == rate
+                    && _burnPilot is null && _transferPilot is null,
+                    $"el giro fino no sostuvo el margen original: {status.Text}, intentos={passes}");
+                await Capture("aligned-released");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(!mode.IsVisibleInTree() && fixture.TurnAxis == 0, "el modo quedó activo en el mapa");
+                await Tap(_mapBrowser.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(mode.IsVisibleInTree() && mode.Text == off && fixture.TurnAxis == 0,
+                    "volver del mapa no restableció el modo normal");
+                await Capture("normal-restored");
+                GD.Print($"ATLASFINE OK {h}p {lang} normal={coarseAxis:F2} fine={fineAxis:F2} aligned120=True modeReset=True noThrust=True");
+            }
+            finally
+            {
+                await Release();
+            }
+
+            bool IsAligned() => status.Text.StartsWith(align + " ·", StringComparison.Ordinal);
+
+            async Task Hold(Button button)
+            {
+                held = button;
+                Vector2 center = button.GetGlobalRect().GetCenter();
+                await MovePoint(center, false);
+                await AtlasButton(center, true, alt: false);
+            }
+
+            async Task Release()
+            {
+                if (held is not { } button) return;
+                held = null;
+                await AtlasButton(button.GetGlobalRect().GetCenter(), false, alt: false);
+            }
+
+            int? Spin() => status.Text.Contains("↻", StringComparison.Ordinal) ? 1
+                : status.Text.Contains("↺", StringComparison.Ordinal) ? -1 : null;
+            Button Opposite(int sign) => sign > 0 ? atlas.Right : atlas.Left;
+            Button Toward() => MarkerDegrees() >= 0 ? atlas.Left : atlas.Right;
+
+            async Task Brake()
+            {
+                if (Spin() is not int sign) return;
+                await Hold(Opposite(sign));
+                for (int i = 0; i < 240 && Spin() == sign; i++)
+                    await MapUiFrames(tree, 1);
+                await Release();
+            }
+
+            double MarkerDegrees()
+            {
+                var pixels = tree.Root.GetTexture().GetImage();
+                double n = 0, sx = 0, sy = 0;
+                for (int y = (int)bounds.Position.Y + 24; y < (int)bounds.Position.Y + 72; y++)
+                for (int x = (int)bounds.Position.X + 84; x < (int)bounds.Position.X + 220; x++)
+                {
+                    Color px = pixels.GetPixel(x, y);
+                    if (Math.Abs(px.R - .765f) >= .02f || Math.Abs(px.G - .651f) >= .02f || Math.Abs(px.B - .937f) >= .02f)
+                        continue;
+                    n++;
+                    sx += x + .5;
+                    sy += y + .5;
+                }
+                NeedMapUi(n > 2, "la marca de propuesta desapareció de la pantalla");
+                return Math.Atan2((sx / n - bounds.Position.X - 152) / 55,
+                    (bounds.Position.Y + 48 - sy / n) / 13) * 180 / Math.PI;
             }
         }
 
