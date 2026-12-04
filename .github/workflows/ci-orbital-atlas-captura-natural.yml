@@ -1,0 +1,119 @@
+name: ORBITAL - captura Atlas tras el despegue lunar
+on:
+  push:
+    branches: [ux/orbital-atlas-dock-20261204]
+concurrency:
+  group: orbital-atlas-stock-capture-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/ux/orbital-atlas-dock-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-restart-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Despegar en la práctica normal y capturar el Atlas real
+        shell: pwsh
+        run: |
+          $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $scratch | Out-Null
+          $env:APPDATA = $scratch
+          $env:ORS_CI_C22_PROFILE = $scratch
+          $env:LOCALAPPDATA = $scratch
+          $env:ORS_CI_LUNAR_PRACTICE_COMBINED = '1'
+          $logs = Join-Path $env:GITHUB_WORKSPACE 'lunar-practice-journey-evidence'
+          New-Item -ItemType Directory -Path $logs | Out-Null
+          function Run-OrbitalProbe($phase, $timeoutMs) {
+            $env:ORS_CI_MOON_STAGE_CHECKPOINT = $phase
+            $log = Join-Path $logs "$phase.log"
+            $graphics = if ($phase -eq 'earn') { '--headless' } else { '--disable-vsync' }
+            $process = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @($graphics, '--rendering-method', 'gl_compatibility', '--audio-driver', 'Dummy', '--fixed-fps', '60', '--log-file', ('"{0}"' -f $log), '--', '--c22-purchase-test', '--c22-build-launch-test')
+            if (!$process.WaitForExit($timeoutMs)) {
+              $process.Kill($true)
+              $process.WaitForExit()
+              if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 60 | Out-Host }
+              throw "Tiempo agotado en $phase; se conserva el último estado observado"
+            }
+            $process.Refresh()
+            if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw "Falta el registro: $phase" }
+            $output = Get-Content -LiteralPath $log -Raw
+            Write-Host $output
+            if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') {
+              throw "Fallo en $phase; salida $($process.ExitCode)."
+            }
+            return @{ Log = $output; ProcId = $process.Id }
+          }
+          function Require-Markers($output, $markers) {
+            $previous = -1
+            foreach ($m in $markers) {
+              $match = [regex]::Matches($output, ("(?m)^" + [regex]::Escape($m) + "(?:\s|$)"))
+              if ($match.Count -ne 1 -or $match[0].Index -le $previous) { throw "Falta el hito ordenado $m" }
+              $previous = $match[0].Index
+            }
+          }
+          try {
+            $env:ORS_CI_C22_REPEAT_LANDING = '1'
+            $earned = Run-OrbitalProbe 'earn' 180000
+            Require-Markers $earned.Log @('LUNARPRACTICEROUTETST HUB OK phase=earn funds=1200 missions=0 noWrites=True', "MOONSTAGETST MENU OK phase=earn pid=$($earned.ProcId)", 'C22N5TST FIRST OK', 'C22N5TST REPEAT OK')
+            Remove-Item Env:ORS_CI_C22_REPEAT_LANDING
+            $env:ORS_CI_FIRST_MOON_LEG = '1'
+            $env:ORS_CI_MOON_LANDING = '1'
+            $env:ORS_CI_MOON_MANUAL_PARKING = '1'
+            $env:ORS_CI_ATLAS_STOCK_CAPTURE = Join-Path $logs 'atlas-lunar-real.png'
+            $env:ORS_CI_MOON_EARTH_THIRD_CHUTE = '1'
+            $flight = Run-OrbitalProbe 'fly' 900000
+            if ($earned.ProcId -eq $flight.ProcId) { throw 'Faltan dos procesos separados' }
+            Require-Markers $flight.Log @('LUNARPRACTICEROUTETST HUB OK phase=fly funds=1398 missions=1 noWrites=True', "MOONSTAGETST MENU OK phase=fly pid=$($flight.ProcId)",
+              "MOONSTAGETST FUNDS REOPEN OK funds=1398 missions=1 pid=$($flight.ProcId)", 'MOONROUNDTRIPTST CHUTE GEOMETRY OK count=3 orientation=mixed span=2', 'MOONSTAGETST DESIGN OK parts=20',
+              'MOONSTAGETST EARTH ORBIT OK', 'LUNARPRACTICEROUTETST HINT OK step=EarthOrbit', 'MOONLEGTST PLAN target=Moon',
+              'LUNARPRACTICEROUTETST HINT OK step=MoonTarget', 'MOONLEGTST ENCOUNTER OK body=Moon',
+              'MOONLEGTST CAPTURE OK', 'LUNARPRACTICEROUTETST HINT OK step=MoonCapture', 'MOONSTAGETST SEPARATION OK sameFlight=True retained=10 detached=10 active=1 isolatedFuel=9',
+              'MOONLANDTST RESERVE OK', 'MOONLANDTST DEORBIT OK', 'LUNARPRACTICEROUTETST HINT OK step=MoonContact', 'MOONSTAGETST TOUCHDOWN RESERVE OK',
+              'MOONLANDTST CONTACT OK body=Moon', 'MOONMANUALTST LIFTOFF OK', 'ATLASSTOCK OK lunarLift=True realClock=True atlas=True oldHud=False nativeZoom=True')
+            if (!(Test-Path -LiteralPath $env:ORS_CI_ATLAS_STOCK_CAPTURE -PathType Leaf)) { throw 'Falta la vista nativa.' }
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar captura nativa y registros tras superar la puerta
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-atlas-lunar-stock-evidence
+          path: lunar-practice-journey-evidence/
+          if-no-files-found: warn
+          retention-days: 7

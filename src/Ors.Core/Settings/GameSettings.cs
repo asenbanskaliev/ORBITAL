@@ -124,6 +124,9 @@ public sealed class GameSettings
     /// </summary>
     public Ors.Core.Text.Language UiLanguage { get; set; } = Ors.Core.Text.Language.Spanish;
 
+    // Aprendido en la práctica: nunca se marca por abrir o sobrevolar el dial.
+    public bool AtlasDialUsed { get; set; }
+
     /// <summary>Valores de fabrica.</summary>
     public static GameSettings Default => new();
 
@@ -198,6 +201,7 @@ public sealed class GameSettings
         Fullscreen = other.Fullscreen;
         Resolution = other.Resolution;
         UiLanguage = other.UiLanguage;
+        AtlasDialUsed = other.AtlasDialUsed;
     }
 
 

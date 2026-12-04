@@ -94,6 +94,7 @@ public partial class Main
             Inspect = mark => _hud.ShowMessage(MapTrajectoryMarks.InspectionText(mark, _sim.Time)),
         };
         AddChild(_mapTrajectoryMarks);
+        InstallAtlasFlightDial();
     }
 
     private bool CanEditPracticePreview => LunarPracticeGuide.Enabled && CanUseMapBrowser && _burnPilot is null
