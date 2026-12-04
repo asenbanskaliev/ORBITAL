@@ -32,7 +32,7 @@ public partial class Main
         for (int i = 0; i < 5; i++)
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
         HorizonVisualAudit.Require(tree.Root.GetVisibleRect().Size == new Vector2(size.X, size.Y), "Viewport inesperado.");
-        var folder = Environment.GetEnvironmentVariable("ORS_CI_PLANET_RELIEF_OUT")
+        var folder = System.Environment.GetEnvironmentVariable("ORS_CI_PLANET_RELIEF_OUT")
             ?? throw new InvalidOperationException("Falta carpeta de evidencia.");
         Directory.CreateDirectory(folder);
         bool rollback = WorldRenderer.NearReliefBackoutRequested();

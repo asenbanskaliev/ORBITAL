@@ -17,7 +17,7 @@ public partial class WorldRenderer
     internal const string NearReliefBackoutEnv = "ORS_DIAG_PLANET_RELIEF_OFF";
     internal bool NearReliefEnabled { get; set; } = !NearReliefBackoutRequested();
     internal static bool NearReliefBackoutRequested()
-        => string.Equals(Environment.GetEnvironmentVariable(NearReliefBackoutEnv), "1", StringComparison.Ordinal);
+        => string.Equals(System.Environment.GetEnvironmentVariable(NearReliefBackoutEnv), "1", StringComparison.Ordinal);
 
     // Lecturas para el banco nativo. No se asignan perfiles extra en juego.
     internal int LocalSurfaceProbeBatches { get; private set; }
