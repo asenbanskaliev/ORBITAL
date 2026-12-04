@@ -109,7 +109,7 @@ public partial class Editor
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         float width = Mathf.Clamp(screenWidth - gridRight - 20, 138, 248);
         _editorUtility.Position = new Vector2(screenWidth - width - 12, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 133 : 122);
+        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 153 : 122);
     }
 
     private void LayoutEditorPalette()

@@ -113,7 +113,7 @@ public partial class Editor
         _editorDeck.Position = new Vector2(Mathf.Max(8, size.X - 12 - _editorDeck.Size.X), 12);
         _editorDetails.Position = new Vector2(size.X - 12 - panelWidth, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
         float available = Mathf.Max(56, size.Y - _editorDetails.Position.Y - 12);
-        float desired = _editorShowsStages ? Mathf.Clamp(14 + 20 * _visibleStageRows, 56, 220) : 300;
+        float desired = _editorShowsStages ? Mathf.Clamp(22 + 24 * _visibleStageRows, 65, 220) : 300;
         _editorDetails.Size = new Vector2(panelWidth, Mathf.Min(desired, available));
         LayoutQuickReview();
         LayoutEditorUtility();
@@ -201,6 +201,8 @@ public partial class Editor
         bool stages = _editorStageList.IsVisibleInTree() && !_status.IsVisibleInTree()
             && screen.Encloses(_editorDetails.GetGlobalRect()) && _editorDetails.Position.X > gridRight;
         bool stagesImage = await CaptureEditorDeck("etapas");
+        var detailsScroll = (ScrollContainer)_editorDetails.GetChild(0);
+        bool stageFit = _visibleStageRows != 3 || (_editorStageList.GetLineCount() == 3 && !detailsScroll.GetVScrollBar().IsVisibleInTree());
         Click(_editorMenu.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool menu = EditorMenuFits() && _utilityItems.Visible && !_utilityHelp.Visible
@@ -208,7 +210,8 @@ public partial class Editor
         bool menuImage = await CaptureEditorDeck("menu");
         Click(_utilityShortcuts.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        bool controls = EditorMenuFits() && _utilityHelp.Visible && !_utilityItems.Visible && _helpFiles.Text.Contains("F5");
+        bool controls = EditorMenuFits() && _utilityHelp.Visible && !_utilityItems.Visible && _helpFiles.Text.Contains("F5")
+            && _editorUtility.GetGlobalRect().Encloses(_utilityBack.GetGlobalRect());
         bool helpImage = await CaptureEditorDeck("atajos");
         Click(_utilityBack.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -236,7 +239,6 @@ public partial class Editor
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         outsideWithoutBuild &= !_editorUtility.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
         bool restored = !_editorDetails.Visible && !_editorUtility.Visible && ReferenceEquals(design, _vessel) && parts == _vessel.Parts.Count;
-        bool stageFit = _visibleStageRows != 3 || _editorStageList.GetLineCount() == 3;
         bool locale = _editorCategoryLabels.Count > 4 && EditorPaletteFits()
             && _editorPartLabels.Count == PartCatalog.All.Count
             && _editorPartLabels.Any(pair => pair.Value.Id == "capsule_small"
