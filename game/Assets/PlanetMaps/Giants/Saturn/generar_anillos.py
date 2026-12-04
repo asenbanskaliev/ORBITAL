@@ -52,7 +52,10 @@ dsun = x*S[0] + y*S[1] + z*S[2]
 miss = np.sqrt(np.maximum(r*r-dsun*dsun,0))
 shadow = (1-smooth(.975,1.035,miss)) * (1-smooth(-.04,.02,dsun))
 color = tone[...,None]*np.array([.89,.81,.68])*(1-shadow[...,None]*.72)
-opacity = np.clip(rho(r)*.87,0,.92)
+# El medio texel de filtrado lineal se amplía con la inclinación.
+# Reservar su margen dentro de los dos bordes para no teñir fuera.
+edge = smooth(INNER+.011, INNER+.025, r) * (1-smooth(OUTER-.025, OUTER-.011, r))
+opacity = np.clip(rho(r)*.87,0,.92)*edge
 # Suavizar una costura de subpíxel sin duplicar la opacidad. Las dos
 # fracciones solo coinciden sobre el eje común fuera del disco.
 an = opacity * smooth(-.035,.035,z)
