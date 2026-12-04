@@ -152,9 +152,9 @@ public partial class WorldRenderer
                 Vector2 p = water[sample];
                 float depth = surface[sample].Y - p.Y;
                 polygon[v] = p + new Vector2(0, Math.Min(unit, depth * .21f));
-                polygon[polygon.Length - 1 - v] = p + new Vector2(0, Math.Min(3.35f * unit, depth * .81f));
+                polygon[polygon.Length - 1 - v] = p + new Vector2(0, Math.Min(4.5f * unit, depth * .81f));
                 float amount = strength[sample] * (v == 0 || v == length - 1 ? .35f : 1);
-                colors[v] = new Color(foam, amount * .36f);
+                colors[v] = new Color(foam, amount * .53f);
                 if (p.X >= 0 && p.X <= viewport.X)
                     PlanetFoamVisibleStrength += amount;
                 colors[polygon.Length - 1 - v] = new Color(foam, 0);
@@ -225,7 +225,7 @@ public partial class Main
         var original = _sim;
         var earth = _system.Require("Earth");
         var moon = _system.Require("Moon");
-        const double height = 1400, zoom = .4, translation = 1100;
+        const double height = 1400, zoom = .4, translation = 1100, foamHeight = 520, foamZoom = .75;
         var size = new Vector2I(1280, 720);
         tree.Root.ContentScaleSize = size;
         tree.Root.Size = size;
@@ -263,7 +263,7 @@ public partial class Main
             }
             foreach (double a in candidates)
             {
-                Place(body, a);
+                Place(body, a, foamHeight, foamZoom);
                 _renderer.PlanetFoamProof = true;
                 for (int f = 0; f < 4; f++)
                 {
@@ -275,13 +275,13 @@ public partial class Main
                 bestStrength = _renderer.PlanetFoamVisibleStrength;
             }
             _renderer.PlanetFoamProof = false;
-            GD.Print(FormattableString.Invariant($"PLANETMOTION FOAM FRAMING longitude={best:F8} strength={bestStrength:F3} candidates={candidates.Count}"));
+            GD.Print(FormattableString.Invariant($"PLANETMOTION FOAM FRAMING longitude={best:F8} strength={bestStrength:F3} candidates={candidates.Count} height={foamHeight:F0} zoom={foamZoom:F2}"));
             return best;
         }
 
         async Task Foam(CelestialBody body, double start, string name, bool coast)
         {
-            var fixture = Place(body, start);
+            var fixture = Place(body, start, foamHeight, foamZoom);
             _renderer.PlanetFoamProof = false;
             var (stock, cpuStock, _) = await Capture("foam-" + name + "-base", false, fixture);
             _renderer.PlanetFoamProof = true;
@@ -343,17 +343,17 @@ public partial class Main
                 "Presupuesto visual superado o capa ausente.");
         }
 
-        FlightSimulator Place(CelestialBody body, double angle)
+        FlightSimulator Place(CelestialBody body, double angle, double frameHeight = height, double frameZoom = zoom)
         {
-            var position = Vec2d.FromAngle(angle, _system.SurfaceRadiusAt(body, angle) + height);
+            var position = Vec2d.FromAngle(angle, _system.SurfaceRadiusAt(body, angle) + frameHeight);
             var fixture = new FlightSimulator(_system, original.Vessel.Clone("Encuadre visual QA"), body,
                 new OrbitalState(0, position, CoRotation.VelocityAt(body, position)));
             fixture.RigidBody.Angle = angle - Math.PI / 2;
             ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world,
                 null, 0, GameFlow.Tutorials));
             HorizonVisualAudit.Require(ReferenceEquals(_sim, fixture) && !_renderer.MapMode && !_renderer.SystemView
-                && Math.Abs(fixture.Altitude - height) < .001, "Encuadre inexacto.");
-            _renderer.Zoom = zoom;
+                && Math.Abs(fixture.Altitude - frameHeight) < .001, "Encuadre inexacto.");
+            _renderer.Zoom = frameZoom;
             return fixture;
         }
 
@@ -362,7 +362,7 @@ public partial class Main
             _renderer.PlanetMotionProof = enabled;
             _renderer.PlanetMotionFrames = 0;
             Array.Clear(_renderer.PlanetMotionTicks);
-            var state = (fixture.RigidBody.Position, fixture.RigidBody.Velocity, fixture.RigidBody.Angle, fixture.Time);
+            var state = (fixture.RigidBody.Position, fixture.RigidBody.Velocity, fixture.RigidBody.Angle, fixture.Time, _renderer.Zoom);
             for (int f = 0; f < _renderer.PlanetMotionTicks.Length + 4; f++)
             {
                 _renderer.QueueRedraw();
@@ -370,8 +370,8 @@ public partial class Main
             }
             HorizonVisualAudit.Require(_renderer.PlanetMotionFrames == _renderer.PlanetMotionTicks.Length,
                 "Faltan muestras de dibujo.");
-            HorizonVisualAudit.Require(ReferenceEquals(_sim, fixture) && _renderer.Zoom == zoom
-                && state.Equals((fixture.RigidBody.Position, fixture.RigidBody.Velocity, fixture.RigidBody.Angle, fixture.Time)),
+            HorizonVisualAudit.Require(ReferenceEquals(_sim, fixture)
+                && state.Equals((fixture.RigidBody.Position, fixture.RigidBody.Velocity, fixture.RigidBody.Angle, fixture.Time, _renderer.Zoom)),
                 "El acabado cambió el estado de vuelo o el encuadre.");
             long[] times = _renderer.PlanetMotionTicks.Skip(8).Order().ToArray();
             double median = times[times.Length / 2] * 1e6 / Stopwatch.Frequency;
