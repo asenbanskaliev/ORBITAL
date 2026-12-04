@@ -59,7 +59,14 @@ public partial class Main
         {
             C22TapFlightKey(Key.R);
             await C22Wait(tree, 2);
-            C22RequireFlight(Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.Throttle == 0,
+            if (_renderer.MapMode)
+            {
+                // Seleccionar la Luna abre su mapa compacto. Cerrarlo por la tecla
+                // normal permite atestiguar el modo de contacto en la cabina real.
+                C22TapFlightKey(Key.M);
+                await C22Wait(tree, 2);
+            }
+            C22RequireFlight(!_renderer.MapMode && Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.Throttle == 0,
                 "R no dejo la nave en vuelo manual a tiempo real");
             // A/D orientan contra la velocidad y W/S dan un pulso corto.
             for (int frames = 0; frames < 3600 && !(flight.CurrentOrbit is { IsClosed: true } orbit
@@ -155,6 +162,8 @@ public partial class Main
                 GD.Print($"MOONLANDTST CHECK {label}={passed}");
             C22RequireFlight(contactChecks.All(check => check.Passed),
                 $"No hubo contacto lunar intacto y seguro: {string.Join(", ", contactChecks.Where(check => !check.Passed).Select(check => check.Label))}; {C22RepeatState(flight)}");
+            GD.Print(FormattableString.Invariant(
+                $"MOONLANDTST PHYSICAL CONTACT body=Moon mode={flight.Mode} impact={impact:F3} intact={expectedAttached} map={_renderer.MapMode}"));
             await C22Wait(tree, 2);
             string landed = Localization.Get("hud.telemetry.mode.landed");
             bool sameHudSim = _hud.Sim == flight;
