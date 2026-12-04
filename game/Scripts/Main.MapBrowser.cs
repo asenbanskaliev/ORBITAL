@@ -78,6 +78,7 @@ public partial class Main
         };
         AddChild(_mapBrowser);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
+        _mapBrowser.PracticeCard.CanBeginLunarPreview = () => _node is null;
         _mapBrowser.EarthApproach.ReadBearingNode = ReadPracticeBearingNode;
         AddChild(new MapBodyClickInput
         {
@@ -103,6 +104,9 @@ public partial class Main
         if (!CanEditPracticePreview
             || action is not (KeyAction.NodeCreate or KeyAction.NodeClear or KeyAction.NodeProgradeDown or KeyAction.NodeProgradeUp))
             return;
+
+        if (action == KeyAction.NodeCreate && _sim.CurrentBody.CodeName == "Moon" && _node is not null)
+            return; // A practice preview must not replace a player's ordinary node.
 
         bool current = ReferenceEquals(_sim, _previewNodeFlight) && ReferenceEquals(_sim.CurrentBody, _previewNodeBody);
         if (!current && action != KeyAction.NodeCreate)
