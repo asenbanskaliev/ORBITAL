@@ -13,6 +13,13 @@ internal partial class PracticeManualControls : PanelContainer
     internal Func<(double Command, double Motion)> ReadTurn { get; set; } = null!;
     internal string TurnReadout => _turnText;
     internal bool ShowLunarFineTurn { get; set; }
+    internal Func<object?> ReadOwner { get; set; } = () => null;
+    internal Button FineTurnButton { get; private set; } = null!;
+    private object? _gestureOwner;
+    private object? _fineOwner;
+    // Scale only the existing held pointer action. Never generate an input.
+    internal double PointerTurnStrength => ShowLunarFineTurn && _fineOwner is not null
+        && ReferenceEquals(ReadOwner(), _fineOwner) ? 0.25 : 1;
     internal string ActiveMotionReadout { get; private set; } = string.Empty;
     private string _turnText = string.Empty;
     internal string ThrustReadout => _note.Text;
@@ -48,6 +55,20 @@ internal partial class PracticeManualControls : PanelContainer
         AddButton(grid, PracticeManualCommand.Right);
         AddButton(grid, PracticeManualCommand.More);
         AddButton(grid, PracticeManualCommand.Less);
+        FineTurnButton = new Button
+        {
+            Name = "PracticeFineTurn", Visible = false, FocusMode = FocusModeEnum.None,
+            MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false,
+            CustomMinimumSize = new Vector2(0, 30),
+        };
+        FineTurnButton.Pressed += () =>
+        {
+            if (!ShowLunarFineTurn || !Allowed() || _held is not null || ReadOwner() is not { } owner)
+                return;
+            _fineOwner = ReferenceEquals(_fineOwner, owner) ? null : owner;
+            UpdateText();
+        };
+        col.AddChild(FineTurnButton);
         _note = Readout(col);
         UpdateText();
     }
@@ -80,9 +101,10 @@ internal partial class PracticeManualControls : PanelContainer
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false } click
                 && !click.AltPressed && !click.CtrlPressed && !click.ShiftPressed && !click.MetaPressed
-                && _gestureButton is null && Allowed())
+                && _gestureButton is null && Allowed() && ReadOwner() is { } owner)
             {
                 _held = command;
+                _gestureOwner = owner;
                 _gestureButton = button;
             }
         };
@@ -102,6 +124,9 @@ internal partial class PracticeManualControls : PanelContainer
         ButtonFor(PracticeManualCommand.Right).Text = Text("Gira →", "Turn →");
         ButtonFor(PracticeManualCommand.More).Text = Text("＋ Empuje", "＋ Thrust");
         ButtonFor(PracticeManualCommand.Less).Text = Text("− Empuje", "− Thrust");
+        FineTurnButton.Visible = ShowLunarFineTurn;
+        FineTurnButton.Text = PointerTurnStrength < 1 ? Text("Giro fino: sí", "Fine turn: on")
+            : Text("Giro fino: no", "Fine turn: off");
         double thrust = ReadThrust();
         int percent = thrust <= 0 ? 0 : thrust >= 1 ? 100
             : Math.Clamp((int)Math.Round(thrust * 100), 1, 99);
@@ -152,6 +177,8 @@ internal partial class PracticeManualControls : PanelContainer
     {
         if (!available)
             Cancel();
+        if (!available || !ShowLunarFineTurn || !ReferenceEquals(ReadOwner(), _fineOwner))
+            _fineOwner = null;
         Visible = available;
         if (available)
             UpdateText();
@@ -159,12 +186,16 @@ internal partial class PracticeManualControls : PanelContainer
 
     internal PracticeManualCommand? ReadHeld()
     {
-        if (_held is not null && (!IsVisibleInTree() || !Allowed()))
+        if (_held is not null && (!IsVisibleInTree() || !Allowed() || !ReferenceEquals(ReadOwner(), _gestureOwner)))
             Cancel();
         return _held;
     }
 
-    internal void Cancel() => _held = null;
+    internal void Cancel()
+    {
+        _held = null;
+        _gestureOwner = null;
+    }
 
     internal bool ObservePointer(InputEvent input)
     {
@@ -188,6 +219,7 @@ internal partial class PracticeManualControls : PanelContainer
         if (what == NotificationApplicationFocusOut)
         {
             _gestureButton = null;
+            _fineOwner = null;
             Cancel();
         }
     }
