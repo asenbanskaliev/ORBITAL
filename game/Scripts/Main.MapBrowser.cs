@@ -78,6 +78,7 @@ public partial class Main
         };
         AddChild(_mapBrowser);
         _mapBrowser.PracticeCard.EditFinePreview = EditPracticePreviewFine;
+        _mapBrowser.PracticeCard.FlyLunarPreview = StartLunarPracticeManoeuvre;
         _mapBrowser.PracticeCard.CanBeginLunarPreview = () => _node is null;
         _mapBrowser.EarthApproach.ReadBearingNode = ReadPracticeBearingNode;
         AddChild(new MapBodyClickInput
@@ -99,6 +100,25 @@ public partial class Main
 
     private bool CanEditPracticePreview => LunarPracticeGuide.Enabled && CanUseMapBrowser && _burnPilot is null
         && LunarPracticeMapCard.CanPreview(_sim, _renderer.MapMode && !_renderer.SystemView);
+
+    // La vista previa nunca activa el piloto por sí sola. Sólo admite la
+    // confirmación del nodo exacto, en el mapa y sin otro mando de vuelo.
+    private void StartLunarPracticeManoeuvre(FlightSimulator flight, ManoeuvreNode node)
+    {
+        if (!CanEditPracticePreview || !ReferenceEquals(_sim, flight) || !_previewOnly
+            || Piloting || _sim.CurrentBody.CodeName != "Moon"
+            || !_mapBrowser.PracticeCard.IsLunarEntryPreview(flight, node)
+            || node.Time <= flight.Time + 1 || flight.Throttle != 0 || _throttle != 0)
+            return;
+
+        if (ApplyManoeuvreKey(KeyMap.KeyFor(KeyAction.Manoeuvre), flight, _vessel, node,
+                out var pilot, out string message))
+        {
+            if (pilot is not null)
+                _previewOnly = false;
+            HandleManoeuvreOutcome(pilot, message);
+        }
+    }
 
     private void EditPracticePreview(KeyAction action)
     {

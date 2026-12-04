@@ -13,6 +13,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
     internal Label Approach { get; private set; } = null!;
     internal Label Flow { get; private set; } = null!;
     internal Label Shield { get; private set; } = null!;
+    internal Label ShieldHeading { get; private set; } = null!;
     internal Func<ManoeuvreNode?> ReadBearingNode { get; set; } = () => null;
     internal PracticePreviewBearing Bearing { get; private set; } = null!;
     internal Label PreviewProgress { get; private set; } = null!;
@@ -47,6 +48,9 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         Approach = Line(col);
         Flow = Line(col);
         Shield = Line(col);
+        ShieldHeading = Line(col);
+        ShieldHeading.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        ShieldHeading.Hide();
         _bearingCaption = Line(col);
         _bearingCaption.Hide();
         Bearing = new PracticePreviewBearing();
@@ -99,6 +103,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
             }
 
         var rigid = flight.RigidBody;
+        RefreshShieldHeading(flight, shieldIndex, approach.InAtmosphere);
         var air = approach.InAtmosphere && flight.AirDensity > 0
             ? CoRotation.AirRelativeVelocity(flight.CurrentBody, rigid.Position, rigid.Velocity)
             : Vec2d.Zero;
@@ -137,6 +142,34 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         }
         Shield.Text = _shieldExposure is int percent ? Text($"Exposición del escudo: {percent} %.", $"Shield exposure: {percent}%.")
             : Text("Exposición del escudo: sin dato.", "Shield exposure unavailable.");
+    }
+
+    private void RefreshShieldHeading(FlightSimulator flight, int shieldIndex, bool inAtmosphere)
+    {
+        ShieldHeading.Hide();
+        if (shieldIndex < 0 || Bearing.Visible || flight.Mode != FlightMode.Physics
+            || (!inAtmosphere && (flight.AltitudeAboveSeaLevel > 150_000 || flight.VerticalSpeed >= 0)))
+            return;
+
+        var rigid = flight.RigidBody;
+        var axis = flight.Vessel.Parts[shieldIndex].LocalCenter - rigid.LocalCenterOfMass;
+        var relative = CoRotation.AirRelativeVelocity(flight.CurrentBody, rigid.Position, rigid.Velocity);
+        if (!double.IsFinite(axis.SqrMagnitude) || axis.SqrMagnitude < 0.01
+            || !double.IsFinite(relative.SqrMagnitude) || relative.SqrMagnitude < 1
+            || !double.IsFinite(rigid.Angle) || !double.IsFinite(rigid.AngularVelocity))
+            return;
+
+        // Referencia del juego, no un mando automático ni una garantía de
+        // cobertura. Usa el lado donde está montado el escudo, no el morro.
+        var bearing = relative.AngleRadians - axis.AngleRadians;
+        var degrees = MathUtil.AngleDifference(rigid.Angle, bearing) * 180 / Math.PI;
+        var spin = rigid.AngularVelocity * 180 / Math.PI;
+        string angle = degrees.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.CurrentCulture);
+        string rotation = spin.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.CurrentCulture);
+        string direction = Math.Abs(degrees) <= 2 ? Text("alineado", "aligned") : degrees > 0 ? "←" : "→";
+        ShieldHeading.Text = Text($"Orientar escudo {direction} · {angle}° · giro {rotation}°/s",
+            $"Align shield {direction} · {angle}° · turn {rotation}°/s");
+        ShieldHeading.Show();
     }
 
     private void RefreshBearing(FlightSimulator flight, bool inAtmosphere, double? periapsis, double atmosphere)

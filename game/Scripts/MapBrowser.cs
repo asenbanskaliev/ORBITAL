@@ -260,6 +260,12 @@ public partial class MapBrowser : CanvasLayer
         }
         else if (!ReferenceEquals(target, _shownTarget))
             UpdateText(target);
+
+        // Al preparar un regreso lunar, las acciones sin destino válido no
+        // deben gastar altura de la tarjeta ni ocultar la fila de maniobra.
+        bool lunarPractice = PracticeCard.Visible && !systemView && sim.CurrentBody.CodeName == "Moon";
+        SetButton.Visible = !lunarPractice || !SetButton.Disabled;
+        ClearButton.Visible = !lunarPractice || !ClearButton.Disabled;
     }
 
     private void FillBodies(FlightSimulator sim)

@@ -235,6 +235,9 @@ public partial class Main
                     "la resolución se comprueba dentro del recorrido visible");
                 NeedMapUi(!lunarPlanningTrial || shortReturnTrial,
                     "la comparación de vista previa se ejecuta con el punto protegido original y el mismo pulso de control");
+                bool completeTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_CONTINUOUS_RETURN") == "1";
+                NeedMapUi(!completeTrial || (atlasDeparture && verifyFineResolution),
+                    "el ensayo continuo exige la vista previa fina y el punto protegido de Atlas");
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -274,6 +277,8 @@ public partial class Main
                     await Capture(prefix + "-lunar-next-no-crossing");
                     if (lunarPlanningTrial)
                         await CompareVisibleLunarPlanning();
+                    if (completeTrial)
+                        return;
 
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     NeedMapUi(card.Clock.Text.Contains("×1", StringComparison.Ordinal), "Tiempo real no se reflejó en el reloj visible");
@@ -493,6 +498,23 @@ public partial class Main
                     bool timeEdit = card.PreviewNearby.IsVisibleInTree();
                     bool clockAvailable = card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled;
                     await Capture(prefix + "-lunar-selected-fine-visible");
+                    if (completeTrial)
+                    {
+                        NeedMapUi(fine.band && card.PreviewFly.IsVisibleInTree() && !card.PreviewConfirm.IsVisibleInTree(),
+                            "el corredor elegido no ofrece una preparación explícita");
+                        await Click(card.PreviewFly);
+                        NeedMapUi(card.PreviewConfirm.IsVisibleInTree(), "falta un botón independiente de confirmación");
+                        await Click(card.PreviewFly);
+                        NeedMapUi(!card.PreviewConfirm.IsVisibleInTree(), "cancelar no ocultó la confirmación");
+                        await Click(card.PreviewFly);
+                        await Capture(prefix + "-lunar-confirm-visible");
+                        await MapUiClick(tree, card.PreviewConfirm.GetGlobalRect().GetCenter());
+                        NeedMapUi(ReferenceEquals(flight, scene._sim) && scene._burnPilot is not null,
+                            "confirmar con ratón no inició la maniobra en la nave observada");
+                        scene.SetProcess(true);
+                        await FlyVisibleManoeuvre(flight, fuel);
+                        return;
+                    }
                     await Click(card.PreviewClear);
                     NeedMapUi(renderer.Node is null && card.PreviewBegin.IsVisibleInTree() && card.Forecast.Text == before,
                         "limpiar no devolvió el pronóstico actual sin aplicar la propuesta");
@@ -527,7 +549,8 @@ public partial class Main
                     {
                         NeedMapUi(button.IsVisibleInTree() && !button.Disabled
                             && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
-                            $"no se alcanza el mando de mapa {button.Name}");
+                            $"no se alcanza el mando de mapa {button.Name}: rect={button.GetGlobalRect()}"
+                            + $" card={card.GetGlobalRect()} viewport={tree.Root.GetVisibleRect()} visible={button.IsVisibleInTree()} disabled={button.Disabled}");
                         await MapUiClick(tree, button.GetGlobalRect().GetCenter());
                         await DrawFrames();
                         NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody.CodeName == "Moon"
@@ -535,6 +558,187 @@ public partial class Main
                             && flight.Vessel.FuelMass == fuel && flight.Throttle == 0 && scene._burnPilot is null && scene._transferPilot is null,
                             "un gesto de vista previa actuó sobre el punto protegido");
                     }
+                }
+
+                async Task FlyVisibleManoeuvre(FlightSimulator flight, double initialFuel)
+                {
+                    const string complete = "Maniobra completada:";
+                    const string abort = "Maniobra abortada:";
+                    await WaitVisible(() => scene._hud.MessageText.StartsWith(complete, StringComparison.Ordinal)
+                        || scene._hud.MessageText.StartsWith(abort, StringComparison.Ordinal), 3000, "resultado visible de maniobra");
+                    NeedMapUi(scene._hud.MessageText.StartsWith(complete, StringComparison.Ordinal)
+                        && ReferenceEquals(flight, scene._sim) && flight.Vessel.FuelMass < initialFuel
+                        && scene._burnPilot is null && flight.Throttle == 0,
+                        "la maniobra no se aplicó y cortó en la nave original");
+                    TraceAtlas("CONTINUOUS BURN same=True fuelSpent=True cut=True");
+                    await Capture(prefix + "-lunar-assisted-burn-result");
+                    await FollowVisibleReturn();
+                }
+
+                async Task ObserveRealEntryAndWater(FlightSimulator flight)
+                {
+                    var approach = browser.EarthApproach;
+                    var canopy = browser.Parachutes;
+                    var stages = browser.StageControls;
+                    PracticeManualCommand? heldTurn = null;
+                    string inside = es ? "dentro de la atmósfera" : "within the atmosphere";
+                    NeedMapUi(approach.Approach.Text.Contains(inside, StringComparison.Ordinal),
+                        $"la maniobra real no dejó el periapsis en banda: {approach.Approach.Text}");
+                    TraceAtlas("CONTINUOUS EARTH_BAND same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
+                    // Cruzar a Tierra aún deja varios megámetros de costa.
+                    // Subimos el ritmo por controles visibles y bajamos con
+                    // margen antes de separar, sin alterar el estado de vuelo.
+                    await Near(true);
+                    if (ReadVisibleAltitude() > 1_000_000)
+                    {
+                        await SelectRate("×2500", 10);
+                        await WaitVisible(() => ReadVisibleAltitude() <= 1_000_000, 3600, "aproximación visible a 1 Mm");
+                        await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    }
+                    if (ReadVisibleAltitude() > 115_000)
+                    {
+                        await SelectRate("×100", 8);
+                        await WaitVisible(() => ReadVisibleAltitude() <= 115_000, 3600, "aproximación visible a 115 km");
+                    }
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    TraceAtlas(FormattableString.Invariant($"CONTINUOUS COAST heightHudM={ReadVisibleAltitude():R}"));
+                    await Near(false);
+                    await WaitVisible(() => stages.IsVisibleInTree() && !stages.SeparateButton.Disabled,
+                        120, "separación visible de la etapa de retorno");
+                    await MapUiClick(tree, stages.SeparateButton.GetGlobalRect().GetCenter());
+                    NeedMapUi(ReferenceEquals(flight, scene._sim)
+                        && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
+                        "se perdió la nave protegida al separar la etapa");
+                    TraceAtlas("CONTINUOUS CAPSULE same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
+                    await Capture(prefix + "-lunar-return-capsule");
+                    await WaitWithShield(() => ReadShieldCue() is { } cue && Math.Abs(cue.Error) <= 2 && Math.Abs(cue.Spin) <= 3,
+                        1500, "orientación estable del escudo desde el mando visible");
+                    await ChangeTurn(null);
+                    TraceAtlas("CONTINUOUS SHIELD_ALIGN " + approach.ShieldHeading.Text);
+                    await Capture(prefix + "-lunar-return-shield-aligned");
+                    await Near(true);
+                    await SelectRate("×5", 4);
+                    await Near(false);
+                    string air = es ? "EN ATMÓSFERA" : "IN ATMOSPHERE";
+                    string thermal = Localization.Get("hud.telemetry.thermal").Split('{')[0].Trim();
+                    await WaitWithShield(() => approach.IsVisibleInTree() && approach.Heading.Text.Contains(air, StringComparison.Ordinal)
+                        && thermal.Length > 0 && scene._hud.MeasureTelemetry().Text.Contains(thermal, StringComparison.Ordinal),
+                        8500, "atmósfera con lectura térmica");
+                    NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.AirDensity > 0, "no hubo entrada real en la nave");
+                    TraceAtlas("CONTINUOUS ATMOSPHERE same=True airPositive=True");
+                    await Capture(prefix + "-lunar-return-atmosphere");
+                    await WaitWithShield(() => canopy.IsVisibleInTree() && !canopy.DeployButton.Disabled,
+                        5200, "paracaídas disponibles");
+                    await ChangeTurn(null);
+                    await MapUiClick(tree, canopy.DeployButton.GetGlobalRect().GetCenter());
+                    NeedMapUi(flight.Vessel.Parts.Count(p => p.Attached && p.Definition.HasParachute && p.ParachuteDeployed) == 3,
+                        "el clic no abrió los tres paracaídas unidos");
+                    await Capture(prefix + "-lunar-return-chutes");
+                    string water = Localization.Get("hud.telemetry.mode.splashed");
+                    await WaitVisible(() => scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase),
+                        10000, "amerizaje");
+                    NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.Mode == FlightMode.Splashed
+                        && flight.LastImpactSpeed > 0 && flight.CurrentBody.CodeName == "Earth"
+                        && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
+                        "el hito visible no coincidió con contacto real de la nave original");
+                    await Capture(prefix + "-lunar-return-water");
+                    GD.Print(FormattableString.Invariant(
+                        $"LUNARCONTINUOUSWATER OK {prefix} same=True mouseAfterLunarCheckpoint=True air=True splashed=True impact={flight.LastImpactSpeed:F3}"));
+
+                    async Task WaitWithShield(Func<bool> ready, int limit, string stage)
+                    {
+                        for (int frames = 0; frames < limit && !ready(); frames++)
+                        {
+                            string telemetry = scene._hud.MeasureTelemetry().Text;
+                            NeedMapUi(!telemetry.Contains(Localization.Get("hud.telemetry.mode.destroyed"), StringComparison.OrdinalIgnoreCase),
+                                "la nave no sobrevivió al vuelo: " + telemetry.Replace('\n', '|'));
+                            var cue = ReadShieldCue();
+                            if (cue is { } reading)
+                            {
+                                // Seguir las dos cifras visibles, sin consultar
+                                // posición, velocidad, ángulo o giro internos.
+                                double demand = reading.Error - 0.45 * reading.Spin;
+                                await ChangeTurn(demand > 0.7 ? PracticeManualCommand.Left
+                                    : demand < -0.7 ? PracticeManualCommand.Right : null);
+                            }
+                            else
+                                await ChangeTurn(null);
+                            await MapUiFrames(tree, 1);
+                        }
+                        NeedMapUi(ready(), $"No se vio {stage}: {approach.Heading.Text} / {approach.ShieldHeading.Text}"
+                            + $" / {canopy.Status.Text} / {scene._hud.MeasureTelemetry().Text.Replace('\n', '|')}");
+                    }
+
+                    (double Error, double Spin)? ReadShieldCue()
+                    {
+                        if (!approach.ShieldHeading.IsVisibleInTree())
+                            return null;
+                        NeedMapUi(tree.Root.GetVisibleRect().Encloses(approach.ShieldHeading.GetGlobalRect()),
+                            $"la orientación sale de la ventana: {approach.ShieldHeading.GetGlobalRect()}");
+                        var numbers = System.Text.RegularExpressions.Regex.Matches(approach.ShieldHeading.Text, @"([+-]?\d+(?:[.,]\d+)?)°");
+                        NeedMapUi(numbers.Count == 2, "la orientación no muestra error y velocidad de giro");
+                        double Parse(int i) => double.Parse(numbers[i].Groups[1].Value.Replace(',', '.'),
+                            System.Globalization.CultureInfo.InvariantCulture);
+                        return (Parse(0), Parse(1));
+                    }
+
+                    async Task ChangeTurn(PracticeManualCommand? next)
+                    {
+                        if (next == heldTurn)
+                            return;
+                        if (heldAt is Vector2 old)
+                        {
+                            MapUiMouse(old, false);
+                            heldAt = null;
+                            Input.FlushBufferedEvents();
+                            await MapUiFrames(tree, 1);
+                        }
+                        heldTurn = next;
+                        if (next is not { } direction)
+                            return;
+                        Button button = panel.ButtonFor(direction);
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled, "el mando de giro no está disponible en la aproximación");
+                        Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
+                        Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
+                        Input.FlushBufferedEvents();
+                        await MapUiFrames(tree, 1);
+                        MapUiMouse(point, true);
+                        heldAt = point;
+                        Input.FlushBufferedEvents();
+                    }
+
+                    async Task SelectRate(string rate, int limit)
+                    {
+                        string wanted = (es ? "Ritmo elegido: " : "Selected rate: ") + rate;
+                        bool Selected() => card.Clock.Text.Split('\n')[0]
+                            .Equals(wanted + (rate != "×5" ? (es ? " (rieles)" : " (rails)") : ""), StringComparison.Ordinal);
+                        for (int click = 0; click < limit && !Selected(); click++)
+                        {
+                            NeedMapUi(card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled, "el reloj no ofrece este escalón");
+                            await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
+                        }
+                        NeedMapUi(Selected(), $"el reloj no eligió {wanted}: {card.Clock.Text}");
+                    }
+
+                    double ReadVisibleAltitude()
+                    {
+                        string labelText = Localization.Get("hud.telemetry.altitude").Split('{')[0];
+                        var label = scene._hud.FindChildren("*", "Label", true, false).OfType<Label>().SingleOrDefault(
+                            candidate => candidate.IsVisibleInTree() && candidate.Text.StartsWith(labelText, StringComparison.Ordinal));
+                        var match = System.Text.RegularExpressions.Regex.Match(label?.Text.Split('\n')[0] ?? "",
+                            @"(-?\d+(?:[.,]\d+)?) (m|km|Mm)$");
+                        NeedMapUi(match.Success, $"no se pudo leer una altura visible: {label?.Text.Split('\n')[0]}");
+                        double value = double.Parse(match.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture);
+                        return value * (match.Groups[2].Value == "Mm" ? 1_000_000 : match.Groups[2].Value == "km" ? 1_000 : 1);
+                    }
+                }
+
+                async Task WaitVisible(Func<bool> ready, int limit, string stage)
+                {
+                    for (int frames = 0; frames < limit && !ready(); frames += 2)
+                        await MapUiFrames(tree, 2);
+                    NeedMapUi(ready(), $"No se vio {stage}: {browser.EarthApproach.Heading.Text} / {browser.Parachutes.Status.Text}"
+                        + $" / {scene._hud.MeasureTelemetry().Text.Replace('\n', '|')}");
                 }
 
                 async Task VerifyProtectedFuelDrain(string order)
@@ -852,6 +1056,11 @@ public partial class Main
                             GD.Print($"ATLASPROTECTEDTST ARRIVAL {prefix} checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True outsideAtmosphere={outside} observedAir={observedAir}");
                         }
                         GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
+                        if (completeTrial)
+                        {
+                            await ObserveRealEntryAndWater(scene._sim);
+                            return;
+                        }
                         if (verifyFineResolution)
                         {
                             await Near(true);

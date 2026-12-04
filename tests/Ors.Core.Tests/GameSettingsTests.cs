@@ -23,6 +23,7 @@ public class GameSettingsTests
         // mover cualquier default, en cualquier dirección, rompe la prueba.
         Assert.Equal(0.8, settings.MasterVolume, 9);
         Assert.False(settings.Muted);
+        Assert.False(settings.AtlasDialUsed);
         Assert.Equal(3, settings.MaxPhysicsTimewarpIndex);
         Assert.Equal(1.0, settings.HeatDifficulty, 9);
         Assert.Equal(Difficulty.Normal, settings.Difficulty);
@@ -45,6 +46,30 @@ public class GameSettingsTests
         Assert.Equal(original.Muted, loaded.Muted);
         Assert.Equal(original.MaxPhysicsTimewarpIndex, loaded.MaxPhysicsTimewarpIndex);
         Assert.Equal(original.HeatDifficulty, loaded.HeatDifficulty, 9);
+    }
+
+    [Fact]
+    public void LaAyudaDelDialAtlas_AdmiteArchivosAnterioresYPersisteAlUsarlo()
+    {
+        var old = GameSettingsStore.FromJson("""{"MasterVolume":0.5}""");
+        Assert.False(old.AtlasDialUsed);
+        Assert.Equal(0.5, old.MasterVolume, 9);
+
+        string path = Path.Combine(Path.GetTempPath(), $"ors-atlas-{Guid.NewGuid():N}.json");
+        try
+        {
+            old.AtlasDialUsed = true;
+            GameSettingsStore.Save(old, path);
+            var reopened = GameSettingsStore.Load(path);
+            Assert.True(reopened.AtlasDialUsed);
+            Assert.Equal(0.5, reopened.MasterVolume, 9);
+        }
+        finally
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+
     }
 
     [Fact]
@@ -156,6 +181,7 @@ public class GameSettingsTests
         Assert.Equal(
             new[]
             {
+                "AtlasDialUsed",
                 "Difficulty",
                 "Fullscreen",
                 "HeatDifficulty",
