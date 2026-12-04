@@ -206,6 +206,8 @@ public partial class Hud : CanvasLayer
                 ? _compactMapStatus.Position.Y + _compactMapStatus.GetMinimumSize().Y
                 : _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y;
         }
+        if (!_mapHudActive && CompactFlightBottom() is var bottom && bottom > 0)
+            anchor = bottom;
         _message.Position = new Vector2(_telemetry.Position.X, anchor + MessageGap);
     }
 
@@ -632,11 +634,13 @@ public partial class Hud : CanvasLayer
         // el vuelo: con la posicion fija el aviso caia dentro de la columna.
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
         RefreshCompactMap(viewport);
+        RefreshCompactFlight(viewport);
         if (!_mapHudActive)
             _telemetry.Position = new Vector2(18, 14);
         if (_telemetry.Visible)
             WriteTelemetry(viewport);
         PlaceMessage();
+        LayoutCompactFlightDetails(viewport);
 
         // La banda sigue al texto: se reacomoda con el mismo alto que se acaba
         // de escribir, asi que una linea nueva del vuelo queda dentro.
