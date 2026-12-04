@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
+using Ors.Core.Settings;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -25,6 +28,7 @@ public partial class Main
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
+        bool expiry = System.Environment.GetEnvironmentVariable("ORS_ATLAS_EXPIRY") == "1";
         bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
         // después de comenzar la interacción.
@@ -33,8 +37,19 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
-        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
-        ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { fixture }, _system, _world, null, 0, GameFlow.Tutorials));
+        var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck || expiry ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
+        var vessels = new List<FlightSimulator> { fixture };
+        FlightSimulator? alternate = null;
+        if (expiry && !es)
+        {
+            // Un cuerpo distinto aísla el ciclo de propiedad de Atlas del render
+            // de naves lejanas del mismo cuerpo (error independiente en el primer ensayo).
+            var earth = _system.Require("Earth");
+            alternate = new FlightSimulator(_system, vessel.Clone("Segunda nave Atlas"), earth,
+                ConicOrbit.Circular(earth.Radius + 300_000, earth.Mass, 0, .7).Origin);
+            vessels.Add(alternate);
+        }
+        ApplyLoadedFlight(new LoadedSave(vessels, _system, _world, null, 0, GameFlow.Tutorials));
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
         // Solo el control público de acercar cambia la cámara tras cargar el banco.
@@ -52,7 +67,7 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
-        if (feedback || fineCheck)
+        if (feedback || fineCheck || expiry)
         {
             await Feedback();
             return;
@@ -143,6 +158,11 @@ public partial class Main
             NeedMapUi(card.Proposal.Text.Contains(visibleEarth, StringComparison.Ordinal), "no hay propuesta visible");
             await Tap(_mapBrowser.ToggleButton);
             await MapUiFrames(tree, 6);
+            if (expiry)
+            {
+                await Expiry();
+                return;
+            }
             if (fineCheck)
             {
                 await Fine();
@@ -174,8 +194,8 @@ public partial class Main
             NeedMapUi(card.Proposal.Text.Contains(expired, StringComparison.Ordinal), "el reloj visible no venció la vista previa");
             await Tap(card.RealTime);
             await Tap(_mapBrowser.ToggleButton);
-            var gone = await Cue("expired", es ? "Vista previa vencida" : "Preview expired");
-            NeedMapUi(gone is null && fixture.Time > timeBefore && ReferenceEquals(fixture, _sim)
+            var gone = await Cue("expired", es ? "Referencia vencida · no aplicada" : "Expired reference · not applied");
+            NeedMapUi(gone is not null && fixture.Time > timeBefore && ReferenceEquals(fixture, _sim)
                 && fixture.Throttle == throttleBefore && fixture.Vessel.FuelMass == fuelBefore
                 && _turn == 0 && _burnPilot is null && _transferPilot is null,
                 "vencimiento retuvo el indicador, o se alteró la nave o el empuje");
@@ -197,15 +217,17 @@ public partial class Main
                 double? arrow = atlas.VisiblePreview;
                 var pixels = tree.Root.GetTexture().GetImage();
                 int marker = 0;
+                bool historic = capture == "expired";
+                var ink = historic ? new Color("#817a8a") : new Color("#c3a6ef");
                 for (int y = (int)bounds.Position.Y + 24; y < (int)bounds.Position.Y + 72; y++)
                 for (int x = (int)bounds.Position.X + 84; x < (int)bounds.Position.X + 220; x++)
                 {
                     Color px = pixels.GetPixel(x, y);
-                    if (Math.Abs(px.R - .765f) < .02f && Math.Abs(px.G - .651f) < .02f && Math.Abs(px.B - .937f) < .02f)
+                    if (Math.Abs(px.R - ink.R) < .02f && Math.Abs(px.G - ink.G) < .02f && Math.Abs(px.B - ink.B) < .02f)
                         marker++;
                 }
                 NeedMapUi(arrow is null ? marker == 0 : marker > 2, $"la marca en pantalla no coincide: {marker} / {line}");
-                if (arrow is double bearing)
+                if (!historic && arrow is double bearing)
                 {
                     bool aligned = PracticePreviewBearing.AlignedDot((float)Math.Cos(bearing));
                     string token = aligned ? (es ? "Alineado" : "Aligned") : (es ? "Sin alinear" : "Not aligned");
@@ -213,6 +235,132 @@ public partial class Main
                         $"la muestra de la marca y su lectura no coinciden: {line}");
                 }
                 return arrow;
+            }
+        }
+
+        async Task Expiry()
+        {
+            var map = _mapBrowser;
+            var card = map.PracticeCard;
+            var caption = atlas.Hint;
+            string historical = es ? "Referencia vencida · no aplicada" : "Expired reference · not applied";
+            string held = es ? "Giro pulsado" : "Turn held";
+            string prefix = es ? "Ritmo aplicado: " : "Applied rate: ";
+            string timer = es ? @"Nodo en (-?\d+) s" : @"Node in (-?\d+) s";
+            double fuelBefore = fixture.Vessel.FuelMass, throttleBefore = fixture.Throttle;
+            bool down = false;
+            Vector2 point = atlas.Right.GetGlobalRect().GetCenter();
+            await Capture("live");
+            NeedMapUi(CountColor("#c3a6ef") > 2 && CountColor("#817a8a") == 0
+                && caption.Text.EndsWith(" s", StringComparison.Ordinal), "faltó la marca vigente");
+            try
+            {
+                await Tap(map.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(!atlas.IsVisibleInTree() && Seconds() > 25, "el mapa no oculta el dial o falta contador");
+                if (Seconds() > 220)
+                {
+                    await Select("×500");
+                    for (int i = 0; i < 450 && Seconds() > 220; i++)
+                        await MapUiFrames(tree, 1);
+                    NeedMapUi(Seconds() is > 25 and <= 220, $"el contador visible no alcanzó tramo de espera: {Seconds()}");
+                    await Tap(card.RealTime);
+                }
+                await Select("×25");
+                for (int i = 0; i < 650 && Seconds() > 10; i++)
+                    await MapUiFrames(tree, 1);
+                NeedMapUi(Seconds() is > 5 and <= 10, $"falta un intervalo antes de caducar: {Seconds()}");
+                await Tap(card.RealTime);
+                await Tap(map.ToggleButton);
+                await MapUiFrames(tree, 6);
+                NeedMapUi(atlas.IsVisibleInTree() && caption.Text.EndsWith(" s", StringComparison.Ordinal), "no volvió la marca vigente");
+                point = atlas.Right.GetGlobalRect().GetCenter();
+                await MovePoint(point, false);
+                await AtlasButton(point, true, alt: false);
+                down = true;
+                NeedMapUi(caption.Text.Contains(held, StringComparison.Ordinal), "no se observa un giro normal pulsado");
+                double first = atlas.VisiblePreview ?? double.NaN;
+                for (int i = 0; i < 730 && caption.Text != historical; i++)
+                    await MapUiFrames(tree, 1);
+                await Capture("historic-held");
+                float width = caption.GetThemeFont("font").GetStringSize(caption.Text,
+                    HorizontalAlignment.Left, -1, caption.GetThemeFontSize("font_size")).X;
+                NeedMapUi(caption.Text == historical && bounds.Encloses(caption.GetGlobalRect())
+                    && width <= caption.Size.X && !atlas.FineTurn.IsVisibleInTree()
+                    && CountColor("#817a8a") > 2 && CountColor("#c3a6ef") == 0
+                    && atlas.VisiblePreview is double expired && double.IsFinite(first) && first != expired
+                    && fixture.TurnAxis == -1 && ReferenceEquals(_sim, fixture),
+                    $"la marca histórica no se distingue durante el mismo gesto: {caption.Text}");
+                await AtlasButton(point, false, alt: false);
+                down = false;
+                await Capture("historic-released");
+                NeedMapUi(fixture.TurnAxis == 0 && fixture.Vessel.FuelMass == fuelBefore
+                    && fixture.Throttle == throttleBefore && fixture.Warp.Index == 0
+                    && _burnPilot is null && _transferPilot is null,
+                    "el rótulo histórico alteró la orden, reloj o empuje");
+                if (es)
+                {
+                    await Tap(map.ToggleButton);
+                    NeedMapUi(!atlas.IsVisibleInTree() && card.PreviewClear.IsVisibleInTree(), "el mapa no retiró el dial");
+                    await Tap(card.PreviewClear);
+                    await Tap(map.ToggleButton);
+                    NeedMapUi(ReferenceEquals(_sim, fixture), "borrar cambió la nave");
+                }
+                else
+                {
+                    C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                    await MapUiFrames(tree, 6);
+                    NeedMapUi(ReferenceEquals(_sim, alternate) && !atlas.IsVisibleInTree(),
+                        "el cambio nativo no retiró el dial en la nave del otro cuerpo");
+                    C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                    await MapUiFrames(tree, 6);
+                    NeedMapUi(ReferenceEquals(_sim, fixture) && atlas.IsVisibleInTree(),
+                        "el cambio nativo no devolvió el dial a la nave original");
+                }
+                await Capture("cleared");
+                NeedMapUi(!caption.Visible && atlas.VisiblePreview is null && CountColor("#817a8a") == 0,
+                    "la referencia vencida sobrevivió a su contexto");
+                GD.Print($"ATLASEXPIRY OK {h}p {lang} live=True expiredDuringHeld=True sameCraft=True mode={ (es ? "clear" : "switch") } noThrust=True");
+            }
+            finally
+            {
+                if (down)
+                    await AtlasButton(point, false, alt: false);
+            }
+
+            int? Seconds()
+            {
+                foreach (var label in _hud.FindChildren("*", "Label", true, false).OfType<Label>())
+                {
+                    if (!label.IsVisibleInTree()) continue;
+                    var match = Regex.Match(label.Text, timer);
+                    if (match.Success && int.TryParse(match.Groups[1].Value, out int seen)) return seen;
+                }
+                return null;
+            }
+
+            async Task Select(string tier)
+            {
+                for (int i = 0; i < 12 && !Applied() && !card.AdvanceTime.Disabled; i++)
+                    await Tap(card.AdvanceTime);
+                NeedMapUi(Applied(), $"no se seleccionó el ritmo visible {tier}: {card.Clock.Text}");
+                bool Applied() => card.Clock.Text.Split('\n').Any(line => Regex.IsMatch(line.Trim(),
+                    "^" + Regex.Escape(prefix + tier) + @"(?: \((?:rieles|física|rails|physics)\))?$"));
+            }
+
+            int CountColor(string value)
+            {
+                var image = tree.Root.GetTexture().GetImage();
+                var ink = new Color(value);
+                int count = 0;
+                for (int y = (int)bounds.Position.Y + 24; y < (int)bounds.Position.Y + 72; y++)
+                for (int x = (int)bounds.Position.X + 84; x < (int)bounds.Position.X + 220; x++)
+                {
+                    var pixel = image.GetPixel(x, y);
+                    if (Math.Abs(pixel.R - ink.R) < .016f && Math.Abs(pixel.G - ink.G) < .016f
+                        && Math.Abs(pixel.B - ink.B) < .016f) count++;
+                }
+                return count;
             }
         }
 
