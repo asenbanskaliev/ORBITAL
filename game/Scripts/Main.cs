@@ -1015,13 +1015,25 @@ public partial class Main : Node2D, IFixedKeySink
             _sim.TranslationAxis = Vec2d.Zero;
         }
 
-        if (_guidance is not null)
+        if (_guidance is { } guidance)
         {
-            _guidance.Update(_sim);
-
-            if (_guidance.OrbitReached)
+            bool lunarAssistance = ReferenceEquals(guidance, _lunarAscentGuide)
+                && ReferenceEquals(_sim, _lunarAscentFlight);
+            if (lunarAssistance && (!_vessel.HasFuelInActiveStage || _vessel.ActiveThrust <= 0))
             {
-                FinishAscent();
+                StopLunarAscentAssistance();
+                _hud.ShowMessage(LunarPracticeGuide.Text("Ascenso lunar abortado: sin combustible o empuje.",
+                    "Lunar ascent aborted: no fuel or thrust."));
+            }
+            else
+            {
+                // Como el piloto de nodo, el guiado lunar voluntario sostiene
+                // la actitud. No altera el giro del vuelo manual ni de otros pilotos.
+                if (lunarAssistance)
+                    _sim.RigidBody.AngularVelocity = 0;
+                guidance.Update(_sim);
+                if (guidance.OrbitReached)
+                    FinishAscent();
             }
         }
         else if (_transferPilot is not null)

@@ -50,11 +50,7 @@ public partial class Main
         if (_lunarAscentGuide is not null && ReferenceEquals(_guidance, _lunarAscentGuide)
             && ReferenceEquals(_sim, _lunarAscentFlight))
         {
-            _guidance = null;
-            _hud.Guidance = null;
-            _lunarAscentGuide = null;
-            _lunarAscentFlight = null;
-            _throttle = _sim.Throttle = 0;
+            StopLunarAscentAssistance();
             return;
         }
         // El mando manual conserva su acción histórica. La opción de esta
@@ -70,6 +66,15 @@ public partial class Main
         };
         _guidance = _lunarAscentGuide;
         _hud.Guidance = _guidance;
+    }
+
+    private void StopLunarAscentAssistance()
+    {
+        _guidance = null;
+        _hud.Guidance = null;
+        _lunarAscentGuide = null;
+        _lunarAscentFlight = null;
+        _throttle = _sim.Throttle = 0;
     }
 
     private bool CanShowPracticeChutes => LunarPracticeGuide.Enabled && CanUseMapBrowser

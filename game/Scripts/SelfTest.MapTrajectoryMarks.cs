@@ -597,6 +597,8 @@ public partial class Main
                     const string orbitNotice = "Ascenso completado:";
                     for (int frames = 0; frames < 4800 && !scene._hud.MessageText.StartsWith(orbitNotice, StringComparison.Ordinal); frames++)
                     {
+                        string abort = es ? "Ascenso lunar abortado:" : "Lunar ascent aborted:";
+                        NeedMapUi(!scene._hud.MessageText.StartsWith(abort, StringComparison.Ordinal), scene._hud.MessageText);
                         if (frames % 120 == 0)
                         {
                             NeedMapUi(!Telemetry().Contains(destroyed, StringComparison.OrdinalIgnoreCase),
