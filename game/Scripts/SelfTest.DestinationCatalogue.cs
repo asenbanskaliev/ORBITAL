@@ -26,8 +26,8 @@ public partial class Main
             scene.AddChild(receiver);
             string output = System.Environment.GetEnvironmentVariable("ORS_CI_CATALOGUE_SCREEN_DIR")
                 ?? throw new InvalidOperationException("falta destino temporal de evidencia");
-            bool portraitEnabled = System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT") == "1";
-            bool motionEnabled = System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT_MOTION") == "1" && portraitEnabled;
+            bool portraitEnabled = System.Environment.GetEnvironmentVariable("ORS_DISABLE_ORBITAL_PORTRAIT") != "1";
+            bool motionEnabled = System.Environment.GetEnvironmentVariable("ORS_DISABLE_ORBITAL_PORTRAIT_MOTION") != "1" && portraitEnabled;
             NeedMapUi((ui.OrbitalMotionButton is not null) == motionEnabled, "la animación no debe aparecer sin permiso");
             NeedMapUi((ui.OrbitalPortraitButton is not null) == portraitEnabled, "la opción no está desactivada de fábrica");
             foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
@@ -110,7 +110,7 @@ public partial class Main
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
                 GD.Print($"CATALOGUETST OK {prefix} optIn=True realScroll=True readOnly=True preserved=True solarEligible=True noTravel=True");
             }
-            GD.Print($"CATALOGUETST CAPTURES OK count={(motionEnabled ? 16 : portraitEnabled ? 8 : 4)} defaultOff={(!portraitEnabled)}");
+            GD.Print($"CATALOGUETST CAPTURES OK count={(motionEnabled ? 16 : portraitEnabled ? 8 : 4)} diagnosticOff={(!portraitEnabled)}");
             SelfTest.Quit(0);
 
             async System.Threading.Tasks.Task VerifyOrbitalPortrait(string prefix, bool spanish, CelestialBody earth, CelestialBody moon, CelestialBody mars)
@@ -195,6 +195,12 @@ public partial class Main
                 {
                     var animate = ui.OrbitalMotionButton ?? throw new InvalidOperationException("sin animación voluntaria");
                     NeedMapUi(animate.IsVisibleInTree() && !ui.OrbitalMotionPlaying, "autoinicio o control no visible");
+                    var viewport = tree.Root.GetVisibleRect();
+                    NeedMapUi(viewport.Encloses(animate.GetGlobalRect()) && viewport.Encloses(image.GetGlobalRect())
+                        && viewport.Encloses(toggle.GetGlobalRect()), "control o retrato cortado a este tamaño");
+                    int preClick = ui.OrbitalMotionUpdates;
+                    await MapUiFrames(tree, 8);
+                    NeedMapUi(ui.OrbitalMotionUpdates == preClick, "la vista estática generó actualizaciones de animación");
                     int requested = ui.OrbitalPortraitRequested;
                     double[] off = await SampleFrames();
                     int start = ui.OrbitalMotionUpdates;

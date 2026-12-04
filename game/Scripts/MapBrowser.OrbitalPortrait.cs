@@ -54,7 +54,7 @@ public partial class MapBrowser
 
     private void InstallOrbitalPortrait(VBoxContainer content)
     {
-        if (System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT") != "1")
+        if (System.Environment.GetEnvironmentVariable("ORS_DISABLE_ORBITAL_PORTRAIT") == "1")
             return;
         _orbitalPortraitButton = ButtonFor(() =>
         {

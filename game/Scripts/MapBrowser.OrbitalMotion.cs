@@ -24,7 +24,7 @@ public partial class MapBrowser
 
     private void InstallOrbitalMotion(VBoxContainer card)
     {
-        if (System.Environment.GetEnvironmentVariable("ORS_EXPERIMENTAL_ORBITAL_PORTRAIT_MOTION") != "1")
+        if (System.Environment.GetEnvironmentVariable("ORS_DISABLE_ORBITAL_PORTRAIT_MOTION") == "1")
             return;
         _orbitalMotionButton = ButtonFor(ToggleOrbitalMotion);
         _orbitalMotionButton.Name = "OrbitalPortraitMotionToggle";
