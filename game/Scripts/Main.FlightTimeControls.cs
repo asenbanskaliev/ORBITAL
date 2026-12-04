@@ -13,17 +13,19 @@ public partial class Main
 
     private bool FlightPilotOwnsClock => _transferPilot is not null || _burnPilot is not null;
 
+    private void RequestAtlasClock(KeyAction action)
+    {
+        if (ShowFlightClock && !FlightPilotOwnsClock)
+            ApplyTimeWarpAction(Warp, action);
+    }
+
     private void InstallFlightTimeControls()
     {
         _flightClock = new FlightTimeControls
         {
             Name = "FlightTimeControls",
-            Read = () => (ShowFlightClock, Warp, _sim.Warp, FlightPilotOwnsClock),
-            Request = action =>
-            {
-                if (ShowFlightClock && !FlightPilotOwnsClock)
-                    ApplyTimeWarpAction(Warp, action);
-            }
+            Read = () => (ShowFlightClock && !(_atlasFlightDial?.ShowModernDeck ?? false), Warp, _sim.Warp, FlightPilotOwnsClock),
+            Request = RequestAtlasClock
         };
         _hud.AddChild(_flightClock);
     }

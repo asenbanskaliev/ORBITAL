@@ -27,9 +27,20 @@ public partial class Main
             ReadFineOwner = () => CanShowAtlasFlightDial
                 ? _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim) : null,
             CanToggleFine = () => _mapBrowser.ManualControls.ReadHeld() is null,
-            ReadInstruments = () => (_throttle, _sim.Altitude, _sim.RigidBody.Velocity.Magnitude)
+            ReadInstruments = () => (_throttle, _sim.Altitude, _sim.RigidBody.Velocity.Magnitude),
+            ReadCraftOwner = () => _sim,
+            CanGrabThrottle = () => _mapBrowser.ManualControls.ReadHeld() is null,
+            SetThrottle = value =>
+            {
+                if (CanShowAtlasFlightDial)
+                    _throttle = value;
+            },
+            ReadDeckStatus = () => (_sim.RigidBody.Angle + Math.PI / 2 - _sim.RigidBody.Position.AngleRadians,
+                _sim.Time, _sim.Warp.Speed, Warp.Index, _sim.Warp.Index, Warp.MaxIndex + 1, FlightPilotOwnsClock),
+            RequestClock = RequestAtlasClock
         };
         _hud.AddChild(_atlasFlightDial);
+        _mapBrowser.ManualControls.Cancelled += _atlasFlightDial.CancelThrottleLever;
     }
 
     private void SetAtlasPresentation(bool visible)
@@ -98,6 +109,7 @@ internal partial class FlightAtlasDial : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         Size = new Vector2(304, 103);
+        BuildDeck();
         Left = Rim("AtlasTurnLeft", new Rect2(13, 16, 68, 66), PracticeManualCommand.Left);
         Right = Rim("AtlasTurnRight", new Rect2(223, 16, 68, 66), PracticeManualCommand.Right);
         Hint = new Label { MouseFilter = MouseFilterEnum.Ignore, HorizontalAlignment = HorizontalAlignment.Center,
@@ -120,6 +132,7 @@ internal partial class FlightAtlasDial : Control
         _numbers = InstrumentLabel(new Vector2(-208, 79), 188);
         ThrustLess = ThrustButton("−", -208, PracticeManualCommand.Less);
         ThrustMore = ThrustButton("+", -111, PracticeManualCommand.More);
+        LayoutDeck();
         Hide();
     }
 
@@ -149,12 +162,19 @@ internal partial class FlightAtlasDial : Control
             SelfModulate = new Color(1, 1, 1, 0), FocusMode = FocusModeEnum.None,
             MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false };
         AddChild(entry);
-        entry.GuiInput += input => Hold(input, command, entry);
+        // El índice de la física aumenta al girar visualmente a la derecha.
+        // Conservamos el teclado y el arte viejo; las flechas de la cabina
+        // enseñan la dirección realmente observada en la cámara.
+        entry.GuiInput += input => Hold(input, ShowModernDeck
+            ? command == PracticeManualCommand.Left ? PracticeManualCommand.Right : PracticeManualCommand.Left
+            : command, entry);
         return entry;
     }
 
     public override void _Process(double delta)
     {
+        LayoutDeck();
+        ValidateThrottleOwner();
         bool shown = Allowed();
         if (_shown != shown)
         {
@@ -200,11 +220,16 @@ internal partial class FlightAtlasDial : Control
             || (next.Remaining is <= 0) != (_directions.Remaining is <= 0))
             QueueRedraw();
         _directions = next;
+        if (ShowModernDeck)
+            RefreshDeck((throttle, altitude, speed), next);
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && _fineOwner is not null)
+        if (what != NotificationApplicationFocusOut)
+            return;
+        ResetThrottleFocus();
+        if (_fineOwner is not null)
         {
             _fineOwner = null;
             Cancel();
@@ -238,6 +263,8 @@ internal partial class FlightAtlasDial : Control
 
     public override void _Draw()
     {
+        if (ShowModernDeck)
+            return;
         DrawStyleBox(new StyleBoxFlat { BgColor = new Color("#0c1825"), BorderColor = new Color("#35566b"),
             BorderWidthTop = 1, BorderWidthBottom = 1, BorderWidthLeft = 1, BorderWidthRight = 1,
             CornerRadiusTopLeft = 15, CornerRadiusTopRight = 15, CornerRadiusBottomLeft = 15,
