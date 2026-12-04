@@ -1,0 +1,104 @@
+name: ORBITAL · Marte · coste de recaptura y tiempo de cuadro
+on:
+  push:
+    branches: [qa/orbital-marte-tiempo-cuadro-20261204]
+    paths:
+      - '.github/workflows/ci-orbital-marte-tiempo-cuadro.yml'
+      - 'game/Scripts/Hud*'
+      - 'game/Scripts/Main*'
+      - 'game/Scripts/WorldRenderer*'
+      - 'game/Scripts/SelfTest*'
+      - 'game/Assets/PlanetMaps/**'
+      - 'game/Assets/UI/map-*'
+      - 'game/Shaders/map_planet_*'
+permissions:
+  contents: read
+concurrency:
+  group: marte-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar .NET 8, probar el núcleo y exportar
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-map-readability')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-readability.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Medir cuadro real con y sin recaptura, en orden ABBA
+        shell: pwsh
+        run: |
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+          $out = (New-Item -ItemType Directory -Path 'orbital-mars-frametime-evidence').FullName
+          $number=0
+          foreach ($mode in @('static','dynamic','dynamic','static')) {
+            $number++
+            Remove-Item Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+            if ($mode -eq 'static') { $env:ORS_DIAG_MAP_PLANET_MOTION_OFF='1' }
+            $stem = "$number-$mode"
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $out $stem)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-mars-bench-$stem")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$folder
+            $env:ORS_MAIN_MAP_CAPTURE_NAME=$stem
+            $env:ORS_MAIN_MAP_ENGLISH='0'
+            $env:ORS_MAIN_MAP_READABILITY='1'
+            $env:ORS_MAIN_MAP_MARS_VISUAL='1'
+            $env:ORS_MAIN_MAP_MARS_BENCH='1'
+            $env:ORS_MAIN_MAP_BODY='Mars'
+            $log = Join-Path $folder 'benchmark.log'
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--disable-vsync','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            if (!$p.WaitForExit(90000)) { $p.Kill($true); throw "Tiempo agotado $stem" }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or $trace -notmatch "MAINMAPMARSMOTION BENCH $stem mode=$mode count=" -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                !(Test-Path -LiteralPath (Join-Path $folder "$stem-frames-ms.csv"))) { throw "Benchmark incompleto $stem" }
+            if ($mode -eq 'dynamic' -and ([regex]::Matches($trace,'MAINMAPMARSMOTION COST')).Count -lt 3) { throw "No hay desglose de coste para $stem" }
+          }
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-readability.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'El binario o sus datos cambiaron' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar trazas crudas y manifiesto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mars-frametime-win
+          path: orbital-mars-frametime-evidence/
+          if-no-files-found: warn
+          retention-days: 7

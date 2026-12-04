@@ -145,6 +145,9 @@ public partial class WorldRenderer
         return world;
     }
 
+    private static double StampMs(long start)
+        => (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+
     private async void BakeMapPlanet(int slot, MapPlanetPaint? paint, MarsMotionFrame? motion)
     {
         SubViewport? view = null;
@@ -173,13 +176,17 @@ public partial class WorldRenderer
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             MapPlanetVolumeRequested++;
             submitMs = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+            long waiting = Stopwatch.GetTimestamp();
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            double frameWaitMs = StampMs(waiting);
             if (!GodotObject.IsInstanceValid(view)) return;
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
             if (!MayBakeMapPlanet() || (motion.HasValue && !CanAnimateMars())) return;
 
             cpuStart = Stopwatch.GetTimestamp();
             var image = view.GetTexture().GetImage();
+            double readbackMs = StampMs(cpuStart);
+            long maskStart = Stopwatch.GetTimestamp();
             if (image is null || image.IsEmpty()
                 || image.GetWidth() != size || image.GetHeight() != size)
             {
@@ -208,12 +215,18 @@ public partial class WorldRenderer
                 _mapPlanetUnavailable[slot] = true;
                 return;
             }
+            double maskMs = StampMs(maskStart);
+            long uploadStart = Stopwatch.GetTimestamp();
             var masked = Image.CreateFromData(image.GetWidth(), image.GetHeight(), false, Image.Format.Rgba8, bytes);
             _mapPlanetTextures[slot] = ImageTexture.CreateFromImage(masked);
             MapPlanetVolumeCompleted++;
             MapPlanetVolumeLastCpuMs = submitMs + (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
             if (motion is { } sample)
+            {
                 CommitMarsMotion(sample, MapPlanetVolumeLastCpuMs);
+                if (MapMarsMotionMeasure)
+                    RecordMarsMotionCost(submitMs, frameWaitMs, readbackMs, maskMs, StampMs(uploadStart));
+            }
         }
         catch (Exception)
         {

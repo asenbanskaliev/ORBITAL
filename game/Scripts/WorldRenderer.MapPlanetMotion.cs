@@ -25,6 +25,12 @@ public partial class WorldRenderer
     internal Vector3? MapMarsMotionSun => _marsLastFrame?.Sun;
     internal float? MapMarsMotionLongitude => _marsLastFrame?.Longitude;
 
+    internal bool MapMarsMotionMeasure { get; set; }
+    internal readonly record struct MarsMotionCost(double Submit, double FrameWait, double Readback, double Mask, double Upload);
+    internal System.Collections.Generic.List<MarsMotionCost> MapMarsMotionCosts { get; } = new();
+    private void RecordMarsMotionCost(double submit, double wait, double read, double mask, double upload)
+        => MapMarsMotionCosts.Add(new MarsMotionCost(submit, wait, read, mask, upload));
+
     private readonly record struct MarsMotionFrame(Vector3 Sun, float Longitude);
     private ulong MarsMotionIntervalMs => _marsMotionLastCpu > 20.0 ? 1000UL : 500UL;
 
