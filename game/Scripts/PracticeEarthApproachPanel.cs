@@ -19,6 +19,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
     private FlightSimulator? _comparisonFlight;
     private ManoeuvreNode? _comparisonNode;
     private double _initialGap;
+    private bool _comparisonHasThrust;
     private Label _bearingCaption = null!;
     private FlightSimulator? _sampleFlight;
     private double _sampleAge;
@@ -159,16 +160,22 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
                 _comparisonFlight = flight;
                 _comparisonNode = node;
                 _initialGap = gap;
+                _comparisonHasThrust = false;
+            }
+            if (!_comparisonHasThrust && _adjustStartedAt is double atStart)
+            {
+                _initialGap = atStart;
+                _comparisonHasThrust = true;
             }
             PreviewProgress.Text = value <= 0
                 ? Text("ACTUAL bajo referencia · corta y revisa.", "ACTUAL below reference · cut thrust and reassess.")
                 : value < atmosphere
                     ? Text("ACTUAL dentro · corta el empuje y revisa.", "ACTUAL in band · cut thrust and reassess.")
-                    : gap > _initialGap + 100
+                    : _comparisonHasThrust && gap > _initialGap + 100
                         ? Text("ACTUAL se aleja · corta y revisa.", "ACTUAL farther away · cut thrust and reassess.")
                         : Text($"Brecha cerrada: {Progress()}% · propuesta no aplicada.",
                             $"Gap closed: {Progress()}% · preview not applied.");
-            int Progress() => _initialGap > 0
+            int Progress() => _comparisonHasThrust && _initialGap > 0
                 ? (int)Math.Clamp(Math.Floor((1 - gap / _initialGap) * 100), 0, 99)
                 : 0;
         }
