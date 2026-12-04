@@ -237,7 +237,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
     {
         if (!ReferenceEquals(flight, _previewFlight) || flight.CurrentBody.CodeName != "Moon"
             || ReadPreviewNode() is not { } node || !ReferenceEquals(node, _lunarForecastNode)
-            || !double.IsFinite(node.Time) || node.Time <= flight.Time)
+            || !double.IsFinite(node.Time))
             return null;
 
         var moon = flight.CurrentBody;

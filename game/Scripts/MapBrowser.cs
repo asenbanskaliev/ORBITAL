@@ -201,8 +201,8 @@ public partial class MapBrowser : CanvasLayer
         Parachutes.Refresh();
         StageControls.Refresh();
         EarthApproach.Refresh(allowed && LunarPracticeGuide.Enabled ? sim : null, delta, !mapOpen);
-        LunarDeparture.Refresh(sim, allowed && !mapOpen && CanPracticeManual()
-            ? PracticeCard.ReadLunarFlightReference(sim) : null);
+        LunarDeparture.Refresh(sim, allowed && !mapOpen && CanPracticeManual(),
+            allowed && LunarPracticeGuide.Enabled ? PracticeCard.ReadLunarFlightReference(sim) : null);
         if (!allowed || !mapOpen)
             PracticeCard.CancelAdvancePress();
         if (!allowed)
