@@ -146,10 +146,23 @@ public partial class Main
         GD.Print($"P8STOCK RATE actual stock selection x{Warp.Speed:0} after {taps} taps");
         var lastPhase = pilot.Phase;
         var lastBody = a.CurrentBody;
+        Label warning = _hud.GetNode<Label>("BackgroundTransferApproachWarning");
+        int warnedReductions = 0;
         while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < 115)
         {
             await Frames(1);
             Need(ReferenceEquals(_sim, b), "lost B control before A finished");
+            if (warning.IsVisibleInTree())
+            {
+                Need(Warp.Index > 0 && (warning.Text.Contains("reduce") || warning.Text.Contains("slow down")),
+                    "advance warning did not offer normal time control");
+                double priorSpeed = Warp.Speed;
+                Tap(KeyMap.KeyFor(KeyAction.TimeWarpDown));
+                Need(Warp.Speed < priorSpeed && HasDelegatedTransferFor(a),
+                    $"normal time-down did not reduce x{priorSpeed:0} with delegation intact");
+                warnedReductions++;
+                GD.Print($"P8STOCK WARNING normal input x{priorSpeed:0} → x{Warp.Speed:0}; focused={_sim.Vessel.Name}");
+            }
             if (pilot.Phase != lastPhase || a.CurrentBody != lastBody)
             {
                 GD.Print($"P8STOCK PROGRESS phase={pilot.Phase} body={a.CurrentBody.CodeName} warp={Warp.Speed:0} t={a.Time:0}");
@@ -160,8 +173,8 @@ public partial class Main
 
         string outcome = $"phase={pilot.Phase} body={a.CurrentBody.CodeName} closed={a.CurrentOrbit?.IsClosed == true} " +
                          $"A_t={a.Time:0} B_t={b.Time:0} focused={_sim.Vessel.Name} warp={Warp.Speed:0} HUD={_hud.MessageText}";
-        GD.Print($"P8STOCK ARRIVAL {outcome}");
-        Need(!HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
+        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} {outcome}");
+        Need(warnedReductions > 0 && !HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
             a.CurrentBody.CodeName == "Moon" && a.CurrentOrbit?.IsClosed == true &&
             a.Mode != FlightMode.Destroyed && b.Mode != FlightMode.Destroyed, outcome);
         GD.Print("P8STOCK PASS natural-arrival while B remained selected after manual input");

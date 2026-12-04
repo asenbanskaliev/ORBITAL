@@ -15,6 +15,10 @@ public partial class Main
     private BackgroundTransfer? _backgroundTransfer;
     private bool _delegateCurrentTransfer;
     private Button? _backgroundTransferButton;
+    private Label? _backgroundTransferWarning;
+    private BackgroundTransfer? _warningJob;
+    private bool _encounterChecked;
+    private double? _predictedEncounter;
     private readonly HashSet<Key> _heldAtHandoff = new();
     private static readonly Key[] HandoffKeys =
         { Key.W, Key.S, Key.A, Key.D, Key.Up, Key.Down, Key.Left, Key.Right };
@@ -59,6 +63,18 @@ public partial class Main
         };
         _hud.AddChild(button);
         _backgroundTransferButton = button;
+        var warning = new Label
+        {
+            Name = "BackgroundTransferApproachWarning", AnchorLeft = 0.5f, AnchorRight = 0.5f,
+            OffsetLeft = -200, OffsetRight = 200, OffsetTop = 78, OffsetBottom = 102,
+            HorizontalAlignment = HorizontalAlignment.Center, Visible = false,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        warning.AddThemeColorOverride("font_color", new Color(1f, 0.93f, 0.66f));
+        warning.AddThemeColorOverride("font_outline_color", Colors.Black);
+        warning.AddThemeConstantOverride("outline_size", 5);
+        _hud.AddChild(warning);
+        _backgroundTransferWarning = warning;
         button.Pressed += () =>
         {
             if (!_paused && !_renderer.MapMode && !_renderer.SystemView)
@@ -80,6 +96,41 @@ public partial class Main
                 DelegationText("Delegar al cambiar de nave", "Delegate on vessel switch");
         button.TooltipText = DelegationText("No cambia el ritmo del juego ni se reanuda al cargar.",
             "Does not change game speed or resume on load.");
+        UpdateBackgroundTransferWarning(job, button.Visible);
+    }
+
+    private void UpdateBackgroundTransferWarning(BackgroundTransfer? job, bool controlsVisible)
+    {
+        if (_backgroundTransferWarning is not Label warning) return;
+        warning.Visible = false;
+        if (!ReferenceEquals(_warningJob, job))
+        {
+            _warningJob = job;
+            _encounterChecked = false;
+            _predictedEncounter = null;
+        }
+        if (!controlsVisible || job is null || _fleet is null ||
+            job.Pilot.Phase != TransferPhase.Coast || job.Owner.CurrentBody == job.Pilot.Target) return;
+
+        if (!_encounterChecked)
+        {
+            // Share the map's prediction once per delegated coast. This is a
+            // readout only; it does not set the fleet clock or command the ship.
+            var owner = job.Owner;
+            var state = new OrbitalState(owner.Time, owner.RigidBody.Position, owner.RigidBody.Velocity);
+            var first = TrajectoryPredictor.Predict(owner.World, owner.CurrentBody, state, maxSegments: 1).FirstOrDefault();
+            _predictedEncounter = first is not null && ReferenceEquals(first.NextBody, job.Pilot.Target)
+                ? first.EndTime : null;
+            _encounterChecked = true;
+        }
+
+        // Give each normal decrement a visible lead at the selected rate.
+        // At x1 the player needs no further warning.
+        if (_predictedEncounter is not double encounter || _fleet.Warp.Index == 0 ||
+            encounter - job.Owner.Time > 2.0 * _fleet.Warp.Speed) return;
+        warning.Text = DelegationText("Encuentro cerca: reduce el ritmo de tiempo.",
+            "Encounter near: slow down game time.");
+        warning.Visible = true;
     }
 
     internal void ToggleTransferDelegation()
