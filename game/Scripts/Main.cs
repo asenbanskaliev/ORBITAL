@@ -4628,6 +4628,16 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
+        if (_pause?.IsOpen == true)
+        {
+            // El HUD conserva el detalle original. La pausa muestra un
+            // resultado breve, sin convertir la ruta del fichero en un rótulo.
+            bool english = Localization.Current == Language.English;
+            string summary = !ok ? message
+                : loaded is null ? (english ? "Game saved." : "Partida guardada.")
+                : (english ? "Game loaded." : "Partida cargada.");
+            _pause.ShowFileResult(summary, ok, DescribeStatus());
+        }
 
         if (ok && loaded is null)
         {

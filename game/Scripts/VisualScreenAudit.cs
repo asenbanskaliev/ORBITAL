@@ -109,18 +109,55 @@ public partial class VisualScreenAudit : Node
             await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
             Need(flight.AuditPaused, "no se abrió la pausa");
             await Capture("08-pausa", "Pausa real desde ascenso; controles de juego detrás.");
+            var frame = Controls<Panel>(Current).Single(p => p.Name == "PauseFrame");
+            var resume = Controls<Button>(Current).Single(p => p.Name == "PauseResume");
+            var files = Controls<HBoxContainer>(Current).Single(p => p.Name == "PauseFiles");
+            var departures = Controls<HBoxContainer>(Current).Single(p => p.Name == "PauseDepartures");
+            var divider = Controls<HSeparator>(Current).Single(p => p.Name == "PauseDepartureDivider");
+            Need(GetViewport().GuiGetFocusOwner() == resume && resume.GetGlobalRect().End.Y < files.GetGlobalRect().Position.Y
+                && files.GetGlobalRect().End.Y < divider.GetGlobalRect().Position.Y
+                && divider.GetGlobalRect().End.Y < departures.GetGlobalRect().Position.Y,
+                "Continuar no tiene prioridad o las salidas no están separadas de los archivos");
+            await PressPoint(new Vector2(26, frame.GetGlobalRect().GetCenter().Y));
+            Need(flight.AuditPaused, "el clic exterior atravesó la pausa");
+            Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
+            await Click(string.Format(Localization.Get("pause.load"), KeyMap.Label(KeyAction.Load)), literal: true);
+            var fileResult = Controls<Label>(Current).Single(p => p.Name == "PauseFileResult");
+            Need(fileResult.Text.Contains("ninguna partida guardada", StringComparison.Ordinal)
+                && fileResult.GetGlobalRect().Position.Y > files.GetGlobalRect().End.Y,
+                "el aviso real no quedó junto a Cargar");
+            await Capture("11-pausa-sin-archivo", "Cargar sin guardado: aviso de la acción, dentro de la pausa.");
+            await Click(string.Format(Localization.Get("pause.save"), KeyMap.Label(KeyAction.Save)), literal: true);
+            Need(File.Exists(GameFlow.SavePath)
+                && fileResult.Text == (_english ? "Game saved." : "Partida guardada.")
+                && flight.AuditPaused, "Guardar no escribió la partida real o no confirmó en la pausa");
+            await Capture("12-pausa-guardada", "Guardado real verificado en perfil QA; mensaje junto a Guardar/Cargar.");
+            await Click(string.Format(Localization.Get("pause.load"), KeyMap.Label(KeyAction.Load)), literal: true);
+            Need(fileResult.Text == (_english ? "Game loaded." : "Partida cargada.")
+                && flight.AuditPaused, "Cargar no mantuvo el comportamiento y la confirmación de pausa");
             await Click("pause.resume");
             Need(!flight.AuditPaused, "no se reanudó desde la pausa");
             await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
             Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
             await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
-            Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
             File.WriteAllText(GameFlow.SavePath, "{");
             await KeyPress(KeyMap.KeyFor(KeyAction.Load));
             Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
                 $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
             await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
+            var narrow = new Vector2I(960, 540);
+            GetTree().Root.ContentScaleSize = narrow;
+            GetTree().Root.Size = narrow;
+            await Frames(12);
+            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
+            Need(flight.AuditPaused
+                && GetViewport().GetVisibleRect().Size == new Vector2(960, 540)
+                && GetViewport().GetVisibleRect().Encloses(frame.GetGlobalRect())
+                && frame.GetGlobalRect().Encloses(departures.GetGlobalRect()), "pausa recortada en 960×540");
+            await Capture("13-pausa-960x540", "Pausa reducida real: Continuar, archivos y salidas dentro del marco.", narrow);
+            await Click("pause.resume");
+            Need(!flight.AuditPaused, "Continuar no reanudó en la ventana reducida");
+            GD.Print($"PAUSEVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True pauseActions=True saveLoad=True narrow=True");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -163,13 +200,17 @@ public partial class VisualScreenAudit : Node
         for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
-    private async Task Click(string key)
+    private async Task Click(string key, bool literal = false)
     {
-        string label = Localization.Get(key);
+        string label = literal ? key : Localization.Get(key);
         var button = Controls<Button>(Current).SingleOrDefault(b => b.Text == label && !b.Disabled);
         Need(button is not null, $"No hay un botón único y habilitado para {key}: {label}.");
-        var point = button!.GetGlobalRect().GetCenter();
-        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {key}");
+        await PressPoint(button!.GetGlobalRect().GetCenter());
+    }
+
+    private async Task PressPoint(Vector2 point)
+    {
+        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Punto de clic fuera de ventana: {point}");
         Vector2 native = GetViewport().GetFinalTransform() * point;
         Input.ParseInputEvent(new InputEventMouseMotion { Position = native, GlobalPosition = native });
         Input.FlushBufferedEvents();
@@ -197,20 +238,21 @@ public partial class VisualScreenAudit : Node
         await Frames();
     }
 
-    private async Task Capture(string key, string observation)
+    private async Task Capture(string key, string observation, Vector2I? actual = null)
     {
         await Frames(3);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetTree().Root.GetTexture().GetImage();
         string file = key + ".png";
-        Need(image is not null && image.GetSize() == _expected && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
+        Need(image is not null && image.GetSize() == (actual ?? _expected) && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
             $"No se pudo guardar la captura nativa de {key}");
         if (Current is Main flight)
         {
             var (rows, width, height, opacity) = flight.AuditTelemetry;
             observation += $" Telemetría: {rows} líneas; franja {width:0}×{height:0}; opacidad {opacity:P0}.";
         }
-        _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
+        Vector2I seen = actual ?? _expected;
+        _manifest.Add($"{file}\t{seen.X}x{seen.Y}\t{Current.SceneFilePath}\t{observation}");
         File.WriteAllLines(Path.Combine(_out!, Path.ChangeExtension("casos", "tsv")), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
     }
 }
