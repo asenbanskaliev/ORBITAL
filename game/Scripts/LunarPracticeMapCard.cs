@@ -160,7 +160,8 @@ internal partial class LunarPracticeMapCard : PanelContainer
         PreviewLater.Text = Text("Nodo +", "Node +");
         PreviewSooner.TooltipText = Text("Adelantar el momento del nodo; no aplica empuje.", "Move the node earlier; does not apply thrust.");
         PreviewLater.TooltipText = Text("Retrasar el momento del nodo; no aplica empuje.", "Move the node later; does not apply thrust.");
-        PreviewFly.Text = _confirmedPreview is null ? Text("Preparar maniobra", "Prepare manoeuvre") : Text("Cancelar", "Cancel");
+        PreviewFly.Text = _confirmedPreview is null ? Text("Preparar", "Prepare") : Text("Cancelar", "Cancel");
+        PreviewFly.TooltipText = Text("Preparar la maniobra de esta vista previa.", "Prepare the manoeuvre in this preview.");
         PreviewConfirm.Visible = _confirmedPreview is not null;
         PreviewConfirm.Text = Text("Ejecutar maniobra", "Execute manoeuvre");
         PreviewConfirm.TooltipText = Text("Activa el piloto para este nodo; el pronóstico no garantiza la reentrada.",

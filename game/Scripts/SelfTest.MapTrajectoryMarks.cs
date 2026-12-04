@@ -542,7 +542,7 @@ public partial class Main
                         for (int moment = 1; moment <= 16; moment++)
                         {
                             await Click(card.PreviewLater);
-                            if (card.PreviewFly.IsVisibleInTree())
+                            if (ForecastNearCenter())
                                 return true;
 
                             if (card.PreviewFine.ButtonPressed)
@@ -557,7 +557,7 @@ public partial class Main
                             for (int step = 0; step <= span; step++)
                             {
                                 ReadScreen($"moment-{moment}-coarse", step, phaseSamples);
-                                if (card.PreviewFly.IsVisibleInTree())
+                                if (ForecastNearCenter())
                                     return true;
                                 if (step < span)
                                     await Click(card.PreviewMore);
@@ -586,13 +586,22 @@ public partial class Main
                             for (int step = 0; step <= narrowSpan; step++)
                             {
                                 ReadScreen($"moment-{moment}-fine", step, narrow);
-                                if (card.PreviewFly.IsVisibleInTree())
+                                if (ForecastNearCenter())
                                     return true;
                                 if (step < narrowSpan)
                                     await Click(card.PreviewMore);
                             }
                         }
                         return false;
+
+                        bool ForecastNearCenter()
+                        {
+                            if (!card.PreviewFly.IsVisibleInTree())
+                                return false;
+                            var value = new List<(int click, double km, bool band)>();
+                            ReadScreen("center-check", 0, value);
+                            return value.Count == 1 && value[0].band && value[0].km is >= 9 and <= 21;
+                        }
                     }
 
                     double Score(double km, bool band)
