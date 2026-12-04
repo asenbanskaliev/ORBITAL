@@ -149,6 +149,7 @@ public partial class MapBrowser : CanvasLayer
         SystemButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         mapViews.AddChild(SystemButton);
         InstallDestinationCatalog(mapViews);
+        InstallMapCenterControls(content);
         var scroller = new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -203,6 +204,7 @@ public partial class MapBrowser : CanvasLayer
     {
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
+        RefreshMapCenterControls(mapOpen && !systemView);
         RefreshOrbitalPortrait(allowed && mapOpen);
         AdvanceOrbitalMotion(delta);
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
