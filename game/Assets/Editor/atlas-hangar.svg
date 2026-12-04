@@ -11,7 +11,7 @@
       <path d="M271 0v496m120-496v491" stroke="#526778" stroke-opacity=".56" stroke-width="2"/>
       <path d="m272 36 118 72-118 42 118 61-118 31 118 54-118 25 118 48-118 16 118 42-118 11" fill="none" stroke="#3b5060" stroke-width="7"/>
       <path d="m272 36 118 72-118 42 118 61-118 31 118 54-118 25 118 48-118 16 118 42-118 11" fill="none" stroke="#536775" stroke-opacity=".45" stroke-width="2"/>
-      <path d="m266 123 143-20v9l-143 22zm0 99 143-10v9l-143 12zm0 93 143-2v9l-143 4zm0 90 143 7v9l-143-6z" fill="#111b26" stroke="#526675" stroke-width="1.5"/>
+      <path d="m266 123 143-20v9l-143 22zm0 99 143-10v9l-143 12zm0 93 143-2v9l-143 4zm0 90 143 7v9l-143-6z" fill="#111b26" stroke="#3e505e" stroke-width="1.5"/>
       <path d="m275 118 121-17m-121 117 121-9m-121 101 121-2m-121 92 121 6" stroke="#788286" stroke-opacity=".55" fill="none"/>
       <path d="M309 170v249m16-252v253m-15-235 15-1m-15 17 15-1m-15 17 15-1m-15 17 15-1m-15 17 15-1m-15 17h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15" stroke="#6b7172" stroke-opacity=".55" fill="none"/>
       <path d="M239 492l29-6 7 28-43 12zm153-5h26l7 18-40 1z" fill="#121d28" stroke="#415461" stroke-width="1.5"/>
