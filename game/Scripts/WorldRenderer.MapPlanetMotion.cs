@@ -15,8 +15,8 @@ public partial class WorldRenderer
     private int MotionTextureSize(string code) =>
         Jupiter1080Trial(code) && (_jupiterMotionTrial is "size" or "combined") ? 256 : MarsMotionTextureSize;
     private ulong MotionMinGap(string code) =>
-        Jupiter1080Trial(code) && (_jupiterMotionTrial is "cadence" or "combined") ? 1000UL : MarsMotionIntervalMs;
-    internal (int Size, ulong GapMs) PlanetMotionTrialSettings(string code) => (MotionTextureSize(code), MotionMinGap(code));
+        Jupiter1080Trial(code) && (_jupiterMotionTrial is "cadence" or "combined" or "direct") ? 1000UL : MarsMotionIntervalMs;
+    internal (int Size, ulong GapMs) PlanetMotionTrialSettings(string code) => (Jupiter1080Trial(code) && _jupiterMotionTrial == "direct" ? 0 : MotionTextureSize(code), MotionMinGap(code));
     private const double MaxMarsMotionWarp = 2_500.0;
     private readonly bool _marsMotionEnabled =
         System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_MOTION_OFF") != "1";
