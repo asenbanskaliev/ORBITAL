@@ -43,6 +43,7 @@ public partial class Editor : Node2D
     private int _rotation;
     private bool _symmetry = true;
     private Label _status = null!;
+    private Texture2D? _assemblyBay;
 
     /// <summary>
     /// Titulo de la paleta. Se guarda para poder volver a escribirlo cuando
@@ -126,6 +127,8 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
+        _assemblyBay = GD.Load<Texture2D>("res://Assets/Editor/atlas-assembly-bay.svg");
+        GetViewport().SizeChanged += QueueRedraw;
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
         BuildStatus();
@@ -306,12 +309,13 @@ public partial class Editor : Node2D
         // Y de la geometria de la pantalla: la paleta y la barra de estado
         // contra el viewport real. Antes el editor no imprimia ninguna medida y
         // un bloque que se saliera del lienzo pasaba en verde.
+        bool deckOk = await ReportCompactDeck();
         bool screenOk = ReportScreenGeometry();
 
         bool ok = report.IsValid && _buildTutorial.IsComplete && tutorialRecorded
                   && shopOk && challengesOk && catalogOk
                   && partsDeducted && careerGateOk && flyableOk && partDeltaVOk && clicksOk
-                  && englishOk && screenOk && colorOk && difficultyOk && noticeOk;
+                  && englishOk && screenOk && deckOk && colorOk && difficultyOk && noticeOk;
 
         // El veredicto nombra lo que fallo: con varias comprobaciones en juego,
         // "estructura valida" no explica por que el autotest no paso.
@@ -333,6 +337,7 @@ public partial class Editor : Node2D
         if (!clicksOk) { failures.Add("clics reales: un clic sobre la paleta o sobre la rejilla no coloca la pieza"); }
         if (!englishOk) { failures.Add("ingles: la barra o los avisos conservan castellano o no dicen lo que la tabla traduce"); }
         if (!noticeOk) { failures.Add("aviso: la barra no pone el aviso en su propia linea con un salto de verdad"); }
+        if (!deckOk) { failures.Add("mandos compactos: etapas o detalles no responden o tapan la rejilla"); }
         if (!screenOk) { failures.Add("medidas de pantalla: la barra horizontal de la paleta tapa una pieza o el bloque se sale del viewport"); }
         if (!colorOk) { failures.Add("color por pieza: C no pinta, el editor no lee el color propio o el diseno no lo conserva"); }
         if (!difficultyOk) { failures.Add("dificultad de la pieza: no se escala con la del vuelo que abre el editor"); }
@@ -918,7 +923,7 @@ public partial class Editor : Node2D
         // que el contenido pide, que es justo lo que hay que comparar contra la
         // caja y no confundir con ella.
         Rect2 palette = _paletteScroll.GetGlobalRect();
-        Rect2 status = SelfTest.OccupiedRect(_status);
+        Rect2 status = _editorDeck.GetGlobalRect();
 
         int paletteMargin = SelfTest.SmallestMargin(palette, viewport);
         int statusMargin = SelfTest.SmallestMargin(status, viewport);
@@ -2258,22 +2263,7 @@ public partial class Editor : Node2D
         UpdateStatus();
     }
 
-    private void BuildStatus()
-    {        _status = new Label
-        {
-            // La columna de estado arranca donde termina la paleta mas 12 px de
-            // aire: con la paleta en 240 (12..252) el margen derecho sigue en
-            // 12 px al ancho del viewport.
-            Position = new Vector2(264, 12),
-            Size = new Vector2(GetViewportRect().Size.X - 276, 120),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        };
-
-        _status.AddThemeFontSizeOverride("font_size", 15);
-        _status.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
-        _status.AddThemeConstantOverride("outline_size", 4);
-        AddChild(_status);
-    }
+    private void BuildStatus() => BuildCompactDeck();
 
     /// <summary>
     /// Aviso del panel cuando la estructura esta bien. Lanzar se permite
@@ -2391,6 +2381,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             Localization.Get("editor.keys.strip");
 
+        UpdateCompactDeck(report, state, details);
         if (report.IsValid)
         {
             _status.Modulate = new Color(0.7f, 1.0f, 0.7f);
@@ -2499,6 +2490,11 @@ public partial class Editor : Node2D
 
                 case Key.F9:
                     TryLoadDesign(announce: true);
+                    return;
+
+                case Key.Escape when _editorDetails.Visible:
+                    _editorDetails.Hide();
+                    GetViewport().SetInputAsHandled();
                     return;
 
                 case Key.Escape:
@@ -2759,6 +2755,13 @@ public partial class Editor : Node2D
     {
         var size = GetViewportRect().Size;
         DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
+        if (_assemblyBay is not null && size.X >= 1000 && size.Y >= 600)
+        {
+            // Escalar para cubrir, sin deformar vigas ni pasarelas.
+            float scale = Mathf.Max(size.X / _assemblyBay.GetWidth(), size.Y / _assemblyBay.GetHeight());
+            Vector2 artwork = _assemblyBay.GetSize() * scale;
+            DrawTextureRect(_assemblyBay, new Rect2((size - artwork) / 2f, artwork), false);
+        }
 
         DrawGrid();
         DrawVessel();
@@ -2780,7 +2783,9 @@ public partial class Editor : Node2D
         DrawRect(
             new Rect2(new Vector2(origin.X - (float)(GridHalfWidth * PixelsPerUnit), origin.Y - (float)(GridTop * PixelsPerUnit)),
                 new Vector2((float)width, (float)height)),
-            new Color(0.10f, 0.13f, 0.19f));
+            new Color(0.10f, 0.13f, 0.19f,
+                _assemblyBay is not null && GetViewportRect().Size.X >= 1000
+                && GetViewportRect().Size.Y >= 600 ? 0.92f : 1f));
 
         var lineColor = new Color(0.20f, 0.26f, 0.34f, 0.55f);
 

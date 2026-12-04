@@ -199,9 +199,14 @@ public partial class Hud : CanvasLayer
     /// </summary>
     private void PlaceMessage()
     {
-        _message.Position = new Vector2(
-            _telemetry.Position.X,
-            _telemetry.Position.Y + _telemetry.GetMinimumSize().Y + MessageGap);
+        float anchor = _telemetry.Position.Y + _telemetry.GetMinimumSize().Y;
+        if (_mapHudActive && !_telemetry.Visible)
+        {
+            anchor = _compactMapStatus.Visible
+                ? _compactMapStatus.Position.Y + _compactMapStatus.GetMinimumSize().Y
+                : _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y;
+        }
+        _message.Position = new Vector2(_telemetry.Position.X, anchor + MessageGap);
     }
 
     /// <summary>
@@ -625,7 +630,12 @@ public partial class Hud : CanvasLayer
 
         // El aviso se apoya sobre el alto real de la telemetria, que cambia con
         // el vuelo: con la posicion fija el aviso caia dentro de la columna.
-        WriteTelemetry(GetViewport().GetVisibleRect().Size);
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        RefreshCompactMap(viewport);
+        if (!_mapHudActive)
+            _telemetry.Position = new Vector2(18, 14);
+        if (_telemetry.Visible)
+            WriteTelemetry(viewport);
         PlaceMessage();
 
         // La banda sigue al texto: se reacomoda con el mismo alto que se acaba
