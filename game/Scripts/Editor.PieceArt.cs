@@ -12,11 +12,21 @@ public partial class Editor
     private static Texture2D? _editorSeparatorArt;
     private static Texture2D? _editorShieldArt;
     private static Texture2D? _editorChuteArt;
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D> TankArtCache = new();
 
     private Texture2D? EditorPieceArt(string id)
     {
         if (!_editorPieceArtPreview)
             return null;
+        if (TankRegion(id).HasValue)
+        {
+            if (!TankArtCache.TryGetValue(id, out var tank))
+            {
+                tank = GD.Load<Texture2D>($"res://Assets/Editor/Parts/{id.Replace('_', '-')}.svg");
+                TankArtCache.Add(id, tank);
+            }
+            return tank;
+        }
         return id switch
         {
             "strut_1x1" => _editorStrutArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/strut-1x1.svg"),
@@ -46,10 +56,21 @@ public partial class Editor
             size = new Vector2(size.Y, size.X);
         // Giramos la ilustración dentro de la misma huella que usa la cuadrícula.
         DrawSetTransform(center, -Mathf.Pi * .5f * part.Rotation);
-        DrawTextureRect(art, new Rect2(-size * .5f, size), false);
+        var target = new Rect2(-size * .5f, size);
+        if (TankRegion(part.Definition.Id) is Rect2 tankRegion)
+            DrawTextureRectRegion(art, target, tankRegion);
+        else
+            DrawTextureRect(art, target, false);
         DrawSetTransform(Vector2.Zero);
         return true;
     }
+
+    private static Rect2? TankRegion(string id) => id switch
+    {
+        "tank_1x2" or "tank_2x4" or "tank_4x8" => new Rect2(32, 0, 64, 128),
+        "tank_2x8" => new Rect2(48, 0, 32, 128),
+        _ => null,
+    };
 
     private async void RunEditorPieceArtTest()
     {
@@ -58,6 +79,12 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
+            {
+                await RunEditorTankArtCase();
+                GetTree().Quit();
+                return;
+            }
 
             bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
             var size = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
@@ -141,6 +168,65 @@ public partial class Editor
             GD.Print($"EDITORARTE FALLO: {error}");
             GetTree().Quit(1);
         }
+
+        PartInstance Add(string id, int x, int y, int rotation = 0) => _vessel.AddPart(PartCatalog.Require(id), x, y, rotation);
+    }
+
+    private async System.Threading.Tasks.Task RunEditorTankArtCase()
+    {
+        bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        var size = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+        GetWindow().ContentScaleSize = size;
+        GetWindow().Size = size;
+        Localization.SetLanguage(english ? Language.English : Language.Spanish);
+        _vessel = new Vessel(DeckText("Muestra de depósitos", "Tank assembly sample"));
+        var shortTank = Add("tank_1x2", 2, 9);
+        var midTank = Add("tank_2x4", 0, 8);
+        var longTank = Add("tank_2x8", -4, 14, 1);
+        var wideTank = Add("tank_4x8", -1, 0);
+        var turned = Add("tank_1x2", -3, 6, 1);
+        Add("capsule_small", 0, 12);
+        var parts = new[] { shortTank, midTank, longTank, wideTank, turned };
+        UpdateStatus();
+        for (int i = 0; i < 10; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (GetWindow().Size != size || GetViewportRect().Size != (Vector2)size || !_vessel.Validate().IsValid)
+            throw new System.InvalidOperationException("No se pudo preparar la muestra de depósitos o su tamaño exacto.");
+
+        var buttons = new System.Collections.Generic.List<(Button Button, string Id, Rect2 Bounds)>();
+        foreach (var pair in _editorPartLabels)
+            if (TankRegion(pair.Value.Id).HasValue)
+                buttons.Add((pair.Key, pair.Value.Id, pair.Key.GetGlobalRect()));
+        if (buttons.Count != 4)
+            throw new System.InvalidOperationException("Faltan entradas de depósitos en el catálogo.");
+        _paletteScroll.EnsureControlVisible(buttons[3].Button);
+        MoveMouse(new Vector2(size.X - 12, size.Y - 12));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        for (int i = 0; i < buttons.Count; i++)
+        {
+            var entry = buttons[i];
+            buttons[i] = (entry.Button, entry.Id, entry.Button.GetGlobalRect());
+        }
+        string design = VesselDesignStore.ToJson(_vessel);
+        double funds = _career.Funds, mass = _vessel.TotalMass;
+        _editorPieceArtPreview = false;
+        foreach (var entry in buttons)
+            ApplyEditorPieceIcon(entry.Button, entry.Id);
+        using Image antes = await CaptureEditorPieceArt("antes");
+        _editorPieceArtPreview = true;
+        foreach (var entry in buttons)
+            ApplyEditorPieceIcon(entry.Button, entry.Id);
+        using Image despues = await CaptureEditorPieceArt("despues");
+        foreach (var entry in buttons)
+            if (entry.Button.Icon is null || entry.Bounds != entry.Button.GetGlobalRect()
+                || !_paletteScroll.GetGlobalRect().Intersects(entry.Bounds) || Changed(antes, despues, entry.Bounds) < 30)
+                throw new System.InvalidOperationException($"Miniatura no visible o cambió el catálogo: {entry.Id}.");
+        foreach (var part in parts)
+            if (Changed(antes, despues, Area(part)) < 100)
+                throw new System.InvalidOperationException($"El montaje no muestra {part.Definition.Id} con giro {part.Rotation}.");
+        if (design != VesselDesignStore.ToJson(_vessel) || funds != _career.Funds || mass != _vessel.TotalMass)
+            throw new System.InvalidOperationException("Cambió el plano, la economía o la masa.");
+        GD.Print($"EDITORARTE OK size={size.X}x{size.Y} tanques=4 giro=True catalogo=True sinCambios=True");
 
         PartInstance Add(string id, int x, int y, int rotation = 0) => _vessel.AddPart(PartCatalog.Require(id), x, y, rotation);
     }
