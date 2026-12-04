@@ -44,7 +44,8 @@ public partial class Main
                     _renderer.ShowOrbitalApsides = !_renderer.ShowOrbitalApsides;
             },
             readWarpChoice: ReadCompactMapWarp,
-            selectWarp: SelectCompactMapWarp);
+            selectWarp: SelectCompactMapWarp,
+            hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 });
     }
 
     private Hud.MapWarpChoice ReadCompactMapWarp(int rate)

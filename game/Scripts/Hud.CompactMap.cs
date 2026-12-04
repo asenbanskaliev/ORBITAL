@@ -44,8 +44,9 @@ public partial class Hud
         Func<(MapHudView View, double Clock)> readPresentation, Action close,
         Action realTime, Action switchView, Action nextTarget, Action clearTarget,
         Func<bool> apsidesVisible, Action toggleApsides, Func<int, MapWarpChoice> readWarpChoice,
-        Action<int> selectWarp)
+        Action<int> selectWarp, Func<bool> hasProjectedTrace)
     {
+        _hasProjectedTrace = hasProjectedTrace;
         _mapPresentation = readPresentation;
         _apsidesVisible = apsidesVisible;
         _readMapWarpChoice = readWarpChoice;
@@ -115,6 +116,7 @@ public partial class Hud
         detail.AddChild(_compactWarpReason);
         _compactMapTarget = MapLabel("MapTarget");
         detail.AddChild(_compactMapTarget);
+        InstallMapManeuverCard(detail);
         _compactMapSwitchView = MapButton(detail, "MapSwitchView", switchView);
         _compactMapNextTarget = MapButton(detail, "MapNextTarget", nextTarget);
         _compactMapClearTarget = MapButton(detail, "MapClearTarget", clearTarget);
@@ -202,6 +204,7 @@ public partial class Hud
             _compactWarpReason.Visible = reason.Length > 0;
             _compactMapTarget.Text = Target is null ? (es ? "Sin destino" : "No destination")
                 : FitText(_compactMapTarget, (es ? "Destino: " : "Destination: ") + Target.DisplayName, 225);
+            RefreshMapManeuverCard(view, es, culture);
             _compactMapSwitchView.Text = view == MapHudView.Orbital
                 ? (es ? "Vista del sistema" : "System view")
                 : (es ? "Mapa orbital" : "Orbital map");

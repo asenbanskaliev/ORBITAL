@@ -25,6 +25,7 @@ public partial class Main
             bool english = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_ENGLISH") == "1";
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             bool readability = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_READABILITY") == "1";
+            bool maneuverPreview = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_NODE_PREVIEW") == "1";
             bool lunar = readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY") == "Moon";
             if (lunar)
             {
@@ -116,6 +117,8 @@ public partial class Main
                  && discBeforeMenu.Center.DistanceTo(discAfterMenu.Center) <= 0.25f
                  && System.Math.Abs(discBeforeMenu.Radius - discAfterMenu.Radius) <= 0.25f,
                 $"el menú alteró la proyección: {discBeforeMenu} → {discAfterMenu}");
+            if (maneuverPreview)
+                await VerifyManeuverPreview();
             if (!lunar)
             {
                 await Click(nextTarget);
@@ -273,7 +276,46 @@ public partial class Main
                 await Click(options);
             }
 
-            async Task Capture(string suffix)
+            async Task VerifyManeuverPreview()
+            {
+                var card = Find<PanelContainer>("MapManeuverPreview");
+                Need(!card.IsVisibleInTree() && _node is null, "apareció una maniobra no seleccionada");
+                double fuelBefore = _sim.Vessel.FuelMass;
+                // La misma tecla del jugador crea y ajusta un nodo real.
+                await Press(KeyMap.KeyFor(KeyAction.NodeProgradeUp));
+                await Press(KeyMap.KeyFor(KeyAction.NodeProgradeUp));
+                Need(_node?.ResultingOrbit is not null && _node.TotalDeltaV > 90
+                    && ReferenceEquals(_node, _renderer.Node) && ReferenceEquals(_sim, original)
+                    && _burnPilot is null && _sim.Vessel.FuelMass == fuelBefore,
+                    "el nodo no se preparó por la ruta real o la vista previa consumió combustible");
+                bool future = _renderer.Prediction is { Count: > 1 };
+                var resulting = _node?.ResultingOrbit ?? throw new InvalidOperationException("sin resultado orbital");
+                string result = Find<Label>("MapManeuverResult").Text;
+                bool trueResult = WorldRenderer.MapApsides(resulting, _sim.CurrentBody.Radius) is not null
+                    ? result.Contains("Pe ") && result.Contains("Ap ")
+                    : resulting.IsClosed
+                        ? result.Contains(english ? "closed orbit" : "órbita cerrada")
+                        : result.Contains(english ? "open trajectory" : "trayectoria abierta");
+                Need(card.IsVisibleInTree() && viewport.Encloses(card.GetGlobalRect())
+                    && !card.GetGlobalRect().Intersects(close.GetGlobalRect())
+                    && !card.GetGlobalRect().HasPoint(viewport.GetCenter())
+                    && Find<Label>("MapManeuverData").Text.Contains("100 m/s")
+                    && trueResult
+                    && Find<Label>("MapCurrentTraceLegend").IsVisibleInTree()
+                    && Find<Label>("MapPlannedTraceLegend").IsVisibleInTree()
+                    && Find<Label>("MapFutureTraceLegend").IsVisibleInTree() == future,
+                    "ficha fuera de la vista, datos incorrectos o leyenda de una capa inexistente");
+                _hud.ShowMessage(string.Empty);
+                await Frames();
+                await Capture("maniobra", verifyTraces: true);
+                await Press(KeyMap.KeyFor(KeyAction.NodeClear));
+                Need(_node is null && !card.IsVisibleInTree() && _burnPilot is null,
+                    "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");
+                _hud.ShowMessage(string.Empty);
+                GD.Print($"MAINMAPNODE OK body={_sim.CurrentBody.CodeName} actual=True preview=True independentFuture={future} noBurn=True closedResult={resulting.IsClosed}");
+            }
+
+            async Task Capture(string suffix, bool verifyTraces = false)
             {
                 if (string.IsNullOrEmpty(output)) return;
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
@@ -283,6 +325,34 @@ public partial class Main
                 Need(image is not null && !image.IsEmpty()
                     && (!readability || image.GetSize() == expectedSize) && image.SavePng(path) == Error.Ok,
                     $"No se pudo guardar la captura nativa {suffix}: {image?.GetSize()}, esperado={expectedSize}");
+
+                if (verifyTraces && image is not null)
+                {
+                    if (image.GetFormat() != Image.Format.Rgba8) image.Convert(Image.Format.Rgba8);
+                    byte[] pixels = image.GetData();
+                    var disk = _renderer.MapDiscFor(viewport.Size);
+                    var reservations = new List<Rect2>();
+                    _hud.CopyMapLabelReservations(reservations);
+                    int orbit = 0, predicted = 0;
+                    for (int y = 0; y < expectedSize.Y; y++)
+                    for (int x = 0; x < expectedSize.X; x++)
+                    {
+                        int offset = (y * expectedSize.X + x) * 4;
+                        byte r = pixels[offset], g = pixels[offset + 1], b = pixels[offset + 2];
+                        bool cyan = r < 160 && g > 170 && b > 225;
+                        bool magenta = r > 190 && g is > 60 and < 170 && b > 170;
+                        if (!cyan && !magenta) continue;
+                        var point = new Vector2(x, y);
+                        if (point.DistanceSquaredTo(disk.Center) < disk.Radius * disk.Radius
+                            || reservations.Any(rect => rect.HasPoint(point)))
+                            continue;
+                        if (cyan) orbit++;
+                        if (magenta) predicted++;
+                    }
+                    Need(orbit > 350 && predicted > 110,
+                        $"las trazas no se distinguen fuera del planeta y del menú: actual={orbit} resultado={predicted}");
+                    GD.Print($"MAINMAPNODE PIXELS actual={orbit} result={predicted}");
+                }
             }
         }
         catch (Exception error)
