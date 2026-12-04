@@ -14,6 +14,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
     internal Label Flow { get; private set; } = null!;
     internal Label Shield { get; private set; } = null!;
     internal Label ShieldHeading { get; private set; } = null!;
+    internal bool HasFlowAction { get; private set; }
     internal Func<ManoeuvreNode?> ReadBearingNode { get; set; } = () => null;
     internal PracticePreviewBearing Bearing { get; private set; } = null!;
     internal Label PreviewProgress { get; private set; } = null!;
@@ -73,6 +74,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
 
     internal void Refresh(FlightSimulator? flight, double delta, bool show = true)
     {
+        HasFlowAction = false;
         var data = flight is null ? null : LunarPracticeMapCue.EarthApproachFor(flight);
         ObserveAdjustment(flight, data);
         Visible = show && data is not null;
@@ -110,9 +112,12 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         if (!double.IsFinite(air.SqrMagnitude) || air.SqrMagnitude <= 1e-12 || !double.IsFinite(rigid.Angle))
         {
             ClearSample();
-            Flow.Text = !approach.InAtmosphere && approach.Periapsis is double value && value >= approach.Atmosphere
-                ? AdjustmentText() ?? Text("×1: ajusta y vuelve a comprobar.", "×1: adjust, then check again.")
-                : AdjustmentText() ?? Text("Flujo relativo: sin lectura.", "Relative airflow unavailable.");
+            bool outside = !approach.InAtmosphere && approach.Periapsis is double value && value >= approach.Atmosphere;
+            string? trend = AdjustmentText();
+            HasFlowAction = outside && trend is null && LunarPracticeGuide.HelpVisible;
+            Flow.Text = trend ?? (HasFlowAction
+                ? Text("×1: ajusta y vuelve a comprobar.", "×1: adjust, then check again.")
+                : Text("Flujo relativo: sin lectura.", "Relative airflow unavailable."));
             Shield.Text = shieldIndex >= 0 ? Text("Escudo unido; exposición sin dato.", "Shield attached; exposure unavailable.")
                 : Text("No hay escudo unido.", "No shield attached.");
             return;

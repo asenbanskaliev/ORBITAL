@@ -85,6 +85,7 @@ public partial class Main
     {
         _hud.IsPracticeMapOpen = () => _renderer.MapMode || _renderer.SystemView;
         _hud.CanOfferPracticeSeparation = () => ReadPracticeStage() is not null;
+        _hud.HasPracticePanelAction = () => _mapBrowser is not null && _mapBrowser.EarthApproach.HasFlowAction;
         _mapBrowser = new MapBrowser
         {
             ReadState = () => (_sim, _renderer.MapMode || _renderer.SystemView, _renderer.SystemView, CanUseMapBrowser, _target),

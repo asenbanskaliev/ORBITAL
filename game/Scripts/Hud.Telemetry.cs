@@ -19,6 +19,7 @@ public partial class Hud : CanvasLayer
     /// tamano de la ventana, no del fotograma.
     /// </summary>
     internal System.Func<bool> IsPracticeMapOpen { get; set; } = static () => false;
+    internal System.Func<bool> HasPracticePanelAction { get; set; } = static () => false;
     internal System.Func<bool> CanOfferPracticeSeparation { get; set; } = static () => false;
 
     private string TelemetryText()
@@ -193,7 +194,7 @@ public partial class Hud : CanvasLayer
             CrewText +
             ChallengeText +
             LunarPracticeGuide.TelemetryLine(Sim, Target, Transfer,
-                IsPracticeMapOpen(), Guidance is not null, CanOfferPracticeSeparation()) +
+                IsPracticeMapOpen() || HasPracticePanelAction(), Guidance is not null, CanOfferPracticeSeparation()) +
             CareerText +
             sandbox +
             (LunarPracticeGuide.HelpVisible && !LunarPracticeGuide.Enabled ? TutorialText : string.Empty) +
