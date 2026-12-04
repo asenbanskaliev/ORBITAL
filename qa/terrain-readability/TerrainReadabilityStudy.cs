@@ -63,7 +63,7 @@ public partial class Main
             else right = mid;
         }
 
-        var outdir = Environment.GetEnvironmentVariable("ORS_CI_TERRAIN_READABILITY_OUT")
+        var outdir = System.Environment.GetEnvironmentVariable("ORS_CI_TERRAIN_READABILITY_OUT")
             ?? throw new InvalidOperationException("Falta ruta de evidencia del ensayo de terreno.");
         Directory.CreateDirectory(outdir);
         tree.Root.ContentScaleSize = new Vector2I(1280, 720);
