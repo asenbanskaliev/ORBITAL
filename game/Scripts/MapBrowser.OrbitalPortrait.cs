@@ -7,7 +7,6 @@ namespace Ors.Game;
 // Experimento opcional del catálogo, sin acceso al reloj, a guardados ni a físicas.
 public partial class MapBrowser
 {
-    private const int PortraitSize = 160;
     private readonly Dictionary<string, PortraitEntry> _orbitalPortraits = new(StringComparer.Ordinal);
     private Button? _orbitalPortraitButton;
     private VBoxContainer? _orbitalPortraitCard;
@@ -181,25 +180,6 @@ public partial class MapBrowser
 
     private PortraitEntry BuildOrbitalPortrait(bool lunar, Shader shader)
     {
-        var world = new SubViewport
-        {
-            OwnWorld3D = true, TransparentBg = true, Size = new Vector2I(PortraitSize, PortraitSize),
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
-            Msaa3D = Viewport.Msaa.Msaa2X,
-        };
-        AddChild(world);
-        var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("lunar", lunar);
-        world.AddChild(new MeshInstance3D
-        {
-            Mesh = new SphereMesh { Radius = 1, Height = 2, RadialSegments = 48, Rings = 32 },
-            MaterialOverride = material,
-        });
-        world.AddChild(new Camera3D
-        {
-            Projection = Camera3D.ProjectionType.Orthogonal, Size = 2.37f,
-            Position = new Vector3(0, 0, 4), Current = true,
-        });
-        return new PortraitEntry(world);
+        return new PortraitEntry(PlanetPortraitSource.Build(this, lunar, shader));
     }
 }
