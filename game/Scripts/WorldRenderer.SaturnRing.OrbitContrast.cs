@@ -18,6 +18,8 @@ public partial class WorldRenderer
     private static readonly float[] RingOrbitOffsets = { .95f, 1.65f, 2.45f };
     // Sólo el banco nativo activa la ruta densa histórica.
     internal bool SaturnRingOrbitContrastDenseForAudit { get; set; }
+    internal bool SaturnRingOrbitContrastNativeForAudit { get; set; }
+    internal int SaturnRingOrbitContrastNativeBuilds { get; private set; }
     internal int SaturnRingOrbitContrastVertices { get; private set; }
     internal int SaturnRingOrbitContrastTriangles { get; private set; }
     internal int SaturnRingOrbitContrastCacheHits { get; private set; }
@@ -43,6 +45,7 @@ public partial class WorldRenderer
 
     private readonly RingContrastBuffer _saturnOrbitSparse = new();
     private RingContrastBuffer? _saturnOrbitDense;
+    private ArrayMesh? _saturnOrbitNativeMesh;
     private readonly float[] _saturnOrbitAlpha = new float[RingOrbitSamples];
     private readonly Vector2[] _saturnOrbitCachedPoints = new Vector2[RingOrbitSamples];
     private Vector2 _saturnOrbitCachedCenter;
@@ -82,9 +85,27 @@ public partial class WorldRenderer
             _saturnOrbitCachedCenter = center;
             _saturnOrbitCachedRadius = radius;
             _saturnOrbitCacheValid = true;
+            _saturnOrbitNativeMesh = null;
             if (_saturnOrbitCacheVisible) BuildSparseRingContrast(points);
         }
-        if (_saturnOrbitCacheVisible) SendRingContrast(_saturnOrbitSparse);
+        if (!_saturnOrbitCacheVisible) return;
+        if (SaturnRingOrbitContrastNativeForAudit)
+        {
+            if (_saturnOrbitNativeMesh is null)
+            {
+                var arrays = new Godot.Collections.Array();
+                arrays.Resize((int)Mesh.ArrayType.Max);
+                arrays[(int)Mesh.ArrayType.Vertex] = _saturnOrbitSparse.Points;
+                arrays[(int)Mesh.ArrayType.Color] = _saturnOrbitSparse.Ink;
+                arrays[(int)Mesh.ArrayType.Index] = _saturnOrbitSparse.Indices;
+                _saturnOrbitNativeMesh = new ArrayMesh();
+                _saturnOrbitNativeMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+                SaturnRingOrbitContrastNativeBuilds++;
+            }
+            DrawMesh(_saturnOrbitNativeMesh, null);
+            CountRingContrast(_saturnOrbitSparse);
+        }
+        else SendRingContrast(_saturnOrbitSparse);
     }
 
     private bool ReadRingContrastAlpha(Vector2[] points, Vector2 center, float radius)
@@ -186,6 +207,11 @@ public partial class WorldRenderer
     {
         RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), buffer.Indices, buffer.Points,
             buffer.Ink, Array.Empty<Vector2>(), Array.Empty<int>(), Array.Empty<float>(), default);
+        CountRingContrast(buffer);
+    }
+
+    private void CountRingContrast(RingContrastBuffer buffer)
+    {
         SaturnRingOrbitContrastDraws++;
         SaturnRingOrbitContrastOrdersInCurrentDraw++;
         SaturnRingOrbitContrastVertices = buffer.Points.Length;

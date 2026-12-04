@@ -77,7 +77,8 @@ jobs:
                   ($case.Name -eq 'saturno-contraste' -and (
                     [regex]::Matches($trace,'CONTRASTE SATURNO CACHE (720p-es|1080p-en)').Count -ne 2 -or
                     [regex]::Matches($trace,'CONTRASTE SATURNO MALLA (720p-es|1080p-en) (normal|zoom) pixeles=True cache=True').Count -ne 4 -or
-                    [regex]::Matches($trace,'CONTRASTE SATURNO MATRIZ (720p-es|1080p-en) .* muestras=150').Count -ne 12)) -or
+                    [regex]::Matches($trace,'CONTRASTE SATURNO MATRIZ (720p-es|1080p-en) .* muestras=150').Count -ne 14 -or
+                    [regex]::Matches($trace,'CONTRASTE SATURNO NATIVO MALLA (720p-es|1080p-en) (normal|zoom)').Count -ne 4)) -or
                   $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
                   @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne $case.Count) {
                 throw "No se verificó el acabado estático de $($case.Name)."

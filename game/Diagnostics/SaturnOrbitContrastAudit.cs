@@ -169,9 +169,12 @@ public partial class SaturnOrbitContrastAudit : Node
             await MeasureFrames("solo-cielo", (false,1), (true,1));
             await MeasureFrames("histórico-plano", (false,2), (false,1));
             await MeasureFrames("histórico-estelar", (true,2), (true,1));
+            var nativeFrames = await MeasureFrames("nativo-estelar", (true,0), (true,3));
             renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Production;
             renderer.SaturnRingOrbitContrastDenseForAudit = false;
+            renderer.SaturnRingOrbitContrastNativeForAudit = false;
             GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={skyFrames.A:F2}ms p95B={skyFrames.B:F2}ms lentosA={skyFrames.SlowA} lentosB={skyFrames.SlowB}");
+            GD.Print($"CONTRASTE SATURNO NATIVO CADENCIA {name} gate={nativeFrames.B <= nativeFrames.A + 2 && nativeFrames.SlowB <= nativeFrames.SlowA + 2}");
             if (skyFrames.B > skyFrames.A+2 || skyFrames.SlowB > skyFrames.SlowA+2)
                 cadenceFailures.Add($"{name}: p95 {skyFrames.A:F2}→{skyFrames.B:F2} ms, lentos {skyFrames.SlowA}→{skyFrames.SlowB}");
 
@@ -193,6 +196,23 @@ public partial class SaturnOrbitContrastAudit : Node
                     && sparseVertices > 0 && sparseVertices < denseVertices
                     && sparseTriangles > 0 && sparseTriangles < denseTriangles,
                     $"La malla compacta cambió píxeles, no reduce geometría o no se reutiliza en {name}/{camera}.");
+                renderer.SaturnRingOrbitContrastNativeForAudit = true;
+                var native = await Capture(null, size);
+                int builds = renderer.SaturnRingOrbitContrastNativeBuilds;
+                var nativeCached = await Capture(null, size);
+                renderer.SaturnRingOrbitContrastNativeForAudit = false;
+                Need(native.AsSpan().SequenceEqual(nativeCached) && builds > 0
+                    && builds == renderer.SaturnRingOrbitContrastNativeBuilds, "La malla de GPU no es estable o no se reutiliza.");
+                int changed = 0, maxDifference = 0;
+                for (int i = 0; i < native.Length; i += 4)
+                {
+                    int maximum = 0;
+                    for (int channel = 0; channel < 4; channel++)
+                        maximum = Math.Max(maximum, Math.Abs(native[i + channel] - compact[i + channel]));
+                    if (maximum != 0) changed++;
+                    maxDifference = Math.Max(maxDifference, maximum);
+                }
+                GD.Print($"CONTRASTE SATURNO NATIVO MALLA {name} {camera} diferencias={changed} maxCanal={maxDifference} cache=True");
                 GD.Print($"CONTRASTE SATURNO MALLA {name} {camera} pixeles=True cache=True "
                     + $"vertices={denseVertices}->{sparseVertices} triangulos={denseTriangles}->{sparseTriangles}");
             }
@@ -208,6 +228,7 @@ public partial class SaturnOrbitContrastAudit : Node
                         : WorldRenderer.MapSkyMeasureMode.Flat;
                     renderer.SaturnRingOrbitContrastEnabled = mode.Outline != 0;
                     renderer.SaturnRingOrbitContrastDenseForAudit = mode.Outline == 2;
+                    renderer.SaturnRingOrbitContrastNativeForAudit = mode.Outline == 3;
                     await Draw(12);
                     var w = Stopwatch.StartNew();
                     double prev = 0;
