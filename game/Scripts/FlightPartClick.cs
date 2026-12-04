@@ -25,6 +25,14 @@ public partial class Main
 
         bool consumePracticeRelease = _mapBrowser?.ManualControls.ObservePointer(input) == true;
         consumePracticeRelease |= _mapBrowser?.StageControls.ObservePointer(input) == true;
+        bool consumeAtlasPointer = _atlasFlightDial?.ObserveThrottleLever(input) == true;
+        consumePracticeRelease |= consumeAtlasPointer;
+        if (consumeAtlasPointer && input is InputEventMouseMotion)
+        {
+            _partClick = null;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left } left)
         {
             if (left.Pressed)

@@ -9,6 +9,7 @@ internal enum PracticeManualCommand { Left, Right, More, Less }
 internal partial class PracticeManualControls : PanelContainer
 {
     internal Func<bool> Allowed { get; set; } = null!;
+    internal event Action? Cancelled;
     internal Func<double> ReadThrust { get; set; } = null!;
     internal Func<(double Command, double Motion)> ReadTurn { get; set; } = null!;
     internal string TurnReadout => _turnText;
@@ -169,6 +170,7 @@ internal partial class PracticeManualControls : PanelContainer
     {
         _held = null;
         HeldOnAtlas = false;
+        Cancelled?.Invoke();
     }
 
     internal bool ObservePointer(InputEvent input)
