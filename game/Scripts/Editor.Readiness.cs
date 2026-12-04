@@ -42,10 +42,14 @@ public partial class Editor
         int rotation = _rotation;
         int readyParts = ready.Parts.Count;
 
+        await PointAt(new Vector2(24, 28));
+        bool idleImage = await CaptureEditorDeck("reposo");
         bool readyLabel = _editorBrief.Text == DeckText("Listo", "Ready") && StatusFits();
         Click(_editorBrief.GetGlobalRect().GetCenter());
         await Settle();
         bool readyReason = CardFits() && CurrentStep("ready") && !_reviewNavigation.Visible;
+        bool readyImage = await CaptureEditorDeck("listo-tarjeta");
+        GD.Print($"EDITORREVIEW_READY label={readyLabel} open={_editorReview.Visible} fit={CardFits()} step={_reviewSteps[_reviewIndex].Code} nav={_reviewNavigation.Visible}");
         if (_editorReview.Visible)
             PressKey(Key.Escape);
 
@@ -114,8 +118,7 @@ public partial class Editor
             PressKey(Key.Escape);
         _vessel = ready.Clone();
         UpdateStatus();
-        MoveMouse(target);
-        QueueRedraw();
+        await PointAt(target);
         bool lockedImage = await CaptureEditorDeck("celda-bloqueada");
         bool lockedBefore = _drawnPlacementHint == PlacementHint.Locked && MarkerHasContrast();
         Click(target);
@@ -128,16 +131,14 @@ public partial class Editor
         _selected = PartCatalog.Require("tank_1x2");
         UpdateStatus();
         var overlap = ToScreen(.5, .5);
-        MoveMouse(overlap);
-        QueueRedraw();
-        await Settle();
+        await PointAt(overlap);
         bool warned = _drawnPlacementHint == PlacementHint.Review;
-        MoveMouse(target);
-        QueueRedraw();
+        await PointAt(target);
         bool ghostImage = await CaptureEditorDeck("colocar");
         bool validBefore = _drawnPlacementHint == PlacementHint.Fits && MarkerHasContrast();
         Click(target);
         await Settle();
+        GD.Print($"EDITORREVIEW_POINT viewport={GetViewport().GetMousePosition()} intended={target} hint={_drawnPlacementHint} contrast={validBefore} marker={_drawnMarkerCenter}");
         bool placed = validBefore && _vessel.Parts.Count == readyParts + 1 && _vessel.Parts.Any(part =>
             part.Definition.Id == "tank_1x2" && part.Attached && GridRect.Of(part).MinY == top
             && GridRect.Of(part).MinX == 0.0);
@@ -169,7 +170,7 @@ public partial class Editor
             && mask.GetPixel(32, 32).A is > .14f and < .20f;
         GD.Print($"EDITORSPATIAL ready={readyLabel && readyReason} blocked={blockedLabel && blockedReason} guard={guard} placement={placed} reduced={reducedFits} softField={softSurface}");
         GD.Print($"EDITORREVIEW multiple={multiple} career={careerCard} lockedClick={lockedGuard} warning={warned}");
-        return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && guard
+        return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && idleImage && readyImage && guard
             && multiple && multipleImage && careerCard && careerImage && lockedGuard && lockedImage && warned
             && ghostImage && placed && reducedFits && reducedImage && softSurface;
 
@@ -177,6 +178,15 @@ public partial class Editor
         {
             for (int i = 0; i < 3; i++)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        async System.Threading.Tasks.Task PointAt(Vector2 position)
+        {
+            // Una notificación sintética no mueve el cursor físico que consulta el dibujado.
+            GetViewport().WarpMouse(position);
+            MoveMouse(position);
+            QueueRedraw();
+            await Settle();
         }
 
         bool CurrentStep(string key) => _reviewSteps[_reviewIndex].Code == key;
