@@ -545,6 +545,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawColoredPolygon(corners, color);
+            PartEmblem.Draw(this, corners, part);
 
             if (active)
             {

@@ -389,6 +389,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         InstallMapBrowser();
+        InstallFlightTimeControls();
 
         if (_baseVisitorPractice && noticeText.Length == 0)
             _hud.ShowMessage(Localization.Get("flight.exampleBaseHint"));
@@ -2217,9 +2218,13 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     internal static bool ApplyTimeWarpKey(TimeWarpController warp, Key keycode)
     {
-        System.ArgumentNullException.ThrowIfNull(warp);
+        return ApplyTimeWarpAction(warp, KeyMap.ActionFor(keycode));
+    }
 
-        switch (KeyMap.ActionFor(keycode))
+    private static bool ApplyTimeWarpAction(TimeWarpController warp, KeyAction? action)
+    {
+        System.ArgumentNullException.ThrowIfNull(warp);
+        switch (action)
         {
             case KeyAction.TimeWarpUp:
                 warp.Increase();

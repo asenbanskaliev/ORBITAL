@@ -251,7 +251,7 @@ public sealed class FlightCheckpointStore
             ValidateFleetShape(payload.FleetJson);
             FleetSaveFile saved = FleetSaveService.FromJson(payload.FleetJson);
             if (saved.World is null || saved.Vessels.Count > MaxVessels ||
-                saved.Vessels.Any(vessel => vessel.Version != SaveGameService.CurrentVersion ||
+                saved.Vessels.Any(vessel => !SaveGameService.IsCheckpointVersion(vessel.Version) ||
                     vessel.CareerMissions != payload.CareerMissions))
             {
                 throw new FlightCheckpointException("Faltan datos modernos coherentes de flota, mundo o carrera.");

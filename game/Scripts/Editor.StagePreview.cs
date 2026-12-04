@@ -59,6 +59,7 @@ public partial class Editor
     {
         Vector2 size = GetViewportRect().Size;
         LayoutConstructionUndo(size);
+        LayoutMountedRotation(size);
         LayoutStageDraft(size);
         float width = System.Math.Clamp(size.X * 0.5f - (float)(GridHalfWidth * PixelsPerUnit) - 25f, 220f, 375f);
         _stagePreviewPanel.Position = new Vector2(size.X - width - 12f, size.Y - 138f);
