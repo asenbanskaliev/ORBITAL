@@ -50,7 +50,7 @@ public partial class Main
         double? motion = body.Velocity.SqrMagnitude > 0 && double.IsFinite(body.Velocity.SqrMagnitude)
             ? body.Velocity.AngleRadians - nose : null;
         var node = _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim);
-        double? preview = node is not null && node.Time > _sim.Time && node.BurnDirection.SqrMagnitude > 0
+        double? preview = node is not null && node.BurnDirection.SqrMagnitude > 0
             && double.IsFinite(node.BurnDirection.SqrMagnitude) ? node.BurnDirection.AngleRadians - nose : null;
         return new(motion, preview, node is null ? null : node.Time - _sim.Time,
             Math.Abs(_turn) > 0.001, body.AngularVelocity);
@@ -196,7 +196,8 @@ internal partial class FlightAtlasDial : Control
         FineTurn.SetPressedNoSignal(_fineOwner is not null);
         Hint.Size = new Vector2(FineTurn.Visible ? 203 : 294, 23);
         Hint.AddThemeFontSizeOverride("font_size", FineTurn.Visible ? 12 : 14);
-        if (next.Motion != _directions.Motion || next.Preview != _directions.Preview)
+        if (next.Motion != _directions.Motion || next.Preview != _directions.Preview
+            || (next.Remaining is <= 0) != (_directions.Remaining is <= 0))
             QueueRedraw();
         _directions = next;
     }
@@ -205,7 +206,7 @@ internal partial class FlightAtlasDial : Control
     {
         string text;
         if (sample.Remaining is <= 0)
-            text = LunarPracticeGuide.Text("Vista previa vencida", "Preview expired");
+            text = LunarPracticeGuide.Text("Referencia vencida · no aplicada", "Expired reference · not applied");
         else if (sample.Remaining is double remaining && sample.Preview is double preview)
         {
             string alignment = PracticePreviewBearing.AlignedDot((float)Math.Cos(preview))
@@ -236,6 +237,8 @@ internal partial class FlightAtlasDial : Control
         var white = new Color("#eef8ff");
         var cyan = new Color("#64ebe8");
         var lilac = new Color("#c3a6ef");
+        // Caducada: queda como referencia histórica de comparación, no como propuesta vigente.
+        var previewInk = _directions.Remaining is <= 0 ? new Color("#817a8a") : lilac;
         var rim = new Color("#8eaabb");
         DrawColoredPolygon(Arc(center, oval, 0, MathF.Tau, 64, closed: false), new Color("#121f2d"));
         DrawPolyline(Arc(center, oval, 0, MathF.Tau, 64), new Color("#487488"), 1.5f, true);
@@ -252,7 +255,7 @@ internal partial class FlightAtlasDial : Control
         {
             Vector2 p = Pin(preview);
             for (int i = 0; i < 4; i++)
-                DrawArc(p, 9, i * Mathf.Pi * .5f, i * Mathf.Pi * .5f + .89f, 6, lilac, 1.9f, true);
+                DrawArc(p, 9, i * Mathf.Pi * .5f, i * Mathf.Pi * .5f + .89f, 6, previewInk, 1.9f, true);
         }
         DrawPolyline(Arc(center, new Vector2(129, 34), 2.29f, 3.94f, 24), rim, 2.4f, true);
         DrawPolyline(Arc(center, new Vector2(129, 34), -.80f, .85f, 24), rim, 2.4f, true);
