@@ -62,7 +62,7 @@ public static partial class SelfTest
             return StartMapPlanetVolumeBackport();
         }
 
-        if (HasFlag("--editor-test"))
+        if (HasFlag("--editor-test") || HasFlag("--editor-pieza-arte-test"))
         {
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
         }
