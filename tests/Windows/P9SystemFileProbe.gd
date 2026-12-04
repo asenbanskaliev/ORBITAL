@@ -82,16 +82,16 @@ func _click(button: Button) -> bool:
     click_count += 1
     return true
 
-func _capture() -> bool:
+func _capture(suffix: String = "") -> bool:
     await RenderingServer.frame_post_draw
     var img := get_tree().root.get_texture().get_image()
     if not _require(img != null and not img.is_empty(), "render produced no pixels"):
         return false
-    return _require(img.save_png(evidence_dir.path_join(scenario + ".png")) == OK, "could not save render")
+    return _require(img.save_png(evidence_dir.path_join(scenario + suffix + ".png")) == OK, "could not save render")
 
 func _probe() -> void:
     var args := OS.get_cmdline_user_args()
-    if not _require(args.size() == 3, "missing scenario/profile/evidence args"):
+    if not _require(args.size() == 4, "missing scenario/profile/evidence args"):
         return
     scenario = args[0]
     evidence_dir = args[2]
@@ -100,6 +100,12 @@ func _probe() -> void:
     if not _require(scenario in ["custom", "corrupt", "stock"] and actual_profile == expected_profile,
             "refuse to use any profile outside the declared disposable user-data directory"):
         return
+    var system_matches := (FileAccess.file_exists("user://sistema.json") == (args[3] != "absent"))
+    if system_matches and args[3] != "absent":
+        system_matches = FileAccess.get_sha256("user://sistema.json").to_lower() == args[3].to_lower()
+    if not _require(system_matches, "disposable system bytes do not match before menu interaction"):
+        return
+    print("P9 PROFILE ", scenario, " exactAppData=true exactSystemBytes=true")
     await _frames(22)
     if not _require(get_tree().current_scene != null and get_tree().current_scene.scene_file_path == "res://Scenes/Menu.tscn",
             "shipped main menu did not open normally"):
@@ -109,16 +115,24 @@ func _probe() -> void:
     await _frames(36)
     if not _require(get_tree().current_scene.scene_file_path == "res://Scenes/Main.tscn", "normal quick start did not open flight"):
         return
-    if scenario == "corrupt":
-        var notice := _labels().to_lower()
-        if not _require(notice.contains("se usa el de fabrica"), "malformed fixture did not show ordinary stock-fallback notice"):
-            return
-        if not await _capture():
-            return
+    var notice := _labels().to_lower()
+    var fallback := notice.contains("se usa el de fabrica")
+    if not await _capture("-flight"):
+        return
+    print("P9 START ", scenario, " flight=true fallback=", fallback)
+    if not _require(fallback == (scenario == "corrupt"), "ordinary fallback notice disagrees with the case"):
+        return
     if not await _click(_button(["abrir mapa", "open map"])):
         return
-    await _frames(12)
+    await _frames(15)
     var visible := _labels()
+    var map_open := _button(["cerrar mapa", "close map"]) != null
+    if not await _capture("-map"):
+        return
+    print("P9 MAP ", scenario, " open=", map_open, " customHome=", visible.contains(HOME_BODY),
+        " customBodyButton=", _button([VISITOR]) != null)
+    if not _require(map_open, "stock map open control did not switch to Close map"):
+        return
     if scenario == "custom":
         if not _require(visible.contains(HOME_BODY), "custom home name missing from actual map HUD"):
             return
@@ -139,7 +153,7 @@ func _probe() -> void:
         if not _require(not visible.contains(HOME_BODY) and _button([VISITOR]) == null
                 and (visible.contains("Tierra") or visible.contains("Earth")), "stock map contaminated or absent"):
             return
-        if scenario == "stock" and not await _capture():
+        if not await _capture():
             return
     print("P9 PASS ", scenario, " authentic-menu=true stock-controls=", click_count, " isolated-profile=true")
     get_tree().quit(0)

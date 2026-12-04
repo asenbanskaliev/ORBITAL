@@ -71,23 +71,22 @@ jobs:
             $before = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
             $stdout = Join-Path $out "$case.log"
             $arglist = @('--resolution', '1280x720', '--fixed-fps', '60', '--audio-driver', 'Dummy', '--log-file', ('"' + $stdout + '"'),
-              '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'))
+              '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'), $(if ($before) { $before } else { 'absent' }))
             $p = Start-Process -FilePath $exe -WorkingDirectory $scratch.FullName -ArgumentList $arglist -PassThru
-            if (!$p.WaitForExit(45000)) {
-              $p.Kill($true)
-              if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout }
-              throw "Prueba agotada: $case"
-            }
+            $timedOut = !$p.WaitForExit(45000)
+            if ($timedOut) { $p.Kill($true) }
             $p.WaitForExit()
-            Get-Content -LiteralPath $stdout
-            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -LiteralPath $stdout -Pattern ("^P9 PASS " + $case + " authentic-menu=true stock-controls="))) { throw "P9 no confirmado: $case" }
-            if (Select-String -Quiet -LiteralPath $stdout -Pattern '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "Error de ejecución: $case" }
-            if (!(Test-Path -LiteralPath (Join-Path $out "$case.png"))) { throw "Captura ausente: $case" }
+            if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout }
             $after = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
             if ($before -ne $after) { throw "Se alteró el archivo de entrada: $case" }
             foreach ($name in @('carrera.json','partida.json','desafios.json','mejoras.json')) {
               if (Test-Path -LiteralPath (Join-Path $profile $name)) { throw "Escritura inesperada en $name, caso $case" }
             }
+            "P9 DISK $case inputUnchanged=true careerAndSaveAbsent=true" | Add-Content -LiteralPath (Join-Path $out 'disk-checks.txt')
+            if ($timedOut) { throw "Prueba agotada: $case" }
+            if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $stdout) -or !(Select-String -Quiet -LiteralPath $stdout -Pattern ("^P9 PASS " + $case + " authentic-menu=true stock-controls="))) { throw "P9 no confirmado: $case" }
+            if (Select-String -Quiet -LiteralPath $stdout -Pattern '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw "Error de ejecución: $case" }
+            if (!(Test-Path -LiteralPath (Join-Path $out "$case.png"))) { throw "Captura ausente: $case" }
           }
       - name: Evidencia de menú, mapa y aislamiento
         if: always()
