@@ -2339,6 +2339,8 @@ public partial class Main
                 string noCross = es ? "sin cruce previsto" : "no crossing predicted";
                 string earthNext = es ? "Sigue hacia Tierra" : "Continues to Earth";
                 string previewOnly = es ? "Sólo vista previa." : "Preview only.";
+                string earthPeriapsis = es ? "Periapsis en Tierra: " : "Earth periapsis: ";
+
                 await Near(true);
                 scene.UpdatePrediction();
                 await DrawFrames();
@@ -2348,7 +2350,8 @@ public partial class Main
                     && renderer.Node is null, "el mapa lunar no ofrece una vista previa opcional");
                 await Click(card.PreviewBegin);
                 string unchangedActual = ReadActual();
-                NeedMapUi(ReadProposed() == noCross && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal),
+                NeedMapUi(ReadProposed() == noCross && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal)
+                    && !card.Forecast.Text.Contains(earthPeriapsis, StringComparison.Ordinal),
                     $"una propuesta vacía no debe pronosticar un cruce: {card.Proposal.Text} / {card.Forecast.Text}");
                 RequireUnchanged();
                 if (handoff is null)
@@ -2373,6 +2376,22 @@ public partial class Main
                     $"los cambios visibles no produjeron un próximo cuerpo real de la predicción: {edits} / {card.Proposal.Text}");
                 var node = renderer.Node;
                 NeedMapUi(node?.ResultingOrbit is not null && viewportFits(), "el resultado del nodo no cabe en el mapa");
+                var forecast = TrajectoryPredictor.Predict(flight.World, moon, node!.ResultingOrbit!.Origin, maxSegments: 2);
+                var earthLeg = forecast.Single(segment => segment.Body.CodeName == "Earth");
+                double peri = earthLeg.Orbit.Periapsis - earthLeg.Body.Radius;
+                double timeOfPeri = earthLeg.Orbit.NextTimeAtTrueAnomaly(earthLeg.StartTime, 0);
+                bool fallsOnLeg = double.IsFinite(timeOfPeri) && timeOfPeri >= earthLeg.StartTime && timeOfPeri <= earthLeg.EndTime;
+                string band = peri <= 0 ? (es ? "bajo el nivel de referencia" : "below reference level")
+                    : peri >= earthLeg.Body.AtmosphereHeight ? (es ? "fuera de la atmósfera" : "outside the atmosphere")
+                    : (es ? "dentro de la atmósfera" : "within the atmosphere");
+                string readout = fallsOnLeg
+                    ? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{earthPeriapsis}{peri / 1000:0.#} km · {band}")
+                    : earthPeriapsis + (es ? "sin lectura" : "no reading");
+                NeedMapUi(card.Forecast.Text.Split('\n').Contains(readout) && viewportFits()
+                    && card.Forecast.GetGlobalRect().End.Y <= card.PreviewClear.GetGlobalRect().Position.Y,
+                    $"no se distingue el paso terrestre sin alterar los mandos: {card.Forecast.Text}");
+                GD.Print($"LUNARMAPPASS OK {prefix} fits=True readout={readout}");
+
                 C22TapFlightKey(KeyMap.KeyFor(KeyAction.Manoeuvre));
                 await DrawFrames();
                 NeedMapUi(scene._hud.MessageText.Contains(es ? "sólo una vista previa" : "preview only", StringComparison.Ordinal)

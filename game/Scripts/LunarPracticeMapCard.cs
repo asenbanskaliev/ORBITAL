@@ -232,6 +232,25 @@ internal partial class LunarPracticeMapCard : PanelContainer
         Proposal.Text = Text($"ACTUAL · {actual}\nPROPUESTA · {proposed}",
             $"CURRENT · {actual}\nPROPOSED · {proposed}");
         Forecast.Text = Text("Sólo vista previa. No cambia el vuelo.", "Preview only. Does not change the flight.");
+        if (!expired && ValidPath(_lunarForecast, moon, node.Time, current: false)
+            && NextTransition(_lunarForecast!) is { CodeName: "Earth" } earth && ReferenceEquals(earth, moon.Parent))
+        {
+            // Cruzar a la región terrestre no significa entrar en su atmósfera.
+            // Es un dato del tramo previsto, nunca una orden ni una garantía de contacto.
+            var approach = _lunarForecast![1];
+            double periTime = approach.Orbit.NextTimeAtTrueAnomaly(approach.StartTime, 0);
+            double clearance = approach.Orbit.Periapsis - earth.Radius;
+            bool known = double.IsFinite(periTime) && double.IsFinite(clearance)
+                && periTime >= approach.StartTime && periTime <= approach.EndTime
+                && double.IsFinite(earth.AtmosphereHeight) && earth.AtmosphereHeight > 0;
+            string periapsis = known
+                ? $"{(clearance / 1000).ToString("0.#", CultureInfo.CurrentCulture)} km"
+                : Text("sin lectura", "no reading");
+            string status = known ? Classify(clearance, earth.AtmosphereHeight) : "";
+            Forecast.Text += "\n" + Text($"Periapsis en Tierra: {periapsis}", $"Earth periapsis: {periapsis}");
+            if (known)
+                Forecast.Text += " · " + status;
+        }
     }
 
     internal ManoeuvreNode? ReadLunarFlightReference(FlightSimulator flight)
