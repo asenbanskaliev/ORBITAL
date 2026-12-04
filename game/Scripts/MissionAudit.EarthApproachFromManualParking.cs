@@ -203,7 +203,7 @@ public partial class Main
                     : flight.Throttle > target + 0.008 || target == 0 && flight.Throttle > 0 ? Key.S : null);
                 if (remaining <= 0.45 && flight.Throttle == 0) break;
                 double time = flight.Time;
-                double gravity = Vec2d.Dot(flight.CurrentBody.GravityAt(flight.RigidBody.Position), direction);
+                double gravity = Vec2d.Dot(flight.EffectiveGravityAt(flight.RigidBody.Position), direction);
                 await C22Wait(tree, 1);
                 gravityAlong += gravity * (flight.Time - time);
                 delivered = Vec2d.Dot(flight.RigidBody.Velocity - velocityBefore, direction) - gravityAlong;

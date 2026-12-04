@@ -445,6 +445,12 @@ public sealed class FlightSimulator
     }
 
     /// <summary>
+    /// Solo lectura del vector que aplicaría el paso de vuelo en ese punto.
+    /// Conserva las reglas del simulador, incluida la opción Sin gravedad.
+    /// </summary>
+    public Vec2d EffectiveGravityAt(Vec2d position) => GravityAt(position);
+
+    /// <summary>
     /// Gravedad que pesa sobre el contacto con el suelo, en el punto indicado.
     ///
     /// Es la única puerta de ese número: la usan el paso de rodadura, para la

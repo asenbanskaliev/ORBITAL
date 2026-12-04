@@ -19,6 +19,8 @@ public partial class Main
     private Button _stageLiftoff = null!, _stageSeparate = null!, _stageIgnite = null!;
     private bool _manualStageIgnition;
     private bool _stageAwaitingIgnition;
+    private string? _completedLaunchNotice;
+    private const string TutorialLaunchTitleKey = "tutorial.flight.launch.title";
 
     internal bool ManualStageCommandsActive => _manualStageIgnition;
 
@@ -138,6 +140,7 @@ public partial class Main
         _manualStageIgnition = false;
         _stageAwaitingIgnition = false;
         _stageShelfOpen = false;
+        _completedLaunchNotice = null;
     }
 
     private void SetStageShelfOpen(bool open, bool byKeyboard = false)
@@ -263,6 +266,21 @@ public partial class Main
         RefreshStageControls();
     }
 
+    private void ShowCompletedFlightTutorialNotice(string titleKey, string notice)
+    {
+        _completedLaunchNotice = titleKey == TutorialLaunchTitleKey ? notice : null;
+        _hud.ShowMessage(notice);
+    }
+
+    private void RetireCompletedLaunchNotice()
+    {
+        // Solo se borra nuestro aviso de despegue; calor, impacto u otros
+        // avisos que ya ocuparon el rótulo no pierden visibilidad.
+        if (_completedLaunchNotice is { } notice && _hud.MeasureMessage().Text == notice)
+            _hud.ShowMessage(string.Empty);
+        _completedLaunchNotice = null;
+    }
+
     private void SeparateFromStageControls()
     {
         if (!StageControlsVisible() || _sim.Mode != FlightMode.Physics || Piloting || _stageAwaitingIgnition
@@ -271,6 +289,7 @@ public partial class Main
 
         StageSeparation outcome = _sim.SeparateStage(igniteNextStage: !_manualStageIgnition);
         if (!outcome.Separated) return;
+        RetireCompletedLaunchNotice();
         _audio.PlayStage();
         _stageAwaitingIgnition = _manualStageIgnition;
         if (_stageAwaitingIgnition && _vessel.Parts.All(p => !p.Attached || !p.IsEngine || p.StageIndex != _vessel.ActiveStageIndex))

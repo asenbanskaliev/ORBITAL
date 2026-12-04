@@ -92,7 +92,9 @@ public class LocalizationTests
         Assert.Equal("Guardar partida  (F5)", string.Format(Localization.Get("pause.save"), "F5"));
         Assert.Equal("Cargar partida  (F9)", string.Format(Localization.Get("pause.load"), "F9"));
         Assert.Equal("Volver al editor", Localization.Get("pause.editor"));
-        Assert.Equal("Menu principal", Localization.Get("pause.menu"));
+        Assert.Equal("Menú principal", Localization.Get("pause.menu"));
+        Assert.Equal("DESAFÍOS", Localization.Get("hub.title.challenges"));
+        Assert.Equal("Saldo: {0:0} créditos", Localization.Get("hub.header.funds"));
     }
 
     /// <summary>

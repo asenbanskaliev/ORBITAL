@@ -49,7 +49,11 @@ public partial class Main
                 "el lanzamiento no encendió solo el motor inferior");
             double beforeSeparation = nextTank.Fuel;
             Vector2 staleSeparation = _stageSeparate.GetGlobalRect().GetCenter();
+            ShowCompletedFlightTutorialNotice(TutorialLaunchTitleKey, Hud.StepDoneNotice(Localization.Get(TutorialLaunchTitleKey)));
+            string oldLaunchNotice = _hud.MeasureMessage().Text;
+            NeedStage(oldLaunchNotice.Length > 0, "no se preparó el aviso de despegue");
             await StageClick(staleSeparation);
+            NeedStage(_hud.MeasureMessage().Text != oldLaunchNotice, "el aviso de despegue sigue tras separar");
             NeedStage(ReferenceEquals(flight, _sim) && flight.Vessel.ActiveStageIndex == 1
                 && !lower.Attached && _stageAwaitingIgnition && !upper.EngineOn
                 && nextTank.Fuel == beforeSeparation && flight.Vessel.ActiveThrust == 0,
@@ -152,7 +156,12 @@ public partial class Main
             FlightSimulator automatic = await InstallAtPad(DemoRocket.Build());
             NeedStage(!_manualStageIgnition && !_stageAwaitingIgnition, "un vuelo nuevo no volvió a automático");
             await LiftSameFlight(automatic);
+            ShowCompletedFlightTutorialNotice(TutorialLaunchTitleKey, Hud.StepDoneNotice(Localization.Get(TutorialLaunchTitleKey)));
+            string critical = StageText("Aviso crítico de prueba.", "Critical test notice.");
+            _hud.ShowMessage(critical);
             await StageClick(_stageSeparate.GetGlobalRect().GetCenter());
+            NeedStage(_hud.MeasureMessage().Text == critical, "la separación borró un aviso crítico vigente");
+            GD.Print("ETAPAS AVISOS OK sinDespegueViejo=True conservaCritico=True");
             NeedStage(automatic.Vessel.Parts.Any(p => p.StageIndex == 1 && p.IsEngine && p.EngineOn)
                 && !_stageAwaitingIgnition && automatic.Vessel.ActiveThrust > 0,
                 "el modo de separación automática perdió el encendido anterior");

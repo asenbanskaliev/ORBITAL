@@ -1282,8 +1282,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         // Espacio: separa la etapa activa. El sonido de la separacion se oye
         // siempre, como antes, aunque no hubiera etapa que descartar.
-        if (ApplySeparateKey(key.Keycode, _sim, out _))
+        if (ApplySeparateKey(key.Keycode, _sim, out StageSeparation separation))
         {
+            if (separation.Separated)
+                RetireCompletedLaunchNotice();
             _audio.PlayStage();
             return;
         }
@@ -2047,7 +2049,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null)
         {
-            _hud.ShowMessage(Hud.StepDoneNotice(before.Title));
+            ShowCompletedFlightTutorialNotice(before.TitleKey, Hud.StepDoneNotice(before.Title));
         }
 
         TutorialStep? current = _flightTutorial.Current;
