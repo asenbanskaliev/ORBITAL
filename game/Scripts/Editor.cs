@@ -663,7 +663,7 @@ public partial class Editor : Node2D
 
             // 1. Un clic sobre la paleta elige esa pieza y no coloca nada: el
             //    boton se queda con el evento antes de que llegue al editor.
-            Button first = _paletteButtons[0];
+            Button first = _atlasRows.Single(row => row.Part.Id == "capsule_small").Button;
             Rect2 buttonRect = first.GetGlobalRect();
             Click(buttonRect.GetCenter());
 
@@ -924,8 +924,8 @@ public partial class Editor : Node2D
 
     /// <summary>
     /// Deja constancia, sin ventana, de las reglas que el editor aplica al
-    /// dibujar y a la paleta: que familias agrupa y con que ancho se dibuja una
-    /// pieza que adapta. No cambia el veredicto del autotest.
+    /// dibujar y a la paleta: qué familias comerciales conserva y con qué
+    /// ancho se dibuja una pieza que adapta. No cambia el veredicto del autotest.
     /// </summary>
     private void ReportPaletteAndAdaptation()
     {
@@ -1987,34 +1987,27 @@ public partial class Editor : Node2D
                 continue;
             }
 
-            var header = new Label { Text = category.ToString() };
-            header.AddThemeFontSizeOverride("font_size", 11);
-            header.Modulate = new Color(1, 1, 1, 0.55f);
+            var header = new Label { Text = category.ToString(), MouseFilter = Control.MouseFilterEnum.Ignore };
+            header.AddThemeFontSizeOverride("font_size", 15);
+            header.AddThemeColorOverride("font_color", new Color("#e1eef9"));
             column.AddChild(header);
             _atlasHeaders.Add((header, category));
 
-            // Dentro de la categoria la paleta agrupa por familia: arriba el
-            // nombre de la familia, debajo sus variantes. Una pieza sin
-            // hermanas se muestra suelta, como siempre. El orden por categoria
-            // no cambia.
-            foreach ((string? familyName, List<PartDefinition> familyParts) in GroupByFamily(parts))
+            // El ancho del catálogo es una medida de la huella sin girar,
+            // no el diámetro de un puerto ni garantía de unión.
+            foreach (var group in parts.GroupBy(part => part.Width).OrderBy(group => group.Key))
             {
-                Label? familyLabel = null;
-                if (familyName is not null)
-                {
-                    var familyHeader = new Label { Text = familyName };
-                    familyHeader.AddThemeFontSizeOverride("font_size", 13);
-                    familyHeader.Modulate = new Color(0.80f, 0.88f, 1.0f, 0.95f);
-                    column.AddChild(familyHeader);
-                    familyLabel = familyHeader;
-                    _atlasFamilies.Add((familyHeader, category));
-                }
+                var widthHeader = new Label { MouseFilter = Control.MouseFilterEnum.Ignore };
+                widthHeader.AddThemeFontSizeOverride("font_size", 12);
+                widthHeader.AddThemeColorOverride("font_color", new Color("#9fc4d7"));
+                column.AddChild(widthHeader);
+                _atlasWidthGroups.Add((widthHeader, category, group.Key));
 
-                foreach (PartDefinition part in familyParts)
+                foreach (PartDefinition part in group.OrderBy(part => part.Height))
                 {
                     Button button = PartButton(part);
                     _paletteButtons.Add(button);
-                    _atlasRows.Add((part, button, familyLabel));
+                    _atlasRows.Add((part, button, widthHeader));
                     column.AddChild(button);
                 }
             }
@@ -2036,7 +2029,8 @@ public partial class Editor : Node2D
             FocusMode = Control.FocusModeEnum.None,
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             ToggleMode = false,
-            CustomMinimumSize = new Vector2(190, 24),
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(214, 26),
         };
 
         button.Pressed += () =>
@@ -2547,12 +2541,13 @@ public partial class Editor : Node2D
 
         if (@event is InputEventKey { Pressed: true } key)
         {
-            if (_atlasSearch.HasFocus() || _atlasCategory.HasFocus() || _atlasCategory.GetPopup().Visible)
+            if (_atlasSearch.HasFocus() || _atlasCategory.HasFocus() || _atlasWidth.HasFocus() || AtlasFilterPopupVisible)
             {
                 if (key.Keycode == Key.Escape)
                 {
                     _atlasSearch.ReleaseFocus();
                     _atlasCategory.ReleaseFocus();
+                    _atlasWidth.ReleaseFocus();
                 }
                 GetViewport().SetInputAsHandled();
                 return;
@@ -2653,6 +2648,7 @@ public partial class Editor : Node2D
 
             _atlasSearch.ReleaseFocus();
             _atlasCategory.ReleaseFocus();
+            _atlasWidth.ReleaseFocus();
             Vec2d grid = ToGrid(mouse.Position);
 
             if (mouse.ButtonIndex == MouseButton.Left)

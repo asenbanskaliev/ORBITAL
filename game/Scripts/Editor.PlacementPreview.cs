@@ -34,7 +34,7 @@ public partial class Editor
     private Vector2? _placementPointer;
     private Vector2 _placementViewport;
 
-    private bool PlacementMode => !_selectMounted && AtlasCatalogAvailable && !_atlasCategory.GetPopup().Visible;
+    private bool PlacementMode => !_selectMounted && AtlasCatalogAvailable && !AtlasFilterPopupVisible;
 
     public override void _Input(InputEvent input)
     {

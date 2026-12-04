@@ -56,6 +56,10 @@ public partial class Editor
                  !_atlasInspection.GetGlobalRect().Intersects(_mountedSelectButton.GetGlobalRect()),
                 "Atlas incompleto o con controles solapados.");
 
+            bool widthQa = System.Environment.GetEnvironmentVariable("ORS_EDITOR_WIDTH_QA") == "1";
+            if (widthQa)
+                await VerifyWidths();
+
             // A real edit submits Enter over a valid design: the launch handler must not see it.
             Click(_atlasSearch.GetGlobalRect().GetCenter());
             foreach (char ch in es ? "BIa" : "rY") Press((Key)char.ToUpperInvariant(ch), ch);
@@ -89,6 +93,8 @@ public partial class Editor
                 File.ReadAllBytes(_careerPath).SequenceEqual(before), "La inspección no respetó el bloqueo por mejora.");
             Click(_atlasClear.GetGlobalRect().GetCenter());
             await Query(es ? "globo" : "balloon");
+            if (widthQa)
+                await Pick(_atlasWidth, Array.IndexOf(AtlasWidths, 2d) + 1);
             var purchasable = Row("balloon_2x2");
             CheckCornerTest(Rows() == 1 && purchasable.Text == (es ? "Globo 2×2" : "Balloon 2×2"), "No localizó el globo.");
             Click(purchasable.GetGlobalRect().GetCenter());
@@ -102,36 +108,16 @@ public partial class Editor
             CheckCornerTest(_selected.Id == "balloon_2x2" && CareerRules.IsUnlocked(_career, "balloon_2x2") &&
                 _career.Funds == balance - CareerRules.PriceOf("balloon_2x2") &&
                 File.ReadAllBytes(_designPath).SequenceEqual(savedDesign), "La compra explícita no siguió la regla de carrera.");
+            if (widthQa)
+                CheckCornerTest(ChosenAtlasWidth == 2 && _atlasInspection.Text.Contains("2 × 2 m", StringComparison.Ordinal),
+                    "El filtro cambió la compra explícita o mintió sobre la huella.");
             byte[] after = File.ReadAllBytes(_careerPath);
             Click(purchasable.GetGlobalRect().GetCenter());
             await Wait();
             CheckCornerTest(!_atlasBuy.Visible && File.ReadAllBytes(_careerPath).SequenceEqual(after), "La relectura recompró.");
 
             Click(_atlasClear.GetGlobalRect().GetCenter());
-            // Open the real popup with the pointer. It owns its own viewport, so
-            // resolve a hit using its focus and route pointer events to that window.
-            Click(_atlasCategory.GetGlobalRect().GetCenter());
-            await Wait();
-            var popup = _atlasCategory.GetPopup();
-            CheckCornerTest(popup.Visible && popup.Size.X > 10 && popup.Size.Y > 10, "No abrió el selector de categorías.");
-            Vector2? command = null;
-            bool embedded = popup.IsEmbedded();
-            int windowId = embedded ? tree.Root.GetWindowId() : popup.GetWindowId();
-            for (int y = 2; y < popup.Size.Y - 2 && command is null; y += 2)
-            {
-                Vector2 local = new(popup.Size.X / 2f, y);
-                Vector2 point = embedded ? tree.Root.GetFinalTransform() * ((Vector2)popup.Position + local) : local;
-                Input.ParseInputEvent(new InputEventMouseMotion { WindowId = windowId, Position = point,
-                    GlobalPosition = point, Relative = new Vector2(0, 2), Velocity = new Vector2(0, 120) });
-                Input.FlushBufferedEvents();
-                if (popup.GetFocusedItem() == 1) command = point;
-            }
-            CheckCornerTest(command is not null, $"No se pudo identificar por puntero la fila real del selector: tamaño={popup.Size}; incrustado={embedded}; ventana={windowId}.");
-            foreach (bool pressed in new[] { true, false })
-                Input.ParseInputEvent(new InputEventMouseButton { WindowId = windowId, Position = command!.Value,
-                    GlobalPosition = command.Value, ButtonIndex = MouseButton.Left, Pressed = pressed });
-            Input.FlushBufferedEvents();
-            await Wait();
+            await Pick(_atlasCategory, 1);
             CheckCornerTest(tree.CurrentScene is Editor && _atlasCategory.GetSelectedId() > 0 &&
                 Rows() > 0 && Rows() < PartCatalog.All.Count && _atlasRows.Where(r => r.Button.Visible)
                 .All(r => _atlasCategory.GetSelectedId() == 1 + (int)r.Part.Category), $"La categoría no filtró o lanzó el vuelo: id={_atlasCategory.GetSelectedId()} filas={Rows()} escena={tree.CurrentScene?.Name}.");
@@ -228,6 +214,86 @@ public partial class Editor
                 void CheckStillUnwritten() => CheckCornerTest(File.ReadAllBytes(_designPath).SequenceEqual(savedDesign) &&
                     File.ReadAllBytes(_careerPath).SequenceEqual(after) && !File.Exists(GameFlow.SavePath),
                     "Se escribieron datos antes de guardar voluntariamente.");
+            }
+
+            async System.Threading.Tasks.Task VerifyWidths()
+            {
+                double[] canonical = PartCatalog.All.Select(p => p.Width).Distinct().Order().ToArray();
+                var categoryRect = _atlasCategory.GetGlobalRect();
+                var widthRect = _atlasWidth.GetGlobalRect();
+                CheckCornerTest(canonical.SequenceEqual(AtlasWidths) && _atlasWidth.ItemCount == canonical.Length + 1 &&
+                    ChosenAtlasWidth is null && GetViewportRect().Encloses(widthRect) &&
+                    !widthRect.Intersects(categoryRect) && !widthRect.Intersects(_atlasSearch.GetGlobalRect()) &&
+                    _atlasWidthGroups.All(group => group.Header.IsVisibleInTree() &&
+                        _atlasRows.Any(row => row.WidthGroup == group.Header) &&
+                        _atlasRows.Where(row => row.WidthGroup == group.Header)
+                            .All(row => row.Part.Width == group.Width && row.Part.Category == group.Category)) &&
+                    _atlasWidthGroups.GroupBy(group => group.Category)
+                        .All(groups => groups.Select(group => group.Width).SequenceEqual(
+                            groups.Select(group => group.Width).Order())),
+                    "La jerarquía o el filtro no reflejan los anchos canónicos.");
+                await Capture("width-grouped");
+
+                int presetId = Array.IndexOf(canonical, 2d) + 1;
+                PartDefinition initial = _selected;
+                await Pick(_atlasWidth, presetId);
+                CheckCornerTest(ChosenAtlasWidth == 2 && _atlasRows.Where(row => row.Button.Visible)
+                    .Select(row => row.Part.Category).Distinct().Count() >= 2 &&
+                    _atlasRows.Where(row => row.Button.Visible).All(row => row.Part.Width == 2) &&
+                    _atlasWidthGroups.All(group => group.Header.Visible == (group.Width == 2)),
+                    "El ancho no filtró transversalmente, o dejó visibles cabeceras vacías.");
+
+                await Pick(_atlasCategory, _atlasCategory.GetItemIndex(1 + (int)PartCategory.FuelTank));
+                await Query(es ? "tanque" : "tank");
+                CheckCornerTest(_atlasRows.Where(row => row.Button.Visible).Select(row => row.Part.Id)
+                    .SequenceEqual(new[] { "tank_2x4", "tank_2x8" }) && _atlasSearch.HasFocus() &&
+                    ChosenAtlasWidth == 2 && _atlasCategory.GetSelectedId() == 1 + (int)PartCategory.FuelTank,
+                    "No se combinaron categoría, ancho y texto con orden de alto.");
+                await Capture("width-combined");
+                // No hay coincidencia: la altura 2 no se confunde con el
+                // ancho 2 de una pieza distinta.
+                Click(_atlasClear.GetGlobalRect().GetCenter());
+                await Pick(_atlasWidth, presetId);
+                await Query(es ? "tanque 1x2" : "tank 1x2");
+                CheckCornerTest(_atlasEmpty.IsVisibleInTree() && Rows() == 0 && !_atlasBuy.Visible,
+                    "El filtro tomó el alto por el ancho o dejó habilitada una compra oculta.");
+                Click(_atlasClear.GetGlobalRect().GetCenter());
+                await Wait();
+                CheckCornerTest(Rows() == PartCatalog.All.Count && ChosenAtlasWidth is null &&
+                    _atlasCategory.GetSelectedId() == 0 && _atlasSearch.Text == string.Empty &&
+                    ReferenceEquals(_selected, initial) && _vessel.Parts.Count == 1 &&
+                    File.ReadAllBytes(_careerPath).SequenceEqual(before) &&
+                    File.ReadAllBytes(_designPath).SequenceEqual(savedDesign),
+                    "Limpiar no restableció los filtros o los filtros modificaron carrera/diseño.");
+                GD.Print($"ATLASWIDTH OK {size.X}x{size.Y} {(es ? "es" : "en")} sizes={canonical.Length} native=1 groups=1 combined=1 excludes_height=1 reset=1 no_write=1");
+            }
+
+            async System.Threading.Tasks.Task Pick(OptionButton option, int desired)
+            {
+                CheckCornerTest(desired >= 0 && desired < option.ItemCount, "Opción de filtro inexistente.");
+                Click(option.GetGlobalRect().GetCenter());
+                await Wait();
+                PopupMenu popup = option.GetPopup();
+                CheckCornerTest(popup.Visible && popup.Size.X > 10 && popup.Size.Y > 10, "No se abrió el filtro.");
+                bool embedded = popup.IsEmbedded();
+                int windowId = embedded ? tree.Root.GetWindowId() : popup.GetWindowId();
+                Vector2? target = null;
+                for (int y = 2; y < popup.Size.Y - 2 && target is null; y += 2)
+                {
+                    Vector2 local = new(popup.Size.X / 2f, y);
+                    Vector2 point = embedded ? tree.Root.GetFinalTransform() * ((Vector2)popup.Position + local) : local;
+                    Input.ParseInputEvent(new InputEventMouseMotion { WindowId = windowId, Position = point,
+                        GlobalPosition = point, Relative = new Vector2(0, 2), Velocity = new Vector2(0, 120) });
+                    Input.FlushBufferedEvents();
+                    if (popup.GetFocusedItem() == desired) target = point;
+                }
+                CheckCornerTest(target is not null, $"El puntero no alcanzó la opción {desired} del filtro {option.Name}.");
+                foreach (bool pressed in new[] { true, false })
+                    Input.ParseInputEvent(new InputEventMouseButton { WindowId = windowId, Position = target!.Value,
+                        GlobalPosition = target.Value, ButtonIndex = MouseButton.Left, Pressed = pressed });
+                Input.FlushBufferedEvents();
+                await Wait();
+                CheckCornerTest(option.Selected == desired && !popup.Visible, $"No se aplicó la opción {desired} de {option.Name}.");
             }
 
             int Rows() => _atlasRows.Count(row => row.Button.Visible);
