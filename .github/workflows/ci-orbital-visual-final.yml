@@ -141,11 +141,24 @@ jobs:
           })
           if (!$before -or (Compare-Object $before $after)) { throw 'Una prueba modificó el ejecutable, PCK o bibliotecas' }
           'Exportación intacta al acabar los tres bancos.' | Add-Content (Join-Path $env:ORS_VISUAL_OUT 'manifiesto.txt')
-      - name: Conservar muestras y registros sin publicar ejecutables
+      - name: Conservar capturas del editor y el manifiesto común
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-visual-final-windows
-          path: orbital-visual-final-evidence/
+          name: orbital-editor-final-windows
+          path: |
+            orbital-visual-final-evidence/editor/
+            orbital-visual-final-evidence/manifiesto.txt
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Conservar capturas de mapa y planetas sin ejecutables
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mapa-planetas-final-windows
+          path: |
+            orbital-visual-final-evidence/mapa/
+            orbital-visual-final-evidence/planetas/
+            orbital-visual-final-evidence/manifiesto.txt
           if-no-files-found: warn
           retention-days: 7
