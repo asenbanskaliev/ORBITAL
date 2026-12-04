@@ -137,6 +137,7 @@ public partial class Hud
         _compactApsidesPlain.AddThemeFontSizeOverride("font_size", 12);
         _compactApsidesPlain.AddThemeColorOverride("font_color", new Color(.73f, .8f, .89f));
         detail.AddChild(_compactApsidesPlain);
+        BuildMapNamedPlans(detail);
         _compactMapMore = MapButton(detail, "MapMore", () => _mapDetailsOpen = !_mapDetailsOpen);
         _compactMapMore.ToggleMode = true;
 
@@ -169,6 +170,7 @@ public partial class Hud
         {
             _mapMenuOpen = false;
             _mapDetailsOpen = false;
+            HideMapNamedPlans();
         }
 
         bool full = !_mapHudActive || _mapDetailsOpen;
@@ -208,6 +210,7 @@ public partial class Hud
 
         if (_mapMenuOpen)
         {
+            RefreshMapNamedPlansText(es);
             string reason = string.Empty;
             for (int i = 0; i < MapWarpRates.Length; i++)
             {
