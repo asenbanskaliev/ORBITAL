@@ -38,7 +38,7 @@ public static partial class VesselDesignStore
             throw new DesignException("Una propuesta necesita al menos una asignación.");
 
         var design = Capture(vessel);
-        design.Version = StageDraftVersion;
+        if (design.Version != ReflectionVersion) design.Version = StageDraftVersion;
         int nextId = previous?.NextStableId ?? 1;
         if (nextId < 1)
             throw new DesignException("Secuencia de identidades de plano inválida.");
@@ -75,13 +75,17 @@ public static partial class VesselDesignStore
 
     private static BlueprintStageDraft? ReadStageDraft(VesselDesign design, Vessel vessel)
     {
-        if (design.Version != StageDraftVersion)
+        bool containsStageFields = design.NextBlueprintPartId is not null || design.StageDraft is not null ||
+            design.Parts.Any(p => p.BlueprintPartId is not null);
+        if (design.Version != StageDraftVersion && (design.Version != ReflectionVersion || !containsStageFields))
         {
-            if (design.NextBlueprintPartId is not null || design.StageDraft is not null ||
-                design.Parts.Any(p => p.BlueprintPartId is not null))
+            if (containsStageFields)
                 throw new DesignException("Una propuesta requiere el formato de plano v3.");
             return null;
         }
+
+        if (!containsStageFields)
+            throw new DesignException($"Version de disenio {design.Version} no soportada sin una propuesta.");
 
         if (!vessel.Validate().IsValid || vessel.Stages.Count < 2)
             throw new DesignException("La propuesta necesita un plano válido con más de una etapa.");
