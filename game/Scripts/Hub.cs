@@ -39,7 +39,10 @@ public partial class Hub : Control
     private VBoxContainer _header = null!;
     private VBoxContainer _challenges = null!;
     private VBoxContainer _upgrades = null!;
-    private HBoxContainer _actions = null!;
+    private HBoxContainer _actions = null!, _top = null!;
+    private VBoxContainer _balance = null!;
+    private Label _upgradeCount = null!;
+    private Button _editorLink = null!;
     private VBoxContainer _headerRows = null!;
     private VBoxContainer _challengeRows = null!;
     private VBoxContainer _upgradeRows = null!;
@@ -83,13 +86,30 @@ public partial class Hub : Control
         AddChild(_background);
 
         _headerCard = Card("Header", out _header);
-        _careerTitle = Title(string.Empty, 29);
-        _header.AddChild(_careerTitle);
-        _headerRows = Rows();
-        _header.AddChild(_headerRows);
+        _top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _top.AddThemeConstantOverride("separation", 8);
+        _header.AddChild(_top);
+        _careerTitle = Title(string.Empty, 26);
+        _careerTitle.VerticalAlignment = VerticalAlignment.Center;
+        _careerTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _careerTitle.CustomMinimumSize = new Vector2(102, 0);
+        _top.AddChild(_careerTitle);
         _resume = Action("CareerResume", string.Empty, OnResume, prominent: true);
         _resume.Icon = Emblem("resume", new Color(.69f, .9f, 1));
-        _header.AddChild(_resume);
+        _top.AddChild(_resume);
+        _build = Action("CareerBuild", string.Empty, OnBuild, prominent: true);
+        _build.Icon = Emblem("build", new Color(.76f, .91f, 1));
+        _top.AddChild(_build);
+        var account = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        account.AddThemeStyleboxOverride("panel", Plate(new Color(.047f, .081f, .13f)));
+        _balance = Rows();
+        _balance.AddThemeConstantOverride("separation", 0);
+        account.AddChild(_balance);
+        _top.AddChild(account);
+        BuildActions();
+        _headerRows = Rows();
+        _headerRows.AddThemeConstantOverride("separation", 1);
+        _header.AddChild(_headerRows);
         _resumeHint = Help("CareerResumeHint");
         _header.AddChild(_resumeHint);
 
@@ -97,6 +117,7 @@ public partial class Hub : Control
         _challengeTitle = Title(string.Empty, 20);
         _challenges.AddChild(_challengeTitle);
         _challengeRows = Rows();
+        _challengeRows.AddThemeConstantOverride("separation", 7);
         _challenges.AddChild(_challengeRows);
 
         _upgradeCard = Card("Upgrades", out _upgrades);
@@ -106,15 +127,21 @@ public partial class Hub : Control
         _upgradeTitle.VerticalAlignment = VerticalAlignment.Center;
         _upgradeTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         heading.AddChild(_upgradeTitle);
-        _build = Action("CareerBuild", string.Empty, OnBuild, prominent: true);
-        _build.Icon = Emblem("build", new Color(.76f, .91f, 1));
-        heading.AddChild(_build);
-        _editorHint = Help("CareerBuildHint");
-        _upgrades.AddChild(_editorHint);
+        _upgradeCount = Help("CareerUpgradeCount");
+        _upgradeCount.VerticalAlignment = VerticalAlignment.Center;
+        heading.AddChild(_upgradeCount);
         _upgradeRows = Rows();
         _upgrades.AddChild(_upgradeRows);
 
-        BuildActions();
+        var editorRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _editorHint = Help("CareerBuildHint");
+        _editorHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _editorHint.VerticalAlignment = VerticalAlignment.Center;
+        editorRow.AddChild(_editorHint);
+        _editorLink = Action("CareerEditorLink", string.Empty, OnBuild);
+        editorRow.AddChild(_editorLink);
+        _upgrades.AddChild(editorRow);
+
         AssignFocusOrder();
         Reload();
         _window = GetWindow();
@@ -211,34 +238,30 @@ public partial class Hub : Control
         _resume.Visible = !_resume.Disabled;
         _resumeHint.Visible = _resume.Disabled;
         _resumeHint.Text = Text("Sin partida guardada.", "No saved game.");
-        _editorHint.Text = Text("Las mejoras se gestionan en el editor.", "Manage upgrades in the editor.");
+        _editorHint.Text = Text("La compra se hace en el editor.", "Purchases are made in the editor.");
+        _editorLink.Text = Text("Ver en el editor", "View in editor");
+        _editorLink.TooltipText = _editorHint.Text;
     }
 
     private void RenderHeader()
     {
         Clear(_headerRows);
-
+        Clear(_balance);
         if (HasCareer)
         {
-            var stats = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            stats.AddThemeConstantOverride("separation", 13);
-            var funds = Line(string.Format(Localization.Get("hub.header.funds"), Career.Funds), 18);
-            funds.CustomMinimumSize = new Vector2(192, 0);
-            var missions = Line(string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 14);
-            missions.CustomMinimumSize = new Vector2(188, 0);
-            missions.VerticalAlignment = VerticalAlignment.Center;
-            stats.AddChild(funds);
-            stats.AddChild(missions);
-            _headerRows.AddChild(stats);
+            var funds = Line(string.Format(Localization.Get("hub.header.funds"), Career.Funds), 15);
+            funds.AutowrapMode = TextServer.AutowrapMode.Off;
+            funds.AddThemeColorOverride("font_color", new Color(.79f, .91f, 1));
+            _balance.AddChild(funds);
+            var missions = Line(string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 11);
+            missions.AutowrapMode = TextServer.AutowrapMode.Off;
+            _balance.AddChild(missions);
         }
         else
         {
-            // Sin carrera no se inventa un saldo: la carrera de fabrica existe
-            // para que el juego arranque, pero aca no hay partida que mostrar.
-            _headerRows.AddChild(Line(Localization.Get("hub.noCareer"), 18));
-            _headerRows.AddChild(Line(Localization.Get("hub.noCareer.body"), 13));
+            _balance.AddChild(Line(Localization.Get("hub.noCareer"), 13));
+            _headerRows.AddChild(Line(Localization.Get("hub.noCareer.body"), 12));
         }
-
         if (Notice.Length > 0)
         {
             // El aviso puede ser largo: se ajusta al ancho del bloque para que
@@ -259,6 +282,7 @@ public partial class Hub : Control
     {
         Clear(_challengeRows);
         string active = ChallengeCatalog.Active(Challenges).Name;
+        var detailArea = Rows();
         int index = 0;
         foreach (Challenge challenge in ChallengeCatalog.Create())
         {
@@ -282,7 +306,7 @@ public partial class Hub : Control
             tile.AddChild(card);
             var strip = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             card.AddChild(strip);
-            var detail = Rows();
+            var detail = DetailPanel(detailArea, out var detailRows);
             var (shortName, emblem) = challenge.Id switch
             {
                 "challenge_10km" => (Text("Alcanza 10 km", "Reach 10 km"), "ascent"),
@@ -320,23 +344,25 @@ public partial class Hub : Control
             progress.AddThemeStyleboxOverride("fill", Rule(ink));
             card.AddChild(progress);
             if (isActive)
-                detail.AddChild(Line(string.Format(Localization.Get("hub.challenge.active"), active), 13));
-            detail.AddChild(Line(string.Format(Localization.Get("hub.challenge.row"), challenge.Name, state, steps,
+                detailRows.AddChild(Line(string.Format(Localization.Get("hub.challenge.active"), active), 13));
+            detailRows.AddChild(Line(string.Format(Localization.Get("hub.challenge.row"), challenge.Name, state, steps,
                 challenge.Steps.Count), 13));
-            card.AddChild(detail);
+            if (!string.IsNullOrEmpty(challenge.Description))
+                detailRows.AddChild(Line(challenge.Description, 13));
             detail.Hide();
             index++;
         }
+        _challengeRows.AddChild(detailArea);
     }
 
     private void RenderUpgrades()
     {
         Clear(_upgradeRows);
         int bought = CareerUpgrades.Ids(Career).Count;
-        _upgradeRows.AddChild(Line(string.Format(Localization.Get("hub.upgrades.bought"), bought, UpgradeTree.All.Count), 13));
+        _upgradeCount.Text = string.Format(Localization.Get("hub.upgrades.bought"), bought, UpgradeTree.All.Count);
         var grid = new GridContainer { Columns = 3, MouseFilter = MouseFilterEnum.Ignore };
-        grid.AddThemeConstantOverride("h_separation", 6);
-        grid.AddThemeConstantOverride("v_separation", 6);
+        grid.AddThemeConstantOverride("h_separation", 8);
+        grid.AddThemeConstantOverride("v_separation", 8);
         _upgradeRows.AddChild(grid);
         var detailArea = Rows();
         _upgradeRows.AddChild(detailArea);
@@ -351,20 +377,25 @@ public partial class Hub : Control
                 bool owned = CareerUpgrades.IsPurchased(Career, upgrade.Id);
                 bool missing = upgrade.Requires is { } requirement && !CareerUpgrades.IsPurchased(Career, requirement);
                 string state = Localization.Get(owned ? "hub.upgrades.owned" : "hub.upgrades.notOwned");
-                var detail = Rows();
+                var detail = DetailPanel(detailArea, out var detailRows);
                 // Detalle del precio y de la rama; no contiene una acción de compra.
-                detail.AddChild(Line(string.Format(Localization.Get("hub.upgrades.branch"), UpgradeText.Name(root),
+                detailRows.AddChild(Line(string.Format(Localization.Get("hub.upgrades.branch"), UpgradeText.Name(root),
                     branchBought, branch.Length), 13));
-                detail.AddChild(Line(string.Format(Localization.Get("hub.upgrades.row"), UpgradeText.Name(upgrade),
+                detailRows.AddChild(Line(string.Format(Localization.Get("hub.upgrades.row"), UpgradeText.Name(upgrade),
                     upgrade.Cost, state), 13));
                 if (missing && UpgradeTree.Find(upgrade.Requires!) is { } parent)
-                    detail.AddChild(Line(Text("Requiere: ", "Requires: ") + UpgradeText.Name(parent), 13));
-                detailArea.AddChild(detail);
+                    detailRows.AddChild(Line(Text("Requiere: ", "Requires: ") + UpgradeText.Name(parent), 13));
                 detail.Hide();
 
+                var tileFrame = new PanelContainer
+                {
+                    SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore,
+                };
+                tileFrame.AddThemeStyleboxOverride("panel", Plate(new Color(.067f, .12f, .19f)));
                 var tile = Rows();
-                tile.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-                grid.AddChild(tile);
+                tile.AddThemeConstantOverride("separation", 3);
+                tileFrame.AddChild(tile);
+                grid.AddChild(tileFrame);
                 var (label, emblem) = upgrade.Id switch
                 {
                     "upgrade_rcs" => ("RCS", "upgrade0"),
@@ -379,7 +410,7 @@ public partial class Hub : Control
                     ? new Color(.95f, .75f, .48f) : new Color(.62f, .83f, 1);
                 var button = DetailButton(tile, $"CareerUpgrade{slot}", label, emblem, ink, detail);
                 button.AccessibilityName = UpgradeText.Name(upgrade);
-                button.CustomMinimumSize = new Vector2(105, 46);
+                button.CustomMinimumSize = new Vector2(104, 45);
                 var badge = Line(owned ? Text("Comprada", "Bought")
                     : missing ? Text("Requisito", "Requires") : Text("Sin comprar", "Not bought"), 12);
                 badge.AddThemeColorOverride("font_color", ink);
@@ -462,7 +493,7 @@ public partial class Hub : Control
         _back = Action("CareerBack", string.Empty, OnBack);
         _actions.AddChild(_settings);
         _actions.AddChild(_back);
-        AddChild(_actions);
+        _top.AddChild(_actions);
     }
 
     private void RefreshSize() => CallDeferred(nameof(LayoutCareer));
@@ -476,15 +507,13 @@ public partial class Hub : Control
         _upgrades.AddThemeConstantOverride("separation", shortWindow ? 4 : 5);
         _header.AddThemeConstantOverride("separation", shortWindow ? 3 : 5);
         _background.Size = viewport;
-        float width = Mathf.Min(970, viewport.X - 30);
+        float width = Mathf.Min(1116, viewport.X - 32);
         float x = (viewport.X - width) * .5f;
         float gap = shortWindow ? 8 : 12;
-        float leftWidth = width * .45f;
+        float leftWidth = (width - gap) * (5f / 12f);
         float rightWidth = width - leftWidth - gap;
         _headerCard.Position = new Vector2(x, shortWindow ? 12 : 16);
         _headerCard.Size = new Vector2(width, _headerCard.GetCombinedMinimumSize().Y);
-        _actions.Size = _actions.GetCombinedMinimumSize();
-        _actions.Position = new Vector2(x + width - _actions.Size.X - 11, _headerCard.Position.Y + 9);
         float cardsY = _headerCard.Position.Y + _headerCard.Size.Y + gap;
         _challengeCard.Position = new Vector2(x, cardsY);
         _upgradeCard.Position = new Vector2(x + leftWidth + gap, cardsY);
@@ -495,7 +524,7 @@ public partial class Hub : Control
     private void AssignFocusOrder()
     {
         Button[] controls = (_resume.Disabled ? new[] { _build } : new[] { _resume, _build })
-            .Concat(_detailsButtons).Concat(new[] { _settings, _back }).ToArray();
+            .Concat(_detailsButtons).Concat(new[] { _editorLink, _settings, _back }).ToArray();
         for (int i = 0; i < controls.Length; i++)
         {
             Button button = controls[i];
@@ -543,7 +572,7 @@ public partial class Hub : Control
         if (_openSettings is not null) return;
         var panel = new SettingsPanel();
         _openSettings = panel;
-        foreach (Button control in new[] { _resume, _build, _settings, _back }.Concat(_detailsButtons))
+        foreach (Button control in new[] { _resume, _build, _editorLink, _settings, _back }.Concat(_detailsButtons))
             control.FocusMode = FocusModeEnum.None;
         panel.TreeExited += OnSettingsClosed;
         AddChild(panel);
@@ -554,7 +583,7 @@ public partial class Hub : Control
         _openSettings = null;
         if (IsInsideTree() && !IsQueuedForDeletion())
         {
-            foreach (Button control in new[] { _resume, _build, _settings, _back }.Concat(_detailsButtons))
+            foreach (Button control in new[] { _resume, _build, _editorLink, _settings, _back }.Concat(_detailsButtons))
                 control.FocusMode = FocusModeEnum.All;
             Reload();
             _settings.CallDeferred(Control.MethodName.GrabFocus);
@@ -572,6 +601,17 @@ public partial class Hub : Control
         card.AddChild(content);
         AddChild(card);
         return card;
+    }
+
+    private static PanelContainer DetailPanel(VBoxContainer area, out VBoxContainer rows)
+    {
+        var panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        panel.AddThemeStyleboxOverride("panel", Plate(new Color(.049f, .092f, .151f)));
+        rows = Rows();
+        rows.AddThemeConstantOverride("separation", 3);
+        panel.AddChild(rows);
+        area.AddChild(panel);
+        return panel;
     }
 
     private static VBoxContainer Rows() => new() { MouseFilter = MouseFilterEnum.Ignore };
