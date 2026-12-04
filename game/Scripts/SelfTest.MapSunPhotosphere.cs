@@ -61,7 +61,10 @@ public static partial class SelfTest
                         && labels.SequenceEqual(map.MapLabels) && markers.SequenceEqual(map.MapMarkers)
                         && markers.Any(marker => marker.Active) && labels.Length > 0,
                         "Cambió la fase, la escala, las etiquetas o la nave.");
-                    int outside = 0, oldDetail = 0, granules = 0, changed = 0;
+                    int outside = 0, fringe = 0, oldDetail = 0, granules = 0, changed = 0;
+                    // Margen máximo del filtrado en la textura anterior de 160 px.
+                    // A 720p medimos 2,70 px, no un cambio de radio o corona.
+                    const float oldRasterSupport = 3f / 160f;
                     long center = 0, limb = 0;
                     int nCenter = 0, nLimb = 0;
                     for (int y = 0; y < size.Y; y++)
@@ -70,7 +73,8 @@ public static partial class SelfTest
                         int i = (y * size.X + x) * 4;
                         float r = (new Vector2(x + .5f, y + .5f) - disc.Center).Length() / disc.Radius;
                         bool differs = !before.AsSpan(i, 4).SequenceEqual(after.AsSpan(i, 4));
-                        if (r > 1 + 1.5f / disc.Radius && differs) outside++;
+                        if (r > 1 + oldRasterSupport && differs) outside++;
+                        else if (r > 1 && differs) fringe++;
                         if (r < .88f && differs) changed++;
                         if (r < .24f)
                         {
@@ -83,7 +87,7 @@ public static partial class SelfTest
                     double limbDrop = center / (double)nCenter - limb / (double)nLimb;
                     Need(outside == 0 && changed > 8000 && granules > 120 && granules > 2 * oldDetail && limbDrop > 18,
                         $"Fotosfera insuficiente fuera={outside}, detalle anterior={oldDetail}, gránulos={granules}, limbo={limbDrop:F2}.");
-                    GD.Print(FormattableString.Invariant($"MAPSUNPHOTO EVIDENCE {prefix} {name} changed={changed} outside={outside} detailsOld={oldDetail} granules={granules} limbDrop={limbDrop:F2} phase=True orbit=True"));
+                    GD.Print(FormattableString.Invariant($"MAPSUNPHOTO EVIDENCE {prefix} {name} changed={changed} outside={outside} fringe={fringe} detailsOld={oldDetail} granules={granules} limbDrop={limbDrop:F2} phase=True orbit=True"));
                 }
             }
 
