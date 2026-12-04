@@ -2398,46 +2398,39 @@ public partial class Main
                     {
                         stop = "read-timer";
                         NeedMapUi(Countdown() is int, "el contador del nodo no se puede leer como jugador");
-                        stop = "wait-before-alignment";
-                        if (Countdown() > 35)
+
+                        stop = "align-before-wait";
+                        await AlignFromRendered();
+                        GD.Print($"LUNARSTOCKDEPARTURE ALIGNED-BEFORE-WAIT {prefix} countdown={Countdown()} turn={manual.TurnReadout}");
+
+                        stop = "wait-on-visible-clock";
+                        if (Countdown() > 45)
                         {
                             await Near(true);
                             string middleRate = es ? "Ritmo aplicado: ×25" : "Applied rate: ×25";
-                            for (int click = 0; click < 7 && Countdown() > 35
-                                && !card.Clock.Text.Contains(middleRate, StringComparison.Ordinal); click++)
+                            for (int click = 0; click < 7 && Countdown() > 45
+                                && !card.Clock.Text.Contains(middleRate, StringComparison.Ordinal)
+                                && !card.AdvanceTime.Disabled; click++)
                                 await Click(card.AdvanceTime);
-                            for (int frames = 0; frames < 480 && Countdown() > 35; frames += 3)
+                            NeedMapUi(Countdown() is int && (Countdown() <= 45 || card.Clock.Text.Contains(middleRate, StringComparison.Ordinal)),
+                                $"el reloj no aplicó el ritmo de espera o el contador dejó de verse: {card.Clock.Text} / {Countdown()}");
+                            for (int frames = 0; frames < 2400 && Countdown() > 45; frames += 3)
                                 await MapUiFrames(tree, 3);
+                            GD.Print($"LUNARSTOCKDEPARTURE WAIT {prefix} countdown={Countdown()} rate={card.Clock.Text.Replace('\n', '|')}");
+                            NeedMapUi(Countdown() is > 1 and <= 45,
+                                $"el contador no alcanzó un momento legible y vigente en el plazo: {Countdown()}");
                             await Click(card.RealTime);
+                            string normalRate = es ? "Ritmo aplicado: ×1" : "Applied rate: ×1";
+                            NeedMapUi(card.Clock.Text.EndsWith(normalRate, StringComparison.Ordinal),
+                                "no se recuperó el tiempo real antes de los mandos manuales");
                             await Near(false);
                         }
-                        NeedMapUi(Countdown() is > 1 and <= 35 && reference.Bearing.IsVisibleInTree(),
-                            "no se alcanzó un nodo vigente y legible con el reloj de juego");
+                        NeedMapUi(Countdown() is >= 0 and <= 45 && reference.Bearing.IsVisibleInTree(),
+                            "no volvió la referencia vigente a tiempo real");
 
-                        stop = "align-visible-arrows";
-                        for (int attempt = 0; attempt < 6 && !Aligned(); attempt++)
-                        {
-                            NeedMapUi(Countdown() > 1 && reference.Bearing.IsVisibleInTree(),
-                                "la propuesta venció antes de poder igualar las flechas");
-                            var (nose, proposed) = ReadArrows();
-                            bool right = nose.Cross(proposed) < 0;
-                            await Hold(right ? PracticeManualCommand.Right : PracticeManualCommand.Left);
-                            int frames = Math.Clamp((int)(10 * Math.Sqrt(Gap(nose, proposed))), 20, 92);
-                            await MapUiFrames(tree, frames);
-                            await Release();
-                            for (int brake = 0; brake < 3 && !manual.TurnReadout.Contains(steady, StringComparison.Ordinal); brake++)
-                            {
-                                string cue = manual.TurnReadout;
-                                NeedMapUi(cue.EndsWith("→", StringComparison.Ordinal) || cue.EndsWith("←", StringComparison.Ordinal),
-                                    "el mando no muestra cómo detener el giro residual");
-                                await Hold(cue.EndsWith("→", StringComparison.Ordinal) ? PracticeManualCommand.Right : PracticeManualCommand.Left);
-                                for (int tick = 0; tick < 110 && manual.ActiveMotionReadout != almost; tick++)
-                                    await MapUiFrames(tree, 1);
-                                await Release();
-                            }
-                            await MapUiFrames(tree, 18);
-                        }
-                        NeedMapUi(Aligned(), "no se pudieron igualar las flechas manteniendo la nave estable");
+                        stop = "align-after-visible-wait";
+                        if (!Aligned())
+                            await AlignFromRendered();
                         await Capture(prefix + "-stock-departure-aligned");
 
                         stop = "reach-visible-node-time";
@@ -2505,6 +2498,33 @@ public partial class Main
                                 return seen;
                         }
                         return null;
+                    }
+
+                    async Task AlignFromRendered()
+                    {
+                    for (int attempt = 0; attempt < 6 && !Aligned(); attempt++)
+                    {
+                        NeedMapUi(Countdown() > 1 && reference.Bearing.IsVisibleInTree(),
+                            "la propuesta venció antes de poder igualar las flechas");
+                        var (nose, proposed) = ReadArrows();
+                        bool right = nose.Cross(proposed) < 0;
+                        await Hold(right ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                        int frames = Math.Clamp((int)(10 * Math.Sqrt(Gap(nose, proposed))), 20, 92);
+                        await MapUiFrames(tree, frames);
+                        await Release();
+                        for (int brake = 0; brake < 3 && !manual.TurnReadout.Contains(steady, StringComparison.Ordinal); brake++)
+                        {
+                            string cue = manual.TurnReadout;
+                            NeedMapUi(cue.EndsWith("→", StringComparison.Ordinal) || cue.EndsWith("←", StringComparison.Ordinal),
+                                "el mando no muestra cómo detener el giro residual");
+                            await Hold(cue.EndsWith("→", StringComparison.Ordinal) ? PracticeManualCommand.Right : PracticeManualCommand.Left);
+                            for (int tick = 0; tick < 110 && manual.ActiveMotionReadout != almost; tick++)
+                                await MapUiFrames(tree, 1);
+                            await Release();
+                        }
+                        await MapUiFrames(tree, 18);
+                    }
+                    NeedMapUi(Aligned(), "no se pudieron igualar las flechas manteniendo la nave estable");
                     }
 
                     bool Aligned()
