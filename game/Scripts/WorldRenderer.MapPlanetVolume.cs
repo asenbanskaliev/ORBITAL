@@ -30,7 +30,7 @@ public partial class WorldRenderer
 
     // El sombreado y el color del disco son de presentación. Un proveedor no
     // implementado deja el mismo disco plano y no genera una textura.
-    private sealed record MapPlanetPaint(string ShaderPath, string SurfacePath, string? DetailPath, Color Night);
+    private sealed record MapPlanetPaint(string ShaderPath, string SurfacePath, string? DetailPath, Color Night, float MotionPhaseOffset = 0);
     static partial void GetMarsPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
     static partial void GetInnerPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
     static partial void GetGiantPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
@@ -67,8 +67,8 @@ public partial class WorldRenderer
         if (slot >= 2 && paint is null)
             return;
 
-        MarsMotionFrame? motion = slot == MarsMotionSlot && !_mapPlanetPending[slot]
-            && _mapPlanetTextures[slot] is not null ? ReadMarsMotion(body, size) : null;
+        MarsMotionFrame? motion = MotionPilot(code) && !MapPlanetVolumePending
+            && _mapPlanetTextures[slot] is not null ? ReadMarsMotion(body, size, slot, paint?.MotionPhaseOffset ?? 0) : null;
         if (_mapPlanetTextures[slot] is { } texture)
         {
             // La esfera ocupa 2/2.37 del cuadro fuente. El lienzo se escala
@@ -89,8 +89,8 @@ public partial class WorldRenderer
                 Color night = paint?.Night ?? (slot == 1 ? new Color(.060f, .058f, .055f) : new Color(.035f, .081f, .123f));
                 DrawCircle(center, radius, night, filled: true, antialiased: false);
             }
-            if (slot == MarsMotionSlot && MapMode && !SystemView && ReferenceEquals(Sim.CurrentBody, body)
-                && MarsGpuTexture is { } live)
+            if (MotionPilot(code) && MapMode && !SystemView && ReferenceEquals(Sim.CurrentBody, body)
+                && MarsGpuTexture(code) is { } live)
                 texture = live;
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             if (motion is { } update && !_mapPlanetUnavailable[slot])

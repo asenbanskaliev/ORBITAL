@@ -31,13 +31,32 @@ public partial class WorldRenderer
     private void RecordMarsMotionCost(double submit, double wait, double read, double mask, double upload)
         => MapMarsMotionCosts.Add(new MarsMotionCost(submit, wait, read, mask, upload));
 
-    private readonly record struct MarsMotionFrame(Vector3 Sun, float Longitude);
+    // Sólo opt-in del banco local. Marte conserva el alcance del piloto.
+    private readonly bool _representativeMotion =
+        System.Environment.GetEnvironmentVariable("ORS_DIAG_PLANET_MOTION_REPRESENTATIVE") == "1";
+
+    private readonly record struct MarsMotionFrame(string Code, int Slot, Vector3 Sun, float Longitude);
+
+    private bool MotionPilot(string code) => code == "Mars"
+        || (_representativeMotion && code is ("Venus" or "Jupiter"));
+
+    private string? _motionFocusCode;
+
+    private void ObserveMotionFocus(string code)
+    {
+        if (_motionFocusCode == code)
+            return;
+        _motionFocusCode = code;
+        _marsLastFrame = null;
+        _marsLastSeenTime = null;
+        _marsStableMarks = 0;
+    }
     private ulong MarsMotionIntervalMs => _marsMotionLastCpu > 20.0 ? 1000UL : 500UL;
 
-    private bool CanAnimateMars()
+    private bool CanAnimateMars(string code)
     {
-        if (!_marsMotionEnabled || _marsGpuUnavailable || !MayBakeMapPlanet() || MapPlanetMotionPaused
-            || !MapMode || SystemView || Sim?.CurrentBody.CodeName != "Mars"
+        if (!_marsMotionEnabled || _motionGpuUnavailable.Contains(code) || !MayBakeMapPlanet() || MapPlanetMotionPaused
+            || !MotionPilot(code) || !MapMode || SystemView || Sim?.CurrentBody.CodeName != code
             || Sim.Warp.Speed > MaxMarsMotionWarp)
             return false;
         Vector2 size = GetViewportRect().Size;
@@ -47,10 +66,12 @@ public partial class WorldRenderer
                 Vector2.One * (disc.Radius * 2f)));
     }
 
-    private MarsMotionFrame? ReadMarsMotion(CelestialBody body, Vector2 size)
+    private MarsMotionFrame? ReadMarsMotion(CelestialBody body, Vector2 size, int slot, float phaseOffset)
     {
-        if (!ReferenceEquals(body, Sim.CurrentBody) || !CanAnimateMars())
+        string code = body.CodeName;
+        if (!ReferenceEquals(body, Sim.CurrentBody) || !CanAnimateMars(code))
             return null;
+        ObserveMotionFocus(code);
         double now = Sim.Time;
         // Resulta de la proyección real, que permuta X/Y en el mapa cercano;
         // invertir sólo Y de pantalla para el shader. Z=0 es el propio plano
@@ -65,7 +86,7 @@ public partial class WorldRenderer
         if (!double.IsFinite(length) || length <= 1e-7)
             return null;
         Vector3 direction = new((float)(projected.X / length), (float)(-projected.Y / length), 0);
-        float longitude = (float)Math.IEEERemainder(body.RotationAt(now) - body.InitialRotation, Math.Tau);
+        float longitude = (float)Math.IEEERemainder(body.RotationAt(now) - body.InitialRotation + phaseOffset, Math.Tau);
         if (!float.IsFinite(longitude))
             return null;
 
@@ -74,7 +95,7 @@ public partial class WorldRenderer
         double elapsed = now - (_marsLastSeenTime ?? now);
         _marsLastSeenTime = now;
         _marsLastSeenWall = wall;
-        var sample = new MarsMotionFrame(direction, longitude);
+        var sample = new MarsMotionFrame(code, slot, direction, longitude);
         // Un salto (carga, warp o una vuelta entera) no pasa como un giro
         // suave por estar envuelto. Primero se confirma la nueva fase estable.
         double rawSpin = body.RotationPeriod == 0 ? 0 : Math.Abs(elapsed / body.RotationPeriod) * Math.Tau;

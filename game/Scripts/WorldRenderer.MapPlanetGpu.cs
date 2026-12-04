@@ -12,10 +12,11 @@ public partial class WorldRenderer
     private sealed record MarsGpuBuffer(SubViewport View, ShaderMaterial Material);
     private readonly MarsGpuBuffer?[] _marsGpuBuffers = new MarsGpuBuffer?[2];
     private int _marsGpuFront = -1;
-    private bool _marsGpuUnavailable;
+    private string? _gpuFocusCode;
+    private readonly System.Collections.Generic.HashSet<string> _motionGpuUnavailable = new(StringComparer.Ordinal);
 
-    private Texture2D? MarsGpuTexture
-        => _marsGpuFront >= 0 && _marsGpuBuffers[_marsGpuFront] is { } buffer
+    private Texture2D? MarsGpuTexture(string code)
+        => _gpuFocusCode == code && _marsGpuFront >= 0 && _marsGpuBuffers[_marsGpuFront] is { } buffer
             && GodotObject.IsInstanceValid(buffer.View) ? buffer.View.GetTexture() : null;
 
     private async void UpdateMarsGpu(MapPlanetPaint paint, MarsMotionFrame sample)
@@ -23,8 +24,21 @@ public partial class WorldRenderer
         long start = Stopwatch.GetTimestamp();
         try
         {
-            if (_marsGpuUnavailable || !CanAnimateMars())
+            if (_motionGpuUnavailable.Contains(sample.Code) || !CanAnimateMars(sample.Code))
                 return;
+            // Sólo dos buffers globales para el foco. Al cambiar de cuerpo
+            // se presenta el estático del nuevo cuerpo mientras se preparan.
+            if (_gpuFocusCode != sample.Code)
+            {
+                _gpuFocusCode = sample.Code;
+                _marsGpuFront = -1;
+                for (int i = 0; i < _marsGpuBuffers.Length; i++)
+                {
+                    if (_marsGpuBuffers[i] is { } old)
+                        old.View.QueueFree();
+                    _marsGpuBuffers[i] = null;
+                }
+            }
             int next = _marsGpuFront == 0 ? 1 : 0;
             if (_marsGpuBuffers[next] is null)
             {
@@ -32,10 +46,10 @@ public partial class WorldRenderer
                 Texture2D? surface = GD.Load<Texture2D>(paint.SurfacePath);
                 if (shader is null || surface is null)
                 {
-                    _marsGpuUnavailable = true;
+                    _motionGpuUnavailable.Add(sample.Code);
                     return;
                 }
-                var view = CreateMapPlanetViewport(MarsMotionSlot, shader, MarsMotionTextureSize, surface, null,
+                var view = CreateMapPlanetViewport(sample.Slot, shader, MarsMotionTextureSize, surface, null,
                     out ShaderMaterial material);
                 _marsGpuBuffers[next] = new MarsGpuBuffer(view, material);
             }
@@ -52,7 +66,7 @@ public partial class WorldRenderer
             if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(target.View))
                 return;
             target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-            if (!CanAnimateMars())
+            if (!CanAnimateMars(sample.Code))
                 return;
 
             long publishStart = Stopwatch.GetTimestamp();
@@ -69,13 +83,13 @@ public partial class WorldRenderer
         catch (Exception)
         {
             if (GodotObject.IsInstanceValid(this))
-                _marsGpuUnavailable = true;
+                _motionGpuUnavailable.Add(sample.Code);
         }
         finally
         {
             if (GodotObject.IsInstanceValid(this))
             {
-                _mapPlanetPending[MarsMotionSlot] = false;
+                _mapPlanetPending[sample.Slot] = false;
                 if (IsInsideTree() && MapMode)
                     QueueRedraw();
             }
