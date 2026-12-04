@@ -5,8 +5,8 @@ func _ready() -> void:
 # QA-only entrypoint copied into a single disposable Windows export.
 # It drives the shipped Menu and Main scenes with ordinary mouse events.
 
-const HOME_BODY = "Archipielago P9"
-const VISITOR = "Linterna P9"
+var home_body := ""
+var visitor := ""
 var scenario := ""
 var evidence_dir := ""
 var failure := ""
@@ -91,10 +91,14 @@ func _capture(suffix: String = "") -> bool:
 
 func _probe() -> void:
     var args := OS.get_cmdline_user_args()
-    if not _require(args.size() == 4, "missing scenario/profile/evidence args"):
+    if not _require(args.size() == 6, "missing scenario/profile/evidence/hash/fixture labels"):
         return
     scenario = args[0]
     evidence_dir = args[2]
+    home_body = args[4]
+    visitor = args[5]
+    if not _require(not home_body.is_empty() and not visitor.is_empty() and home_body != visitor, "fixture labels are not canonical"):
+        return
     var expected_profile := args[1].replace("\\", "/").to_lower().trim_suffix("/")
     var actual_profile := OS.get_user_data_dir().replace("\\", "/").to_lower().trim_suffix("/")
     if not _require(scenario in ["custom", "corrupt", "stock"] and actual_profile == expected_profile,
@@ -129,28 +133,28 @@ func _probe() -> void:
     var map_open := _button(["cerrar mapa", "close map"]) != null
     if not await _capture("-map"):
         return
-    print("P9 MAP ", scenario, " open=", map_open, " customHome=", visible.contains(HOME_BODY),
-        " customBodyButton=", _button([VISITOR]) != null)
+    print("P9 MAP ", scenario, " open=", map_open, " customHome=", visible.contains(home_body),
+        " customBodyButton=", _button([visitor]) != null)
     if not _require(map_open, "stock map open control did not switch to Close map"):
         return
     if scenario == "custom":
-        if not _require(visible.contains(HOME_BODY), "custom home name missing from actual map HUD"):
+        if not _require(visible.contains(home_body), "custom home name missing from actual map HUD"):
             return
-        if not await _click(_button([VISITOR])):
+        if not await _click(_button([visitor])):
             return
         await _frames(7)
         if not await _click(_button(["fijar destino", "set destination", "set target"])):
             return
         await _frames(12)
-        var target := _label(["destino:", VISITOR])
+        var target := _label(["destino:", visitor])
         if target == null:
-            target = _label(["destination:", VISITOR])
+            target = _label(["destination:", visitor])
         if not _require(_inside(target), "the selected custom target is missing or clipped in the viewport"):
             return
         if not await _capture():
             return
     else:
-        if not _require(not visible.contains(HOME_BODY) and _button([VISITOR]) == null
+        if not _require(not visible.contains(home_body) and _button([visitor]) == null
                 and (visible.contains("Tierra") or visible.contains("Earth")), "stock map contaminated or absent"):
             return
         if not await _capture():

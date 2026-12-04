@@ -54,10 +54,12 @@ jobs:
           } finally {
             Pop-Location
           }
+          $p9Home = 'Cuaderno P9'
+          $p9Visitor = 'Cometa Artesanal'
           $testSystem = @{
             Version = 1; Name = 'Constelacion Cuaderno de Juego'; Bodies = @(
-              @{ Code = 'Earth'; DisplayName = 'Cuaderno P9'; Radius = 500000; Gravity = 5; Color = '#578B93' },
-              @{ Code = 'P9Kite'; DisplayName = 'Cometa Artesanal'; Parent = 'Earth'; Radius = 50000; Gravity = 1; SemiMajorAxis = 10000000; Color = '#D5A76C' }
+              @{ Code = 'Earth'; DisplayName = $p9Home; Radius = 500000; Gravity = 5; Color = '#578B93' },
+              @{ Code = 'P9Kite'; DisplayName = $p9Visitor; Parent = 'Earth'; Radius = 50000; Gravity = 1; SemiMajorAxis = 10000000; Color = '#D5A76C' }
             )
           } | ConvertTo-Json -Depth 6
           foreach ($case in @('custom', 'corrupt', 'stock')) {
@@ -71,7 +73,7 @@ jobs:
             $before = if (Test-Path -LiteralPath $system) { (Get-FileHash -LiteralPath $system).Hash } else { '' }
             $stdout = Join-Path $out "$case.log"
             $arglist = @('--resolution', '1280x720', '--fixed-fps', '60', '--audio-driver', 'Dummy', '--log-file', ('"' + $stdout + '"'),
-              '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'), $(if ($before) { $before } else { 'absent' }))
+              '--', $case, ('"' + $profile + '"'), ('"' + $out + '"'), $(if ($before) { $before } else { 'absent' }), ('"' + $p9Home + '"'), ('"' + $p9Visitor + '"'))
             $p = Start-Process -FilePath $exe -WorkingDirectory $scratch.FullName -ArgumentList $arglist -PassThru
             $timedOut = !$p.WaitForExit(45000)
             if ($timedOut) { $p.Kill($true) }
