@@ -20,8 +20,17 @@ public partial class Main
     {
         try
         {
-            Editor.C22ValidateProfile(fresh: true);
             var tree = (SceneTree)Engine.GetMainLoop();
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_RUN_STATE") is string atlasState)
+            {
+                Editor.C22ValidateProfile(fresh: atlasState == "fresh");
+                await MapUiFrames(tree, 4);
+                var atlasScene = tree.CurrentScene as Main ?? throw new InvalidOperationException("falta escena Atlas");
+                await atlasScene.VerifyAtlasTurnHint(atlasState);
+                tree.Quit(0);
+                return;
+            }
+            Editor.C22ValidateProfile(fresh: true);
             await MapUiFrames(tree, 4);
             var scene = tree.CurrentScene as Main ?? throw new InvalidOperationException("falta Main");
             // Banco de interfaz: fija el estado de vuelo para comparar dibujo,
@@ -73,6 +82,12 @@ public partial class Main
                 await Near(false);
                 // Vuelo cerrado bajo y sin encuentro: cero anotaciones.
                 var quiet = ConicOrbit.Circular(earth.Radius + 90_000, earth.Mass, 0, 0.3).Origin;
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_ENCOUNTER_EXPLANATION") == "1")
+                {
+                    await VerifyPractice(prefix, quiet);
+                    GD.Print($"MAPENCOUNTEREXPLAINTST OK {prefix} selectedNegative=ES+EN encounter=ES+EN noFalseMarker=True unavailable=True");
+                    continue;
+                }
                 Install(earth, quiet);
                 await MapUiClick(tree, scene._mapBrowser.ToggleButton.GetGlobalRect().GetCenter());
                 scene.UpdatePrediction();
@@ -2177,18 +2192,37 @@ public partial class Main
                     NeedMapUi(scene._target is null && card.Proposal.Text.Contains("SIN PROPUESTA"),
                         "inspeccionar la Luna marcó destino o anunció ruta");
                     await MapUiClick(tree, browser.SetButton.GetGlobalRect().GetCenter());
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(scene._target == moon && scene._plan is not null
+                        && card.Proposal.Text.StartsWith("PROPUESTA · Luna", StringComparison.Ordinal)
+                        && card.Forecast.Text == "No se prevé un encuentro con Luna en el tramo mostrado.\nLíneas cruzadas ≠ encuentro."
+                        && marks.LastDrawn.Count == 0,
+                        $"propuesta confundida con encuentro: {card.Proposal.Text} / {card.Forecast.Text}");
+                    await Capture(prefix + "-practice-proposal-es");
                     Localization.SetLanguage(Language.English);
                     await DrawFrames();
                     CheckPanel();
                     NeedMapUi(scene._target == moon && scene._plan is not null
                         && card.Proposal.Text.StartsWith("PROPOSAL · Moon", StringComparison.Ordinal)
-                        && card.Forecast.Text.Contains("No crossing"),
+                        && card.Forecast.Text == "No encounter with Moon is predicted on the shown segment.\nCrossed lines ≠ encounter."
+                        && marks.LastDrawn.Count == 0,
                         $"propuesta real confundida con traza: {card.Proposal.Text} / {card.Forecast.Text}");
                     await Capture(prefix + "-practice-proposal-en");
 
                     var encounter = await ShowFixture(MapTrajectoryMarks.Kind.Encounter);
                     NeedMapUi(card.Forecast.Text.Contains("Encounter with Moon") && card.Proposal.Text.Contains("NO PROPOSAL"),
                         $"pronóstico lunar dependió de una propuesta: {card.Proposal.Text} / {card.Forecast.Text}");
+                    await Capture(prefix + "-practice-encounter-en");
+                    Localization.SetLanguage(Language.Spanish);
+                    await DrawFrames();
+                    CheckPanel();
+                    NeedMapUi(card.Forecast.Text.Contains("Encuentro con Luna")
+                        && !card.Forecast.Text.Contains("No se prevé", StringComparison.Ordinal),
+                        $"el encuentro previsto perdió su confirmación: {card.Forecast.Text}");
+                    await Capture(prefix + "-practice-encounter-es");
+                    Localization.SetLanguage(Language.English);
+                    await DrawFrames();
                     NeedMapUi(!card.GetGlobalRect().Intersects(encounter.Glyph)
                         && !card.GetGlobalRect().Intersects(encounter.Label), "la tarjeta tapó una marca visible");
 
@@ -2265,7 +2299,7 @@ public partial class Main
                         && new[] { (Control)card.Proposal, card.Forecast, card.RealTime }
                             .All(child => rect.Encloses(child.GetGlobalRect()) && child.GetGlobalRect().HasArea())
                         && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
-                        $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}");
+                        $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}; {card.Proposal.Text} / {card.Forecast.Text}");
                 }
             }
 

@@ -47,6 +47,22 @@ public sealed class PartInstance
     /// <summary>Rotacion en cuartos de vuelta (0, 1, 2, 3).</summary>
     public int Rotation { get; set; }
 
+    /// <summary>Cosmetic state only. Geometry and simulation must not use these flags.</summary>
+    public VisualReflection Reflection { get; internal set; }
+
+    public bool SupportsVisualReflection => SupportsVisualReflectionOf(Definition.Id);
+
+    internal static bool SupportsVisualReflectionOf(string partId) => partId == "strut_1x4";
+
+    /// <summary>Toggles exactly one local axis without changing the part's footprint or rotation.</summary>
+    public bool TryToggleVisualReflection(VisualReflection axis)
+    {
+        if (!SupportsVisualReflection || axis is not (VisualReflection.Horizontal or VisualReflection.Vertical))
+            return false;
+        Reflection ^= axis;
+        return true;
+    }
+
     /// <summary>
     /// Color propio de la pieza, elegido por el jugador. Nulo significa que la
     /// pieza no tiene color propio y manda el color del catalogo.
@@ -192,6 +208,7 @@ public sealed class PartInstance
             GasRemaining = GasRemaining,
             BalloonVented = BalloonVented,
             CustomColor = CustomColor,
+            Reflection = Reflection,
         };
 
         // Se copia el mapa completo, no sólo el combustible.

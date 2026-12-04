@@ -17,6 +17,58 @@ public partial class Menu
         SceneTree tree = GetTree();
         try
         {
+            if (SelfTest.HasFlag("--editor-stage-scope-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frame = 0; frame < 180 && tree.CurrentScene is not Editor; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió la comparación de etapas.");
+                GD.Print("STAGESCOPE MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunStageScopeTest();
+                return;
+            }
+
+            if (SelfTest.HasFlag("--editor-reflection-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frame = 0; frame < 180 && tree.CurrentScene is not Editor; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor de marcas.");
+                GD.Print("REFLECTION MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunReflectionVisualTest();
+                return;
+            }
+
+            if (SelfTest.HasFlag("--editor-atlas-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frame = 0; frame < 180 && tree.CurrentScene is not Editor; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el Atlas.");
+                GD.Print("ATLASCATALOG MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunAtlasCatalogTest();
+                return;
+            }
+
+            if (SelfTest.HasFlag("--editor-mounted-rotation-test"))
+            {
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22ClickMenuButton("menu.build");
+                for (int frames = 0; frames < 180 && tree.CurrentScene is not Editor; frames++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                C22RequireReopen(tree.CurrentScene is Editor, "Construir no abrió el editor normal.");
+                GD.Print("MOUNTEDROTATION MENU BUILD OK");
+                ((Editor)tree.CurrentScene!).RunMountedRotationTest();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_CI_MENU_FREE_FLIGHT") == "1"
                 && System.Environment.GetEnvironmentVariable("ORS_EDITOR_CHECK_FREE_FLIGHT") == "1")
             {

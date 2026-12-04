@@ -1,0 +1,186 @@
+using System;
+using System.IO;
+using System.Linq;
+using Godot;
+using Ors.Core.Career;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    internal async void RunAtlasCatalogTest()
+    {
+        SceneTree tree = GetTree();
+        try
+        {
+            string? profile = System.Environment.GetEnvironmentVariable("ORS_ATLAS_PROFILE");
+            string? evidence = System.Environment.GetEnvironmentVariable("ORS_ATLAS_EVIDENCE");
+            bool es = System.Environment.GetEnvironmentVariable("ORS_ATLAS_HEIGHT") == "720";
+            var size = es ? new Vector2I(1280, 720) : new Vector2I(1920, 1080);
+            CheckCornerTest(profile is not null && evidence is not null &&
+                profile == System.Environment.GetEnvironmentVariable("APPDATA") &&
+                profile == System.Environment.GetEnvironmentVariable("LOCALAPPDATA") &&
+                Path.GetFileName(profile).StartsWith("ors-ci-editor-atlas-", StringComparison.Ordinal) &&
+                Directory.Exists(profile) && !File.Exists(Path.Combine(profile, "carrera.json")) &&
+                !File.Exists(Path.Combine(profile, "diseno.json")) && !File.Exists(Path.Combine(profile, "partida.json")),
+                "Perfil de prueba no aislado.");
+            GameFlow.UseUserDataDir(profile!);
+            _careerPath = GameFlow.CareerPath;
+            _designPath = GameFlow.DesignPath;
+            _career = CareerRules.NewCareer();
+            _shop.Initialize(_career);
+            _career.SaveFile(_careerPath);
+            byte[] before = File.ReadAllBytes(_careerPath);
+            double balance = _career.Funds;
+            var blueprint = new Vessel("Atlas QA");
+            blueprint.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+            VesselDesignStore.Save(blueprint, _designPath);
+            byte[] savedDesign = File.ReadAllBytes(_designPath);
+
+            tree.Root.ContentScaleSize = size;
+            tree.Root.Size = size;
+            GameFlow.Settings.UiLanguage = es ? Language.Spanish : Language.English;
+            GameFlow.ApplyLanguage(GameFlow.Settings);
+            Press(Key.F9);
+            await Wait();
+            var view = GetViewportRect();
+            CheckCornerTest(view.Size == new Vector2(size.X, size.Y) &&
+                 _atlasRows.Count == PartCatalog.All.Count && Rows() == PartCatalog.All.Count &&
+                 _paletteTitle.Text == (es ? "Atlas de piezas" : "Parts atlas") &&
+                 new Control[] { _atlasSearch, _atlasCategory, _atlasClear, _catalogScroll, _atlasInspection }
+                    .All(c => view.Encloses(c.GetGlobalRect())) &&
+                 !_catalogScroll.GetGlobalRect().Intersects(_atlasInspection.GetGlobalRect()) &&
+                 !_atlasInspection.GetGlobalRect().Intersects(_mountedSelectButton.GetGlobalRect()),
+                "Atlas incompleto o con controles solapados.");
+
+            // A real edit submits Enter over a valid design: the launch handler must not see it.
+            Click(_atlasSearch.GetGlobalRect().GetCenter());
+            foreach (char ch in es ? "BIa" : "rY") Press((Key)char.ToUpperInvariant(ch), ch);
+            await Wait();
+            CheckCornerTest(_atlasSearch.HasFocus() && _atlasSearch.Text.Length == (es ? 3 : 2), "No hubo entrada de texto real.");
+            Press(Key.Enter);
+            Press(Key.F5);
+            Press(Key.R);
+            await Wait();
+            CheckCornerTest(tree.CurrentScene is Editor && _rotation == 0 && _vessel.Parts.Count == 1 &&
+                savedDesign.SequenceEqual(File.ReadAllBytes(_designPath)) && !File.Exists(GameFlow.SavePath),
+                "Una tecla de edición cayó fuera del buscador.");
+            Click(_atlasClear.GetGlobalRect().GetCenter());
+
+            await Query("zzsinresultadoszz");
+            CheckCornerTest(Rows() == 0 && _atlasEmpty.Visible &&
+                _atlasEmpty.Text == (es ? "No hay piezas que coincidan." : "No matching parts."), "No hay estado vacío traducido.");
+            await Capture("empty");
+            Click(_atlasClear.GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(Rows() == PartCatalog.All.Count, "Limpiar no restauró el catálogo.");
+
+            await Query(es ? "escudo termico" : "heat shield");
+            var upgrade = Row("heat_shield_2x1");
+            CheckCornerTest(Rows() == 1 && upgrade.Text == (es ? "Escudo térmico 2×1" : "Heat shield 2×1"),
+                "No localizó el escudo sin acentos.");
+            Click(upgrade.GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(_atlasInspected?.Id == "heat_shield_2x1" && !_atlasBuy.Visible &&
+                _atlasInspection.Text.Contains(UpgradeText.Name(UpgradeTree.UpgradeForPart("heat_shield_2x1")!)) &&
+                File.ReadAllBytes(_careerPath).SequenceEqual(before), "La inspección no respetó el bloqueo por mejora.");
+            Click(_atlasClear.GetGlobalRect().GetCenter());
+            await Query(es ? "globo" : "balloon");
+            var purchasable = Row("balloon_2x2");
+            CheckCornerTest(Rows() == 1 && purchasable.Text == (es ? "Globo 2×2" : "Balloon 2×2"), "No localizó el globo.");
+            Click(purchasable.GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(_atlasInspected?.Id == "balloon_2x2" && _selected.Id != "balloon_2x2" &&
+                _atlasBuy.Visible && _career.Funds == balance && File.ReadAllBytes(_careerPath).SequenceEqual(before) &&
+                File.ReadAllBytes(_designPath).SequenceEqual(savedDesign), "Inspeccionar compró, seleccionó o escribió el plano.");
+            await Capture("locked");
+            Click(_atlasBuy.GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(_selected.Id == "balloon_2x2" && CareerRules.IsUnlocked(_career, "balloon_2x2") &&
+                _career.Funds == balance - CareerRules.PriceOf("balloon_2x2") &&
+                File.ReadAllBytes(_designPath).SequenceEqual(savedDesign), "La compra explícita no siguió la regla de carrera.");
+            byte[] after = File.ReadAllBytes(_careerPath);
+            Click(purchasable.GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(!_atlasBuy.Visible && File.ReadAllBytes(_careerPath).SequenceEqual(after), "La relectura recompró.");
+
+            Click(_atlasClear.GetGlobalRect().GetCenter());
+            // Open the real popup with the pointer. It owns its own viewport, so
+            // resolve a hit using its focus and route pointer events to that window.
+            Click(_atlasCategory.GetGlobalRect().GetCenter());
+            await Wait();
+            var popup = _atlasCategory.GetPopup();
+            CheckCornerTest(popup.Visible && popup.Size.X > 10 && popup.Size.Y > 10, "No abrió el selector de categorías.");
+            Vector2? command = null;
+            bool embedded = popup.IsEmbedded();
+            int windowId = embedded ? tree.Root.GetWindowId() : popup.GetWindowId();
+            for (int y = 2; y < popup.Size.Y - 2 && command is null; y += 2)
+            {
+                Vector2 local = new(popup.Size.X / 2f, y);
+                Vector2 point = embedded ? tree.Root.GetFinalTransform() * ((Vector2)popup.Position + local) : local;
+                Input.ParseInputEvent(new InputEventMouseMotion { WindowId = windowId, Position = point,
+                    GlobalPosition = point, Relative = new Vector2(0, 2), Velocity = new Vector2(0, 120) });
+                Input.FlushBufferedEvents();
+                if (popup.GetFocusedItem() == 1) command = point;
+            }
+            CheckCornerTest(command is not null, $"No se pudo identificar por puntero la fila real del selector: tamaño={popup.Size}; incrustado={embedded}; ventana={windowId}.");
+            foreach (bool pressed in new[] { true, false })
+                Input.ParseInputEvent(new InputEventMouseButton { WindowId = windowId, Position = command!.Value,
+                    GlobalPosition = command.Value, ButtonIndex = MouseButton.Left, Pressed = pressed });
+            Input.FlushBufferedEvents();
+            await Wait();
+            CheckCornerTest(tree.CurrentScene is Editor && _atlasCategory.GetSelectedId() > 0 &&
+                Rows() > 0 && Rows() < PartCatalog.All.Count && _atlasRows.Where(r => r.Button.Visible)
+                .All(r => _atlasCategory.GetSelectedId() == 1 + (int)r.Part.Category), $"La categoría no filtró o lanzó el vuelo: id={_atlasCategory.GetSelectedId()} filas={Rows()} escena={tree.CurrentScene?.Name}.");
+            await Capture("category");
+            Click(_atlasClear.GetGlobalRect().GetCenter());
+            await Query(es ? "tanque 1x2" : "tank 1x2");
+            Click(Row("tank_1x2").GetGlobalRect().GetCenter());
+            await Wait();
+            CheckCornerTest(_selected.Id == "tank_1x2" && _vessel.Parts.Count == 1 && !_atlasBuy.Visible, "No seleccionó una pieza disponible.");
+            Press(Key.X);
+            Click(ToScreen(0.5, 2.5));
+            await Wait();
+            CheckCornerTest(_vessel.Parts.Count == 2 && _vessel.Parts.Last().Definition.Id == "tank_1x2" &&
+                File.ReadAllBytes(_careerPath).SequenceEqual(after) && File.ReadAllBytes(_designPath).SequenceEqual(savedDesign) &&
+                !File.Exists(GameFlow.SavePath), "No colocó normalmente o hizo una escritura no solicitada.");
+            await Capture("placed");
+            GD.Print($"ATLASCATALOG OK {size.X}x{size.Y} {(es ? "es" : "en")} keyboard_focus=1 category=1 empty=1 inspect_no_write=1 explicit_purchase=1 placed=1");
+            tree.Quit();
+
+            int Rows() => _atlasRows.Count(row => row.Button.Visible);
+            Button Row(string id) => _atlasRows.Single(row => row.Part.Id == id).Button;
+            async System.Threading.Tasks.Task Query(string value)
+            {
+                Click(_atlasSearch.GetGlobalRect().GetCenter());
+                foreach (char ch in value) Press((Key)char.ToUpperInvariant(ch), ch);
+                await Wait();
+            }
+            async System.Threading.Tasks.Task Capture(string state)
+            {
+                var image = tree.Root.GetTexture().GetImage();
+                CheckCornerTest(image.GetSize() == size &&
+                    image.SavePng(Path.Combine(evidence!, $"{size.Y}-{state}.png")) == Error.Ok, "Captura no válida.");
+            }
+            static void Press(Key key, char unicode = '\0')
+            {
+                foreach (bool down in new[] { true, false })
+                    Input.ParseInputEvent(new InputEventKey { Keycode = key, Unicode = unicode, Pressed = down });
+                Input.FlushBufferedEvents();
+            }
+            async System.Threading.Tasks.Task Wait()
+            {
+                for (int frame = 0; frame < 8; frame++)
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+        }
+        catch (Exception error)
+        {
+            GD.Print($"ATLASCATALOG FAIL {error}");
+            tree.Quit(1);
+        }
+    }
+}

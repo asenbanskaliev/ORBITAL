@@ -77,7 +77,7 @@ public partial class Editor
                             QueueRedraw();
                         }
                         await Wait();
-                        var button = _paletteButtons.Single(b => b.Text == PartCatalog.Require(chosen).DisplayName);
+                        var button = _atlasRows.Single(row => row.Part.Id == chosen).Button;
                         _paletteScroll.EnsureControlVisible(button);
                         await Wait();
                         Click(button.GetGlobalRect().GetCenter());

@@ -186,6 +186,19 @@ public static class GameFlow
     /// </summary>
     public static GameSettings Settings => _settings ??= GameSettingsStore.Load(SettingsPath);
 
+    internal static void MarkAtlasDialUsed()
+    {
+        GameSettings current = Settings;
+        if (current.AtlasDialUsed)
+            return;
+        current.AtlasDialUsed = true;
+        try { GameSettingsStore.Save(current, SettingsPath); }
+        catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            GD.PushWarning("No se pudo guardar la preferencia de ayuda Atlas.");
+        }
+    }
+
     /// <summary>
     /// Guarda las preferencias y las aplica al idioma, al audio y a la ventana.
     ///

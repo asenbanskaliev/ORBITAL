@@ -17,6 +17,9 @@ public sealed class DesignPart
 
     public int Rotation { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VisualReflection { get; set; }
+
     /// <summary>
     /// Color propio de la pieza en el plano, como <c>#RRGGBB</c>.
     ///
