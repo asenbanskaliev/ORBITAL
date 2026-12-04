@@ -2,8 +2,10 @@ using System;
 using System.Globalization;
 using System.Linq;
 using Godot;
+using Ors.Core.Orbital;
 using Ors.Core.Physics;
 using Ors.Core.Text;
+using Ors.Core.World;
 
 namespace Ors.Game;
 
@@ -15,6 +17,10 @@ public partial class Hud
     private Button _flightData = null!, _flightKeys = null!;
     private Panel? _flightInfo;
     private ScrollContainer _flightScroll = null!;
+    private HBoxContainer _flightDataGroups = null!;
+    private readonly Button[] _flightGroupButtons = new Button[3];
+    private enum DataGroup { Flight, Vessel, Mission }
+    private DataGroup _flightGroup;
     private Label _flightInfoText = null!;
     private enum FlightReadout { Closed, Data, Keys }
     private FlightReadout _flightReadout;
@@ -46,16 +52,34 @@ public partial class Hud
         _flightInfo = new Panel { Name = "FlightReadoutInfo", Visible = false };
         _flightInfo.AddThemeStyleboxOverride("panel", MapSurface(new Color(.076f, .119f, .19f, .98f)));
         AddChild(_flightInfo);
+        var infoRows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        _flightInfo.AddChild(infoRows);
+        infoRows.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        infoRows.OffsetLeft = infoRows.OffsetTop = 7;
+        infoRows.OffsetRight = infoRows.OffsetBottom = -7;
+        infoRows.AddThemeConstantOverride("separation", 6);
+        _flightDataGroups = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        infoRows.AddChild(_flightDataGroups);
+        _flightDataGroups.AddThemeConstantOverride("separation", 4);
+        for (int i = 0; i < _flightGroupButtons.Length; i++)
+        {
+            DataGroup group = (DataGroup)i;
+            Button tab = MapButton(_flightDataGroups, "FlightGroup" + group, () =>
+            {
+                _flightGroup = group;
+                _flightScroll.ScrollVertical = 0;
+            });
+            tab.ToggleMode = true;
+            tab.CustomMinimumSize = new Vector2(62, 32);
+            _flightGroupButtons[i] = tab;
+        }
         _flightScroll = new ScrollContainer
         {
             Name = "FlightReadoutScroll",
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            FollowFocus = true,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
         };
-        _flightInfo.AddChild(_flightScroll);
-        _flightScroll.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        _flightScroll.OffsetLeft = _flightScroll.OffsetTop = 7;
-        _flightScroll.OffsetRight = _flightScroll.OffsetBottom = -7;
+        infoRows.AddChild(_flightScroll);
         _flightInfoText = FlightReadoutLabel(_flightScroll, "FlightReadoutText", 14);
         _flightInfoText.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _flightInfoText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -66,6 +90,7 @@ public partial class Hud
         var control = MapButton(parent, name, () =>
         {
             _flightReadout = _flightReadout == mode ? FlightReadout.Closed : mode;
+            if (_flightReadout == FlightReadout.Data) _flightGroup = DataGroup.Flight;
             _flightScroll.ScrollVertical = 0;
         });
         control.CustomMinimumSize = new Vector2(70, 34);
@@ -149,7 +174,54 @@ public partial class Hud
         _flightPriority.Position = new Vector2(18, _flightReadings.GetGlobalRect().End.Y + 6);
         _flightPriority.Size = new Vector2(Mathf.Clamp(viewport.X * .42f, 130, 400), 0);
         if (_flightInfo.Visible)
-            _flightInfoText.Text = _flightReadout == FlightReadout.Data ? TelemetryText().Trim() : ControlsText();
+        {
+            _flightDataGroups.Visible = _flightReadout == FlightReadout.Data;
+            if (_flightDataGroups.Visible)
+            {
+                _flightGroupButtons[0].Text = T("Vuelo", "Flight");
+                _flightGroupButtons[1].Text = T("Nave", "Vessel");
+                _flightGroupButtons[2].Text = T("Misión", "Mission");
+                for (int i = 0; i < _flightGroupButtons.Length; i++)
+                    _flightGroupButtons[i].SetPressedNoSignal(i == (int)_flightGroup);
+                _flightInfoText.Text = FlightGroupText(_flightGroup, spanish, culture);
+            }
+            else
+                _flightInfoText.Text = ControlsText();
+        }
+    }
+
+    private string FlightGroupText(DataGroup group, bool spanish, CultureInfo culture)
+    {
+        string T(string es, string en) => spanish ? es : en;
+        string N(double n, string pattern = "0") => double.IsFinite(n) ? n.ToString(pattern, culture) : "—";
+        string Join(params string[] rows) => string.Join("\n", rows.Select(row => row.Trim()).Where(row => row.Length > 0));
+        return group switch
+        {
+            DataGroup.Flight => Join(
+                T($"Vertical {N(Sim.VerticalSpeed)} m/s   ·   Horizontal {N(Sim.HorizontalSpeed)} m/s",
+                    $"Vertical {N(Sim.VerticalSpeed)} m/s   ·   Horizontal {N(Sim.HorizontalSpeed)} m/s"),
+                OrbitLine(Sim.CurrentOrbit, Sim.CurrentBody.Radius),
+                DescentText(), DockingText(),
+                Node is { } node ? NodeLine(node.TimeUntil(Sim.Time), node.ProgradeDeltaV, node.RadialDeltaV,
+                    node.TotalDeltaV, node.BurnDuration(Vessel.EffectiveIsp, Vessel.MassFlow, Vessel.TotalMass)) : ""),
+            DataGroup.Vessel => Join(
+                T($"Masa {N(Vessel.TotalMass, "0.#")} t   ·   Δv {N(Vessel.DeltaV)} m/s",
+                    $"Mass {N(Vessel.TotalMass, "0.#")} t   ·   Δv {N(Vessel.DeltaV)} m/s"),
+                T($"Empuje máx. {N(Vessel.ActiveThrust, "0.#")} tf   ·   Empuje/peso {N(Vessel.ThrustToWeight(Sim.CurrentBody.SurfaceGravity), "0.00")}",
+                    $"Max thrust {N(Vessel.ActiveThrust, "0.#")} tf   ·   Thrust/weight {N(Vessel.ThrustToWeight(Sim.CurrentBody.SurfaceGravity), "0.00")}"),
+                CrewText, AnchorMark(Vessel), PartSystemsText()),
+            _ => Join(
+                ChallengeText, CareerText,
+                Telemetry is { } recorder && recorder.Samples.Count > 1
+                    ? MissionLine(recorder.PeakAltitude, recorder.PeakSpeed, recorder.PeakTemperature, recorder.InitialFuel, recorder.FinalFuel)
+                    : T("Aún no hay historial de esta misión.", "No mission history yet."),
+                Transfer is not null && Target is not null
+                    ? TransferLine(Target.DisplayName, Transfer.TotalDeltaV, Transfer.DepartureDeltaV, Transfer.ArrivalDeltaV,
+                        Transfer.TransferTime / 3600.0, WindowText(Transfer.HasWindow, Transfer.WaitTime(Sim.Time) / 3600.0))
+                    : Target is not null ? NoPlanLine(Target.DisplayName,
+                        TransferPlanner.NoPlanReason(Sim.CurrentOrbit, Target.Orbit, Sim.CurrentBody.Mass, Sim.Time)) : "",
+                Sim.Sandbox.Any ? TelemetryLine("sandbox.line", SandboxFlags.ActiveNames(Sim.Sandbox)) : ""),
+        };
     }
 
     private float CompactFlightBottom()
@@ -168,7 +240,11 @@ public partial class Hud
             y = _message.Position.Y + _message.GetMinimumSize().Y + 8;
         _flightInfo.Position = new Vector2(12, y);
         float width = Mathf.Clamp(viewport.X * .5f - 45, 122, 400);
-        float height = Mathf.Clamp(viewport.Y - y - 16, 0, viewport.Y * .48f);
+        // A cada grupo se le da el alto que ocupa. Sólo los sistemas
+        // extraordinariamente densos y los atajos pueden necesitar scroll.
+        float tabs = _flightDataGroups.Visible ? _flightDataGroups.GetCombinedMinimumSize().Y + 6 : 0;
+        float content = _flightInfoText.GetMinimumSize().Y + tabs + 20;
+        float height = Math.Min(content, Math.Max(0, Math.Min(viewport.Y - y - 16, viewport.Y * .55f)));
         _flightInfo.Size = new Vector2(width, height);
     }
 }

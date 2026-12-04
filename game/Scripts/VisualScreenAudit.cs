@@ -129,11 +129,22 @@ public partial class VisualScreenAudit : Node
                 "la cabina esencial no cabe o pierde etapa/morro");
             await Press(Controls<Button>(Current).Single(p => p.Name == "FlightData"));
             var data = Controls<Label>(Current).Single(p => p.Name == "FlightReadoutText");
-            Need(data.Text.Contains(Localization.Get("hud.telemetry.speed").Split('{')[0], StringComparison.Ordinal)
-                && data.Text.Contains(Localization.Get("hud.telemetry.fuel").Split('{')[0], StringComparison.Ordinal)
-                && data.Text.Split('\n').Length >= 8,
-                "Datos no conserva la telemetría completa");
-            await Capture("11-cabina-datos", "Datos abiertos por ratón; lista de sistemas en panel con desplazamiento.");
+            var scroll = Controls<ScrollContainer>(Current).Single(p => p.Name == "FlightReadoutScroll");
+            Need(data.Text.Contains("Vertical", StringComparison.Ordinal)
+                && !data.Text.Contains("Tutorial", StringComparison.Ordinal)
+                && !data.Text.StartsWith(_english ? "Height " : "Altura ", StringComparison.Ordinal)
+                && data.GetCombinedMinimumSize().Y <= scroll.Size.Y + 1,
+                "Vuelo no reúne sus datos sin repetir la cabina ni exigir desplazamiento");
+            await Capture("11-cabina-datos-vuelo", "Datos → Vuelo por ratón: componentes de velocidad, órbita y aproximación cuando procede.");
+            await Press(Controls<Button>(Current).Single(p => p.Name == "FlightGroupVessel"));
+            Need(data.Text.StartsWith(_english ? "Mass " : "Masa ", StringComparison.Ordinal)
+                && !data.Text.Contains("Tutorial", StringComparison.Ordinal), "Nave no muestra masa y sistemas");
+            await Capture("13-cabina-datos-nave", "Datos → Nave por ratón: masa, rendimiento, tripulación y sistemas.");
+            await Press(Controls<Button>(Current).Single(p => p.Name == "FlightGroupMission"));
+            Need(data.Text.Length > 0 && !data.Text.Contains("Tutorial", StringComparison.Ordinal)
+                && !data.Text.Contains("Vertical ", StringComparison.Ordinal),
+                "Misión repite la guía o los datos de Vuelo");
+            await Capture("14-cabina-datos-mision", "Datos → Misión por ratón: objetivo, historial y plan de transferencia si hay.");
             await Press(Controls<Button>(Current).Single(p => p.Name == "FlightKeys"));
             Need(data.Text.Contains("W/S", StringComparison.Ordinal), "Atajos no conserva el atajo de acelerador");
             await Capture("12-cabina-atajos", "Atajos abiertos por ratón; misma nave y orientación.");
@@ -148,7 +159,7 @@ public partial class VisualScreenAudit : Node
             Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
                 $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
             await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True");
+            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True");
             GetTree().Quit();
         }
         catch (Exception ex)
