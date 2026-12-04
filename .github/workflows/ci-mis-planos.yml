@@ -1,0 +1,84 @@
+name: Validación de Mis planos en Windows
+on:
+  push:
+    branches:
+      - candidate/orbital-mis-planos-20261204
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mis-planos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  planos:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar juego y probar persistencia
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx -c Release
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló la solución' }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --no-build --filter FullyQualifiedName~NamedVesselDesignTests
+          if ($LASTEXITCODE -ne 0) { throw 'No pasó la persistencia' }
+      - name: Exportar un solo ejecutable
+        shell: pwsh
+        run: |
+          $bin = (Get-Command godot -ErrorAction SilentlyContinue).Source
+          if (!$bin) { $bin = (Get-Command godot4).Source }
+          $cli = [IO.Path]::ChangeExtension($bin, '_console.exe')
+          if (Test-Path $cli) { $bin = $cli }
+          $export = (New-Item -ItemType Directory -Force export).FullName
+          & $bin --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          & $bin --headless --path game --export-release "Windows Desktop" "$export/MisPlanos.exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$export/MisPlanos.exe")) { throw 'Falló la exportación' }
+      - name: Probar biblioteca con ratón, español e inglés
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path export/MisPlanos.exe).Path
+          foreach ($case in @(@{Id='720p-es'; Size='1280x720'; English='0'; Copy='Guardar como'}, @{Id='1080p-en'; Size='1920x1080'; English='1'; Copy='Save as'}, @{Id='540p-es'; Size='960x540'; English='0'; Copy='Guardar como'})) {
+            $out = (New-Item -ItemType Directory -Force "evidencia/$($case.Id)").FullName
+            $profile = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $exe
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_PLANOS_INGLES'] = $case.English
+            $info.Environment['ORS_CAPTURA_PLANOS'] = Join-Path $out 'mis-planos.png'
+            $log = Join-Path $out 'mis-planos.log'
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--editor-test','--named-plans')) { $info.ArgumentList.Add($arg) }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(60000)) { throw "Tiempo agotado: $($case.Id)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch 'MIS PLANOS OK' -or
+                  !$trace.Contains($case.Copy) -or !(Test-Path $info.Environment['ORS_CAPTURA_PLANOS'])) {
+                throw "Falló $($case.Id)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mis-planos-windows
+          path: evidencia/
