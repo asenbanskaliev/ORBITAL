@@ -334,8 +334,9 @@ public partial class Main
             async Task VerifyMarsMotion()
             {
                 var body = _sim.CurrentBody;
-                Need(body.CodeName == "Mars" && body.Orbit is { Period: > 0 } && body.RotationPeriod > 0,
-                    "el banco no usa el Marte orbital del mundo del juego");
+                Need(body.CodeName == (rockyVisual ? fixtureBody : "Mars")
+                    && body.Orbit is { Period: > 0 } && body.RotationPeriod > 0,
+                    $"el banco no usa el cuerpo orbital solicitado: {fixtureBody}, activo={body.CodeName}");
                 var same = (_sim.RigidBody.Position, _sim.RigidBody.Velocity, _sim.RigidBody.Angle,
                     _sim.Mode, _sim.Warp.Index);
                 double initialTime = _sim.Time;
