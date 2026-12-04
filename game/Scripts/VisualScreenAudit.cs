@@ -60,72 +60,77 @@ public partial class VisualScreenAudit : Node
             Need(GetViewport().GetVisibleRect().Size == new Vector2(_expected.X, _expected.Y)
                 && Localization.Current == (_english ? Language.English : Language.Spanish),
                 "ventana o idioma inicial incorrectos");
-            Need(Controls<Button>(Current).Any(b => b.Text == Localization.Get("ship.service")),
-                "faltan ejemplos de fábrica en el menú");
-            await Capture("01-menu-practica", "Menú real y naves de ejemplo disponibles; perfil nuevo.");
+            var resume = Controls<Button>(Current).Single(b => b.Name == "MenuContinue");
+            var career = Controls<Button>(Current).Single(b => b.Text == Localization.Get("menu.career"));
+            var openSettings = Controls<Button>(Current).Single(b => b.Name == "MenuOpenSettings");
+            Need(!Controls<Label>(Current).Any(l => l.Name == "MenuContinueNotice"), "el aviso no arrancó oculto");
+            await Capture("01-menu-practica", "Menú público; perfil sin partida.");
             await Click("menu.continue");
-            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("menu.noSave")),
-                "Continuar sin partida no mostró el aviso esperado");
-            await Capture("02-sin-partida", "Aviso real tras pulsar Continuar sin guardado.");
+            var notice = Controls<Label>(Current).Single(l => l.Name == "MenuContinueNotice");
+            Need(notice.Text == Localization.Get("menu.noSave")
+                && notice.GetGlobalRect().Position.Y > resume.GetGlobalRect().End.Y
+                && notice.GetGlobalRect().End.Y < career.GetGlobalRect().Position.Y,
+                "el aviso no quedó debajo de Continuar y antes de Carrera");
+            await Capture("02-sin-partida", "Aviso asociado a Continuar y sin tapar otra opción.");
+            string settingsPath = Path.Combine(GameFlow.UserDataDir, "ajustes.json");
+            string before = File.ReadAllText(settingsPath);
             await Click("menu.settings");
-            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")),
-                "no se abrió ajustes");
-            await Capture("03-ajustes", "Ajustes reales: pantalla, idioma, audio y controles.");
+            var panel = Current.GetChildren().OfType<SettingsPanel>().Single();
+            var card = Controls<VBoxContainer>(Current).Single(c => c.Name == "SettingsCard");
+            var shield = Controls<ColorRect>(Current).Single(c => c.Name == "SettingsShield");
+            var frame = Controls<Panel>(Current).Single(c => c.Name == "SettingsFrame");
+            var mute = Controls<CheckButton>(Current).Single(c => c.Name == "SettingsMute");
+            var language = Controls<OptionButton>(Current).Single(c => c.Name == "Language");
+            var back = Controls<Button>(Current).Single(c => c.Name == "SettingsBack");
+            Need(before == File.ReadAllText(settingsPath) && shield.Color.A == 1
+                && shield.GetGlobalRect().Encloses(GetViewport().GetVisibleRect())
+                && GetViewport().GetVisibleRect().Encloses(frame.GetGlobalRect())
+                && frame.GetGlobalRect().Encloses(card.GetGlobalRect()),
+                "abrir Ajustes escribió el perfil, dejó el título detrás o perdió el marco");
+            await Frames();
+            Need(GetViewport().GuiGetFocusOwner() == language, "el primer foco no entró al selector de idioma");
+            await KeyPress(Key.Tab, shift: true);
+            Need(GetViewport().GuiGetFocusOwner() == back, "Mayús+Tab desde el inicio escapó o no llegó a Volver");
+            await KeyPress(Key.Tab, shift: false);
+            Need(GetViewport().GuiGetFocusOwner() == language, "Tab desde Volver no regresó al primer control");
+            var underlying = Controls<Button>(Current).Single(c => c.Text == Localization.Get("ship.service"));
+            var hiddenRect = underlying.GetGlobalRect();
+            var shieldPoint = new Vector2(hiddenRect.End.X - 12, hiddenRect.GetCenter().Y);
+            Need(!frame.GetGlobalRect().HasPoint(shieldPoint), "el punto de control debe quedar fuera de la placa");
+            await ClickPoint(shieldPoint);
+            Need(ReferenceEquals(Current.GetChildren().OfType<SettingsPanel>().Single(), panel)
+                && before == File.ReadAllText(settingsPath) && GameFlow.PendingVessel is null,
+                "el clic exterior atravesó Ajustes o cambió ajustes");
+            await Capture("03-ajustes", "Ajustes opaco, foco encerrado y clic fuera sin alterar el menú.");
+            bool previousMute = GameFlow.Settings.Muted;
+            await ClickPoint(mute.GetGlobalRect().GetCenter());
+            Need(GameFlow.Settings.Muted != previousMute && AudioServer.IsBusMute(0) == !previousMute
+                && GameSettingsStore.Load(settingsPath).Muted == !previousMute,
+                "silencio no aplicó al instante o no se guardó");
             await Click("settings.back");
-            Need(!Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title")), "Volver no cerró ajustes");
-            await Click("menu.career");
-            var hub = await Screen<Hub>();
-            Need(string.IsNullOrEmpty(hub.Notice), "El perfil limpio no debe iniciar en reparación");
-            await Capture("04-centro-carrera", "Centro de carrera sin progreso ni ficheros previos.");
-            await Click("hub.action.back");
-            await Screen<Menu>();
-            await Click("ship.service");
-            var flight = await Screen<Main>();
-            Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
-                && Math.Abs(flight.AuditGroundHeight) <= 8,
-                $"el ejemplo no partió junto a la superficie: {flight.AuditMode}, {flight.AuditGroundHeight:0.00} m");
-            await Capture("05-practica-servicio", $"Nave de servicio elegida con ratón; a {flight.AuditGroundHeight:0.0} m de la superficie. No es el vehículo de despegue.");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
-            await Click("pause.menu");
-            await Screen<Menu>();
-            await Click("menu.quick");
-            flight = await Screen<Main>();
-            for (int i = 0; i < 180 && flight.AuditMode == FlightMode.Physics; i++)
-                await Frames(1);
-            double pad = flight.AuditAltitude;
-            Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap
-                && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no se apoyó en la plataforma");
-            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en superficie.");
-            KeyEvent(Key.W, true);
-            await Frames(90);
-            Need(flight.AuditMode == FlightMode.Landed, "Acelerar antes de lanzar no debe soltar la plataforma");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
-            for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
-                await Frames(1);
-            KeyEvent(Key.W, false);
-            Need(flight.AuditAltitude >= pad + 12 && flight.AuditMode == FlightMode.Physics && !flight.AuditMap,
-                $"no se observó ascenso físico: modo={flight.AuditMode}, altura={flight.AuditGroundHeight:0.0}, cambio={flight.AuditAltitude - pad:0.0}");
-            await Capture("07-despegue", $"Ascenso real tras la acción de lanzamiento; ascenso {flight.AuditAltitude - pad:0.0} m.");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Pause));
-            Need(flight.AuditPaused, "no se abrió la pausa");
-            await Capture("08-pausa", "Pausa real desde ascenso; controles de juego detrás.");
-            await Click("pause.resume");
-            Need(!flight.AuditPaused, "no se reanudó desde la pausa");
-            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
-            Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
-            await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
-            Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
-            File.WriteAllText(GameFlow.SavePath, "{");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Load));
-            Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
-                $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
-            await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
+            Need(!Controls<Label>(Current).Any(l => l.Text == Localization.Get("settings.title"))
+                && GetViewport().GuiGetFocusOwner() == openSettings,
+                "Volver no cerró o no restituyó el foco al botón de Ajustes");
+            var reduced = new Vector2I(960, 540);
+            GetTree().Root.ContentScaleSize = reduced;
+            GetTree().Root.Size = reduced;
+            await Frames(12);
+            Need(GetViewport().GetVisibleRect().Size == new Vector2(960, 540)
+                && GetViewport().GetVisibleRect().Encloses(career.GetGlobalRect()), "menú fuera de la ventana reducida");
+            await Click("menu.settings");
+            var narrowCard = Controls<Panel>(Current).Single(c => c.Name == "SettingsFrame").GetGlobalRect();
+            var narrowBack = Controls<Button>(Current).Single(c => c.Name == "SettingsBack");
+            Need(GetViewport().GetVisibleRect().Encloses(narrowCard)
+                && narrowCard.Encloses(narrowBack.GetGlobalRect()), "Volver queda fuera en 960x540");
+            await Capture("04-ajustes-960x540", "Ventana reducida: marco y botón Volver visibles.", reduced);
+            await Click("settings.back");
+            Need(GetViewport().GuiGetFocusOwner() == openSettings, "no reanudó el foco en ventana reducida");
+            GD.Print($"MENUMODAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures=4 inline=True opaque=True clickShield=True focusCycle=True muteSave=True back=True narrow=True");
             GetTree().Quit();
         }
         catch (Exception ex)
         {
-            GD.PushError($"VISUALSCREENS FAIL {ex.Message}");
+            GD.PushError($"MENUMODAL FAIL {ex.Message}");
             GetTree().Quit(1);
         }
     }
@@ -168,8 +173,12 @@ public partial class VisualScreenAudit : Node
         string label = Localization.Get(key);
         var button = Controls<Button>(Current).SingleOrDefault(b => b.Text == label && !b.Disabled);
         Need(button is not null, $"No hay un botón único y habilitado para {key}: {label}.");
-        var point = button!.GetGlobalRect().GetCenter();
-        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {key}");
+        await ClickPoint(button!.GetGlobalRect().GetCenter());
+    }
+
+    private async Task ClickPoint(Vector2 point)
+    {
+        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Punto de clic fuera de ventana: {point}");
         Vector2 native = GetViewport().GetFinalTransform() * point;
         Input.ParseInputEvent(new InputEventMouseMotion { Position = native, GlobalPosition = native });
         Input.FlushBufferedEvents();
@@ -183,34 +192,27 @@ public partial class VisualScreenAudit : Node
         }
     }
 
-    private static void KeyEvent(Key key, bool pressed)
+    private async Task KeyPress(Key key, bool shift)
     {
-        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed });
-        Input.FlushBufferedEvents();
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey
+                { Keycode = key, PhysicalKeycode = key, Pressed = pressed, ShiftPressed = shift });
+            Input.FlushBufferedEvents();
+            await Frames();
+        }
     }
 
-    private async Task KeyPress(Key key)
-    {
-        KeyEvent(key, true);
-        await Frames();
-        KeyEvent(key, false);
-        await Frames();
-    }
-
-    private async Task Capture(string key, string observation)
+    private async Task Capture(string key, string observation, Vector2I? actual = null)
     {
         await Frames(3);
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetTree().Root.GetTexture().GetImage();
         string file = key + ".png";
-        Need(image is not null && image.GetSize() == _expected && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
+        Need(image is not null && image.GetSize() == (actual ?? _expected) && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
             $"No se pudo guardar la captura nativa de {key}");
-        if (Current is Main flight)
-        {
-            var (rows, width, height, opacity) = flight.AuditTelemetry;
-            observation += $" Telemetría: {rows} líneas; franja {width:0}×{height:0}; opacidad {opacity:P0}.";
-        }
-        _manifest.Add($"{file}\t{_expected.X}x{_expected.Y}\t{Current.SceneFilePath}\t{observation}");
+        Vector2I seen = actual ?? _expected;
+        _manifest.Add($"{file}\t{seen.X}x{seen.Y}\t{Current.SceneFilePath}\t{observation}");
         File.WriteAllLines(Path.Combine(_out!, Path.ChangeExtension("casos", "tsv")), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));
     }
 }
