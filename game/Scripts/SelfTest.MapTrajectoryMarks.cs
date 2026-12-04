@@ -589,12 +589,19 @@ public partial class Main
                     NeedMapUi(ReferenceEquals(flight, scene._sim)
                         && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
                         "se perdió la nave protegida al separar la etapa");
+                    TraceAtlas("CONTINUOUS EARTH_BAND same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
                     await Capture(prefix + "-lunar-return-capsule");
                     await Near(true);
-                    string fast = es ? "Ritmo elegido: ×5" : "Selected rate: ×5";
-                    for (int click = 0; click < 4 && !card.Clock.Text.Contains(fast, StringComparison.Ordinal); click++)
-                        await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
-                    NeedMapUi(card.Clock.Text.Contains(fast, StringComparison.Ordinal), "el reloj visible no eligió ×5");
+                    // Se acelera sólo lejos del borde; para volver a física
+                    // el guion lee el indicador de altura del mismo HUD.
+                    if (ReadVisibleAltitude() > 115_000)
+                    {
+                        await SelectRate("×100", 8);
+                        await WaitVisible(() => ReadVisibleAltitude() <= 115_000, 6000, "aproximación visible a 115 km");
+                    }
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    await SelectRate("×5", 4);
+                    TraceAtlas(FormattableString.Invariant($"CONTINUOUS COAST heightHudM={ReadVisibleAltitude():R}"));
                     await Near(false);
                     string air = es ? "EN ATMÓSFERA" : "IN ATMOSPHERE";
                     string thermal = Localization.Get("hud.telemetry.thermal").Split('{')[0].Trim();
@@ -620,6 +627,31 @@ public partial class Main
                     await Capture(prefix + "-lunar-return-water");
                     GD.Print(FormattableString.Invariant(
                         $"LUNARCONTINUOUSWATER OK {prefix} same=True mouseAfterLunarCheckpoint=True air=True splashed=True impact={flight.LastImpactSpeed:F3}"));
+
+                    async Task SelectRate(string rate, int limit)
+                    {
+                        string wanted = (es ? "Ritmo elegido: " : "Selected rate: ") + rate;
+                        bool Selected() => card.Clock.Text.Split('\n')[0]
+                            .Equals(wanted + (rate == "×100" ? (es ? " (rieles)" : " (rails)") : ""), StringComparison.Ordinal);
+                        for (int click = 0; click < limit && !Selected(); click++)
+                        {
+                            NeedMapUi(card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled, "el reloj no ofrece este escalón");
+                            await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
+                        }
+                        NeedMapUi(Selected(), $"el reloj no eligió {wanted}: {card.Clock.Text}");
+                    }
+
+                    double ReadVisibleAltitude()
+                    {
+                        string labelText = Localization.Get("hud.telemetry.altitude").Split('{')[0];
+                        var label = scene._hud.FindChildren("*", "Label", true, false).OfType<Label>().SingleOrDefault(
+                            candidate => candidate.IsVisibleInTree() && candidate.Text.StartsWith(labelText, StringComparison.Ordinal));
+                        var match = System.Text.RegularExpressions.Regex.Match(label?.Text.Split('\n')[0] ?? "",
+                            @"(-?\d+(?:[.,]\d+)?) (m|km|Mm)$");
+                        NeedMapUi(match.Success, $"no se pudo leer una altura visible: {label?.Text.Split('\n')[0]}");
+                        double value = double.Parse(match.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture);
+                        return value * (match.Groups[2].Value == "Mm" ? 1_000_000 : match.Groups[2].Value == "km" ? 1_000 : 1);
+                    }
                 }
 
                 async Task WaitVisible(Func<bool> ready, int limit, string stage)
