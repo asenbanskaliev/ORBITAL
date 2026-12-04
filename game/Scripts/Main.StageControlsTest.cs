@@ -26,6 +26,14 @@ public partial class Main
 
             FlightSimulator flight = await InstallAtPad(DemoRocket.Build());
             NeedStage(!_manualStageIgnition && !_stageAwaitingIgnition, "el modo inicial dejó de ser automático");
+            await StageKey(Key.Escape);
+            NeedStage(!_stageMousePanel.Visible && !_paused, "Escape no plegó Etapas sin accionar la pausa");
+            await StageKey(Key.F3);
+            NeedStage(_stageMousePanel.Visible && GetViewport().GuiGetFocusOwner() == _stageManualChoice
+                && flight.Mode == FlightMode.Landed && !flight.Vessel.Parts.Any(p => p.IsEngine && p.EngineOn),
+                "el acceso con teclado no enfoca la casilla de forma segura");
+            await StageKey(Key.Escape);
+            await StageClick(_stageShelfToggle.GetGlobalRect().GetCenter());
             await StageClick(_stageManualChoice.GetGlobalRect().GetCenter());
             NeedStage(_manualStageIgnition && flight.Mode == FlightMode.Landed,
                 "la casilla no seleccionó el modo o despegó por error");
@@ -111,7 +119,7 @@ public partial class Main
                 && !_stageAwaitingIgnition && automatic.Vessel.ActiveThrust > 0,
                 "el modo de separación automática perdió el encendido anterior");
 
-            GD.Print($"MANUALSTAGING OK size={size.X}x{size.Y} lang={(english ? "en" : "es")} contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True");
+            GD.Print($"MANUALSTAGING OK size={size.X}x{size.Y} lang={(english ? "en" : "es")} contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True keyboardMenu=True");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -185,6 +193,14 @@ public partial class Main
         using var img = GetViewport().GetTexture().GetImage();
         NeedStage(img is not null && !img.IsEmpty() && img.SavePng(Path.Combine(output, name + ".png")) == Error.Ok,
             "no se pudo guardar la captura nativa");
+    }
+
+    private async Task StageKey(Key key)
+    {
+        foreach (bool pressed in new[] { true, false })
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = pressed });
+        Input.FlushBufferedEvents();
+        await StageFrames(6);
     }
 
     private async Task StageFrames(int count)

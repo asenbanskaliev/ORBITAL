@@ -1110,6 +1110,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleStageShelfKey(key.Keycode))
+            return;
+
         if (ApplyPauseKey(key.Keycode, _paused, out bool pausedAfter))
         {
             if (pausedAfter)

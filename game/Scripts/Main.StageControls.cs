@@ -43,8 +43,7 @@ public partial class Main
         _stageShelfToggle.Pressed += () =>
         {
             if (!StageControlsVisible()) return;
-            _stageShelfOpen = !_stageShelfOpen;
-            RefreshStageControls();
+            SetStageShelfOpen(!_stageShelfOpen);
         };
 
         _stageMousePanel = new PanelContainer { Name = "FlightStaging", MouseFilter = Control.MouseFilterEnum.Stop };
@@ -122,8 +121,41 @@ public partial class Main
         _stageShelfOpen = false;
     }
 
+    private void SetStageShelfOpen(bool open, bool byKeyboard = false)
+    {
+        _stageShelfOpen = open;
+        _stageManualChoice.ReleaseFocus();
+        _stageManualChoice.FocusMode = Control.FocusModeEnum.None;
+        RefreshStageControls();
+        if (open && byKeyboard && !_stageManualChoice.Disabled)
+        {
+            _stageManualChoice.FocusMode = Control.FocusModeEnum.All;
+            _stageManualChoice.GrabFocus();
+        }
+    }
+
+    private bool HandleStageShelfKey(Key key)
+    {
+        if (_stageShelfToggle is null || !StageControlsVisible())
+            return false;
+        if (key == Key.Escape && _stageShelfOpen)
+        {
+            SetStageShelfOpen(false);
+            return true;
+        }
+        // Tab sigue siendo el destino y un F3 configurado por el jugador no se roba.
+        if (key == Key.F3 && KeyMap.ActionFor(key) is null)
+        {
+            SetStageShelfOpen(!_stageShelfOpen, byKeyboard: true);
+            return true;
+        }
+        return false;
+    }
+
     private void SetManualStageChoice(bool pressed)
     {
+        _stageManualChoice.ReleaseFocus();
+        _stageManualChoice.FocusMode = Control.FocusModeEnum.None;
         if (!StageControlsVisible() || Piloting || _stageAwaitingIgnition || pressed && HasArmedUpperEngine())
         {
             _stageManualChoice.SetPressedNoSignal(_manualStageIgnition);
@@ -157,8 +189,11 @@ public partial class Main
         bool visible = StageControlsVisible();
         _stageShelfToggle.Visible = visible;
         _stageShelfToggle.Text = StageText("Etapas", "Stages");
-        _stageShelfToggle.TooltipText = StageText("Abre el panel; no despega ni activa motores.",
-            "Opens the panel without launching or firing engines.");
+        _stageShelfToggle.TooltipText = KeyMap.ActionFor(Key.F3) is null
+            ? StageText("F3 abre el panel; Esc lo cierra. No acciona motores.",
+                "F3 opens the panel; Esc closes it. Does not fire engines.")
+            : StageText("Abre el panel; no despega ni activa motores.",
+                "Opens the panel without launching or firing engines.");
         _stageShelfToggle.SetPressedNoSignal(_stageShelfOpen);
         _stageMousePanel.Visible = visible && _stageShelfOpen;
         if (!_stageMousePanel.Visible) return;

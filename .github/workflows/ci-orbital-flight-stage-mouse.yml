@@ -65,7 +65,7 @@ jobs:
               if (!$proc.WaitForExit(170000)) { throw 'El banco de etapas agotó su tiempo' }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              $expected = "MANUALSTAGING OK size=$($case.Size) lang=$($case.Locale) contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True"
+              $expected = "MANUALSTAGING OK size=$($case.Size) lang=$($case.Locale) contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True keyboardMenu=True"
               if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or
                   @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) {
                 throw "No se verificó la secuencia completa: $($case.Locale)"
