@@ -750,6 +750,7 @@ public partial class WorldRenderer : Node2D
             }
 
             DrawCircle(point, radius, Color(body.MapColor));
+            DrawMapPlanetVolume(body, point, radius, size);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -852,7 +853,7 @@ public partial class WorldRenderer : Node2D
     /// lado del renderer. La escena la mide contra el viewport para comprobar
     /// que el mapa no olvida ningun nombre y que ninguno se sale de la pantalla.
     /// </summary>
-    public readonly record struct MapLabel(string Text, Rect2 Rect);
+    public readonly record struct MapLabel(string Text, Rect2 Rect, Color? Ink = null);
 
     /// <summary>
     /// Etiquetas que dejaria el mapa orbital en el ultimo pedido: el nombre de
@@ -973,6 +974,8 @@ public partial class WorldRenderer : Node2D
     public IReadOnlyList<MapLabel> BuildMapLabels(Vector2 size)
     {
         _mapLabels.Clear();
+        _mapLabelReservations.Clear();
+        MapLabelReservations?.Invoke(_mapLabelReservations);
 
         if (Sim is null)
         {
@@ -1012,14 +1015,21 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        // Nave activa: el nombre es el de la nave, no una etiqueta nueva. El
-        // punto de partida es el de la marca activa (DrawFleetMarkers dibuja un
-        // disco de ActiveMarkerRadius ahi), proyectado con el mismo marco.
+        // La marca activa comparte la misma proyección que la flota.
         AddMapLabel(
-            Sim.Vessel.Name,
+            ReadableOrbitalMap ? ActiveMapLabel(Sim.Vessel.Name) : Sim.Vessel.Name,
             MapPoint(disc, Sim.RigidBody.Position)
-            + new Vector2(ActiveMarkerRadius + MapLabelMarkerGap, 0.0f),
+            + new Vector2((ReadableOrbitalMap ? FocusMarkerRadius : ActiveMarkerRadius) + MapLabelMarkerGap, 0),
             size);
+
+        if (ReadableOrbitalMap && ShowOrbitalApsides
+            && MapApsides(Sim.CurrentOrbit, body.Radius) is { } apsides)
+        {
+            AddApsisLabel(apsides.Pe, false, disc, size);
+            AddApsisLabel(apsides.Ap, true, disc, size);
+            if (MapApsides(Node?.ResultingOrbit, body.Radius) is { } forecast)
+                AddApsisLabel(forecast.Pe, false, disc, size, preview: true);
+        }
 
         return _mapLabels;
     }
@@ -1055,7 +1065,7 @@ public partial class WorldRenderer : Node2D
     /// dejaria afuera y, si se pisa con una etiqueta ya puesta, se desplaza
     /// hasta dejar entre las dos <see cref="MapLabelMargin"/>.
     /// </summary>
-    private void AddMapLabel(string text, Vector2 anchor, Vector2 size)
+    private void AddMapLabel(string text, Vector2 anchor, Vector2 size, Color? ink = null)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -1069,7 +1079,7 @@ public partial class WorldRenderer : Node2D
         }
 
         Vector2 textSize = font.GetStringSize(text, HorizontalAlignment.Left, -1, MapLabelFontSize);
-        _mapLabels.Add(new MapLabel(text, PlaceMapLabel(anchor, textSize, size)));
+        _mapLabels.Add(new MapLabel(text, PlaceMapLabel(anchor, textSize, size), ink));
     }
 
     /// <summary>
@@ -1096,6 +1106,13 @@ public partial class WorldRenderer : Node2D
         {
             return start;
         }
+
+        // Un destino situado muy lejos del viewport puede quedar acotado
+        // a una esquina. Los intentos deben partir de ese rectángulo visible:
+        // desplazarse unos píxeles desde la coordenada remota deja todos los
+        // intentos sujetos a la misma esquina y nunca encuentra un hueco.
+        if (ReadableOrbitalMap)
+            anchor = start.Position + new Vector2(0, textSize.Y * .5f);
 
         float stepY = textSize.Y + MapLabelMargin;
         float stepX = textSize.X + MapLabelMargin;
@@ -1144,12 +1161,16 @@ public partial class WorldRenderer : Node2D
     /// centro, y la comparacion es contra el viewport recibido, no contra una
     /// constante.
     /// </summary>
-    private static Rect2 ClampMapLabel(Vector2 anchor, Vector2 textSize, Vector2 size)
-        => new(
-            new Vector2(
-                Mathf.Clamp(anchor.X, 0.0f, Mathf.Max(0.0f, size.X - textSize.X)),
-                Mathf.Clamp(anchor.Y - textSize.Y * 0.5f, 0.0f, Mathf.Max(0.0f, size.Y - textSize.Y))),
+    private Rect2 ClampMapLabel(Vector2 anchor, Vector2 textSize, Vector2 size)
+    {
+        // El contorno de un nombre remoto también debe quedar en pantalla.
+        // Evita depender de la representación exacta del último subpíxel.
+        float inset = ReadableOrbitalMap ? MapLabelOutlineSize + 2f : 0f;
+        return new Rect2(new Vector2(
+            Mathf.Clamp(anchor.X, inset, Mathf.Max(inset, size.X - textSize.X - inset)),
+            Mathf.Clamp(anchor.Y - textSize.Y * .5f, inset, Mathf.Max(inset, size.Y - textSize.Y - inset))),
             textSize);
+    }
 
     /// <summary>
     /// Indica si un rectangulo queda a menos de <see cref="MapLabelMargin"/> de
@@ -1159,6 +1180,10 @@ public partial class WorldRenderer : Node2D
     /// </summary>
     private bool MapLabelCollides(Rect2 rect)
     {
+        foreach (Rect2 reserved in _mapLabelReservations)
+            if (MapLabelGap(rect, reserved) < MapLabelMargin + MapLabelOutlineSize)
+                return true;
+
         foreach (MapLabel label in _mapLabels)
         {
             if (MapLabelGap(rect, label.Rect) < MapLabelMargin)
@@ -1198,7 +1223,7 @@ public partial class WorldRenderer : Node2D
 
             DrawString(
                 font, baseline, label.Text, HorizontalAlignment.Left, -1, MapLabelFontSize,
-                LabelColor);
+                label.Ink ?? LabelColor);
         }
     }
 
@@ -1232,6 +1257,7 @@ public partial class WorldRenderer : Node2D
 
         // Cuerpo central.
         DrawCircle(center, disc.Radius, Color(body.MapColor));
+        DrawMapPlanetVolume(body, center, disc.Radius, size);
 
         if (body.HasAtmosphere)
         {
@@ -1239,8 +1265,8 @@ public partial class WorldRenderer : Node2D
                 center,
                 (float)((body.Radius + body.AtmosphereHeight) * mapScale),
                 0, Mathf.Tau, 128,
-                new Color(body.MapColor.R, body.MapColor.G, body.MapColor.B, 0.25f),
-                1.5f, true);
+                new Color(body.MapColor.R, body.MapColor.G, body.MapColor.B, ReadableOrbitalMap ? 0.15f : 0.25f),
+                ReadableOrbitalMap ? 1f : 1.5f, true);
         }
 
         if (orbit is not null)
@@ -1262,7 +1288,9 @@ public partial class WorldRenderer : Node2D
         {
             if (Node.ResultingOrbit is not null)
             {
-                DrawOrbit(Node.ResultingOrbit, center, mapScale, PlannedColor, Node.Time);
+                DrawOrbit(Node.ResultingOrbit, center, mapScale,
+                    ReadableOrbitalMap ? MapManeuverTraceInk : PlannedColor,
+                    Node.Time, planned: ReadableOrbitalMap);
             }
 
             DrawNodeMarker(Node, center, mapScale);
@@ -1277,6 +1305,14 @@ public partial class WorldRenderer : Node2D
         if (Transfer is not null)
         {
             DrawOrbit(Transfer.TransferOrbit, center, mapScale, TransferColor, Sim.Time);
+        }
+
+        if (ReadableOrbitalMap && ShowOrbitalApsides && MapApsides(orbit, body.Radius) is { } apsides)
+        {
+            DrawApsisMark(apsides.Pe, disc, size, false);
+            DrawApsisMark(apsides.Ap, disc, size, true);
+            if (MapApsides(Node?.ResultingOrbit, body.Radius) is { } forecast)
+                DrawApsisMark(forecast.Pe, disc, size, false, preview: true);
         }
 
         // Naves: la flota entera, con la activa al frente.
@@ -1325,7 +1361,8 @@ public partial class WorldRenderer : Node2D
     private Vector2 DrawFleetMarkers(
         Vec2d origin,
         System.Func<Vec2d, Vector2> project,
-        Vec2d activeAbsolute)
+        Vec2d activeAbsolute,
+        bool focusedOrbitalMarker = false)
     {
         _mapMarkers.Clear();
 
@@ -1347,10 +1384,13 @@ public partial class WorldRenderer : Node2D
 
                 if (isActive)
                 {
-                    DrawCircle(point, ActiveMarkerRadius, ShipColor);
+                    // Se dibuja después de los anillos si el mapa distingue el foco.
+                    if (!focusedOrbitalMarker)
+                        DrawCircle(point, ActiveMarkerRadius, ShipColor);
                     activePoint = point;
                     activePlaced = true;
-                    _mapMarkers.Add(new MapMarker(point, true, ActiveMarkerRadius, ShipColor));
+                    _mapMarkers.Add(new MapMarker(point, true, focusedOrbitalMarker ? FocusMarkerRadius : ActiveMarkerRadius,
+                        focusedOrbitalMarker ? MapFocusColor : ShipColor));
                 }
                 else
                 {
@@ -1365,8 +1405,10 @@ public partial class WorldRenderer : Node2D
         if (!activePlaced)
         {
             activePoint = project(activeAbsolute - origin);
-            DrawCircle(activePoint, ActiveMarkerRadius, ShipColor);
-            _mapMarkers.Add(new MapMarker(activePoint, true, ActiveMarkerRadius, ShipColor));
+            if (!focusedOrbitalMarker)
+                DrawCircle(activePoint, ActiveMarkerRadius, ShipColor);
+            _mapMarkers.Add(new MapMarker(activePoint, true, focusedOrbitalMarker ? FocusMarkerRadius : ActiveMarkerRadius,
+                focusedOrbitalMarker ? MapFocusColor : ShipColor));
         }
 
         return activePoint;
@@ -1386,18 +1428,18 @@ public partial class WorldRenderer : Node2D
         Vector2 activePoint = DrawFleetMarkers(
             origin,
             relative => MapPoint(disc, relative),
-            origin + Sim.RigidBody.Position);
+            origin + Sim.RigidBody.Position,
+            focusedOrbitalMarker: ReadableOrbitalMap);
 
         // Direccion de la velocidad, en el mismo marco relativo que las marcas.
         Vec2d velocityEnd = Sim.RigidBody.Position + Sim.RigidBody.Velocity.Normalized
             * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.05, 1.0);
 
-        DrawLine(
-            activePoint,
-            MapPoint(disc, velocityEnd),
-            new Color(1.0f, 0.85f, 0.4f),
-            1.5f,
-            true);
+        Vector2 projectedVelocity = MapPoint(disc, velocityEnd) - activePoint;
+        if (ReadableOrbitalMap)
+            DrawFocusedMapVessel(activePoint, projectedVelocity);
+        else
+            DrawLine(activePoint, activePoint + projectedVelocity, new Color(1f, .85f, .4f), 1.5f, true);
     }
 
     /// <summary>
@@ -1418,7 +1460,11 @@ public partial class WorldRenderer : Node2D
             points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
         }
 
-        DrawPolyline(points, new Color(0.55f, 0.78f, 1.0f, 0.6f), 1.5f, true);
+        var color = MapForecastTraceInk;
+        if (ReadableOrbitalMap)
+            DrawStyledOrbitalTrace(points, color, PredictedMapPattern);
+        else
+            DrawPolyline(points, color, 1.5f, true);
         DrawCircle(points[0], 3.0f, new Color(0.55f, 0.78f, 1.0f, 0.9f));
     }
 
@@ -1426,7 +1472,10 @@ public partial class WorldRenderer : Node2D
     private void DrawNodeMarker(ManoeuvreNode node, Vector2 center, double mapScale)
     {
         Vector2 point = ToScreen(node.NodeState.Position, Vec2d.Zero, center, mapScale, 0.0);
-        DrawCircle(point, 5.0f, PlannedColor);
+        if (ReadableOrbitalMap)
+            DrawMapNodeReticle(point);
+        else
+            DrawCircle(point, 5.0f, PlannedColor);
 
         // La flecha mide una fraccion del radio para que se vea a cualquier zoom.
         double length = System.Math.Max(node.NodeState.Radius * 0.08, 1.0);
@@ -1435,7 +1484,7 @@ public partial class WorldRenderer : Node2D
         DrawLine(
             point,
             ToScreen(tip, Vec2d.Zero, center, mapScale, 0.0),
-            PlannedColor,
+            ReadableOrbitalMap ? MapManeuverTraceInk : PlannedColor,
             2.0f,
             true);
     }
@@ -1470,7 +1519,8 @@ public partial class WorldRenderer : Node2D
         DrawCircle(point, 4.5f, TargetColor);
     }
 
-    private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime)
+    private void DrawOrbit(ConicOrbit orbit, Vector2 center, double mapScale, Color color, double referenceTime,
+        bool planned = false)
     {
         const int samples = 256;
         var points = new Vector2[samples];
@@ -1507,7 +1557,10 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        DrawPolyline(points, color, 1.5f, true);
+        if (planned)
+            DrawStyledOrbitalTrace(points, color, PlannedMapPattern);
+        else
+            DrawPolyline(points, color, 1.5f, true);
     }
 
     // -----------------------------------------------------------------------

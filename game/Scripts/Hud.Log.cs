@@ -236,7 +236,9 @@ public partial class Hud
     private float LogMaxWidth()
     {
         Vector2 viewport = GetViewport().GetVisibleRect().Size;
-        float telemetryRight = _telemetry.Position.X + _telemetry.GetMinimumSize().X;
+        float telemetryRight = _mapHudActive && !_telemetry.Visible
+            ? _compactMapReadout.Position.X + _compactMapReadout.GetMinimumSize().X
+            : _telemetry.Position.X + _telemetry.GetMinimumSize().X;
         float column = viewport.X - LogRightMargin - LogColumnGap - telemetryRight;
 
         return Mathf.Min(MaxTextWidth(), column);
@@ -258,5 +260,13 @@ public partial class Hud
     private const float LogColumnGap = 18.0f;
 
     private Vector2 LogPosition()
-        => new(GetViewport().GetVisibleRect().Size.X - _log.GetMinimumSize().X - LogRightMargin, 14);
+    {
+        float top = 14;
+        if (_mapHudActive)
+        {
+            var actions = (Control)_compactMapClose.GetParent().GetParent();
+            top = actions.Position.Y + actions.Size.Y + LogColumnGap;
+        }
+        return new Vector2(GetViewport().GetVisibleRect().Size.X - _log.GetMinimumSize().X - LogRightMargin, top);
+    }
 }

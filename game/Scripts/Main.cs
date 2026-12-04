@@ -299,6 +299,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
+        InstallCompactMapHud();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -350,6 +351,9 @@ public partial class Main : Node2D, IFixedKeySink
         {
             _hud.ShowMessage(noticeText);
         }
+
+        if (SelfTest.HasFlag("--main-compact-map-test"))
+            CallDeferred(nameof(RunMainCompactMapTest));
     }
 
     /// <summary>
@@ -2558,6 +2562,13 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        return NextMapTarget(sim, current, out selected, out message);
+    }
+
+    private static bool NextMapTarget(FlightSimulator sim, CelestialBody? current,
+        out CelestialBody? selected, out string message)
+    {
+        message = string.Empty;
         var candidates = sim.World.Bodies
             .Where(body => body.Parent == sim.CurrentBody)
             .ToList();
