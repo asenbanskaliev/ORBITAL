@@ -13,7 +13,6 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 16
     env:
-      DOTNET_ROLL_FORWARD: LatestMajor
       GODOT_VERSION: '4.7.2'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -21,7 +20,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          global-json-file: global.json
+          dotnet-version: "8.0.x"
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
         with:
           version: ${{ env.GODOT_VERSION }}
@@ -31,7 +30,7 @@ jobs:
         id: export
         shell: pwsh
         run: |
-          dotnet build Ors.slnx --configuration Release --nologo
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
@@ -91,4 +90,4 @@ jobs:
       - name: Suite completa del núcleo
         if: always() && steps.export.outcome == 'success'
         shell: pwsh
-        run: dotnet test Ors.slnx --configuration Release --no-build --nologo
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo
