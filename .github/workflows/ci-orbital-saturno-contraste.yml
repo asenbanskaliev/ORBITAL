@@ -64,7 +64,7 @@ jobs:
           $p.Refresh()
           $trace = Get-Content -LiteralPath $log -Raw
           Write-Host $trace
-          if ($p.ExitCode -ne 0 -or $trace -notmatch 'CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True' -or
+          if ($p.ExitCode -ne 0 -or $trace -notmatch 'CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True io=True europa=True' -or
               $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|CONTRASTE SATURNO ERROR)' -or
               (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 4) { throw 'Banco de gigantes incompleto' }
           if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }

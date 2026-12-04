@@ -108,7 +108,7 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.SystemView = true;
             await EqualSwitch("mapa de sistema");
             renderer.SystemView = false;
-            foreach (string code in new[] {"Earth","Moon"})
+            foreach (string code in new[] {"Earth","Moon","Io","Europa"})
             {
                 var control = Seed(code);
                 renderer.Sim = control;
@@ -151,7 +151,7 @@ public partial class SaturnOrbitContrastAudit : Node
                     "Se aplicó el contorno en " + test);
             }
         }
-        GD.Print("CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True");
+        GD.Print("CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True io=True europa=True");
 
         (CelestialBody, double, Ors.Core.Numerics.Vec2d, Ors.Core.Numerics.Vec2d) Snapshot()
             => (flight.CurrentBody, flight.Time, flight.RigidBody.Position, flight.RigidBody.Velocity);
