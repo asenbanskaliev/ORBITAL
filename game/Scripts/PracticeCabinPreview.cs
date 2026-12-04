@@ -15,8 +15,8 @@ public partial class PracticeCabinPreview : Control
     private readonly List<(Control Item, Panel Owner)> _elements = new();
     private readonly List<Panel> _panels = new();
     private readonly List<Button> _mockButtons = new();
-    private Panel _dock = null!;
-    private Panel _directionStrip = null!;
+    private AtlasOrientationMock _disk = null!;
+    private Label _hint = null!;
     private Panel _speed = null!;
     private Panel _height = null!;
     private Panel _map = null!;
@@ -42,14 +42,13 @@ public partial class PracticeCabinPreview : Control
         _map = Deck();
         Inside(_map, Tr("◇  MAPA", "◇  MAP"), 14, White, new Rect2(0, 2, 132, 33), center: true);
 
-        _directionStrip = Deck();
-        Direction(0, Tr("MORRO", "NOSE"), White, false);
-        Direction(1, Tr("MOVIMIENTO", "MOTION"), Cyan, false);
-        Direction(2, Tr("PROPUESTA", "PREVIEW"), Cyan, true);
-        _dock = Deck();
-        ButtonAt(_dock, Tr("↶   GIRAR IZQ.", "↶   TURN LEFT"), new Rect2(12, 12, 198, 52), "turn");
-        ButtonAt(_dock, Tr("GIRO FINO", "FINE TURN"), new Rect2(227, 16, 156, 44), "fine");
-        ButtonAt(_dock, Tr("GIRAR DER.   ↷", "TURN RIGHT   ↷"), new Rect2(400, 12, 198, 52), "turn");
+        _disk = new AtlasOrientationMock {
+            ProposalShown = System.Environment.GetEnvironmentVariable("ORS_DISK_PROPOSAL") != "0",
+            MouseFilter = MouseFilterEnum.Ignore
+        };
+        AddChild(_disk);
+        _hint = LabelAt(this, Tr("Mantén un lado para girar", "Hold either side to turn"), 14, White,
+            new Rect2(0, 0, 270, 23), center: true);
 
         _thrust = Deck();
         Inside(_thrust, Tr("EMPUJE", "THRUST"), 12, Soft, new Rect2(10, 6, 88, 19));
@@ -123,16 +122,6 @@ public partial class PracticeCabinPreview : Control
         _mockButtons.Add(button);
     }
 
-    private void Direction(int index, string label, Color color, bool dashed)
-    {
-        int x = 13 + index * 196;
-        Inside(_directionStrip, label, 12, color, new Rect2(x, 5, 125, 28));
-        var glyph = new AtlasDirectionGlyph { Ink = color, Dashed = dashed, MouseFilter = MouseFilterEnum.Ignore };
-        _directionStrip.AddChild(glyph);
-        Place(glyph, new Rect2(x + 128, 6, 48, 26));
-        _elements.Add((glyph, _directionStrip));
-    }
-
     private static void Place(Control item, Rect2 box)
     {
         item.Position = box.Position;
@@ -142,7 +131,9 @@ public partial class PracticeCabinPreview : Control
     private void Arrange()
     {
         var v = GetViewportRect().Size;
-        _fits = v.X >= 1100 && v.Y >= 650;
+        _fits = v.X >= 960 && v.Y >= 550;
+        _disk.Visible = _fits;
+        _hint.Visible = _fits;
         foreach (Panel panel in _panels)
             panel.Visible = _fits;
         _announcement.Text = _fits ? Tr("ATLAS DE VUELO  /  MAQUETA · MANDOS INACTIVOS", "FLIGHT ATLAS  /  MOCKUP · CONTROLS INACTIVE")
@@ -155,15 +146,15 @@ public partial class PracticeCabinPreview : Control
         }
 
         float middle = v.X / 2;
-        float dockTop = v.Y - 108;
-        Place(_dock, new Rect2(middle - 305, dockTop, 610, 76));
-        Place(_directionStrip, new Rect2(middle - 305, dockTop - 55, 610, 40));
-        Place(_speed, new Rect2(38, v.Y * 0.29f, 171, 62));
-        Place(_height, new Rect2(38, v.Y * 0.29f + 73, 171, 62));
+        float readingTop = v.Y < 650 ? 91 : v.Y * 0.28f;
+        Place(_speed, new Rect2(38, readingTop, 171, 62));
+        Place(_height, new Rect2(38, readingTop + 73, 171, 62));
         Place(_map, new Rect2(v.X - 170, 29, 132, 37));
-        Place(_thrust, new Rect2(38, dockTop + 5, 162, 66));
-        Place(_clock, new Rect2(v.X - 200, dockTop + 5, 162, 66));
-        _shipBounds = new Rect2(middle - 44, v.Y * 0.44f - 66, 88, 132);
+        Place(_disk, new Rect2(middle - 92, v.Y - 228, 184, 184));
+        Place(_hint, new Rect2(middle - 135, v.Y - 35, 270, 23));
+        Place(_thrust, new Rect2(38, v.Y - 103, 162, 66));
+        Place(_clock, new Rect2(v.X - 200, v.Y - 103, 162, 66));
+        _shipBounds = new Rect2(middle - 44, v.Y * 0.41f - 66, 88, 132);
         QueueRedraw();
     }
 
@@ -191,7 +182,12 @@ public partial class PracticeCabinPreview : Control
     private async void CheckRendered()
     {
         var tree = GetTree();
-        int h = System.Environment.GetEnvironmentVariable("ORS_CABIN_HEIGHT") == "1080" ? 1080 : 720;
+        int h = System.Environment.GetEnvironmentVariable("ORS_CABIN_HEIGHT") switch
+        {
+            "1080" => 1080,
+            "576" => 576,
+            _ => 720
+        };
         int w = h * 16 / 9;
         try
         {
@@ -200,15 +196,21 @@ public partial class PracticeCabinPreview : Control
             for (int i = 0; i < 7; i++)
                 await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             var viewport = GetViewportRect();
-            Rect2 dock = _dock.GetGlobalRect(), reference = _directionStrip.GetGlobalRect();
+            Rect2 disk = _disk.GetGlobalRect(), hint = _hint.GetGlobalRect();
             Require(_fits && viewport.Size == new Vector2(w, h) && viewport.Encloses(_announcement.GetGlobalRect()), "la maqueta no cabe");
-            Require(Math.Abs(dock.GetCenter().X - w / 2f) < 1 && Math.Abs(reference.GetCenter().X - w / 2f) < 1
-                && h - dock.End.Y is > 24 and < 48 && reference.End.Y + 12 < dock.Position.Y
-                && _shipBounds.End.Y < reference.Position.Y, "el muelle o la referencia no están centrados abajo");
+            Require(viewport.Encloses(disk) && _disk.IsVisibleInTree() && viewport.Encloses(hint)
+                && Math.Abs(disk.GetCenter().X - w / 2f) < 1 && h - disk.End.Y is > 32 and < 50
+                && disk.End.Y + 5 < hint.Position.Y && _shipBounds.End.Y < disk.Position.Y,
+                "el disco no está centrado abajo o tapa la nave");
+            var left = _disk.LeftRim;
+            var right = _disk.RightRim;
+            Require(left.Size.X >= 52 && left.Size.Y >= 80 && right.Size == left.Size && !left.Intersects(right)
+                && _hint.Text == Tr("Mantén un lado para girar", "Hold either side to turn"),
+                "las zonas o el aviso no comunican la acción");
             for (int i = 0; i < _panels.Count; i++)
             {
                 Rect2 bounds = _panels[i].GetGlobalRect();
-                Require(_panels[i].IsVisibleInTree() && viewport.Encloses(bounds) && !bounds.Intersects(_shipBounds),
+                Require(_panels[i].IsVisibleInTree() && viewport.Encloses(bounds) && !bounds.Intersects(_shipBounds) && !bounds.Intersects(disk) && !bounds.Intersects(hint),
                     "grupo fuera de pantalla o encima de la nave de ejemplo");
                 for (int j = 0; j < i; j++)
                     Require(!bounds.Intersects(_panels[j].GetGlobalRect()), "dos grupos se solapan");
@@ -229,11 +231,16 @@ public partial class PracticeCabinPreview : Control
             var image = tree.Root.GetTexture().GetImage();
             string folder = System.Environment.GetEnvironmentVariable("ORS_CABIN_EVIDENCE")!;
             Require(image is not null && image.GetWidth() == w && image.GetHeight() == h, "falta framebuffer a tamaño real");
-            Require(image!.GetPixel((int)dock.Position.X + 5, (int)dock.Position.Y + 30).G > .08f,
-                "el muelle no se dibujó");
-            Require(image.SavePng(Path.Combine(folder, $"{h}p-{(_es ? "es" : "en")}.png")) == Error.Ok,
+            Require(CountInk(image!, disk, new Rect2(78, 18, 30, 26), 0) > 8
+                && CountInk(image, disk, new Rect2(117, 44, 35, 31), 1) > 8,
+                "morro o movimiento no aparece en la captura");
+            int proposedInk = CountInk(image, disk, new Rect2(35, 38, 32, 31), 2);
+            Require(_disk.ProposalShown ? proposedInk > 5 : proposedInk == 0,
+                "la propuesta no se distingue o se dibuja sin estar presente");
+            string mode = _disk.ProposalShown ? "with-preview" : "without-preview";
+            Require(image.SavePng(Path.Combine(folder, $"{h}p-{(_es ? "es" : "en")}-{mode}.png")) == Error.Ok,
                 "no se guardó la captura");
-            GD.Print($"CABINPROTOTYPE OK {h}p {(_es ? "es" : "en")} bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True");
+            GD.Print($"CABINPROTOTYPE OK {h}p {(_es ? "es" : "en")} bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True disk=True rim=True preview={mode}");
             tree.Quit(0);
         }
         catch (Exception ex)
@@ -241,6 +248,25 @@ public partial class PracticeCabinPreview : Control
             GD.PrintErr($"CABINPROTOTYPE FAIL {h}p {(_es ? "es" : "en")}: {ex.Message}");
             tree.Quit(1);
         }
+    }
+
+    private static int CountInk(Image image, Rect2 disk, Rect2 local, int kind)
+    {
+        int count = 0;
+        int x0 = (int)(disk.Position.X + local.Position.X), y0 = (int)(disk.Position.Y + local.Position.Y);
+        for (int y = y0; y < y0 + (int)local.Size.Y; y++)
+        for (int x = x0; x < x0 + (int)local.Size.X; x++)
+        {
+            Color p = image.GetPixel(x, y);
+            bool match = kind switch
+            {
+                0 => p.R > .78f && p.G > .82f && p.B > .85f,
+                1 => p.R < .52f && p.G > .70f && p.B > .70f,
+                _ => p.R > .65f && p.G < .68f && p.B > .78f
+            };
+            if (match) count++;
+        }
+        return count;
     }
 
     private static string Describe(Control control) => control switch
@@ -256,21 +282,49 @@ public partial class PracticeCabinPreview : Control
     }
 }
 
-internal partial class AtlasDirectionGlyph : Control
+// Dibujo deliberadamente estático; las áreas indican la interacción propuesta.
+// No se procesa entrada ni se consulta una nave.
+internal partial class AtlasOrientationMock : Control
 {
-    internal Color Ink { get; init; }
-    internal bool Dashed { get; init; }
+    internal bool ProposalShown { get; init; }
+    internal Rect2 LeftRim => new(3, 52, 52, 80);
+    internal Rect2 RightRim => new(129, 52, 52, 80);
 
     public override void _Draw()
     {
-        if (Dashed)
+        var center = new Vector2(92, 92);
+        var white = new Color("#eef8ff");
+        var cyan = new Color("#64ebe8");
+        var lilac = new Color("#c3a6ef");
+        var rim = new Color("#8eaabb");
+        DrawCircle(center, 89, new Color("#121f2d"), true, -1, true);
+        DrawCircle(center, 87, new Color("#365568"), false, 1.5f, true);
+        DrawCircle(center, 56, new Color("#294459"), false, 1.1f, true);
+        DrawLine(new Vector2(36, 92), new Vector2(148, 92), new Color("#2e4c5d"), 1);
+        DrawLine(new Vector2(92, 36), new Vector2(92, 148), new Color("#2e4c5d"), 1);
+
+        // Morro fijo arriba; movimiento en rombo cian; propuesta hueca y segmentada.
+        DrawColoredPolygon(new[] { new Vector2(92, 18), new Vector2(100, 33), new Vector2(84, 33) }, white);
+        Vector2 movement = new(133, 59);
+        DrawColoredPolygon(new[] { movement + new Vector2(0, -8), movement + new Vector2(8, 0),
+            movement + new Vector2(0, 8), movement + new Vector2(-8, 0) }, cyan);
+        if (ProposalShown)
         {
-            for (int x = 3; x < 33; x += 9)
-                DrawLine(new Vector2(x, 13), new Vector2(x + 5, 13), Ink, 1.8f, true);
+            Vector2 proposed = new(51, 51);
+            for (int k = 0; k < 4; k++)
+            {
+                float angle = k * Mathf.Pi * .5f;
+                DrawArc(proposed, 9, angle, angle + .89f, 6, lilac, 1.9f, true);
+            }
+            DrawLine(proposed + new Vector2(-3, 10), proposed + new Vector2(3, 10), lilac, 1, true);
         }
-        else
-            DrawLine(new Vector2(3, 13), new Vector2(33, 13), Ink, 1.8f, true);
-        DrawLine(new Vector2(28, 8), new Vector2(34, 13), Ink, 1.8f, true);
-        DrawLine(new Vector2(34, 13), new Vector2(28, 18), Ink, 1.8f, true);
+
+        DrawArc(center, 79, 2.55f, 3.75f, 18, rim, 2.4f, true);
+        DrawArc(center, 79, -.62f, .59f, 18, rim, 2.4f, true);
+        DrawLine(new Vector2(28, 67), new Vector2(23, 71), rim, 2, true);
+        DrawLine(new Vector2(23, 71), new Vector2(25, 78), rim, 2, true);
+        DrawLine(new Vector2(156, 67), new Vector2(161, 71), rim, 2, true);
+        DrawLine(new Vector2(161, 71), new Vector2(159, 78), rim, 2, true);
+        DrawCircle(center, 4, new Color("#8eacb9"), false, 1.1f, true);
     }
 }
