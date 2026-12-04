@@ -45,7 +45,12 @@ public partial class Main
             string? screenDir = System.Environment.GetEnvironmentVariable("ORS_CI_TRAJECTORY_SCREEN_DIR");
             bool rendered = !string.IsNullOrEmpty(screenDir);
             int captureCount = 0;
-            foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
+            string? controlTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_CONTROL_TRIAL");
+            bool compareControls = controlTrial is "traditional" or "atlas";
+            NeedMapUi(controlTrial is null || compareControls, "rama desconocida de comparación lunar");
+            var viewports = compareControls ? new[] { new Vector2I(1280, 720) }
+                : new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) };
+            foreach (var size in viewports)
             {
                 tree.Root.ContentScaleSize = size;
                 if (rendered)
@@ -201,7 +206,8 @@ public partial class Main
                 var card = browser.PracticeCard;
                 bool es = prefix == "720p";
                 bool continuous = System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1";
-                bool atlasDeparture = continuous && System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_PROTECTED_DEPARTURE") == "1";
+                bool atlasDeparture = continuous && (controlTrial == "atlas"
+                    || (!compareControls && System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_PROTECTED_DEPARTURE") == "1"));
                 string atlasThrust = es ? "EMPUJE " : "THRUST ";
                 var atlas = scene._atlasFlightDial;
                 double startFuel = 0;
@@ -212,6 +218,17 @@ public partial class Main
                 string thrust = es ? "Empuje:" : "Thrust:";
                 var panel = browser.ManualControls;
                 Vector2? heldAt = null;
+                bool traditionalTrial = controlTrial == "traditional";
+                if (traditionalTrial)
+                {
+                    // En el banco A/B se muestra el panel alternativo existente
+                    // a la misma resolución, sin modificar la presentación normal.
+                    atlas.SetProcess(false);
+                    atlas.Hide();
+                    scene._flightClock.SetProcess(false);
+                    scene._flightClock.Hide();
+                    scene.SetAtlasPresentation(false);
+                }
                 try
                 {
                     LunarPracticeGuide.SetEnabled(true);
@@ -227,6 +244,7 @@ public partial class Main
                     }
                     startFlight = scene._sim;
                     startFuel = startFlight.Vessel.FuelMass;
+                    TraceAtlas("checkpoint");
                     await Near(true);
                     scene.UpdatePrediction();
                     await DrawFrames();
@@ -241,11 +259,13 @@ public partial class Main
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     NeedMapUi(card.Clock.Text.Contains("×1", StringComparison.Ordinal), "Tiempo real no se reflejó en el reloj visible");
                     await Near(false);
-                    if (atlasDeparture)
+                    if (atlasDeparture || compareControls)
                     {
                         scene.SetProcess(true);
                         await DrawFrames();
-                        NeedMapUi(atlas.IsVisibleInTree(), "no apareció el dial Atlas de la misma nave");
+                        NeedMapUi(atlas.IsVisibleInTree() == atlasDeparture
+                            && panel.IsVisibleInTree() != atlasDeparture,
+                            "los mandos visibles no corresponden a la rama del ensayo");
                         await Capture(prefix + "-atlas-protected-before");
                     }
                     else
@@ -253,7 +273,9 @@ public partial class Main
                         NeedMapUi(panel.IsVisibleInTree(), "no aparecieron mandos de giro y empuje");
                         scene.SetProcess(true);
                     }
+                    TraceAtlas("before-thrust");
                     await HoldForReading(PracticeManualCommand.More, 100);
+                    TraceAtlas("full-thrust");
                     await Capture(prefix + "-lunar-next-thrust-up");
                     await Near(true);
 
@@ -262,11 +284,13 @@ public partial class Main
                     string firstEscape = string.Empty;
                     for (int frames = 0; frames < 1680 && !ReadyToCut(); frames += 30)
                     {
-                        if (atlasDeparture && firstEscape.Length == 0 && ShowsEscape())
+                        if ((atlasDeparture || compareControls) && firstEscape.Length == 0 && ShowsEscape())
                         {
                             firstEscape = card.Forecast.Text.Replace('\n', '|');
                             TraceAtlas($"first-forecast {firstEscape}");
                         }
+                        if (compareControls && frames % 120 == 0)
+                            TraceAtlas($"burn-frame={frames}");
                         await MapUiFrames(tree, 30);
                     }
                     string atStop = card.Forecast.Text.Replace('\n', '|');
@@ -286,6 +310,13 @@ public partial class Main
                     GD.Print($"LUNARNEXTTST OK {prefix} mouseOnly=True thrustUp100=True thrustDown0=True uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
                     if (continuous || System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_RETURN_UI") == "1")
                         await FollowVisibleReturn();
+                    if (compareControls)
+                        TraceAtlas("result=arrived");
+                }
+                catch (InvalidOperationException failure) when (compareControls)
+                {
+                    TraceAtlas("result=failed reason=" + failure.Message.Replace('\n', '|'));
+                    throw;
                 }
                 finally
                 {
@@ -295,6 +326,11 @@ public partial class Main
                         Input.FlushBufferedEvents();
                     }
                     scene.SetProcess(false);
+                    if (traditionalTrial)
+                    {
+                        atlas.SetProcess(true);
+                        scene._flightClock.SetProcess(true);
+                    }
                     if (continuous && File.Exists(historyFile))
                         File.Delete(historyFile);
                     scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { restored },
@@ -311,7 +347,7 @@ public partial class Main
                 {
                     if (!ShowsEscape())
                         return false;
-                    if (!atlasDeparture)
+                    if (!atlasDeparture || compareControls)
                         return true;
                     string value = card.Forecast.Text.Split('\n').Skip(1).FirstOrDefault() ?? string.Empty;
                     var match = System.Text.RegularExpressions.Regex.Match(value, @"^(?:En|In) (?:(\d+) h )?(\d+) min ");
@@ -323,10 +359,15 @@ public partial class Main
 
                 void TraceAtlas(string detail)
                 {
-                    if (!atlasDeparture || screenDir is null)
+                    if ((!atlasDeparture && !compareControls) || screenDir is null)
                         return;
+                    var flight = scene._sim;
+                    var body = flight.RigidBody;
+                    string state = FormattableString.Invariant(
+                        $"t={flight.Time:R} body={flight.CurrentBody.CodeName} same={ReferenceEquals(startFlight, flight)} mode={flight.Mode} command={scene._throttle:R} throttle={flight.Throttle:R} turn={flight.TurnAxis:R} fuel={flight.Vessel.FuelMass:R} headingRad={body.Angle:R} spinRadSec={body.AngularVelocity:R} clockSel={scene.Warp.Speed:R} clockApplied={flight.Warp.Speed:R}");
+                    string forecast = card.Forecast.Text.Replace('\n', '|');
                     File.AppendAllText(Path.Combine(screenDir, "atlas-protected-flight.txt"),
-                        $"{prefix} {detail}{System.Environment.NewLine}");
+                        $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
                 }
 
                 async Task HoldForReading(PracticeManualCommand action, int percent)
