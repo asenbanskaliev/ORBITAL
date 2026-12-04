@@ -233,18 +233,38 @@ internal partial class LunarPracticeMapCard : PanelContainer
         Forecast.Text = Text("Sólo vista previa. No cambia el vuelo.", "Preview only. Does not change the flight.");
     }
 
+    internal ManoeuvreNode? ReadLunarFlightReference(FlightSimulator flight)
+    {
+        if (!ReferenceEquals(flight, _previewFlight) || flight.CurrentBody.CodeName != "Moon"
+            || ReadPreviewNode() is not { } node || !ReferenceEquals(node, _lunarForecastNode)
+            || !double.IsFinite(node.Time) || node.Time <= flight.Time)
+            return null;
+
+        var moon = flight.CurrentBody;
+        var next = ValidPath(_lunarForecast, moon, node.Time, current: false) ? NextTransition(_lunarForecast!) : null;
+        return next?.CodeName == "Earth" && ReferenceEquals(next, moon.Parent) ? node : null;
+    }
+
     private static string NextBody(IReadOnlyList<PredictedSegment>? path, CelestialBody from, double time, bool current)
     {
-        if (path is not { Count: > 0 } || !ReferenceEquals(path[0].Body, from)
-            || !double.IsFinite(path[0].StartTime) || Math.Abs(path[0].StartTime - time) > 2.5
-            || current && path[0].EndTime <= time)
+        if (!ValidPath(path, from, time, current))
             return Text("sin traza válida", "no valid path");
+        return NextTransition(path!) is { } next
+            ? Text($"Sigue hacia {BodyName(next)}", $"Continues to {BodyName(next)}")
+            : Text("sin cruce previsto", "no crossing predicted");
+    }
 
+    private static bool ValidPath(IReadOnlyList<PredictedSegment>? path, CelestialBody from, double time, bool current)
+        => path is { Count: > 0 } && ReferenceEquals(path[0].Body, from)
+            && double.IsFinite(path[0].StartTime) && Math.Abs(path[0].StartTime - time) <= 2.5
+            && (!current || path[0].EndTime > time);
+
+    private static CelestialBody? NextTransition(IReadOnlyList<PredictedSegment> path)
+    {
         var first = path[0];
-        if (path.Count >= 2 && first.NextBody is { } next && ReferenceEquals(next, path[1].Body)
-            && double.IsFinite(first.EndTime) && Math.Abs(first.EndTime - path[1].StartTime) < 0.1)
-            return Text($"Sigue hacia {BodyName(next)}", $"Continues to {BodyName(next)}");
-        return Text("sin cruce previsto", "no crossing predicted");
+        return path.Count >= 2 && first.NextBody is { } next && ReferenceEquals(next, path[1].Body)
+            && double.IsFinite(first.EndTime) && Math.Abs(first.EndTime - path[1].StartTime) < 0.1
+            ? next : null;
     }
 
     private static string Trend(double actual, double proposed, double band)

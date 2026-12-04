@@ -45,6 +45,12 @@ public partial class Main
                 NeedMapUi(scene.GetViewport().GetVisibleRect().Size == new Vector2(size.X, size.Y),
                     $"no se aplicó el viewport de {size.X}×{size.Y}: {scene.GetViewport().GetVisibleRect().Size}");
                 string prefix = size.Y == 720 ? "720p" : "1080p";
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FLIGHT_REFERENCE") == "1")
+                {
+                    await VerifyLunarMapPreview(prefix, "expiry");
+                    await VerifyLunarMapPreview(prefix, "switch");
+                    continue;
+                }
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_MAP_PREVIEW") == "1")
                 {
                     await VerifyLunarMapPreview(prefix);
@@ -2257,14 +2263,25 @@ public partial class Main
                 }
             }
 
-            async Task VerifyLunarMapPreview(string prefix)
+            async Task VerifyLunarMapPreview(string prefix, string? handoff = null)
             {
                 bool es = prefix == "720p";
                 LunarPracticeGuide.SetEnabled(true);
                 Localization.SetLanguage(es ? Language.Spanish : Language.English);
                 await Near(false);
-                // One declared QA orbit before any click; no writes to the simulator after this point.
-                Install(moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
+                // Declare the QA orbits before the measured inputs.
+                var parking = ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin;
+                FlightSimulator? second = null;
+                if (handoff == "switch")
+                {
+                    var first = new FlightSimulator(scene._system, scene._sim.Vessel.Clone("A"), moon, parking);
+                    second = new FlightSimulator(scene._system, scene._sim.Vessel.Clone("B"), moon,
+                        ConicOrbit.Circular(moon.Radius + 60_000, moon.Mass, 0, 0.9).Origin);
+                    scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { first, second },
+                        scene._system, scene._world, null, 0, GameFlow.Tutorials));
+                }
+                else
+                    Install(moon, parking);
                 var flight = scene._sim;
                 var browser = scene._mapBrowser;
                 var card = browser.PracticeCard;
@@ -2294,7 +2311,15 @@ public partial class Main
                 NeedMapUi(ReadProposed() == noCross && card.Forecast.Text.StartsWith(previewOnly, StringComparison.Ordinal),
                     $"una propuesta vacía no debe pronosticar un cruce: {card.Proposal.Text} / {card.Forecast.Text}");
                 RequireUnchanged();
-                await Capture(prefix + "-lunar-map-preview-no-crossing");
+                if (handoff is null)
+                    await Capture(prefix + "-lunar-map-preview-no-crossing");
+                else
+                {
+                    await Near(false);
+                    NeedMapUi(!browser.LunarDeparture.IsVisibleInTree(), "se mostró una referencia sin salida prevista");
+                    RequireUnchanged();
+                    await Near(true);
+                }
 
                 int edits = 0;
                 for (; edits < 14 && ReadProposed() != earthNext; edits++)
@@ -2313,6 +2338,11 @@ public partial class Main
                 NeedMapUi(scene._hud.MessageText.Contains(es ? "sólo una vista previa" : "preview only", StringComparison.Ordinal)
                     && ReferenceEquals(node, renderer.Node), "la opción de práctica no bloqueó ejecutar el nodo");
                 RequireUnchanged();
+                if (handoff is not null)
+                {
+                    await VerifyFlightHandoff(handoff);
+                    return;
+                }
                 await Capture(prefix + "-lunar-map-preview-earth");
 
                 await Click(card.PreviewClear);
@@ -2331,6 +2361,79 @@ public partial class Main
                 await DrawFrames();
                 RequireUnchanged();
                 GD.Print($"LUNARMAPPREVIEW OK {prefix} earthPrediction=True unchanged=True blocked=True clear=True edits={edits}");
+
+                async Task VerifyFlightHandoff(string scenario)
+                {
+                    var reference = browser.LunarDeparture;
+                    await Near(false);
+                    NeedMapUi(reference.IsVisibleInTree() && reference.Bearing.IsVisibleInTree()
+                        && reference.Heading.Text == (es ? "REGRESO · PROPUESTA SIN APLICAR" : "RETURN · PREVIEW NOT APPLIED")
+                        && tree.Root.GetVisibleRect().Encloses(reference.GetGlobalRect()),
+                        "la referencia lunar activa no cabe o no se ve desde los mandos");
+                    RequireUnchanged();
+                    await Capture(prefix + "-lunar-flight-reference-" + scenario);
+                    RequireArrows();
+                    if (scenario == "switch")
+                    {
+                        C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                        await DrawFrames();
+                        NeedMapUi(second is not null && ReferenceEquals(scene._sim, second)
+                            && !reference.IsVisibleInTree(), "la referencia pasó a la otra nave");
+                        C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                        await DrawFrames();
+                        RequireUnchanged();
+                        NeedMapUi(!reference.IsVisibleInTree(), "volvió una referencia de un nodo ya descartado");
+                    }
+                    else
+                    {
+                        await Near(true);
+                        scene.SetProcess(true);
+                        try
+                        {
+                            string expired = es ? "nodo vencido" : "node expired";
+                            for (int click = 0; click < 8 && ReadProposed() != expired && !card.AdvanceTime.Disabled; click++)
+                                await Click(card.AdvanceTime);
+                            for (int frames = 0; frames < 900 && ReadProposed() != expired; frames += 15)
+                                await MapUiFrames(tree, 15);
+                            NeedMapUi(ReadProposed() == expired && flight.Time > time,
+                                $"el reloj normal no alcanzó el vencimiento del nodo: {card.Proposal.Text} / {card.Clock.Text}");
+                            await Click(card.RealTime);
+                            await Near(false);
+                            NeedMapUi(ReferenceEquals(scene._sim, flight) && ReferenceEquals(body, flight.CurrentBody)
+                                && !reference.IsVisibleInTree() && flight.Vessel.FuelMass == fuel
+                                && flight.Throttle == throttle && scene._burnPilot is null && scene._transferPilot is null
+                                && scene.Warp.Index == rate && flight.Warp.Index == appliedRate,
+                                "la referencia vencida reapareció o cambió el modo de vuelo");
+                        }
+                        finally
+                        {
+                            scene.SetProcess(false);
+                        }
+                    }
+                    GD.Print($"LUNARFLIGHTREFERENCE OK {prefix} {scenario} visible=True arrows=True previewNoEffects=True disappearance=True");
+
+                    void RequireArrows()
+                    {
+                        var image = tree.Root.GetTexture().GetImage();
+                        var rect = reference.Bearing.GetGlobalRect();
+                        NeedMapUi(CountInk(0.25f, 239, 246, 219) >= 8 && CountInk(0.75f, 174, 221, 239) >= 8,
+                            "faltan flechas de morro sólido y de propuesta discontinua en la imagen");
+                        int CountInk(float fraction, int red, int green, int blue)
+                        {
+                            Vector2 pivot = rect.Position + new Vector2(rect.Size.X * fraction, rect.Size.Y / 2);
+                            int count = 0;
+                            for (int row = (int)pivot.Y - 19; row <= (int)pivot.Y + 19; row++)
+                            for (int col = (int)pivot.X - 19; col <= (int)pivot.X + 19; col++)
+                            {
+                                Color pixel = image.GetPixel(col, row);
+                                if (Math.Abs(pixel.R * 255 - red) <= 2 && Math.Abs(pixel.G * 255 - green) <= 2
+                                    && Math.Abs(pixel.B * 255 - blue) <= 2)
+                                    count++;
+                            }
+                            return count;
+                        }
+                    }
+                }
 
                 string ReadActual() => card.Proposal.Text.Split('\n')[0];
                 string ReadProposed() => card.Proposal.Text.Split('\n')
