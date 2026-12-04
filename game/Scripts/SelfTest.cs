@@ -43,6 +43,11 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--map-planet-volume-backport-test"))
+        {
+            return StartMapPlanetVolumeBackport();
+        }
+
         if (HasFlag("--editor-test"))
         {
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
@@ -138,6 +143,11 @@ public static partial class SelfTest
         {
             Quit(RunCareerTest());
             return true;
+        }
+
+        if (HasFlag("--main-compact-map-test"))
+        {
+            return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }
 
         if (HasFlag("--hud-test"))
