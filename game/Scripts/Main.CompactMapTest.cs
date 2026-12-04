@@ -81,11 +81,14 @@ public partial class Main
             var disc = _renderer.MapDiscFor(viewport.Size);
             Need(!menu.IsVisibleInTree() && readout.IsVisibleInTree()
                 && close.IsVisibleInTree() && realTime.IsVisibleInTree(), "no abre plegado o faltan los mandos principales");
+            string altitudeText = Find<Label>("MapAltitude").Text;
+            string fuelText = Find<Label>("MapFuel").Text;
+            bool fuelMassUnit = fuelText.EndsWith(" t", StringComparison.Ordinal)
+                || (marsVisual && fuelText.EndsWith(" kg", StringComparison.Ordinal));
             Need(close.Text == (english ? "Close map" : "Cerrar mapa")
                 && realTime.Text == (english ? "Real time" : "Tiempo real")
-                && Find<Label>("MapAltitude").Text.Length > 0
-                && Find<Label>("MapFuel").Text.EndsWith(" t", StringComparison.Ordinal),
-                "faltan localización o lecturas");
+                && altitudeText.Length > 0 && fuelMassUnit,
+                $"faltan localización o lecturas: cerrar={close.Text}, reloj={realTime.Text}, altura={altitudeText}, combustible={fuelText}");
             Need(viewport.Encloses(readout.GetGlobalRect()) && !readout.GetGlobalRect().Intersects(close.GetGlobalRect()),
                 "la telemetría y los mandos se superponen");
             if (marsVisual)
