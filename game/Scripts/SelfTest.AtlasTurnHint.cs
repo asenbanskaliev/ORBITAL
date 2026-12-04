@@ -42,8 +42,11 @@ public partial class Main
         FlightSimulator? alternate = null;
         if (expiry && !es)
         {
-            alternate = new FlightSimulator(_system, vessel.Clone("Segunda nave Atlas"), moon,
-                ConicOrbit.Circular(moon.Radius + 45_000, moon.Mass, 0, .7).Origin);
+            // Un cuerpo distinto aísla el ciclo de propiedad de Atlas del render
+            // de naves lejanas del mismo cuerpo (error independiente en el primer ensayo).
+            var earth = _system.Require("Earth");
+            alternate = new FlightSimulator(_system, vessel.Clone("Segunda nave Atlas"), earth,
+                ConicOrbit.Circular(earth.Radius + 300_000, earth.Mass, 0, .7).Origin);
             vessels.Add(alternate);
         }
         ApplyLoadedFlight(new LoadedSave(vessels, _system, _world, null, 0, GameFlow.Tutorials));
@@ -307,7 +310,12 @@ public partial class Main
                 {
                     C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
                     await MapUiFrames(tree, 6);
-                    NeedMapUi(ReferenceEquals(_sim, alternate), "no se pudo cambiar de nave con el mando nativo");
+                    NeedMapUi(ReferenceEquals(_sim, alternate) && !atlas.IsVisibleInTree(),
+                        "el cambio nativo no retiró el dial en la nave del otro cuerpo");
+                    C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+                    await MapUiFrames(tree, 6);
+                    NeedMapUi(ReferenceEquals(_sim, fixture) && atlas.IsVisibleInTree(),
+                        "el cambio nativo no devolvió el dial a la nave original");
                 }
                 await Capture("cleared");
                 NeedMapUi(!caption.Visible && atlas.VisiblePreview is null && CountColor("#817a8a") == 0,
