@@ -405,7 +405,8 @@ public partial class Main
                 await Capture("sortie-earth-handoff");
                 GD.Print($"ATLASSORTIE END body={fixture.CurrentBody.CodeName} view={string.Join(" / ", approach)} enteringObserved={observedEntry} waterObserved=False");
                 bool Actual() => card.Forecast.Text.StartsWith(escape, StringComparison.Ordinal);
-                bool Rate(string rateText) => card.Clock.Text.EndsWith("Ritmo aplicado: " + rateText, StringComparison.Ordinal);
+                bool Rate(string rateText) => card.Clock.Text.Split('\n').Any(line => Regex.IsMatch(
+                    line.Trim(), "^Ritmo aplicado: " + Regex.Escape(rateText) + @"(?: \((?:rieles|física)\))?$"));
                 bool ReadsEarth() => _mapBrowser.Surface.FindChildren("*", "Label", true, false).OfType<Label>()
                     .Any(label => label.IsVisibleInTree() && label.Text.Contains(earthBody, StringComparison.Ordinal));
 
