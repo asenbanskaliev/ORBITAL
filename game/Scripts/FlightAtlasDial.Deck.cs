@@ -187,6 +187,7 @@ internal partial class FlightAtlasDial
         _clockRealTime.Disabled = _clockDown.Disabled;
         _clockUp.Disabled = clockLocked || requested >= tiers - 1;
         _clockDown.TooltipText = LunarPracticeGuide.Text("Reducir multiplicador", "Decrease time multiplier");
+        _clockRealTime.Text = FlightAtlasDeck.RealTimeActionLabel(_deck.Spanish);
         _clockRealTime.TooltipText = LunarPracticeGuide.Text("Volver a tiempo real (×1)", "Return to real time (×1)");
         _clockUp.TooltipText = LunarPracticeGuide.Text("Aumentar multiplicador", "Increase time multiplier");
         _deck.QueueRedraw();
