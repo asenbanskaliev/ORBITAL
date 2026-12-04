@@ -211,7 +211,7 @@ public partial class Main
             Need(_sim.TurnAxis < 0 && !EngineOn(), "el giro estrecho no responde o prende el motor");
             await Release(right);
             Need(_sim.TurnAxis == 0, "la ventana estrecha dejó un giro activo");
-            await Capture("estrecho");
+            await Capture("estrecho", narrow);
             GD.Print("MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True");
             GD.Print($"MAPFLIGHTCONTROL OK {expected.X}x{expected.Y} lang={(english ? "en" : "es")} sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True");
             tree.Quit(0);
@@ -274,14 +274,14 @@ public partial class Main
                 await Down(button);
                 await Release(button);
             }
-            async Task Capture(string name)
+            async Task Capture(string name, Vector2I? captureSize = null)
             {
                 if (string.IsNullOrWhiteSpace(directory)) return;
                 await Frames();
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 var image = tree.Root.GetTexture().GetImage();
                 var path = Path.Combine(directory, (english ? "1080-en-" : "720-es-") + name + ".png");
-                Need(image is not null && image.GetSize() == expected && image.SavePng(path) == Error.Ok,
+                Need(image is not null && image.GetSize() == (captureSize ?? expected) && image.SavePng(path) == Error.Ok,
                     "no se obtuvo una captura nativa de tamaño correcto");
             }
         }
