@@ -123,7 +123,8 @@ public partial class VisualScreenAudit : Node
             Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
             await Click(string.Format(Localization.Get("pause.load"), KeyMap.Label(KeyAction.Load)), literal: true);
             var fileResult = Controls<Label>(Current).Single(p => p.Name == "PauseFileResult");
-            Need(fileResult.Text.Contains("ninguna partida guardada", StringComparison.Ordinal)
+            Need(fileResult.Text.Contains(_english ? "No saved game yet." : "Todavía no hay una partida guardada.", StringComparison.Ordinal)
+                && fileResult.Text.Contains(KeyMap.Label(KeyAction.Save), StringComparison.Ordinal)
                 && fileResult.GetGlobalRect().Position.Y > files.GetGlobalRect().End.Y,
                 "el aviso real no quedó junto a Cargar");
             await Capture("11-pausa-sin-archivo", "Cargar sin guardado: aviso de la acción, dentro de la pausa.");

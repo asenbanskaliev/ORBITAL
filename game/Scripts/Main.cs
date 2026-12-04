@@ -4595,7 +4595,7 @@ public partial class Main : Node2D, IFixedKeySink
             GameFlow.Tutorials,
             _income?.Career.CompletedMissions);
 
-        HandleSaveOutcome(loaded, ok, message);
+        HandleSaveOutcome(loaded, ok, message, action);
     }
 
     /// <summary>
@@ -4608,7 +4608,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
     /// guardado salio bien.
     /// </summary>
-    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
+    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message, KeyAction? action = null)
     {
         if (loaded is not null)
         {
@@ -4636,6 +4636,12 @@ public partial class Main : Node2D, IFixedKeySink
             string summary = !ok ? message
                 : loaded is null ? (english ? "Game saved." : "Partida guardada.")
                 : (english ? "Game loaded." : "Partida cargada.");
+            if (!ok && action == KeyAction.Load && !System.IO.File.Exists(GameFlow.SavePath))
+            {
+                string key = KeyMap.Label(KeyAction.Save);
+                summary = english ? $"No saved game yet. Use Save ({key})."
+                    : $"Todavía no hay una partida guardada. Usa Guardar ({key}).";
+            }
             _pause.ShowFileResult(summary, ok, DescribeStatus());
         }
 
