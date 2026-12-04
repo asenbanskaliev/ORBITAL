@@ -24,7 +24,7 @@ public partial class WorldRenderer
     
     // RGB8 es opaco y cubre todo el lienzo: sustituye el color plano, no se suma
     // otra pasada de pantalla completa. El banco puede restaurar esa pasada.
-    private bool DrawMapBackdrop(Vector2 size)
+    private bool DrawMapBackdrop(Vector2 size, Rid? canvas = null)
     {
         if (MapSkyBenchmark == MapSkyMeasureMode.Flat
             || MapBackdropDisabled && MapSkyBenchmark == MapSkyMeasureMode.Production
@@ -38,9 +38,19 @@ public partial class WorldRenderer
             MapBackdropBuildMs = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             MapBackdropBuilds++;
         }
-        if (MapSkyBenchmark == MapSkyMeasureMode.Overlay)
-            DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
-        DrawTextureRect(_mapBackdrop, new Rect2(Vector2.Zero, size), false);
+        var rect = new Rect2(Vector2.Zero, size);
+        if (canvas is { } item)
+        {
+            if (MapSkyBenchmark == MapSkyMeasureMode.Overlay)
+                RenderingServer.CanvasItemAddRect(item, rect, SkyColor);
+            RenderingServer.CanvasItemAddTextureRect(item, rect, _mapBackdrop.GetRid());
+        }
+        else
+        {
+            if (MapSkyBenchmark == MapSkyMeasureMode.Overlay)
+                DrawRect(rect, SkyColor);
+            DrawTextureRect(_mapBackdrop, rect, false);
+        }
         return true;
     }
 
