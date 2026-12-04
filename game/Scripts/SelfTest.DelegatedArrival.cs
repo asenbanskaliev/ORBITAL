@@ -161,9 +161,11 @@ public partial class Main
                 Need(Warp.Index > 0 && (warning.Text.Contains("reduce") || warning.Text.Contains("slow down")),
                     "advance warning did not offer normal time control");
                 double priorSpeed = Warp.Speed;
+                int priorTier = Warp.Index;
                 Tap(KeyMap.KeyFor(KeyAction.TimeWarpDown));
-                Need(Warp.Speed < priorSpeed && HasDelegatedTransferFor(a),
-                    $"normal time-down did not reduce x{priorSpeed:0} with delegation intact");
+                // The native ladder includes x5 rails and x5 physics back-to-back.
+                Need(Warp.Index < priorTier && HasDelegatedTransferFor(a),
+                    $"normal time-down did not reduce tier {priorTier} at x{priorSpeed:0} with delegation intact");
                 warnedReductions++;
                 GD.Print($"P8STOCK WARNING normal input x{priorSpeed:0} → x{Warp.Speed:0}; focused={_sim.Vessel.Name}");
             }
