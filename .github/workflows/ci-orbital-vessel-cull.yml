@@ -1,0 +1,94 @@
+name: ORBITAL - dibujo de flota fuera de cámara
+on:
+  push:
+    branches: [fix/orbital-offscreen-vessel-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-vessel-cull-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/fix/orbital-offscreen-vessel-20261204'
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [base, fixed]
+    runs-on: windows-latest
+    timeout-minutes: 26
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Reproducir y contrastar la flota
+        shell: pwsh
+        env:
+          STUDY: ${{ matrix.renderer }}
+        run: |
+          if ($env:STUDY -eq 'base') {
+            git restore --source=HEAD^ -- game/Scripts/WorldRenderer.cs
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar el render anterior.' }
+          }
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $output = (New-Item -ItemType Directory -Path 'vessel-cull-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-vessel-cull-export')).FullName
+          $bin = Join-Path $export 'OrbitalRocketSimulator.exe'
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló.' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $bin
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $bin -PathType Leaf)) { throw 'Falló la exportación.' }
+          foreach ($h in @('720','1080')) {
+            $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory -Path $scratch | Out-Null
+            try {
+              $log = Join-Path $output "$env:STUDY-${h}p.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($bin)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $scratch
+              $info.Environment['LOCALAPPDATA'] = $scratch
+              $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+              $info.Environment['ORS_CI_VESSEL_CULL'] = '1'
+              $info.Environment['ORS_VESSEL_CULL_HEIGHT'] = $h
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(120000)) { throw "Tiempo excedido ${h}p" }
+                $logText = Get-Content -LiteralPath $log -Raw
+                $errors = @($logText -split "`n" | Where-Object { $_ -match '(?i)triangulation failed' }).Count
+                $witness = @($logText -split "`n" | Select-String -Pattern 'VESSELCULL OK')
+                Write-Host "$env:STUDY ${h}p errores de triangulación=$errors; $witness"
+                if ($proc.ExitCode -ne 0 -or $logText -notmatch "VESSELCULL OK ${h}p visiblePixels=[1-9][0-9]*") { throw 'No se probó la vista de la nave próxima.' }
+                if ($env:STUDY -eq 'fixed' -and $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw 'Error en el render corregido.' }
+                if ($env:STUDY -eq 'base' -and $h -eq '720' -and ($errors -eq 0 -or $logText -notmatch 'WorldRenderer\.DrawVessel')) { throw 'El control no reprodujo el defecto.' }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            } finally {
+              Remove-Item -LiteralPath $scratch -Recurse -Force
+            }
+          }
+      - name: Conservar trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-vessel-cull-${{ matrix.renderer }}
+          path: vessel-cull-evidence/
+          if-no-files-found: warn
+          retention-days: 7

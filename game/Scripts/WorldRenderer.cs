@@ -491,6 +491,7 @@ public partial class WorldRenderer : Node2D
         // su propia nave.
         bool active = ReferenceEquals(simulator, Sim);
         bool shrunk = false;
+        Rect2 viewport = GetViewportRect();
 
         if (active)
         {
@@ -533,7 +534,23 @@ public partial class WorldRenderer : Node2D
                 corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
             }
 
-            Color color = PartColorOf(part);
+            // En el zoom cercano, una nave distante del mismo cuerpo puede
+            // proyectar vértices enormes. No enviar polígonos que no se ven.
+            Rect2 bounds = new(corners[0], Vector2.Zero);
+            bool finite = true;
+            foreach (Vector2 corner in corners)
+            {
+                if (!corner.IsFinite())
+                {
+                    finite = false;
+                    break;
+                }
+                bounds = bounds.Expand(corner);
+            }
+            if (!finite)
+            {
+                continue;
+            }
 
             // Una pieza que en pantalla no llega a un pixel no se le entrega al
             // triangulador: ver MinPartSidePixels. La nave no desaparece, se
@@ -544,6 +561,12 @@ public partial class WorldRenderer : Node2D
                 continue;
             }
 
+            if (!viewport.Intersects(bounds))
+            {
+                continue;
+            }
+
+            Color color = PartColorOf(part);
             DrawColoredPolygon(corners, color);
 
             if (active)
@@ -554,6 +577,10 @@ public partial class WorldRenderer : Node2D
 
         // Marcador del centro de masa: ayuda a entender por que la nave gira.
         Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        if (!comScreen.IsFinite() || !viewport.Grow(VesselDotPixels + 2.0f).HasPoint(comScreen))
+        {
+            return;
+        }
         DrawCircle(comScreen, 2.0f, ShipColor);
 
         if (shrunk)
