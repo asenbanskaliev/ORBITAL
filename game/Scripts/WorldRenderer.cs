@@ -749,8 +749,7 @@ public partial class WorldRenderer : Node2D
                 }
             }
 
-            DrawCircle(point, radius, Color(body.MapColor));
-            DrawMapPlanetVolume(body, point, radius, size);
+            DrawMapBodyDisc(body, point, radius, size);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -1256,8 +1255,7 @@ public partial class WorldRenderer : Node2D
         double mapScale = disc.Scale;
 
         // Cuerpo central.
-        DrawCircle(center, disc.Radius, Color(body.MapColor));
-        DrawMapPlanetVolume(body, center, disc.Radius, size);
+        DrawMapBodyDisc(body, center, disc.Radius, size);
 
         if (body.HasAtmosphere)
         {
