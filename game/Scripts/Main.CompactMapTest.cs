@@ -19,6 +19,12 @@ public partial class Main
     {
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_FOCUS") is { Length: > 0 } evidenceFocus)
+            {
+                await CaptureSystemEvidence(evidenceFocus);
+                return;
+            }
+
             var tree = GetTree();
             string stem = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_CAPTURE_NAME") ?? "mapa";
             string? output = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_CAPTURE_DIR");
