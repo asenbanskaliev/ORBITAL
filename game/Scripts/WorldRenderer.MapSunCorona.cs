@@ -55,14 +55,18 @@ public partial class WorldRenderer
             float t = radial[k];
             // Penachos que se abren al salir y no tienen igual longitud.
             // Es una composición esquemática; no reproduce un eclipse.
-            float a = Plume(angle, .53f - .055f * t, .088f + .11f * t, .93f, t);
+            float a = Plume(angle, .53f - .055f * t, .105f + .15f * t, .93f, t);
             float b = Plume(angle, 2.26f + .12f * t, .14f + .10f * t, .79f, t);
-            float c = Plume(angle, 4.65f - .08f * t, .075f + .12f * t, 1f, t);
+            float c = Plume(angle, 4.65f - .08f * t, .090f + .14f * t, 1f, t);
             float d = Plume(angle, 5.34f + .06f * t, .11f + .08f * t, .59f, t);
             float shape = Mathf.Min(1f, .92f * a + .68f * b + .85f * c + .46f * d);
             float variation = .65f + .35f * Mathf.Cos(angle * 3f + .65f);
-            float fade = 1f - Mathf.SmoothStep(.52f, 1f, t);
-            float brightness = (.175f * variation * Mathf.Exp(-5.3f * t) + .36f * shape * Mathf.Exp(-1.75f * t)) * fade;
+            float fade = 1f - Mathf.SmoothStep(.60f, 1f, t);
+            float fan = .57f * shape * Mathf.Exp(-1.18f * t);
+            float background = .12f * variation * Mathf.Exp(-4.9f * t);
+            float labelCorridor = Mathf.Lerp(.25f, 1f,
+                Mathf.SmoothStep(.04f, .20f, Mathf.Abs(Mathf.AngleDifference(angle, 0f))));
+            float brightness = Mathf.Min(.66f, (background + fan) * fade * labelCorridor);
             float r = .998f + reach * t;
             int p = k * steps + i;
             vertices[p] = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * r;
