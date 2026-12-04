@@ -67,6 +67,8 @@ public partial class WorldRenderer
         if (slot >= 2 && paint is null)
             return;
 
+        MarsMotionFrame? motion = slot == MarsMotionSlot && !_mapPlanetPending[slot]
+            ? ReadMarsMotion(body, size) : null;
         if (_mapPlanetTextures[slot] is { } texture)
         {
             // La esfera ocupa 2/2.37 del cuadro fuente. El lienzo se escala
@@ -88,12 +90,21 @@ public partial class WorldRenderer
                 DrawCircle(center, radius, night, filled: true, antialiased: false);
             }
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
+            if (motion is { } update && !_mapPlanetUnavailable[slot])
+                ScheduleMapPlanetBake(slot, paint, update);
             return;
         }
 
         if (_mapPlanetUnavailable[slot] || _mapPlanetPending[slot] || !MayBakeMapPlanet()) return;
+        ScheduleMapPlanetBake(slot, paint, motion);
+    }
+
+    private void ScheduleMapPlanetBake(int slot, MapPlanetPaint? paint, MarsMotionFrame? motion)
+    {
         _mapPlanetPending[slot] = true;
-        Callable.From(() => BakeMapPlanet(slot, paint)).CallDeferred();
+        if (motion.HasValue)
+            MarkMarsMotionRequest();
+        Callable.From(() => BakeMapPlanet(slot, paint, motion)).CallDeferred();
     }
 
     private bool MayBakeMapPlanet()
@@ -101,7 +112,7 @@ public partial class WorldRenderer
             && MapPlanetVolumeEnabled && !MapPlanetVolumeForceUnavailableForTest
             && (_mapPlanetDisplaySupported ??= DisplayServer.GetName() != "headless") == true;
 
-    private SubViewport CreateMapPlanetViewport(int slot, Shader shader, int textureSize, Texture2D? surface, Texture2D? detail)
+    private SubViewport CreateMapPlanetViewport(int slot, Shader shader, int textureSize, Texture2D? surface, Texture2D? detail, MarsMotionFrame? motion)
     {
         var world = new SubViewport
         {
@@ -116,6 +127,11 @@ public partial class WorldRenderer
             material.SetShaderParameter("surface_map", surface);
         if (detail is not null)
             material.SetShaderParameter("detail_map", detail);
+        if (motion is { } sample)
+        {
+            material.SetShaderParameter("sun_direction", sample.Sun);
+            material.SetShaderParameter("surface_longitude", sample.Longitude);
+        }
         world.AddChild(new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = 1, Height = 2, RadialSegments = _mapPlanetLegacyLook ? 48 : 128, Rings = _mapPlanetLegacyLook ? 32 : 64 },
@@ -129,16 +145,16 @@ public partial class WorldRenderer
         return world;
     }
 
-    private async void BakeMapPlanet(int slot, MapPlanetPaint? paint)
+    private async void BakeMapPlanet(int slot, MapPlanetPaint? paint, MarsMotionFrame? motion)
     {
         SubViewport? view = null;
         long cpuStart = Stopwatch.GetTimestamp();
         double submitMs = 0;
         try
         {
-            if (!MayBakeMapPlanet()) return;
+            if (!MayBakeMapPlanet() || (motion.HasValue && !CanAnimateMars())) return;
             bool lunar = slot == 1;
-            var size = _mapPlanetLegacyLook ? LegacyMapPlanetTextureSize : ObservatoryPlanetTextureSize;
+            var size = motion.HasValue ? MarsMotionTextureSize : _mapPlanetLegacyLook ? LegacyMapPlanetTextureSize : ObservatoryPlanetTextureSize;
             string body = lunar ? "moon" : "earth";
             string? detailPath = paint is null ? $"res://Assets/PlanetMaps/{body}-detail.jpg" : paint.DetailPath;
             Texture2D? surface = _mapPlanetLegacyLook ? null
@@ -153,14 +169,14 @@ public partial class WorldRenderer
                 return;
             }
 
-            view = CreateMapPlanetViewport(slot, shader, size, surface, detail);
+            view = CreateMapPlanetViewport(slot, shader, size, surface, detail, motion);
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             MapPlanetVolumeRequested++;
             submitMs = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             if (!GodotObject.IsInstanceValid(view)) return;
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-            if (!MayBakeMapPlanet()) return;
+            if (!MayBakeMapPlanet() || (motion.HasValue && !CanAnimateMars())) return;
 
             cpuStart = Stopwatch.GetTimestamp();
             var image = view.GetTexture().GetImage();
@@ -196,6 +212,8 @@ public partial class WorldRenderer
             _mapPlanetTextures[slot] = ImageTexture.CreateFromImage(masked);
             MapPlanetVolumeCompleted++;
             MapPlanetVolumeLastCpuMs = submitMs + (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
+            if (motion is { } sample)
+                CommitMarsMotion(sample, MapPlanetVolumeLastCpuMs);
         }
         catch (Exception)
         {
