@@ -11,10 +11,15 @@ public partial class WorldRenderer
     internal const float MapSunMinimumRadius = 45f;
     internal static float MapSunEffectLimit(float radius) => Mathf.Min(radius * .18f, 20f);
     internal bool MapSunEnabled { get; set; } = OS.GetEnvironment("ORS_DIAG_MAP_SUN_OFF") != "1";
+    internal bool MapSunUseOriginalPhotosphere { get; set; }
+        = OS.GetEnvironment("ORS_DIAG_MAP_SUN_LEGACY_PHOTOSPHERE") == "1";
+    internal bool MapSunHasPhotosphereAtlas => _sunPhotosphereAtlas is not null;
     internal double MapSunPhase { get; private set; }
     internal int MapSunTextureBuilds { get; private set; }
 
     private ImageTexture? _mapSunTexture;
+    private Texture2D? _sunPhotosphereAtlas;
+    private bool _sunAtlasRequested;
     private FlightSimulator? _mapSunFlight;
     private double _mapSunLastTick;
     private readonly Vector2[] _mapSunArc = new Vector2[23];
@@ -27,10 +32,27 @@ public partial class WorldRenderer
             || center.X - radius > size.X || center.Y - radius > size.Y)
             return;
 
-        if (_mapSunTexture is null)
+        Texture2D? surface = null;
+        if (!MapSunUseOriginalPhotosphere)
         {
-            _mapSunTexture = MakeMapSunDisc();
-            MapSunTextureBuilds++;
+            if (!_sunAtlasRequested)
+            {
+                _sunAtlasRequested = true;
+                const string path = "res://Assets/PlanetMaps/sun_photosphere.png";
+                if (ResourceLoader.Exists(path))
+                    _sunPhotosphereAtlas = ResourceLoader.Load<Texture2D>(path);
+                if (_sunPhotosphereAtlas is not null) MapSunTextureBuilds++;
+            }
+            surface = _sunPhotosphereAtlas;
+        }
+        if (surface is null)
+        {
+            if (_mapSunTexture is null)
+            {
+                _mapSunTexture = MakeMapSunDisc();
+                MapSunTextureBuilds++;
+            }
+            surface = _mapSunTexture;
         }
 
         // La fase sigue al reloj de simulación, no al reloj de la máquina. Un salto
@@ -47,15 +69,10 @@ public partial class WorldRenderer
 
         float p = (float)(MapSunPhase * Mathf.Tau / 113d);
         float limit = MapSunEffectLimit(radius);
-        for (int i = 7; i >= 1; i--)
-        {
-            float t = i / 7f;
-            DrawCircle(center, radius + limit * .74f * t,
-                new Color(1f, .43f, .10f, .073f * (1f - .8f * t)), true, -1, true);
-        }
+        DrawMapSunCorona(center, radius, limit);
         DrawCircle(center, radius, new Color(.92f, .39f, .09f), true, -1, true);
         float e = radius * 2f;
-        DrawTextureRect(_mapSunTexture, new Rect2(center - Vector2.One * radius, Vector2.One * e), false);
+        DrawTextureRect(surface, new Rect2(center - Vector2.One * radius, Vector2.One * e), false);
 
         for (int j = 0; j < 4; j++)
         {

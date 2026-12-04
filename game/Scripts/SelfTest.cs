@@ -49,6 +49,10 @@ public static partial class SelfTest
             return EnsureScene("res://Diagnostics/GiantPlanetAudit.tscn", static scene => scene is GiantPlanetAudit);
         if (HasFlag("--saturno-anillos-estaticos-test"))
             return EnsureScene("res://Diagnostics/SaturnRingAudit.tscn", static scene => scene is SaturnRingAudit);
+        if (HasFlag("--map-sun-combined-test"))
+        {
+            return StartMapSunCombinedTest();
+        }
         if (HasFlag("--map-sun-test"))
         {
             return StartMapSunTest();
