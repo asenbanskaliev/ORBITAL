@@ -728,7 +728,7 @@ public partial class Main
                                                         if (useCue)
                                                             NeedMapUi(CuePercent() == 0 && earthPanel.PreviewProgress.Text.Contains(notApplied, StringComparison.Ordinal)
                                                                 && tree.Root.GetVisibleRect().Encloses(earthPanel.GetGlobalRect()),
-                                                                "la comparación inicial no es visible o parece ejecutar la propuesta");
+                                                                "la comparación inicial no es visible o parece ejecutar la propuesta: " + earthPanel.PreviewProgress.Text);
                                                         if (stableAlignment)
                                                         {
                                                             for (; probePulses < 3;)
