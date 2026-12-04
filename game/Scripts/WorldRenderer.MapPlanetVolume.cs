@@ -79,8 +79,6 @@ public partial class WorldRenderer
             // del último píxel del contorno, que pertenece al disco original.
             float margin = !_mapPlanetLegacyLook ? Mathf.Max(2.6f, radius * .009f)
                 : slot == 1 ? Mathf.Max(4.5f, radius * .0185f) : Mathf.Max(2f, radius * .024f);
-            float extent = (radius - margin) * MapPlanetCameraExtent;
-            var square = Vector2.One * extent;
             // El relleno base usa exactamente el círculo que ya dibuja el
             // mapa, sin ensancharlo. Sus colores anteriores (gris/azul claros)
             // no deben asomar como un halo alrededor de la parte no iluminada.
@@ -91,7 +89,17 @@ public partial class WorldRenderer
             }
             if (MotionPilot(code) && MapMode && !SystemView && ReferenceEquals(Sim.CurrentBody, body)
                 && MarsGpuTexture(code) is { } live)
+            {
                 texture = live;
+                // El muestreo bilineal cubre más píxeles de pantalla con
+                // 256 texeles. Ajusta sólo el margen de la capa ornamental,
+                // no el radio del relleno, trazos, selección o física.
+                if (live.GetWidth() == 256 && code == "Jupiter")
+                    margin += radius * MapPlanetCameraExtent * (1f / 256f - 1f / 384f) + .5f;
+            }
+            float extent = (radius - margin) * MapPlanetCameraExtent;
+            var square = Vector2.One * extent;
+
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             if (motion is { } update && !_mapPlanetUnavailable[slot])
                 ScheduleMapPlanetBake(slot, paint, update);

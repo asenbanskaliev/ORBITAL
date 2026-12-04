@@ -33,6 +33,7 @@ jobs:
           use-dotnet: true
           include-templates: true
       - name: Compilar .NET 8, probar el núcleo y exportar
+        id: exportar
         shell: pwsh
         run: |
           dotnet build game/Ors.Game.csproj -c Release --nologo
@@ -60,6 +61,7 @@ jobs:
           $null = New-Item -ItemType Directory -Path 'orbital-map-jupiter-trial-motion-evidence'
           $env:ORS_DIAG_PLANET_MOTION_REPRESENTATIVE='1'
           $body = 'Jupiter'
+          $fallos = @()
           foreach ($trial in @('baseline','size','cadence','combined')) {
           $env:ORS_DIAG_JUPITER_MOTION_TRIAL=$trial
           foreach ($case in @(@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
@@ -82,11 +84,13 @@ jobs:
             Write-Host $trace
             if ($p.ExitCode -ne 0 -or $trace -notmatch "MAINMAPMARSMOTION OK $($case.Label) sun=True rotation=True pause=True hidden=True zoom=True highWarp=True outside=0 mouse=True" -or
                 $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) { throw "A/B de Júpiter incompleto en $($case.Label)" }
+                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) { $fallos += "$trial-$($case.Label)" }
           }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
+          if ($fallos.Count) { throw ("Variantes A/B con fallos: " + ($fallos -join ', ')) }
       - name: Aislar cada factor en dos órdenes inversos y medir el cuadro real
+        if: ${{ !cancelled() && steps.exportar.outcome == 'success' }}
         shell: pwsh
         run: |
           Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
