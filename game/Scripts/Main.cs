@@ -1217,24 +1217,15 @@ public partial class Main : Node2D, IFixedKeySink
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
-        {
-            _hud.ShowMessage(windowMessage);
+        if (HandleMapTransferJump(key.Keycode, key.ShiftPressed))
             return;
-        }
 
         if (ApplyTransferKey(
                 key.Keycode,
                 _sim,
                 _vessel,
                 _target,
-                _plan,
+                IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan,
                 out TransferAutopilot? transferPilot,
                 out string transferMessage))
         {
@@ -4314,6 +4305,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.Transfer = _plan;
         _hud.Target = _target;
         _hud.Transfer = _plan;
+        ApplyMapWindowRoute();
     }
 
     /// <summary>
