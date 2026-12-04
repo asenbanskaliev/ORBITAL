@@ -1,0 +1,72 @@
+name: ORBITAL - maqueta aislada de cabina Atlas
+on:
+  push:
+    branches: [test/orbital-cabina-atlas-maqueta-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-cabina-atlas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/test/orbital-cabina-atlas-maqueta-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 14
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+      - name: Comprobar maqueta, sin iniciar el juego
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $out = (New-Item -ItemType Directory -Path 'cabin-prototype-evidence').FullName
+          $project = (Resolve-Path 'game').Path
+          dotnet build game/Ors.Game.csproj -c Debug --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló la maqueta.' }
+          & $godot --headless --path $project --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación local.' }
+          foreach ($height in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              $log = Join-Path $out "$($height)p-$lang.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($godot)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $project
+              $info.Environment['ORS_CABIN_LANG'] = $lang
+              $info.Environment['ORS_CABIN_HEIGHT'] = $height
+              $info.Environment['ORS_CABIN_EVIDENCE'] = $out
+              foreach ($arg in @('--path',$project,'--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'res://Scenes/PracticeCabinPreview.tscn')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(60000)) { throw 'Tiempo excedido en la maqueta.' }
+                $lines = Get-Content -LiteralPath $log -Raw
+                Write-Host $lines
+                if ($proc.ExitCode -ne 0 -or
+                    $lines -notmatch "(?m)^CABINPROTOTYPE OK ${height}p $lang bounds=True noOverlap=True static=True rendered=True" -or
+                    $lines -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|CABINPROTOTYPE FAIL)') { throw "No se validó la maqueta ${height}p $lang." }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 4) { throw 'Faltan capturas.' }
+      - name: Guardar solo capturas y trazas de la maqueta
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-cabina-atlas-maqueta
+          path: cabin-prototype-evidence/
+          if-no-files-found: warn
+          retention-days: 7
