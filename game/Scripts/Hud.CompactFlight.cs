@@ -11,7 +11,7 @@ namespace Ors.Game;
 public partial class Hud
 {
     private PanelContainer? _flightReadings;
-    private Label _flightKinematics = null!, _flightPropulsion = null!, _flightPriority = null!;
+    private Label _flightKinematics = null!, _flightPropulsion = null!, _flightPriority = null!, _flightClock = null!;
     private Button _flightData = null!, _flightKeys = null!;
     private Panel? _flightInfo;
     private ScrollContainer _flightScroll = null!;
@@ -34,6 +34,8 @@ public partial class Hud
         buttons.AddThemeConstantOverride("separation", 5);
         _flightData = FlightReadoutButton(buttons, "FlightData", FlightReadout.Data);
         _flightKeys = FlightReadoutButton(buttons, "FlightKeys", FlightReadout.Keys);
+        _flightClock = FlightReadoutLabel(buttons, "FlightClock", 13);
+        _flightClock.VerticalAlignment = VerticalAlignment.Center;
 
         _flightPriority = FlightReadoutLabel(this, "FlightPriority", 14);
         _flightPriority.Visible = false;
@@ -110,6 +112,8 @@ public partial class Hud
         _flightPropulsion.TooltipText = T("Morro: hacia dónde apunta la nave, no hacia dónde se mueve.", "Nose: where the vessel points, not where it moves.");
         _flightData.Text = _flightReadout == FlightReadout.Data ? T("Ocultar datos", "Hide data") : T("Datos", "Data");
         _flightKeys.Text = _flightReadout == FlightReadout.Keys ? T("Ocultar atajos", "Hide controls") : T("Atajos", "Controls");
+        _flightClock.Text = Math.Abs(Sim.Warp.Speed - 1) < .001
+            ? T("Tiempo real", "Real time") : T($"Tiempo ×{N(Sim.Warp.Speed, "0.#")}", $"Time ×{N(Sim.Warp.Speed, "0.#")}");
         _flightReadings.Position = new Vector2(12, 12);
         _flightReadings.Size = _flightReadings.GetCombinedMinimumSize();
 
