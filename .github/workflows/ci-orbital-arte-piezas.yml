@@ -1,7 +1,7 @@
 name: ORBITAL · Arte de piezas en Windows
 on:
   push:
-    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204, candidate/orbital-arte-dos-mandos-20261204, candidate/orbital-arte-estructuras-20261204, candidate/orbital-arte-aerodinamica-20261204]
+    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204, candidate/orbital-arte-cuatro-tanques-20261204, candidate/orbital-arte-dos-mandos-20261204, candidate/orbital-arte-estructuras-20261204, candidate/orbital-arte-aerodinamica-20261204, candidate/orbital-arte-propulsion-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,11 +62,13 @@ jobs:
           $largeStructureCase = @{ Label='estructuras'; Subjects='estructuraLarga=True tuberia=True anillo=True'; Recovery='0'; Tanks='0'; Command='0'; Structure='1' }
           $aero = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-aerodinamica-20261204'
           $aeroCase = @{ Label='aerodinamica'; Subjects='carenado=True cono=True aleta=True'; Recovery='0'; Tanks='0'; Command='0'; Aero='1' }
+          $propulsion = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-propulsion-20261204'
+          $propulsionCase = @{ Label='propulsion'; Subjects='propulsion=7'; Recovery='0'; Tanks='0'; Command='0'; Propulsion='1' }
           $structureCase = @{ Label='estructura'; Subjects='soporte=True separador=True'; Recovery='0'; Tanks='0'; Command='0' }
           $recoveryCase = @{ Label='recuperacion'; Subjects='escudo=True paracaidas=True'; Recovery='1'; Tanks='0'; Command='0' }
           $tanksCase = @{ Label='depositos'; Subjects='tanques=4'; Recovery='0'; Tanks='1'; Command='0' }
           $commandCase = @{ Label='mando'; Subjects='capsula=True sonda=True'; Recovery='0'; Tanks='0'; Command='1' }
-          $checks = if ($aero) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase) } elseif ($largeStructure) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase) } elseif ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
+          $checks = if ($propulsion) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase, $propulsionCase) } elseif ($aero) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase) } elseif ($largeStructure) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase) } elseif ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
           foreach ($check in $checks) {
             foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
               $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
@@ -84,6 +86,7 @@ jobs:
               $info.Environment['ORS_EDITOR_ART_COMMAND'] = $check.Command
               $info.Environment['ORS_EDITOR_ART_STRUCTURE'] = if ($check.Structure) { '1' } else { '0' }
               $info.Environment['ORS_EDITOR_ART_AERO'] = if ($check.Aero) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_PROPULSION'] = if ($check.Propulsion) { '1' } else { '0' }
               foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
                 $info.ArgumentList.Add($arg)
               }
@@ -95,7 +98,8 @@ jobs:
                 if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORARTE OK size=$($case.Size) $($check.Subjects) giro=True catalogo=True sinCambios=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                   throw "Falló el escenario $($case.Label)"
                 }
-                foreach ($file in @('antes.png','despues.png')) {
+                $files = if ($check.Propulsion) { @('antes.png','despues.png','antes-rcs.png','despues-rcs.png') } else { @('antes.png','despues.png') }
+                foreach ($file in $files) {
                   if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
                 }
               } finally {
