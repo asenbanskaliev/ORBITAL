@@ -44,15 +44,46 @@ public partial class Main
                 var sun = scene._system.Root;
                 Install(earth, earth.Radius + 100_000);
                 await MapUiFrames(tree, 8);
+                bool oldHud = scene._hud.AtlasLegacyVisible;
+                bool oldHints = scene._hud.MapKeyboardHintsVisible;
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_COMPACT") == "1")
+                {
+                    scene._renderer.TraceMapStrokes = true;
+                    scene._renderer.QueueRedraw();
+                    await MapUiFrames(tree, 4);
+                    NeedMapUi(scene._renderer.LastMapStrokes.Contains(MapStrokeKind.Orbit), "el A/B no dibujó la órbita real");
+                    var viewport = tree.Root.GetVisibleRect().Size;
+                    var disc = scene._renderer.MapDiscFor(viewport);
+                    var ship = scene._renderer.MapPointFor(viewport, scene._sim.RigidBody.Position);
+                    GD.Print(FormattableString.Invariant($"MAPCOMPACT FRAME {prefix} {disc.Center.X:F4},{disc.Center.Y:F4},{disc.Scale:F10},{ship.X:F4},{ship.Y:F4}"));
+                    if (ui.UsesCompactMap)
+                        await VerifyCompactMap(prefix, spanish, oldHud, oldHints);
+                    else
+                    {
+                        NeedMapUi(ui.Surface.Visible && !ui.CompactMenuButton.IsVisibleInTree()
+                            && !scene._hud.CompactMapHud, "el diagnóstico no recuperó mapa y HUD heredados");
+                        await Capture(prefix + "-legacy-map");
+                        GD.Print($"MAPCOMPACT LEGACY OK {prefix}");
+                    }
+                }
+                else if (ui.UsesCompactMap)
+                    await MapUiClick(tree, ui.CompactMenuButton.GetGlobalRect().GetCenter());
                 NeedMapUi(tree.Root.GetVisibleRect().Size == new Vector2(size.X, size.Y)
                     && ui.Surface.Visible && !ui.CatalogOpen && !ui.HasBodyRow(mars) && ui.HasBodyRow(asteroid),
                     "el catálogo no es voluntario o alteró la lista local");
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && !ui.ClearButton.IsVisibleInTree(),
+                        "el mapa compacto muestra acciones sin destino ni selección");
                 await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
-                NeedMapUi(ReferenceEquals(ui.Inspected, asteroid) && !ui.SetButton.Disabled, "el asteroide cercano dejó de ser elegible");
+                NeedMapUi(ReferenceEquals(ui.Inspected, asteroid) && !ui.SetButton.Disabled && ui.SetButton.IsVisibleInTree(),
+                    "el asteroide cercano dejó de ser elegible o no muestra Fijar destino");
                 await MapUiClick(tree, ui.BodyButton(moon).GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
                 NeedMapUi(scene._target == moon && scene._plan is not null, "falta un destino local y una propuesta real de control");
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && ui.ClearButton.IsVisibleInTree(),
+                        "el destino fijado no sustituyó Fijar por Quitar");
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
                 {
                     await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
@@ -85,8 +116,14 @@ public partial class Main
                     && ui.InspectedText.Contains(spanish ? "Marte" : "Mars", StringComparison.Ordinal)
                     && ui.ReasonText.Contains(spanish ? "No planifica viajes" : "Does not plan trips", StringComparison.Ordinal),
                     $"consulta no se distinguió de un destino: {ui.InspectedText} / {ui.ReasonText}");
-                await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
-                await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && !ui.ClearButton.IsVisibleInTree(),
+                        "la consulta de catálogo muestra acciones no disponibles");
+                else
+                {
+                    await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
+                    await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                }
                 NeedMapUi(ReferenceEquals(scene._target, moon) && ReferenceEquals(scene._plan, oldPlan)
                     && ReferenceEquals(scene._sim, oldFlight) && scene._sim.Time == oldTime && scene.Warp.Index == oldWarp
                     && scene._renderer.MapMode == oldMode && scene._renderer.SystemView == oldSystem
@@ -102,6 +139,9 @@ public partial class Main
                 await MapUiClick(tree, ui.CatalogButton.GetGlobalRect().GetCenter());
                 NeedMapUi(!ui.CatalogOpen && !ui.HasBodyRow(mars) && scene._target == moon, "cerrar catálogo alteró el objetivo local");
                 await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                if (ui.UsesCompactMap)
+                    NeedMapUi(scene._target is null && !ui.ClearButton.IsVisibleInTree(),
+                        "Quitar destino siguió visible después de quitarlo");
                 Install(sun, earth.Orbit!.SemiMajorAxis);
                 await MapUiFrames(tree, 8);
                 NeedMapUi(!ui.CatalogOpen && ui.HasBodyRow(mars) && scene._sim.CurrentBody == sun, "la lista local no se ajustó al banco solar");
@@ -117,6 +157,60 @@ public partial class Main
             }
             GD.Print($"CATALOGUETST CAPTURES OK count={(motionEnabled ? 16 : portraitEnabled ? 8 : 4)} diagnosticOff={(!portraitEnabled)}");
             SelfTest.Quit(0);
+
+            async System.Threading.Tasks.Task VerifyCompactMap(string prefix, bool spanish, bool oldHud, bool oldHints)
+            {
+                var hud = scene._hud;
+                var viewport = tree.Root.GetVisibleRect();
+                var menu = ui.CompactMenuButton;
+                var realTime = ui.CompactTimeButton;
+                NeedMapUi(!ui.Surface.Visible && !ui.CatalogButton.IsVisibleInTree()
+                    && !ui.RouteLegend.IsVisibleInTree() && !ui.SetButton.IsVisibleInTree()
+                    && hud.CompactMapHud && !hud.AtlasLegacyVisible && !hud.MapKeyboardHintsVisible,
+                    "el mapa no abre despejado");
+                NeedMapUi(ui.CompactReadouts.IsVisibleInTree() && viewport.Encloses(ui.CompactReadouts.GetGlobalRect())
+                    && ui.CompactAltitude.Contains("km", StringComparison.Ordinal)
+                    && (ui.CompactFuel.Contains(" t", StringComparison.Ordinal) || ui.CompactFuel.Contains(" kg", StringComparison.Ordinal)),
+                    "faltan unidades de altura o combustible");
+                NeedMapUi(viewport.Encloses(menu.GetGlobalRect()) && viewport.Encloses(realTime.GetGlobalRect())
+                    && !menu.GetGlobalRect().Intersects(realTime.GetGlobalRect())
+                    && !menu.GetGlobalRect().Intersects(ui.ToggleButton.GetGlobalRect())
+                    && !ui.CompactReadouts.GetGlobalRect().HasPoint(viewport.GetCenter())
+                    && ui.ToggleButton.Text.Contains(spanish ? "Cerrar mapa" : "Close map", StringComparison.OrdinalIgnoreCase),
+                    "salida, menú o tiempo real recortados o superpuestos");
+                var sim = scene._sim;
+                var time = sim.Time;
+                scene.Warp.Increase();
+                NeedMapUi(scene.Warp.Speed != 1, "la prueba no avanzó un escalón de tiempo");
+                await MapUiClick(tree, realTime.GetGlobalRect().GetCenter());
+                NeedMapUi(scene.Warp.Speed == 1 && sim.Time == time && ReferenceEquals(sim, scene._sim),
+                    "Tiempo real no restableció ×1 sin saltar el reloj");
+                const string notice = "MAPCOMPACT aviso de control";
+                hud.ShowMessage(notice);
+                await MapUiFrames(tree, 2);
+                var (noticeText, bounds) = hud.MeasureMessage();
+                NeedMapUi(noticeText == notice && viewport.Encloses(bounds)
+                    && !bounds.Intersects(ui.CompactReadouts.GetGlobalRect()), "aviso eliminado o tapado por lecturas");
+                hud.ShowMessage(string.Empty);
+                scene._renderer.QueueRedraw();
+                await MapUiFrames(tree, 4);
+                NeedMapUi(scene._renderer.LastMapStrokes.Contains(MapStrokeKind.Orbit), "la muestra plegada no dibujó la órbita");
+                var image = tree.Root.GetTexture().GetImage();
+                NeedMapUi(image is not null && !image.IsEmpty() && image.GetSize() == tree.Root.Size
+                    && image.SavePng(Path.Combine(output, prefix + "-compact-folded.png")) == Error.Ok, "sin captura plegada");
+                await MapUiClick(tree, menu.GetGlobalRect().GetCenter());
+                NeedMapUi(ui.Surface.IsVisibleInTree() && ui.CatalogButton.IsVisibleInTree()
+                    && ui.RouteLegend.IsVisibleInTree() && menu.ButtonPressed, "no abrió detalles mediante el ratón");
+                await Capture(prefix + "-compact-expanded");
+                await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                NeedMapUi(!ui.Surface.IsVisibleInTree() && !hud.CompactMapHud
+                    && hud.AtlasLegacyVisible == oldHud && hud.MapKeyboardHintsVisible == oldHints,
+                    "regresar al vuelo no recuperó el HUD anterior");
+                await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                NeedMapUi(!ui.Surface.IsVisibleInTree(), "los detalles reaparecieron sin pedirlos");
+                await MapUiClick(tree, menu.GetGlobalRect().GetCenter());
+                GD.Print($"MAPCOMPACT OK {prefix} folded=True indicators=True realTime=True warning=True restored=True");
+            }
 
             async System.Threading.Tasks.Task VerifyMapCenter(string prefix, bool spanish, CelestialBody earth, CelestialBody moon)
             {
@@ -249,6 +343,8 @@ public partial class Main
                 NeedMapUi(!ui.Surface.Visible && !card.IsVisibleInTree() && ui.OrbitalPortraitAllIdle
                     && ui.OrbitalPortraitRequested == populated, "se renderizó mientras se volaba con el mapa cerrado");
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
+                if (ui.UsesCompactMap)
+                    await MapUiClick(tree, ui.CompactMenuButton.GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.CatalogButton.GetGlobalRect().GetCenter());
                 await Pick(moon);
                 NeedMapUi(!card.IsVisibleInTree(), "la vista reapareció sin una nueva elección al reabrir el mapa");
@@ -368,6 +464,7 @@ public partial class Main
 
             async System.Threading.Tasks.Task Capture(string name)
             {
+                scene._renderer.QueueRedraw();
                 await MapUiFrames(tree, 4);
                 var image = tree.Root.GetTexture().GetImage();
                 var rect = ui.Surface.GetGlobalRect().Grow(3);

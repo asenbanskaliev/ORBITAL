@@ -66,7 +66,9 @@ public partial class MapBrowser : CanvasLayer
 
     internal bool ContainsControlsAt(Vector2 point)
         => (ToggleButton.IsVisibleInTree() && ToggleButton.GetGlobalRect().HasPoint(point))
-        || (_panel.IsVisibleInTree() && _panel.GetGlobalRect().HasPoint(point));
+        || (_panel.IsVisibleInTree() && _panel.GetGlobalRect().HasPoint(point))
+        || (CompactMenuButton.IsVisibleInTree() && CompactMenuButton.GetGlobalRect().HasPoint(point))
+        || (CompactTimeButton.IsVisibleInTree() && CompactTimeButton.GetGlobalRect().HasPoint(point));
 
     internal void TryInspect(CelestialBody body)
     {
@@ -75,6 +77,11 @@ public partial class MapBrowser : CanvasLayer
             return;
 
         _inspected = body;
+        if (UsesCompactMap && !_panel.Visible)
+        {
+            _compactDetailsOpen = true;
+            Refresh();
+        }
         UpdateText(state.Target);
     }
 
@@ -93,7 +100,7 @@ public partial class MapBrowser : CanvasLayer
         column.OffsetTop = 12;
 
         ToggleButton = ButtonFor(ToggleMap);
-        column.AddChild(ToggleButton);
+        InstallCompactMap(column);
         LiftoffButton = ButtonFor(PracticeLiftoff);
         LiftoffButton.Name = "LunarPracticeLiftoff";
         LiftoffButton.Visible = false;
@@ -205,7 +212,8 @@ public partial class MapBrowser : CanvasLayer
         var (sim, mapOpen, systemView, allowed, target) = ReadState();
         _root.Visible = allowed;
         RefreshMapCenterControls(mapOpen && !systemView);
-        RefreshOrbitalPortrait(allowed && mapOpen);
+        RefreshCompactMap(sim, allowed && mapOpen);
+        RefreshOrbitalPortrait(allowed && mapOpen && (!UsesCompactMap || _compactDetailsOpen));
         AdvanceOrbitalMotion(delta);
         ManualControls.UpdateAvailability(allowed && CanPracticeManual());
         Parachutes.Refresh();
@@ -218,7 +226,7 @@ public partial class MapBrowser : CanvasLayer
         if (!allowed)
             return;
 
-        _panel.Visible = mapOpen;
+        _panel.Visible = mapOpen && (!UsesCompactMap || _compactDetailsOpen);
         _routeLegend.Visible = mapOpen && !systemView;
         LiftoffButton.Visible = CanPracticeLiftoff();
         if (LiftoffButton.Visible)
@@ -231,6 +239,7 @@ public partial class MapBrowser : CanvasLayer
         }
         if (!mapOpen)
         {
+            _compactDetailsOpen = false;
             if (CatalogOpen)
             {
                 CatalogOpen = false;
@@ -314,6 +323,9 @@ public partial class MapBrowser : CanvasLayer
         SetButton.Disabled = CatalogOpen || !inList || alreadyTarget;
         ClearButton.Text = Text("clear");
         ClearButton.Disabled = CatalogOpen || target is null;
+        // En Atlas solo aparecen acciones disponibles; la guía lunar conserva su interfaz.
+        SetButton.Visible = !UsesCompactMap || !SetButton.Disabled;
+        ClearButton.Visible = !UsesCompactMap || !ClearButton.Disabled;
         _reason.Text = CatalogOpen ? CatalogReason() : _inspected is null ? string.Empty
             : !inList ? Text("outside")
             : alreadyTarget ? Text("same") : string.Empty;
