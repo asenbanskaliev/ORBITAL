@@ -49,6 +49,10 @@ public partial class Main
                 await MapUiClick(tree, ui.ToggleButton.GetGlobalRect().GetCenter());
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_COMPACT") == "1")
                 {
+                    scene._renderer.TraceMapStrokes = true;
+                    scene._renderer.QueueRedraw();
+                    await MapUiFrames(tree, 4);
+                    NeedMapUi(scene._renderer.LastMapStrokes.Contains(MapStrokeKind.Orbit), "el A/B no dibujó la órbita real");
                     var viewport = tree.Root.GetVisibleRect().Size;
                     var disc = scene._renderer.MapDiscFor(viewport);
                     var ship = scene._renderer.MapPointFor(viewport, scene._sim.RigidBody.Position);
@@ -171,7 +175,10 @@ public partial class Main
                 var (noticeText, bounds) = hud.MeasureMessage();
                 NeedMapUi(noticeText == notice && viewport.Encloses(bounds)
                     && !bounds.Intersects(ui.CompactReadouts.GetGlobalRect()), "aviso eliminado o tapado por lecturas");
+                hud.ShowMessage(string.Empty);
+                scene._renderer.QueueRedraw();
                 await MapUiFrames(tree, 4);
+                NeedMapUi(scene._renderer.LastMapStrokes.Contains(MapStrokeKind.Orbit), "la muestra plegada no dibujó la órbita");
                 var image = tree.Root.GetTexture().GetImage();
                 NeedMapUi(image is not null && !image.IsEmpty() && image.GetSize() == tree.Root.Size
                     && image.SavePng(Path.Combine(output, prefix + "-compact-folded.png")) == Error.Ok, "sin captura plegada");
@@ -441,6 +448,7 @@ public partial class Main
 
             async System.Threading.Tasks.Task Capture(string name)
             {
+                scene._renderer.QueueRedraw();
                 await MapUiFrames(tree, 4);
                 var image = tree.Root.GetTexture().GetImage();
                 var rect = ui.Surface.GetGlobalRect().Grow(3);
