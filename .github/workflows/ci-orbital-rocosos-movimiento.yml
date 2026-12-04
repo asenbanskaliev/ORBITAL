@@ -68,7 +68,6 @@ jobs:
           $old = 'orbital-map-observatory-evidence/anterior/renderer'
           $new = 'orbital-map-observatory-evidence/nuevo/renderer'
           foreach ($name in @('720p-es-earth','720p-es-moon','1080p-en-earth','1080p-en-moon')) {
-            }
           if ((Get-FileHash "$old/$name-flat.png").Hash -ne (Get-FileHash "$new/$name-flat.png").Hash -or
                 (Get-FileHash "$old/$name-volume.png").Hash -eq (Get-FileHash "$new/$name-volume.png").Hash) {
               throw "Las vistas no comparan la misma escena plana y acabados distintos: $name"
