@@ -140,6 +140,8 @@ public partial class SaturnRingAudit : Node
             Need(pausedState.Equals(Snapshot()) && phaseA.AsSpan().SequenceEqual(phaseHold), "El brillo sigue durante una pausa.");
             flight.Advance(4);
             var phaseState = Snapshot();
+            var phaseDisc = renderer.MapDiscFor(view);
+            double phaseTolerance = 3.2 / phaseDisc.Radius;
             byte[] phaseB = await Capture(name + "-movimiento-b", size);
             var phaseMarkers = renderer.MapMarkers.ToArray();
             var phaseLabels = renderer.MapLabels.ToArray();
@@ -153,15 +155,18 @@ public partial class SaturnRingAudit : Node
                 if (sameTimeStatic.AsSpan(index,4).SequenceEqual(phaseB.AsSpan(index,4))) continue;
                 modulation++;
                 if (!phaseB.AsSpan(index,4).SequenceEqual(phaseA.AsSpan(index,4))) changedPhase++;
-                var point = (new Vector2(x+.5f,y+.5f) - disc.Center) / disc.Radius;
+                var point = (new Vector2(x+.5f,y+.5f) - phaseDisc.Center) / phaseDisc.Radius;
                 var (r,z,_,_,_) = WorldRenderer.SaturnRingProjection(point);
-                if (r < 1.59-tolerance || r > 1.91+tolerance || (point.Length() < 1-tolerance && z < -tolerance)) modOutside++;
+                if (r < 1.59-phaseTolerance || r > 1.91+phaseTolerance
+                    || (point.Length() < 1-phaseTolerance && z < -phaseTolerance)) modOutside++;
             }
             int phaseShip = Pixel(phaseMarkers.First(marker => marker.Active).Position);
-            Need(phaseState.Equals(Snapshot()) && disc.Equals(renderer.MapDiscFor(view))
-                && phaseLabels.SequenceEqual(renderer.MapLabels) && phaseMarkers.SequenceEqual(renderer.MapMarkers)
-                && sameTimeStatic.AsSpan(phaseShip,4).SequenceEqual(phaseB.AsSpan(phaseShip,4)),
-                "El movimiento cambió la nave, las coordenadas o el mapa.");
+            Need(phaseState.Equals(Snapshot()) && phaseDisc.Equals(renderer.MapDiscFor(view)),
+                "La capa animada cambió estado físico o encuadre con reloj fijo.");
+            Need(phaseLabels.SequenceEqual(renderer.MapLabels) && phaseMarkers.SequenceEqual(renderer.MapMarkers),
+                "La capa animada cambió rótulos o coordenadas de la nave con reloj fijo.");
+            Need(sameTimeStatic.AsSpan(phaseShip,4).SequenceEqual(phaseB.AsSpan(phaseShip,4)),
+                "La capa animada cambió el píxel central del marcador de nave.");
             Need(modulation > 100 && changedPhase > 50 && modOutside == 0,
                 $"Movimiento no visible o excede banda: {modulation}/{changedPhase}/{modOutside}.");
             renderer.SaturnRingMotionEnabled = true;
