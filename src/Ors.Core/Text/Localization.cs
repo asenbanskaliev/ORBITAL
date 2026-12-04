@@ -421,6 +421,7 @@ public static class Localization
         ["tutorial.build.valid.help"] =
             "Cierra la nave para que la validación no reporte piezas sueltas ni superpuestas.",
         ["ship.service"] = "Nave de servicio",
+        ["ship.service.purpose"] = "Para probar sistemas. Sin motor de despegue.",
         ["ship.heavyLift"] = "Carga pesada",
         ["difficulty.title"] = "DIFICULTAD",
         ["difficulty.help"] = "La dificultad escala las piezas nuevas del editor y el sistema solar al construirlo.",
@@ -891,6 +892,7 @@ public static class Localization
         ["tutorial.build.valid.help"] =
             "Close the ship so validation reports no loose or overlapping parts.",
         ["ship.service"] = "Service ship",
+        ["ship.service.purpose"] = "For testing systems. No launch engine.",
         ["ship.heavyLift"] = "Heavy lift",
         ["difficulty.title"] = "DIFFICULTY",
         ["difficulty.help"] = "Difficulty scales the new parts of the editor and the solar system when it is built.",

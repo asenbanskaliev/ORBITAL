@@ -60,6 +60,8 @@ public partial class VisualScreenAudit : Node
             Need(GetViewport().GetVisibleRect().Size == new Vector2(_expected.X, _expected.Y)
                 && Localization.Current == (_english ? Language.English : Language.Spanish),
                 "ventana o idioma inicial incorrectos");
+            Need(Controls<Label>(Current).Any(l => l.Text == Localization.Get("ship.service.purpose")),
+                "falta explicar por qué la nave de servicio no despega");
             Need(Controls<Button>(Current).Any(b => b.Text == Localization.Get("ship.service")),
                 "faltan ejemplos de fábrica en el menú");
             await Capture("01-menu-practica", "Menú real y naves de ejemplo disponibles; perfil nuevo.");
@@ -114,13 +116,39 @@ public partial class VisualScreenAudit : Node
             await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
             Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
             await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
+            var readings = Controls<PanelContainer>(Current).Single(p => p.Name == "FlightReadings");
+            var meaningful = Controls<Label>(Current).Single(p => p.Name == "FlightPropulsion");
+            var clock = Controls<Label>(Current).Single(p => p.Name == "FlightClock");
+            var priority = Controls<Label>(Current).Single(p => p.Name == "FlightPriority");
+            Need(readings.Size.X <= 375 && readings.Size.Y <= 115
+                && !readings.GetGlobalRect().HasPoint(GetViewport().GetVisibleRect().Size / 2)
+                && meaningful.Text.Contains(_english ? "Nose" : "Morro", StringComparison.Ordinal)
+                && meaningful.Text.Contains(_english ? "Stage" : "Etapa", StringComparison.Ordinal)
+                && meaningful.Text.Contains(_english ? "fuel" : "comb.", StringComparison.Ordinal)
+                && clock.Text == (_english ? "Real time" : "Tiempo real") && priority.Text.Length > 0,
+                "la cabina esencial no cabe o pierde etapa/morro");
+            await Press(Controls<Button>(Current).Single(p => p.Name == "FlightData"));
+            var data = Controls<Label>(Current).Single(p => p.Name == "FlightReadoutText");
+            Need(data.Text.Contains(Localization.Get("hud.telemetry.speed").Split('{')[0], StringComparison.Ordinal)
+                && data.Text.Contains(Localization.Get("hud.telemetry.fuel").Split('{')[0], StringComparison.Ordinal)
+                && data.Text.Split('\n').Length >= 8,
+                "Datos no conserva la telemetría completa");
+            await Capture("11-cabina-datos", "Datos abiertos por ratón; lista de sistemas en panel con desplazamiento.");
+            await Press(Controls<Button>(Current).Single(p => p.Name == "FlightKeys"));
+            Need(data.Text.Contains("W/S", StringComparison.Ordinal), "Atajos no conserva el atajo de acelerador");
+            await Capture("12-cabina-atajos", "Atajos abiertos por ratón; misma nave y orientación.");
+            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.Map));
+            Need(flight.AuditMap && !readings.IsVisibleInTree(), "la cabina se superpone con el mapa");
+            await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.Map));
+            Need(!flight.AuditMap && readings.IsVisibleInTree() && !data.IsVisibleInTree()
+                && ReferenceEquals(flight, Current), "volver del mapa no recuperó la cabina plegada de la misma nave");
             Need(!File.Exists(GameFlow.SavePath), "la muestra de vuelo escribió una partida no solicitada");
             File.WriteAllText(GameFlow.SavePath, "{");
             await KeyPress(KeyMap.KeyFor(KeyAction.Load));
             Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
                 $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
             await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True");
+            GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -168,8 +196,13 @@ public partial class VisualScreenAudit : Node
         string label = Localization.Get(key);
         var button = Controls<Button>(Current).SingleOrDefault(b => b.Text == label && !b.Disabled);
         Need(button is not null, $"No hay un botón único y habilitado para {key}: {label}.");
-        var point = button!.GetGlobalRect().GetCenter();
-        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {key}");
+        await Press(button!);
+    }
+
+    private async Task Press(Button button)
+    {
+        var point = button.GetGlobalRect().GetCenter();
+        Need(GetViewport().GetVisibleRect().HasPoint(point), $"Botón fuera de ventana: {button.Name}");
         Vector2 native = GetViewport().GetFinalTransform() * point;
         Input.ParseInputEvent(new InputEventMouseMotion { Position = native, GlobalPosition = native });
         Input.FlushBufferedEvents();

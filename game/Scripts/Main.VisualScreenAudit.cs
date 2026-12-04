@@ -15,6 +15,11 @@ public partial class Main
     {
         get
         {
+            if (_hud.FindChild("FlightReadings", true, false) is Godot.PanelContainer { Visible: true } card)
+            {
+                var painted = card.GetThemeStylebox("panel") as Godot.StyleBoxFlat;
+                return (2, card.Size.X, card.Size.Y, painted?.BgColor.A ?? 0);
+            }
             var (text, _) = _hud.MeasureTelemetry();
             var (strip, color) = _hud.MeasureTelemetryStrip();
             return (text.Split('\n').Length, strip.Size.X, strip.Size.Y, color.A);
