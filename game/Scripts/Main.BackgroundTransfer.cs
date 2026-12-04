@@ -111,10 +111,32 @@ public partial class Main
             _forecastReads = 0;
             _predictedEncounter = null;
         }
-        if (!controlsVisible || job is null || _fleet is null ||
-            job.Pilot.Phase != TransferPhase.Coast || job.Owner.CurrentBody == job.Pilot.Target) return;
+        if (!controlsVisible || job is null || _fleet is null) return;
 
+        var warp = _fleet.Warp;
         var owner = job.Owner;
+        if (job.Pilot.Phase is TransferPhase.Targeting or TransferPhase.Capture &&
+            job.Pilot.WarpTargetTime is double nextAction)
+        {
+            // The pilot is waiting, not commanding real-time controls. Use the
+            // existing native clock ladder and make only a player-facing cue.
+            // Separate the two thresholds so the cue cannot bounce at one tier.
+            double remaining = nextAction - owner.Time;
+            if (warp.Index > 0 && remaining <= System.Math.Max(7.0, 2.0 * warp.Speed))
+                warning.Text = DelegationText("Captura cerca: reduce el ritmo de tiempo.",
+                    "Capture near: slow down game time.");
+            else if (warp.Index < warp.MaxIndex &&
+                remaining > System.Math.Max(45.0, 6.0 * warp.SpeedAt(warp.Index + 1)))
+                warning.Text = DelegationText("En espera: puedes subir un escalón de tiempo.",
+                    "Waiting: you can speed up one game-time tier.");
+            else
+                warning.Text = DelegationText("En espera de captura; conserva el ritmo.",
+                    "Waiting for capture; keep this game-time tier.");
+            warning.Visible = true;
+            return;
+        }
+
+        if (job.Pilot.Phase != TransferPhase.Coast || owner.CurrentBody == job.Pilot.Target) return;
         if (owner.Time - _forecastTakenAt >= 600.0)
         {
             // Same prediction as the map, refreshed on a bounded game-time

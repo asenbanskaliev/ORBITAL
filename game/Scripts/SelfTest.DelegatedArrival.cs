@@ -148,19 +148,20 @@ public partial class Main
         var lastBody = a.CurrentBody;
         Label warning = _hud.GetNode<Label>("BackgroundTransferApproachWarning");
         int warnedReductions = 0;
+        int suggestedIncreases = 0;
         int forecastReads = 0;
         bool forecastSeen = false;
-        const int observationBudgetSeconds = 360;
+        const int observationBudgetSeconds = 150;
         while (HasDelegatedTransferFor(a) && wall.Elapsed.TotalSeconds < observationBudgetSeconds)
         {
             await Frames(1);
             Need(ReferenceEquals(_sim, b), "lost B control before A finished");
             forecastReads = System.Math.Max(forecastReads, _forecastReads);
             forecastSeen |= _predictedEncounter.HasValue; // Diagnostic only; inputs read the visible label.
-            if (warning.IsVisibleInTree())
+            if (warning.IsVisibleInTree() &&
+                (warning.Text.Contains("reduce") || warning.Text.Contains("slow down")))
             {
-                Need(Warp.Index > 0 && (warning.Text.Contains("reduce") || warning.Text.Contains("slow down")),
-                    "advance warning did not offer normal time control");
+                Need(Warp.Index > 0, "advance warning did not offer normal time control");
                 double priorSpeed = Warp.Speed;
                 int priorTier = Warp.Index;
                 Tap(KeyMap.KeyFor(KeyAction.TimeWarpDown));
@@ -169,6 +170,17 @@ public partial class Main
                     $"normal time-down did not reduce tier {priorTier} at x{priorSpeed:0} with delegation intact");
                 warnedReductions++;
                 GD.Print($"P8STOCK WARNING normal input x{priorSpeed:0} → x{Warp.Speed:0}; focused={_sim.Vessel.Name}");
+            }
+            else if (warning.IsVisibleInTree() &&
+                (warning.Text.Contains("puedes subir") || warning.Text.Contains("can speed up")))
+            {
+                int priorTier = Warp.Index;
+                double priorSpeed = Warp.Speed;
+                Tap(KeyMap.KeyFor(KeyAction.TimeWarpUp));
+                Need(Warp.Index > priorTier && HasDelegatedTransferFor(a),
+                    $"normal time-up did not advance tier {priorTier} at x{priorSpeed:0} with delegation intact");
+                suggestedIncreases++;
+                GD.Print($"P8STOCK WAIT CUE normal input x{priorSpeed:0} → x{Warp.Speed:0}; focused={_sim.Vessel.Name}");
             }
             if (pilot.Phase != lastPhase || a.CurrentBody != lastBody)
             {
@@ -182,10 +194,10 @@ public partial class Main
                          $"A_t={a.Time:0} B_t={b.Time:0} focused={_sim.Vessel.Name} warp={Warp.Speed:0} HUD={_hud.MessageText}";
         var gameActionTime = pilot.WarpTargetTime;
         var pendingGameSeconds = gameActionTime.HasValue ? $"{gameActionTime.Value - a.Time:0.0}" : "none";
-        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} forecastReads={forecastReads} forecastSeen={forecastSeen} " +
+        GD.Print($"P8STOCK ARRIVAL warnings={warnedReductions} increases={suggestedIncreases} forecastReads={forecastReads} forecastSeen={forecastSeen} " +
             $"elapsedWallS={wall.Elapsed.TotalSeconds:0.0} budgetS={observationBudgetSeconds} " +
             $"waitGameS={pendingGameSeconds} needsRealTime={pilot.WantsRealtime} {outcome}");
-        Need(warnedReductions > 0 && !HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
+        Need(warnedReductions > 0 && suggestedIncreases > 0 && !HasDelegatedTransferFor(a) && ReferenceEquals(_sim, b) && pilot.Phase == TransferPhase.Done &&
             a.CurrentBody.CodeName == "Moon" && a.CurrentOrbit?.IsClosed == true &&
             a.Mode != FlightMode.Destroyed && b.Mode != FlightMode.Destroyed, outcome);
         GD.Print("P8STOCK PASS natural-arrival while B remained selected after manual input");
