@@ -711,6 +711,61 @@ public partial class Main
                                                         && ReferenceEquals(live, scene._sim) && live.Throttle == 0 && scene._burnPilot is null;
                                                     await Capture(prefix + "-alignment-reacquire");
                                                     GD.Print($"REACQUIRETST RESULT {prefix} alignedAndStable={stableAlignment} sameFlight=True noBurn=True corrections={corrections} final={Gap(confirmed):F1}");
+                                                    if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_REENTRY_PROBE") == "1")
+                                                    {
+                                                        string probeInsideAtmosphere = es ? "Periapsis dentro de la atmósfera." : "Periapsis within the atmosphere.";
+                                                        string probeInsideHeading = es ? "TIERRA · EN ATMÓSFERA" : "EARTH · IN ATMOSPHERE";
+                                                        string probeCloser = es ? "más cerca de la banda" : "closer to the band";
+                                                        string probeStop = "alignment";
+                                                        bool probeWitnessedAir = false;
+                                                        int probePulses = 0;
+                                                        double probeFuelAtStart = live.Vessel.FuelMass; // cotejo, no manda nada
+                                                        string probeInitialPath = earthPanel.Approach.Text.Replace('\n', '|');
+                                                        if (stableAlignment)
+                                                        {
+                                                            for (; probePulses < 3;)
+                                                            {
+                                                                if (!bearing.IsVisibleInTree() || Gap(ReadBearingFromPixels()) >= 11
+                                                                    || !panel.TurnReadout.Contains(steady, StringComparison.Ordinal))
+                                                                {
+                                                                    probeStop = "visible-alignment-lost";
+                                                                    break;
+                                                                }
+
+                                                                await HoldForReading(PracticeManualCommand.More, 30);
+                                                                await HoldForReading(PracticeManualCommand.Less, 0);
+                                                                probePulses++;
+                                                                string probeObserved = earthPanel.Approach.Text.Replace('\n', '|');
+                                                                GD.Print($"REENTRYPROBETST STEP {prefix} pulse={probePulses} path={probeObserved} feedback={earthPanel.Flow.Text}");
+                                                                if (earthPanel.Approach.Text.Contains(probeInsideAtmosphere, StringComparison.Ordinal)
+                                                                    || earthPanel.Heading.Text == probeInsideHeading)
+                                                                {
+                                                                    probeStop = "in-band-no-entry-in-window";
+                                                                    for (int probeFrames = 0; probeFrames < 600 && earthPanel.Heading.Text != probeInsideHeading; probeFrames += 15)
+                                                                        await MapUiFrames(tree, 15);
+                                                                    probeWitnessedAir = earthPanel.Heading.Text == probeInsideHeading;
+                                                                    if (probeWitnessedAir)
+                                                                        probeStop = "visible-entry";
+                                                                    break;
+                                                                }
+                                                                if (!earthPanel.Flow.Text.Contains(probeCloser, StringComparison.Ordinal))
+                                                                {
+                                                                    probeStop = "visible-adjustment-not-closer";
+                                                                    break;
+                                                                }
+                                                                probeStop = "closer-but-outside";
+                                                            }
+                                                        }
+                                                        bool probePhysicalPulse = live.Vessel.FuelMass < probeFuelAtStart;
+                                                        NeedMapUi((probePulses == 0 || probePhysicalPulse) && ReferenceEquals(live, scene._sim)
+                                                            && live.Throttle == 0 && scene._burnPilot is null && scene._transferPilot is null,
+                                                            "la prueba no aplicó un pulso real, reubicó la nave o dejó un piloto");
+                                                        if (probeWitnessedAir)
+                                                            NeedMapUi(live.CurrentBody.CodeName == "Earth" && live.AirDensity > 0,
+                                                                "la atmósfera indicada no coincide con la simulación del juego");
+                                                        await Capture(prefix + "-reentry-probe");
+                                                        GD.Print($"REENTRYPROBETST RESULT {prefix} sameFlight=True physicalPulse={probePhysicalPulse} visibleEntry={probeWitnessedAir} pulses={probePulses} stop={probeStop} initial={probeInitialPath} final={earthPanel.Approach.Text.Replace('\n', '|')} / {earthPanel.Flow.Text}");
+                                                    }
                                                 }
                                             }
 
