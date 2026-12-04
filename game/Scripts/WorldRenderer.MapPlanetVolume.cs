@@ -38,10 +38,11 @@ public partial class WorldRenderer
             // La esfera ocupa 2/2.37 del cuadro fuente. El lienzo se escala
             // para que el diámetro de la esfera, no el del cuadro, siga al
             // disco. El borde físico conserva unos píxeles de margen.
-            // Luna no tiene atmósfera: limita su transición al contorno al
-            // mínimo margen, para que el relleno anterior no parezca un halo.
-            float extent = (radius - Mathf.Max(2f, radius * (slot == 1 ? .008f : .024f)))
-                * PlanetPortraitSource.CameraExtent;
+            // Luna no tiene atmósfera: usa una transición corta. Reserva
+            // margen para el muestreo lineal de la textura al ampliarla, además
+            // del último píxel del contorno, que pertenece al disco original.
+            float margin = slot == 1 ? Mathf.Max(4.5f, radius * .0185f) : Mathf.Max(2f, radius * .024f);
+            float extent = (radius - margin) * PlanetPortraitSource.CameraExtent;
             var square = Vector2.One * extent;
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             return;
