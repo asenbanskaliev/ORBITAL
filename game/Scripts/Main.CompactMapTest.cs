@@ -100,6 +100,13 @@ public partial class Main
                 _hud.ShowMessage(string.Empty);
                 await Frames();
                 Need(string.IsNullOrEmpty(_hud.MeasureMessage().Text), "quedó un aviso del perfil de prueba");
+                bool benchVisual = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_MARS_BENCH") == "1";
+                if (benchVisual)
+                {
+                    await MeasureMarsMotion();
+                    tree.Quit(0);
+                    return;
+                }
                 bool motionVisual = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_MARS_MOTION") == "1";
                 if (motionVisual)
                     await VerifyMarsMotion();
@@ -273,6 +280,48 @@ public partial class Main
                     Input.FlushBufferedEvents();
                     await Frames();
                 }
+            }
+
+            async Task MeasureMarsMotion()
+            {
+                bool dynamic = System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_MOTION_OFF") != "1";
+                int index = Enumerable.Range(0, Warp.MaxIndex + 1).First(i => Warp.SpeedAt(i) == 500);
+                Warp.SetIndex(index);
+                SetProcess(true);
+                // No contar inicialización ni una rasterización de captura.
+                ulong warmupEnd = Time.GetTicksMsec() + 1800;
+                while (Time.GetTicksMsec() < warmupEnd)
+                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                Need(_renderer.MapPlanetVolumeCompleted > 0 && _sim.CurrentBody.CodeName == "Mars"
+                    && _renderer.MapMode && Warp.Speed == 500, "benchmark fuera de Marte/tiempo esperado");
+                int firstCount = _renderer.MapMarsMotionCompleted;
+                double clockStart = _sim.Time;
+                _renderer.MapMarsMotionCosts.Clear();
+                _renderer.MapMarsMotionMeasure = true;
+                var times = new List<double>();
+                System.Diagnostics.Stopwatch wall = System.Diagnostics.Stopwatch.StartNew();
+                double before = wall.Elapsed.TotalMilliseconds;
+                while (before < 6500)
+                {
+                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                    double now = wall.Elapsed.TotalMilliseconds;
+                    times.Add(now - before);
+                    before = now;
+                }
+                SetProcess(false);
+                _renderer.MapMarsMotionMeasure = false;
+                int updates = _renderer.MapMarsMotionCompleted - firstCount;
+                Need(times.Count >= 90 && _sim.Time - clockStart > 1000 && Warp.Speed == 500,
+                    $"benchmark sin muestras suficientes: frames={times.Count} sim={_sim.Time - clockStart}");
+                Need(dynamic ? updates >= 3 : updates == 0, "la variante no hizo las recapturas esperadas");
+                string tag = dynamic ? "dynamic" : "static";
+                double[] ordered = times.OrderBy(x => x).ToArray();
+                double P(double p) => ordered[Math.Clamp((int)Math.Ceiling(p * ordered.Length) - 1, 0, ordered.Length - 1)];
+                GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION BENCH {stem} mode={tag} count={ordered.Length} simulated_s={_sim.Time - clockStart:F2} updates={updates} p50={P(.50):F3} p95={P(.95):F3} p99={P(.99):F3} max={ordered[^1]:F3} over16={ordered.Count(x => x > 16.666)} over33={ordered.Count(x => x > 33.333)}"));
+                foreach (var m in _renderer.MapMarsMotionCosts)
+                    GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION COST {stem} submit={m.Submit:F3} framewait={m.FrameWait:F3} readback={m.Readback:F3} mask={m.Mask:F3} upload={m.Upload:F3}"));
+                File.WriteAllLines(Path.Combine(output!, stem + "-frames-ms.csv"), new[] { "frame_wall_ms" }.Concat(
+                    times.Select(x => x.ToString("F4", System.Globalization.CultureInfo.InvariantCulture))));
             }
 
             async Task VerifyMarsMotion()
