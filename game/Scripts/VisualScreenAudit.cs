@@ -166,7 +166,7 @@ public partial class VisualScreenAudit : Node
             await Click("hub.action.resume");
             var resumed = await Screen<Main>();
             Need(resumed.AuditAltitude > 90_000, "Reanudar no cargó el vuelo realmente guardado");
-            GD.Print($"CAREERVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures=4 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True");
+            GD.Print($"CAREERVISUAL OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True");
 
             bool SameFiles() => paths.Select(path => Convert.ToHexString(
                 System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)))).SequenceEqual(fingerprints);
