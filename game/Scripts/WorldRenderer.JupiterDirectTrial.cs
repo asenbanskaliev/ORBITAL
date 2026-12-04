@@ -15,9 +15,23 @@ public partial class WorldRenderer
     private bool _planetDirectGeometryReady;
     private (Vector2 Size, Vector2 Center, float Radius) _planetDirectGeometry;
 
+    private ImageTexture? _venusTrialBackdropTexture;
+    private bool _venusDepthTrial = OS.GetEnvironment("ORS_DIAG_VENUS_DEPTH") == "1";
+    private bool _venusBackdropTrial = OS.GetEnvironment("ORS_DIAG_VENUS_BACKDROP") == "1";
     internal bool DirectPlanetTrialVisible => _planetDirectActive;
     internal float VenusCloudTrialPhase => _planetDirectCode == "Venus" && _planetDirectMaterial is { } material
         ? material.GetShaderParameter("cloud_phase").AsSingle() : float.NaN;
+
+    internal void SetVenusAppearanceForTest(bool depth, bool backdrop)
+    {
+        if (_planetDirectCode != "Venus" || _planetDirectMaterial is null || _venusMotionTrial != "direct")
+            return;
+        _venusDepthTrial = depth;
+        _venusBackdropTrial = backdrop;
+        _planetDirectMaterial.SetShaderParameter("editorial_depth", depth);
+        _planetDirectGeometryReady = false;
+        QueueRedraw();
+    }
 
     private bool TryDrawDirectPlanet(Vector2 size)
     {
@@ -54,6 +68,7 @@ public partial class WorldRenderer
             {
                 // No hay reloj meteorológico: fase relativa fija para el banco.
                 _planetDirectMaterial.SetShaderParameter("cloud_phase", 0f);
+                _planetDirectMaterial.SetShaderParameter("editorial_depth", _venusDepthTrial);
             }
             // Sólo genera UV 0–1 en el rectángulo; nunca se lee ni se actualiza.
             _planetDirectQuad = new GradientTexture2D { Gradient = new Gradient(), Width = 2, Height = 2 };
@@ -95,6 +110,12 @@ public partial class WorldRenderer
             RenderingServer.CanvasItemClear(_planetDirectBackground);
             RenderingServer.CanvasItemClear(_planetDirectPlanet);
             RenderingServer.CanvasItemAddRect(_planetDirectBackground, new Rect2(Vector2.Zero, size), SkyColor);
+            if (code == "Venus" && _venusBackdropTrial)
+            {
+                _venusTrialBackdropTexture ??= CreateMapBackdrop();
+                RenderingServer.CanvasItemAddTextureRect(_planetDirectBackground,
+                    new Rect2(Vector2.Zero, size), _venusTrialBackdropTexture.GetRid());
+            }
             RenderingServer.CanvasItemAddCircle(_planetDirectBackground, disc.Center, radius, night, false);
             _planetDirectMaterial.SetShaderParameter("edge_width", Mathf.Clamp(1.6f / inner, 0.001f, .05f));
             RenderingServer.CanvasItemAddTextureRect(_planetDirectPlanet, new Rect2(disc.Center - half, half * 2), _planetDirectQuad.GetRid());
