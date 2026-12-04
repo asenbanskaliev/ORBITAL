@@ -72,7 +72,7 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 9) { throw 'Faltan capturas nativas.' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 9) { throw 'Faltan las nueve capturas nativas de la navegación y la consulta de planos.' }
           $root = Split-Path -Parent $env:ORS_VISUAL_EXE
           $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-qa-system-evidence.sha256')
           $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
