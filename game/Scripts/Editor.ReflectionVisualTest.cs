@@ -115,10 +115,14 @@ public partial class Editor
             VerifyFlight(renderer, "flight");
             Press(Key.F5);
             await Wait();
-            CheckCornerTest(File.Exists(GameFlow.SavePath) &&
-                JsonNode.Parse(File.ReadAllText(GameFlow.SavePath))!["Vessels"]!.AsArray()[0]!["Version"]!.GetValue<int>() == 7,
-                "F5 en vuelo no escribió guardado v7.");
+            CheckCornerTest(File.Exists(GameFlow.SavePath), "F5 no guardó el vuelo.");
             byte[] saved = File.ReadAllBytes(GameFlow.SavePath);
+            var flightDocument = JsonNode.Parse(saved)!;
+            var savedParts = flightDocument["Vessel"]?["Parts"]?.AsArray();
+            CheckCornerTest(flightDocument["Version"]?.GetValue<int>() == 7 && savedParts is not null &&
+                savedParts.Any(p => p?["DefinitionId"]?.GetValue<string>() == "strut_1x4" &&
+                    p["VisualReflection"]?.GetValue<int>() == 2 && p["Rotation"]?.GetValue<int>() == 1),
+                "La partida individual guardada por F5 no tiene la marca v7 esperada.");
             Press(Key.F9);
             await Wait();
             CheckCornerTest(!ReferenceEquals(initialSim, renderer.Sim) &&
