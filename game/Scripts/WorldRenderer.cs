@@ -749,8 +749,7 @@ public partial class WorldRenderer : Node2D
                 }
             }
 
-            DrawCircle(point, radius, Color(body.MapColor));
-            DrawMapPlanetVolume(body, point, radius, size);
+            DrawMapBodyDisc(body, point, radius, size);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -1255,9 +1254,12 @@ public partial class WorldRenderer : Node2D
         Vector2 center = disc.Center;
         double mapScale = disc.Scale;
 
-        // Cuerpo central.
-        DrawCircle(center, disc.Radius, Color(body.MapColor));
-        DrawMapPlanetVolume(body, center, disc.Radius, size);
+        // Cuerpo central. La corona no participa en radio, interacción ni
+        // órbitas: su plano lejano queda debajo y el cercano sobre el disco.
+        var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
+        DrawSaturnRingFar(saturnRing, center, disc.Radius);
+        DrawMapBodyDisc(body, center, disc.Radius, size);
+        DrawSaturnRingNear(saturnRing, center, disc.Radius);
 
         if (body.HasAtmosphere)
         {
