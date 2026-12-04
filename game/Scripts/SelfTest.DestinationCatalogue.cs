@@ -72,11 +72,18 @@ public partial class Main
                 NeedMapUi(tree.Root.GetVisibleRect().Size == new Vector2(size.X, size.Y)
                     && ui.Surface.Visible && !ui.CatalogOpen && !ui.HasBodyRow(mars) && ui.HasBodyRow(asteroid),
                     "el catálogo no es voluntario o alteró la lista local");
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && !ui.ClearButton.IsVisibleInTree(),
+                        "el mapa compacto muestra acciones sin destino ni selección");
                 await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
-                NeedMapUi(ReferenceEquals(ui.Inspected, asteroid) && !ui.SetButton.Disabled, "el asteroide cercano dejó de ser elegible");
+                NeedMapUi(ReferenceEquals(ui.Inspected, asteroid) && !ui.SetButton.Disabled && ui.SetButton.IsVisibleInTree(),
+                    "el asteroide cercano dejó de ser elegible o no muestra Fijar destino");
                 await MapUiClick(tree, ui.BodyButton(moon).GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
                 NeedMapUi(scene._target == moon && scene._plan is not null, "falta un destino local y una propuesta real de control");
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && ui.ClearButton.IsVisibleInTree(),
+                        "el destino fijado no sustituyó Fijar por Quitar");
                 if (System.Environment.GetEnvironmentVariable("ORS_CI_MAP_FOCUS") == "1")
                 {
                     await MapUiClick(tree, ui.BodyButton(asteroid).GetGlobalRect().GetCenter());
@@ -109,8 +116,14 @@ public partial class Main
                     && ui.InspectedText.Contains(spanish ? "Marte" : "Mars", StringComparison.Ordinal)
                     && ui.ReasonText.Contains(spanish ? "No planifica viajes" : "Does not plan trips", StringComparison.Ordinal),
                     $"consulta no se distinguió de un destino: {ui.InspectedText} / {ui.ReasonText}");
-                await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
-                await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                if (ui.UsesCompactMap)
+                    NeedMapUi(!ui.SetButton.IsVisibleInTree() && !ui.ClearButton.IsVisibleInTree(),
+                        "la consulta de catálogo muestra acciones no disponibles");
+                else
+                {
+                    await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
+                    await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                }
                 NeedMapUi(ReferenceEquals(scene._target, moon) && ReferenceEquals(scene._plan, oldPlan)
                     && ReferenceEquals(scene._sim, oldFlight) && scene._sim.Time == oldTime && scene.Warp.Index == oldWarp
                     && scene._renderer.MapMode == oldMode && scene._renderer.SystemView == oldSystem
@@ -126,6 +139,9 @@ public partial class Main
                 await MapUiClick(tree, ui.CatalogButton.GetGlobalRect().GetCenter());
                 NeedMapUi(!ui.CatalogOpen && !ui.HasBodyRow(mars) && scene._target == moon, "cerrar catálogo alteró el objetivo local");
                 await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                if (ui.UsesCompactMap)
+                    NeedMapUi(scene._target is null && !ui.ClearButton.IsVisibleInTree(),
+                        "Quitar destino siguió visible después de quitarlo");
                 Install(sun, earth.Orbit!.SemiMajorAxis);
                 await MapUiFrames(tree, 8);
                 NeedMapUi(!ui.CatalogOpen && ui.HasBodyRow(mars) && scene._sim.CurrentBody == sun, "la lista local no se ajustó al banco solar");

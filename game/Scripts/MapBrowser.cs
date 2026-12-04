@@ -323,6 +323,9 @@ public partial class MapBrowser : CanvasLayer
         SetButton.Disabled = CatalogOpen || !inList || alreadyTarget;
         ClearButton.Text = Text("clear");
         ClearButton.Disabled = CatalogOpen || target is null;
+        // En Atlas solo aparecen acciones disponibles; la guía lunar conserva su interfaz.
+        SetButton.Visible = !UsesCompactMap || !SetButton.Disabled;
+        ClearButton.Visible = !UsesCompactMap || !ClearButton.Disabled;
         _reason.Text = CatalogOpen ? CatalogReason() : _inspected is null ? string.Empty
             : !inList ? Text("outside")
             : alreadyTarget ? Text("same") : string.Empty;
