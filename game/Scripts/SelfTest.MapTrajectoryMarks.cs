@@ -2424,8 +2424,15 @@ public partial class Main
                         stop = "read-timer";
                         NeedMapUi(Countdown() is int, "el contador del nodo no se puede leer como jugador");
 
-                        stop = "align-before-wait";
-                        await AlignFromRendered(fine: false);
+                        stop = "fine-from-first-visible-misalignment";
+                        if (!Aligned())
+                        {
+                            NeedMapUi(fineButton.Text == fineOff && fineButton.IsVisibleInTree(),
+                                "el giro fino opcional no estaba al alcance para la primera corrección");
+                            await Click(fineButton);
+                            NeedMapUi(fineButton.Text == fineOn, "el jugador no pudo elegir giro fino");
+                            await AlignFromRendered(fine: true);
+                        }
                         GD.Print($"LUNARSTOCKDEPARTURE ALIGNED-BEFORE-WAIT {prefix} countdown={Countdown()} turn={manual.TurnReadout}");
 
                         stop = "wait-on-visible-clock";
