@@ -283,6 +283,12 @@ public partial class Main
                 var same = (_sim.RigidBody.Position, _sim.RigidBody.Velocity, _sim.RigidBody.Angle,
                     _sim.Mode, _sim.Warp.Index);
                 double initialTime = _sim.Time;
+                // Todas las capturas se leen con el mismo estado inicial de
+                // órbita. RestoreState rehace la curva a partir de la época;
+                // el render de la textura, en cambio, sí usa cada fecha real.
+                RestoreClock(initialTime, same.Item5);
+                _renderer.QueueRedraw();
+                await Frames();
                 var snapshot = _renderer.MapDiscFor(viewport.Size);
                 var labels = _renderer.MapLabels.ToArray();
                 var markers = _renderer.MapMarkers.ToArray();
@@ -290,7 +296,7 @@ public partial class Main
                 await WaitMotion(_renderer.MapMarsMotionCompleted == 0 ? 1 : _renderer.MapMarsMotionCompleted);
                 var firstSun = VerifyDirection(initialTime);
                 var phase0 = _renderer.MapMarsMotionLongitude!.Value;
-                var first = await MarsCapture("marte-luz-inicial");
+                var first = await CaptureAtSameOrbit("marte-luz-inicial");
                 VerifyBrightSide(first, firstSun);
                 cpus.Add(_renderer.MapMarsMotionLastCpuMs);
 
@@ -305,7 +311,7 @@ public partial class Main
                 Need(sun2.Dot(firstSun) > .999f && Math.Abs(Math.IEEERemainder(
                     _renderer.MapMarsMotionLongitude!.Value - phase0, Math.Tau)) > .10,
                     "no se distinguió giro de la superficie y giro de la luz");
-                var surface = await MarsCapture("marte-superficie-avanzada");
+                var surface = await CaptureAtSameOrbit("marte-superficie-avanzada");
                 Compare(first, surface, "giro");
                 cpus.Add(_renderer.MapMarsMotionLastCpuMs);
 
@@ -321,7 +327,7 @@ public partial class Main
                 await WaitMotion(done + 1);
                 var otherSun = VerifyDirection(otherSideTime);
                 Need(otherSun.Dot(firstSun) < .6f, "el nuevo tiempo no movió el Sol proyectado");
-                var otherSide = await MarsCapture("marte-luz-avanzada");
+                var otherSide = await CaptureAtSameOrbit("marte-luz-avanzada");
                 VerifyBrightSide(otherSide, otherSun);
                 Compare(surface, otherSide, "luz");
                 cpus.Add(_renderer.MapMarsMotionLastCpuMs);
@@ -351,8 +357,48 @@ public partial class Main
                 Need(_renderer.MapMarsMotionMinGapMs >= 500, "se horneó de nuevo sin respetar el intervalo mínimo");
                 Need(cpus[1] < 60 && cpus[2] < 60, "costo CPU de recaptura supera la cota de la prueba");
 
+                // Caso distinto del A/B congelado: el Main real vuelve a
+                // avanzar el reloj y los rieles mientras el mapa sigue abierto.
+                int liveStep = Enumerable.Range(0, _sim.Warp.MaxIndex + 1)
+                    .First(index => _sim.Warp.SpeedAt(index) == 500);
+                RestoreClock(otherSideTime, liveStep);
+                int doneBeforeLive = _renderer.MapMarsMotionCompleted;
+                double clockBeforeLive = _sim.Time;
+                SetProcess(true);
+                ulong liveDeadline = Time.GetTicksMsec() + 8_000;
+                while ((_sim.Time <= clockBeforeLive || _renderer.MapMarsMotionCompleted <= doneBeforeLive)
+                    && Time.GetTicksMsec() < liveDeadline)
+                    await Frames();
+                Need(_renderer.MapMarsMotionCompleted > doneBeforeLive
+                    && _sim.Time > clockBeforeLive && _sim.CurrentBody == body,
+                    $"vuelo vivo sin actualización: tiempo={_sim.Time - clockBeforeLive:F2}, texturas={_renderer.MapMarsMotionCompleted - doneBeforeLive}");
+                await Press(Key.Escape);
+                double clockPaused = _sim.Time;
+                int pausedRequests = _renderer.MapPlanetVolumeRequested;
+                await CheckIdle(pausedRequests, "pausa en vuelo vivo");
+                Need(_renderer.MapPlanetMotionPaused && _sim.Time == clockPaused, "el reloj siguió corriendo en pausa");
+                SetProcess(false);
+                await Press(Key.Escape);
+                GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION LIVE {stem} advanced_s={clockPaused - clockBeforeLive:F2} updated=True pausedClock=True"));
+
                 void RestoreClock(double time, int warp)
                     => _sim.RestoreState(time, same.Item1, same.Item2, same.Item3, same.Item4, warp);
+
+                async Task<byte[]> CaptureAtSameOrbit(string name)
+                {
+                    bool paused = _renderer.MapPlanetMotionPaused;
+                    int count = _renderer.MapMarsMotionCompleted;
+                    _renderer.MapPlanetMotionPaused = true;
+                    try
+                    {
+                        RestoreClock(initialTime, same.Item5);
+                        var pixels = await MarsCapture(name);
+                        Need(_renderer.MapMarsMotionCompleted == count,
+                            "la captura congelada sustituyó la textura recién verificada");
+                        return pixels;
+                    }
+                    finally { _renderer.MapPlanetMotionPaused = paused; }
+                }
 
                 async Task WaitMotion(int expected)
                 {
@@ -419,7 +465,8 @@ public partial class Main
                     Need(snapshot == _renderer.MapDiscFor(viewport.Size) && labels.SequenceEqual(_renderer.MapLabels)
                         && markers.SequenceEqual(_renderer.MapMarkers)
                         && _sim.RigidBody.Position == same.Item1 && _sim.RigidBody.Velocity == same.Item2,
-                        "cambiaron trazos, cámara o marcadores al actualizar el aspecto");
+                        $"cambiaron trazos, cámara o marcadores al actualizar el aspecto: disco={snapshot == _renderer.MapDiscFor(viewport.Size)} "
+                        + $"rótulos={labels.SequenceEqual(_renderer.MapLabels)} marcas={markers.SequenceEqual(_renderer.MapMarkers)}");
                     int inside = 0, outside = 0, orbit = 0;
                     float limit = (snapshot.Radius + .71f) * (snapshot.Radius + .71f);
                     for (int y = 0; y < expectedSize.Y; y++)
