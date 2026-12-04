@@ -48,7 +48,7 @@ jobs:
           $land = 'DrawColoredPolygon(polygon, orbitalEarth ? EarthOrbitalLand : chart ? ChartGroundColor(body) : GroundColor);'
           Add-IsolatedHook $renderer $land ($land + [Environment]::NewLine + '                    PaintPlanet2D(body, surface, water, false);')
           $terrain = 'DrawTerrain(body, ship, center, scale);'
-          $clock = 'var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
+          $clock = 'Planet2DExtraBatches = 0; var tick = System.Diagnostics.Stopwatch.GetTimestamp();' + [Environment]::NewLine +
             '        ' + $terrain + [Environment]::NewLine +
             '        if (Planet2DFrames < Planet2DSubmitTicks.Length) Planet2DSubmitTicks[Planet2DFrames++] = System.Diagnostics.Stopwatch.GetTimestamp() - tick;'
           Add-IsolatedHook $renderer $terrain $clock
@@ -100,7 +100,7 @@ jobs:
             if (!(Test-Path -LiteralPath $log -PathType Leaf)) { throw 'Sin registro de la escena' }
             $output = Get-Content -LiteralPath $log -Raw
             Write-Host $output
-            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^PLANET2D OK sameFraming=True native=6 gray=6 gpuTiming=False' -or
+            if ($p.ExitCode -ne 0 -or $output -notmatch '(?m)^PLANET2D OK color=6 gray=6 physicsUnchanged=True scope=local-horizon' -or
                 $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|C22BUILDTST FAILED)') { throw 'Comparación visual no confirmada' }
             if ((Get-ChildItem -LiteralPath $env:ORS_CI_PLANET_2D_OUT -Filter '*.png').Count -ne 12) { throw 'Conjunto incompleto de imágenes' }
             if (git status --porcelain) { throw 'El checkout versionado cambió' }

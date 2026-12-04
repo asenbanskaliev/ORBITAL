@@ -20,6 +20,14 @@ public partial class WorldRenderer
     internal int Planet2DFrames { get; set; }
     internal long[] Planet2DSubmitTicks { get; } = new long[48];
 
+    private static readonly Color OceanShallow = new("#7bb3bf");
+    private static readonly Color OceanDeep = new("#295578");
+    private static readonly Color EarthLit = new("#698470");
+    private static readonly Color EarthDark = new("#242e30");
+    private static readonly Color MoonSlopeLight = new("#aebcca");
+    private static readonly Color MoonSlopeShadow = new("#252735");
+    internal int Planet2DExtraBatches { get; set; }
+
     private void PaintPlanet2D(CelestialBody body, Vector2[] surface, Vector2[]? water, bool onWater)
     {
         if (!Planet2DStyle || body.CodeName is not ("Earth" or "Moon")
@@ -28,65 +36,90 @@ public partial class WorldRenderer
 
         int n = surface.Length;
         var edge = onWater ? water! : surface;
+        var viewport = GetViewportRect().Size;
         // Sólo arcos locales: a grandes distancias se conserva íntegro el disco.
-        if (edge[0].X > 0 || edge[n - 1].X < GetViewportRect().Size.X)
+        if (edge[0].X > 0 || edge[n - 1].X < viewport.X)
             return;
         for (int i = 1; i < n; i++)
-            if (edge[i].X < edge[i - 1].X)
+            if (edge[i].X <= edge[i - 1].X)
                 return;
 
-        float unit = GetViewportRect().Size.Y / 720f;
-        Vector2[] quad = new Vector2[4];
+        float unit = viewport.Y / 720f;
         bool moon = body.CodeName == "Moon";
-        for (int i = 0; i + 1 < n; i += 4)
+        if (!onWater)
         {
-            int j = Math.Min(i + 4, n - 1);
-            Vector2 a = edge[i], b = edge[j];
-            if (b.X < 0 || a.X > GetViewportRect().Size.X || a.X == b.X)
-                continue;
-            if (onWater)
-            {
-                // Debajo de la línea original y únicamente en agua existente;
-                // el pase original de suelo también tapa cualquier solape.
-                float clearance = float.MaxValue;
-                for (int k = i; k <= j; k++)
-                    clearance = Math.Min(clearance, surface[k].Y - edge[k].Y);
-                if (clearance < 5f * unit)
-                    continue;
-                float reach = Math.Min(38 * unit, clearance);
-                Band(2 * unit, .55f * reach, new Color(new Color("#76aebd"), .36f));
-                Band(.55f * reach, reach, new Color(new Color("#467d9a"), .28f));
-                continue;
-            }
+            int first = 0, last = n - 1;
+            while (first + 1 < last && edge[first + 1].X < 0) first++;
+            while (last - 1 > first && edge[last - 1].X > viewport.X) last--;
+            DrawRibbon(first, last, 8, unit * (moon ? 140 : 111));
+            return;
+        }
 
-            // Sombreado de laderas como un pequeño relieve 2D; no altera su contorno.
-            float tangent = (b.Y - a.Y) / Math.Max(b.X - a.X, .01f);
-            float slope = Mathf.Clamp(tangent * 1.8f, -.7f, .7f);
-            float contrast = Mathf.Clamp(.32f + slope * .32f, .11f, .55f);
+        // Una banda por tramo húmedo continuo. Se dibuja antes del suelo,
+        // por lo que nunca hay una línea de agua flotando sobre terreno seco.
+        for (int i = 0; i + 1 < n; i++)
+        {
+            if (Clearance(i) < 3 * unit || edge[i].X > viewport.X || edge[i + 1].X < 0)
+                continue;
+            int first = i;
+            while (i + 1 < n && Clearance(i + 1) >= 3 * unit && edge[i].X <= viewport.X)
+                i++;
+            if (i > first)
+                DrawRibbon(first, i, 8, unit * 62);
+        }
+
+        float Clearance(int index) => surface[index].Y - edge[index].Y;
+
+        void DrawRibbon(int first, int last, int step, float depth)
+        {
+            int length = (last - first + step - 1) / step + 1;
+            if (length < 2)
+                return;
+            Vector2[] points = new Vector2[2 * length];
+            Color[] color = new Color[points.Length];
+
+            // Ajusta la banda interior a los puntos originales entre cada par
+            // reducido para no superar nunca el contorno físico.
             float inset = 2 * unit;
-            // Elevar el comienzo interno hasta que todo el segmento quede debajo
-            // del suelo muestreado incluso entre los extremos de la banda.
-            for (int k = i + 1; k < j; k++)
+            if (!onWater)
             {
-                float t = (edge[k].X - a.X) / (b.X - a.X);
-                inset = Math.Max(inset, edge[k].Y - Mathf.Lerp(a.Y, b.Y, t) + 2 * unit);
+                for (int i = first; i < last; i += step)
+                {
+                    int j = Math.Min(i + step, last);
+                    for (int k = i + 1; k < j; k++)
+                    {
+                        float t = (edge[k].X - edge[i].X) / (edge[j].X - edge[i].X);
+                        inset = Math.Max(inset, edge[k].Y - Mathf.Lerp(edge[i].Y, edge[j].Y, t) + 2 * unit);
+                    }
+                }
             }
-            float thickness = unit * (moon ? 24 : 18);
-            Color lit = moon ? new Color("#aab0bb") : new Color("#758779");
-            Color shadow = moon ? new Color("#181c24") : new Color("#202b28");
-            Band(inset, inset + thickness, new Color(slope >= 0 ? lit : shadow, contrast));
-            Band(inset + thickness, inset + 2.4f * thickness, new Color(shadow, .20f));
 
-            void Band(float from, float to, Color ink)
+            for (int v = 0; v < length; v++)
             {
-                if (to <= from)
-                    return;
-                quad[0] = a + new Vector2(0, from);
-                quad[1] = b + new Vector2(0, from);
-                quad[2] = b + new Vector2(0, to);
-                quad[3] = a + new Vector2(0, to);
-                DrawColoredPolygon(quad, ink);
+                int i = Math.Min(first + v * step, last);
+                int innerIndex = points.Length - 1 - v;
+                points[v] = edge[i] + new Vector2(0, inset);
+                points[innerIndex] = edge[i] + new Vector2(0, inset + depth);
+                if (onWater)
+                {
+                    float exposure = Mathf.Clamp(Clearance(i) / (50 * unit), 0, 1);
+                    color[v] = new Color(OceanShallow.Lerp(OceanDeep, exposure * .65f), .46f);
+                    color[innerIndex] = new Color(OceanDeep, 0);
+                }
+                else
+                {
+                    Vector2 a = edge[Math.Max(first, i - step)];
+                    Vector2 b = edge[Math.Min(last, i + step)];
+                    float slope = (b.Y - a.Y) / Math.Max(b.X - a.X, .01f);
+                    float light = Mathf.Clamp(.52f + slope * 8f, .20f, .87f);
+                    Color lit = moon ? MoonSlopeLight : EarthLit;
+                    Color dark = moon ? MoonSlopeShadow : EarthDark;
+                    color[v] = new Color(dark.Lerp(lit, light), .59f);
+                    color[innerIndex] = new Color(dark.Lerp(lit, light * .38f), .10f);
+                }
             }
+            DrawPolygon(points, color);
+            Planet2DExtraBatches++;
         }
     }
 
@@ -171,7 +204,7 @@ public partial class Main
             coast.Add((lo + hi) / 2);
         }
         double height = 0, zoom = 0, coastAngle = 0, oceanAngle = 0, moonAngle = 0;
-        foreach (var trial in new[] { (1400.0, .66), (2200.0, .64), (900.0, .70), (2800.0, .78), (4400.0, .72) })
+        foreach (var trial in new[] { (1400.0, .40), (2200.0, .44), (900.0, .48), (1400.0, .66), (2200.0, .64), (2800.0, .78), (4400.0, .72) })
         {
             var coastShots = coast.Select(a => (Angle: a, Score: Score(earth, a, trial)))
                 .Where(x => x.Score.Shore > 0 && x.Score.Water >= 12 && x.Score.Land >= 16)
@@ -255,7 +288,8 @@ public partial class Main
             HorizonVisualAudit.Require(_renderer.Planet2DFrames == _renderer.Planet2DSubmitTicks.Length,
                 "Faltan muestras de dibujo.");
             long[] times = _renderer.Planet2DSubmitTicks.Skip(8).Order().ToArray();
-            GD.Print(FormattableString.Invariant($"PLANET2D CPU {name} submitMedianUs={times[times.Length / 2] * 1e6 / Stopwatch.Frequency:F2} n={times.Length} gpuTiming=False"));
+            GD.Print(FormattableString.Invariant($"PLANET2D CPU {name} submitMedianUs={times[times.Length / 2] * 1e6 / Stopwatch.Frequency:F2} n={times.Length} extraBatches={_renderer.Planet2DExtraBatches} gpuTiming=False"));
+            HorizonVisualAudit.Require(_renderer.Planet2DExtraBatches <= 8, "Se enviaron demasiados lotes extra de tinta.");
             var image = tree.Root.GetTexture().GetImage();
             HorizonVisualAudit.Require(image is not null && !image.IsEmpty() && image.GetSize() == size,
                 "Falta framebuffer nativo.");

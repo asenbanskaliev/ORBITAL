@@ -8,3 +8,5 @@ Referencias de observación, no incluidas como recursos ni texturas:
 - [NASA Blue Marble](https://science.nasa.gov/svs/blue-marble-2002/): separación de costa, aguas someras y océano.
 - [NASA CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/): lectura por luces y sombras del relieve sin depender del color.
 - [Godot: dibujo 2D personalizado](https://docs.godotengine.org/en/stable/tutorials/2d/custom_drawing_in_2d.html): prueba con polígonos y proyección nativos, sin otro motor ni dependencias.
+
+La segunda pasada reduce el número de llamadas de dibujo: una banda interna continua por material, con color por vértice, un máximo de ocho lotes adicionales por cuadro y el coste medido aparte del render GPU. La primera pasada, con polígonos pequeños repetidos, mostró el encuadre pero no se recomienda por coste o claridad visual.
