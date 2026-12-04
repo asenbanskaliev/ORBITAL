@@ -1549,9 +1549,11 @@ public partial class Main : Node2D, IFixedKeySink
             : Localization.Get("sandbox.refilledNone"));
     }
 
+    // Misma referencia que la lectura principal de cabina: altura sobre
+    // el terreno o el agua local, no sobre el radio medio del cuerpo.
     private string DescribeStatus()
         => Hud.PauseStatusLine(
-            _sim.AltitudeAboveSeaLevel,
+            _sim.Altitude,
             _sim.Speed,
             _sim.CurrentOrbit,
             _sim.CurrentBody.Radius);
