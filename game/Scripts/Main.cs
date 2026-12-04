@@ -300,6 +300,7 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        InstallMapPilot();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -354,6 +355,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--map-flight-controls-test"))
+            CallDeferred(nameof(RunMapFlightControlsTest));
     }
 
     /// <summary>
@@ -956,6 +959,8 @@ public partial class Main : Node2D, IFixedKeySink
                 _turn -= 1;
             }
 
+            ApplyMapPilotInput(delta);
+
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
             // en la referencia comparte el mando con el giro; aca las flechas
@@ -1457,6 +1462,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapPilot?.CancelInteraction();
         _paused = true;
         _pause.Open(DescribeStatus());
     }
@@ -3732,6 +3738,8 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _renderer.MapMode = mapAfter;
+        if (!mapAfter)
+            _mapPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
 
         if (message.Length > 0)
