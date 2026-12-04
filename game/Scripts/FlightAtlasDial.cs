@@ -24,6 +24,10 @@ public partial class Main
             },
             Cancel = _mapBrowser.ManualControls.Cancel,
             Read = ReadAtlasDirections,
+            ReadFineOwner = () => CanShowAtlasFlightDial
+                && _mapBrowser.PracticeCard.ReadLunarFlightReference(_sim) is { } node
+                && node.Time > _sim.Time ? node : null,
+            CanToggleFine = () => _mapBrowser.ManualControls.ReadHeld() is null,
             ReadInstruments = () => (_throttle, _sim.Altitude, _sim.RigidBody.Velocity.Magnitude)
         };
         _hud.AddChild(_atlasFlightDial);
@@ -64,6 +68,21 @@ internal partial class FlightAtlasDial : Control
     internal Action<InputEvent, PracticeManualCommand, Control> Hold { get; set; } = null!;
     internal Action Cancel { get; set; } = null!;
     internal Func<AtlasDirectionSample> Read { get; set; } = null!;
+    internal Func<object?> ReadFineOwner { get; set; } = null!;
+    internal Func<bool> CanToggleFine { get; set; } = null!;
+    internal Button FineTurn { get; private set; } = null!;
+    private object? _fineOwner;
+
+    internal double ReadHeldTurnStrength()
+    {
+        if (_fineOwner is null)
+            return 1;
+        if (ReferenceEquals(_fineOwner, ReadFineOwner()))
+            return 0.25;
+        _fineOwner = null;
+        Cancel();
+        return 0;
+    }
     internal Button Left { get; private set; } = null!;
     internal Button Right { get; private set; } = null!;
     internal Func<(double Throttle, double Altitude, double Speed)> ReadInstruments { get; set; } = null!;
@@ -87,6 +106,17 @@ internal partial class FlightAtlasDial : Control
         Hint.AddThemeFontSizeOverride("font_size", 14);
         Hint.AddThemeColorOverride("font_color", new Color("#edf6f9"));
         AddChild(Hint);
+        FineTurn = new Button { Name = "AtlasFineTurn", ToggleMode = true,
+            Position = new Vector2(213, 74), Size = new Vector2(82, 25),
+            MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false };
+        FineTurn.AddThemeFontSizeOverride("font_size", 13);
+        FineTurn.Pressed += () =>
+        {
+            if (CanToggleFine() && ReadFineOwner() is { } owner)
+                _fineOwner = ReferenceEquals(_fineOwner, owner) ? null : owner;
+            FineTurn.SetPressedNoSignal(_fineOwner is not null);
+        };
+        AddChild(FineTurn);
         _thrust = InstrumentLabel(new Vector2(-208, 8), 188);
         _numbers = InstrumentLabel(new Vector2(-208, 79), 188);
         ThrustLess = ThrustButton("−", -208, PracticeManualCommand.Less);
@@ -130,7 +160,10 @@ internal partial class FlightAtlasDial : Control
         if (_shown != shown)
         {
             if (!shown)
+            {
                 Cancel();
+                _fineOwner = null;
+            }
             _shown = shown;
             Visible = shown;
             Present(shown);
@@ -149,6 +182,20 @@ internal partial class FlightAtlasDial : Control
         Right.TooltipText = LunarPracticeGuide.Text("Mantén para girar a la derecha", "Hold to turn right");
         var next = Read();
         RefreshHint(next);
+        var owner = ReadFineOwner();
+        if (_fineOwner is not null && !ReferenceEquals(_fineOwner, owner))
+        {
+            Cancel();
+            _fineOwner = null;
+        }
+        FineTurn.Visible = owner is not null;
+        FineTurn.Text = _fineOwner is null ? LunarPracticeGuide.Text("Fino: no", "Fine: off")
+            : LunarPracticeGuide.Text("Fino: sí", "Fine: on");
+        FineTurn.TooltipText = LunarPracticeGuide.Text("Giro fino al mantener pulsado un lado",
+            "Fine turn while holding a side");
+        FineTurn.SetPressedNoSignal(_fineOwner is not null);
+        Hint.Size = new Vector2(FineTurn.Visible ? 203 : 294, 23);
+        Hint.AddThemeFontSizeOverride("font_size", FineTurn.Visible ? 12 : 14);
         if (next.Motion != _directions.Motion || next.Preview != _directions.Preview)
             QueueRedraw();
         _directions = next;
@@ -164,7 +211,8 @@ internal partial class FlightAtlasDial : Control
             string alignment = PracticePreviewBearing.AlignedDot((float)Math.Cos(preview))
                 ? LunarPracticeGuide.Text("Alineado", "Aligned")
                 : LunarPracticeGuide.Text("Sin alinear", "Not aligned");
-            string turn = sample.Held ? LunarPracticeGuide.Text("Giro pulsado", "Turn held")
+            string direction = sample.Spin > 0 ? " ↻" : sample.Spin < 0 ? " ↺" : string.Empty;
+            string turn = sample.Held ? LunarPracticeGuide.Text("Giro pulsado", "Turn held") + direction
                 : !double.IsFinite(sample.Spin) ? LunarPracticeGuide.Text("Giro: —", "Turn: —")
                 : sample.Spin == 0 ? LunarPracticeGuide.Text("Sin giro", "Stopped")
                 : sample.Spin > 0 ? LunarPracticeGuide.Text("Suelto, gira ↻", "Released, turns ↻")

@@ -22,11 +22,17 @@ public partial class Main
         if (PilotKeyDown(Key.S) || pointer == PracticeManualCommand.Less)
             _throttle = System.Math.Max(0.0, _throttle - delta * 0.8);
 
+        double pointerTurn = manual is { HeldOnAtlas: true } && _atlasFlightDial is { } dial
+            ? dial.ReadHeldTurnStrength() : 1;
         _turn = 0;
-        if (PilotKeyDown(Key.A) || pointer == PracticeManualCommand.Left)
+        if (PilotKeyDown(Key.A))
             _turn += 1;
-        if (PilotKeyDown(Key.D) || pointer == PracticeManualCommand.Right)
+        else if (pointer == PracticeManualCommand.Left)
+            _turn += pointerTurn;
+        if (PilotKeyDown(Key.D))
             _turn -= 1;
+        else if (pointer == PracticeManualCommand.Right)
+            _turn -= pointerTurn;
         if (MathMatchesAtlasTurn())
             GameFlow.MarkAtlasDialUsed();
 
