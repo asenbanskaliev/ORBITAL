@@ -229,6 +229,9 @@ public partial class Main
                 bool shortReturnTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_SHORT_RETURN") == "1";
                 NeedMapUi(!shortReturnTrial || drainTrial == "natural",
                     "el ensayo corto exige el punto protegido original, no el control invertido");
+                bool lunarPlanningTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_VISIBLE_PLANNING") == "1";
+                NeedMapUi(!lunarPlanningTrial || shortReturnTrial,
+                    "la comparación de vista previa se ejecuta con el punto protegido original y el mismo pulso de control");
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -266,6 +269,8 @@ public partial class Main
                     NeedMapUi(tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
                         $"la explicación queda fuera: {card.GetGlobalRect()} vs {tree.Root.GetVisibleRect()}");
                     await Capture(prefix + "-lunar-next-no-crossing");
+                    if (lunarPlanningTrial)
+                        await CompareVisibleLunarPlanning();
 
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     NeedMapUi(card.Clock.Text.Contains("×1", StringComparison.Ordinal), "Tiempo real no se reflejó en el reloj visible");
@@ -394,6 +399,110 @@ public partial class Main
                     string forecast = card.Forecast.Text.Replace('\n', '|');
                     File.AppendAllText(Path.Combine(screenDir, "atlas-protected-flight.txt"),
                         $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
+                }
+
+                async Task CompareVisibleLunarPlanning()
+                {
+                    var flight = startFlight ?? throw new InvalidOperationException("sin punto protegido inicial");
+                    var position = flight.RigidBody.Position;
+                    var velocity = flight.RigidBody.Velocity;
+                    double time = flight.Time, fuel = flight.Vessel.FuelMass;
+                    string before = card.Forecast.Text;
+                    string marker = es ? "Periapsis en Tierra: " : "Earth periapsis: ";
+                    string inside = es ? "dentro de la atmósfera" : "within the atmosphere";
+                    string preview = es ? "Sólo vista previa." : "Preview only.";
+                    string nextEarth = es ? "Sigue hacia Tierra" : "Continues to Earth";
+                    var samples = new List<(int click, double km, bool band)>();
+                    var fineSamples = new List<(int click, double km, bool band)>();
+
+                    await Click(card.PreviewBegin);
+                    for (int click = 0; click <= 14; click++)
+                    {
+                        ReadScreen("coarse", click, samples);
+                        if (click < 14)
+                            await Click(card.PreviewMore);
+                    }
+                    var coarse = samples.OrderBy(sample => Score(sample.km, sample.band)).FirstOrDefault();
+                    NeedMapUi(samples.Count >= 2 && samples.Select(sample => sample.km).Distinct().Count() >= 2,
+                        "el recorrido grueso no expuso dos alturas diferentes de llegada");
+                    var bracket = samples.Zip(samples.Skip(1))
+                        .FirstOrDefault(pair => pair.Second.click == pair.First.click + 1
+                            && ((pair.First.km > 0 && pair.Second.km < 0)
+                                || (pair.First.km < 0 && pair.Second.km > 0)));
+                    bool bracketed = bracket.Second.click == bracket.First.click + 1;
+                    int start = bracketed ? bracket.First.click : coarse.click;
+                    int fineSteps = bracketed ? 25 : 24;
+                    for (int undo = 14; undo > start; undo--)
+                        await Click(card.PreviewLess);
+                    await Capture(prefix + "-lunar-selected-coarse-visible");
+                    await Click(card.PreviewFine);
+                    NeedMapUi(card.PreviewFine.ButtonPressed, "no se activó ajuste fino desde el mapa");
+
+                    // Si dos lecturas gruesas visibles consecutivas cruzan la
+                    // superficie, recorrer todo ese intervalo (50 / 2).
+                    // Sin intervalo, medir ±24 en torno a la mejor lectura visible.
+                    if (!bracketed)
+                    {
+                        for (int step = 0; step < 12; step++)
+                            await Click(card.PreviewLess);
+                    }
+                    for (int click = 0; click <= fineSteps; click++)
+                    {
+                        ReadScreen("fine", click, fineSamples);
+                        if (click < fineSteps)
+                            await Click(card.PreviewMore);
+                    }
+                    NeedMapUi(fineSamples.Count >= 2 && fineSamples.Select(sample => sample.km).Distinct().Count() >= 2,
+                        "el recorrido fino no expuso dos alturas diferentes de llegada");
+                    var fine = fineSamples.OrderBy(sample => Score(sample.km, sample.band)).First();
+                    for (int undo = fineSteps; undo > fine.click; undo--)
+                        await Click(card.PreviewLess);
+                    string best = card.Forecast.Text.Replace('\n', '|');
+                    bool timeEdit = card.PreviewNearby.IsVisibleInTree();
+                    bool clockAvailable = card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled;
+                    await Capture(prefix + "-lunar-selected-fine-visible");
+                    await Click(card.PreviewClear);
+                    NeedMapUi(renderer.Node is null && card.PreviewBegin.IsVisibleInTree() && card.Forecast.Text == before,
+                        "limpiar no devolvió el pronóstico actual sin aplicar la propuesta");
+                    string result = FormattableString.Invariant(
+                        $"LUNARPLAN END same=True unchanged=True clockAvailable={clockAvailable} hasTimeEdit={timeEdit} coarseSamples={samples.Count} fineSamples={fineSamples.Count} bestCoarseKm={coarse.km:R} bestFineKm={fine.km:R} visibleInBand={samples.Any(v => v.band) || fineSamples.Any(v => v.band)}");
+                    string detail = FormattableString.Invariant(
+                        $" fineWindow={(bracketed ? "visible-bracket" : "around-best")} startCoarse={start} lastFineStep={fineSteps} chosenFineStep={fine.click} selected={best}");
+                    GD.Print(result + detail);
+                    TraceAtlas(result + detail);
+
+                    static double Score(double km, bool band) => band ? 0 : Math.Abs(km) + 1e-6;
+
+                    void ReadScreen(string phase, int click, List<(int click, double km, bool band)> destination)
+                    {
+                        string shown = card.Forecast.Text;
+                        string proposal = card.Proposal.Text;
+                        NeedMapUi(shown.StartsWith(preview, StringComparison.Ordinal), "la propuesta dejó de distinguirse del vuelo");
+                        string number = System.Text.RegularExpressions.Regex.Match(shown,
+                            System.Text.RegularExpressions.Regex.Escape(marker) + @"(-?\d+(?:[.,]\d+)?) km").Groups[1].Value;
+                        if (proposal.Contains(nextEarth, StringComparison.Ordinal)
+                            && double.TryParse(number.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out double km))
+                        {
+                            bool band = shown.Contains(inside, StringComparison.Ordinal);
+                            destination.Add((click, km, band));
+                        }
+                        TraceAtlas(FormattableString.Invariant(
+                            $"LUNARPLAN SAMPLE phase={phase} click={click} proposal={proposal.Replace('\n', '|')} shown={shown.Replace('\n', '|')} timeEdit={card.PreviewNearby.IsVisibleInTree()}"));
+                    }
+
+                    async Task Click(Button button)
+                    {
+                        NeedMapUi(button.IsVisibleInTree() && !button.Disabled
+                            && tree.Root.GetVisibleRect().Encloses(card.GetGlobalRect()),
+                            $"no se alcanza el mando de mapa {button.Name}");
+                        await MapUiClick(tree, button.GetGlobalRect().GetCenter());
+                        await DrawFrames();
+                        NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody.CodeName == "Moon"
+                            && flight.Time == time && flight.RigidBody.Position == position && flight.RigidBody.Velocity == velocity
+                            && flight.Vessel.FuelMass == fuel && flight.Throttle == 0 && scene._burnPilot is null && scene._transferPilot is null,
+                            "un gesto de vista previa actuó sobre el punto protegido");
+                    }
                 }
 
                 async Task VerifyProtectedFuelDrain(string order)
