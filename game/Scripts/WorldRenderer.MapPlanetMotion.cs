@@ -10,13 +10,17 @@ public partial class WorldRenderer
     private const int MarsMotionTextureSize = 384;
     // Factores independientes del banco de Júpiter, activos sólo en 1080p.
     private readonly string? _jupiterMotionTrial = System.Environment.GetEnvironmentVariable("ORS_DIAG_JUPITER_MOTION_TRIAL");
+    private readonly string? _venusMotionTrial = System.Environment.GetEnvironmentVariable("ORS_DIAG_VENUS_MOTION_TRIAL");
+    private bool VenusTrial(string code) => _representativeMotion && code == "Venus" && _venusMotionTrial is "direct" or "cadence";
+    private bool DirectTrial(string code) => (VenusTrial(code) && _venusMotionTrial == "direct")
+        || (Jupiter1080Trial(code) && _jupiterMotionTrial == "direct");
     private bool Jupiter1080Trial(string code) =>
         _representativeMotion && code == "Jupiter" && GetViewportRect().Size.Y >= 1000;
     private int MotionTextureSize(string code) =>
         Jupiter1080Trial(code) && (_jupiterMotionTrial is "size" or "combined") ? 256 : MarsMotionTextureSize;
     private ulong MotionMinGap(string code) =>
-        Jupiter1080Trial(code) && (_jupiterMotionTrial is "cadence" or "combined" or "direct") ? 1000UL : MarsMotionIntervalMs;
-    internal (int Size, ulong GapMs) PlanetMotionTrialSettings(string code) => (Jupiter1080Trial(code) && _jupiterMotionTrial == "direct" ? 0 : MotionTextureSize(code), MotionMinGap(code));
+        VenusTrial(code) || (Jupiter1080Trial(code) && (_jupiterMotionTrial is "cadence" or "combined" or "direct")) ? 1000UL : MarsMotionIntervalMs;
+    internal (int Size, ulong GapMs) PlanetMotionTrialSettings(string code) => (DirectTrial(code) ? 0 : MotionTextureSize(code), MotionMinGap(code));
     private const double MaxMarsMotionWarp = 2_500.0;
     private readonly bool _marsMotionEnabled =
         System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_MOTION_OFF") != "1";

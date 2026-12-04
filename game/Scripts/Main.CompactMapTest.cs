@@ -351,6 +351,11 @@ public partial class Main
                 var markers = _renderer.MapMarkers.ToArray();
                 var cpus = new List<double>();
                 await WaitMotion(_renderer.MapMarsMotionCompleted == 0 ? 1 : _renderer.MapMarsMotionCompleted);
+                bool venusDirect = body.CodeName == "Venus"
+                    && System.Environment.GetEnvironmentVariable("ORS_DIAG_VENUS_MOTION_TRIAL") == "direct";
+                if (venusDirect)
+                    Need(_renderer.DirectPlanetTrialVisible && _renderer.VenusCloudTrialPhase == 0f
+                        && body.RotationPeriod < 0, "Venus no usa el Canvas con fase nubosa fija y giro retrógrado");
                 var firstSun = VerifyDirection(initialTime);
                 var phase0 = _renderer.MapMarsMotionLongitude!.Value;
                 var first = await CaptureAtSameOrbit("marte-luz-inicial");
@@ -389,6 +394,12 @@ public partial class Main
                 VerifyBrightSide(otherSide, otherSun);
                 Compare(surface, otherSide, "luz");
                 cpus.Add(_renderer.MapMarsMotionLastCpuMs);
+                if (venusDirect)
+                {
+                    Need(_renderer.VenusCloudTrialPhase == 0f,
+                        "la fase nubosa relativa derivó al variar luz y giro del cuerpo");
+                    GD.Print(FormattableString.Invariant($"MAINMAPVENUS CLOUD {stem} phase=0 spin={signedSpin:F5} modelledWind=False"));
+                }
 
                 submitted = _renderer.MapPlanetVolumeRequested;
                 double zoomBeforeNegative = _renderer.Zoom;
@@ -398,6 +409,23 @@ public partial class Main
                 RestoreClock(otherSideTime + 2200, same.Item5);
                 await CheckIdle(submitted, "lejos");
                 _renderer.Zoom = zoomBeforeNegative;
+                if (venusDirect)
+                {
+                    Need(!_renderer.DirectPlanetTrialVisible, "el disco directo queda activo en zoom lejano");
+                    int previousUpdates = _renderer.MapMarsMotionCompleted;
+                    _renderer.SystemView = true;
+                    _renderer.QueueRedraw();
+                    await Frames();
+                    Need(!_renderer.DirectPlanetTrialVisible
+                        && _renderer.MapMarsMotionCompleted == previousUpdates, "el Canvas de Venus salió del foco");
+                    _renderer.SystemView = false;
+                    // La vista de sistema puede preparar su retrato estático de respaldo.
+                    ulong fallbackDeadline = Time.GetTicksMsec() + 3000;
+                    while (_renderer.MapPlanetVolumePending && Time.GetTicksMsec() < fallbackDeadline)
+                        await Frames();
+                    submitted = _renderer.MapPlanetVolumeRequested;
+                    GD.Print($"MAINMAPVENUS FOCUS {stem} distant=False system=False");
+                }
                 _renderer.Hide();
                 RestoreClock(otherSideTime + 4400, same.Item5);
                 await CheckIdle(submitted, "oculto");
@@ -412,7 +440,8 @@ public partial class Main
                     "el banco cambió el centro del mapa antes de salir");
                 GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION CPU {stem} first_ms={cpus[0]:F2} spin_ms={cpus[1]:F2} sun_ms={cpus[2]:F2} samples={cpus.Count} gpu_not_measured=True"));
                 // Dos recapturas, no una cota sobre primera carga o GPU.
-                Need(_renderer.MapMarsMotionMinGapMs >= 500, "se horneó de nuevo sin respetar el intervalo mínimo");
+                Need(_renderer.MapMarsMotionMinGapMs >= _renderer.PlanetMotionTrialSettings(body.CodeName).GapMs,
+                    "se horneó de nuevo sin respetar el intervalo mínimo");
                 Need(cpus[1] < 60 && cpus[2] < 60, "costo CPU de recaptura supera la cota de la prueba");
 
                 // Caso distinto del A/B congelado: el Main real vuelve a
