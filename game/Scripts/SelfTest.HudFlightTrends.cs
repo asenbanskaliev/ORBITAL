@@ -44,7 +44,9 @@ public partial class Main
 
         var previous = Park("A", 0, 0, 1, 50);
         var active = Park("A", 3, 0, 0.4, 110);
-        var other = Park("B", 3, 1, 0.1, 20);
+        // Una visitante próxima conserva el encuadre del juego; el aislamiento
+        // se exige por simulador y registro, no por distancia entre naves.
+        var other = Park("B", 3, 0.00002, 0.1, 20);
         ApplyLoadedFlight(new LoadedSave(new List<FlightSimulator> { active, other }, system, world, null));
         RequireCheckpoint(ReferenceEquals(_sim, active) && _telemetry.TryRecord(previous) && _telemetry.TryRecord(active)
             && _telemetry.Samples.Count == 2, "no existe historial del vehículo A");
