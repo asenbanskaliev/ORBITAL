@@ -50,6 +50,11 @@ public partial class Hub : Control
     private Button _resume = null!;
     private Button _settings = null!;
     private Button _back = null!;
+    private ColorRect _background = null!;
+    private PanelContainer _headerCard = null!, _challengeCard = null!, _upgradeCard = null!;
+    private Label _resumeHint = null!, _editorHint = null!;
+    private SettingsPanel? _openSettings;
+    private Window? _window;
 
     public override void _Ready()
     {
@@ -68,38 +73,45 @@ public partial class Hub : Control
             SelfTest.PrepareHubTestDataDir();
         }
 
-        Vector2 size = GetViewportRect().Size;
-
-        AddChild(new ColorRect
+        _background = new ColorRect
         {
-            Color = new Color(0.04f, 0.06f, 0.10f),
-            Size = size,
-        });
+            Color = new Color(.028f, .045f, .078f), MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_background);
 
-        _header = Block("Header", new Vector2(40, 24), new Vector2(1200, 0));
-        _careerTitle = Title(string.Empty, 30);
+        _headerCard = Card("Header", out _header);
+        _careerTitle = Title(string.Empty, 29);
         _header.AddChild(_careerTitle);
         _headerRows = Rows();
         _header.AddChild(_headerRows);
-        AddChild(_header);
+        _resume = Action("CareerResume", string.Empty, OnResume, prominent: true);
+        _header.AddChild(_resume);
+        _resumeHint = Help("CareerResumeHint");
+        _header.AddChild(_resumeHint);
 
-        _challenges = Block("Challenges", new Vector2(40, 150), new Vector2(540, 0));
+        _challengeCard = Card("Challenges", out _challenges);
         _challengeTitle = Title(string.Empty, 20);
         _challenges.AddChild(_challengeTitle);
         _challengeRows = Rows();
         _challenges.AddChild(_challengeRows);
-        AddChild(_challenges);
 
-        _upgrades = Block("Upgrades", new Vector2(620, 150), new Vector2(620, 0));
+        _upgradeCard = Card("Upgrades", out _upgrades);
         _upgradeTitle = Title(string.Empty, 20);
         _upgrades.AddChild(_upgradeTitle);
         _upgradeRows = Rows();
         _upgrades.AddChild(_upgradeRows);
-        AddChild(_upgrades);
+        _build = Action("CareerBuild", string.Empty, OnBuild, prominent: true);
+        _upgrades.AddChild(_build);
+        _editorHint = Help("CareerBuildHint");
+        _upgrades.AddChild(_editorHint);
 
-        BuildActions(size);
-
+        BuildActions();
+        AssignFocusOrder();
         Reload();
+        _window = GetWindow();
+        _window.SizeChanged += LayoutCareer;
+        CallDeferred(nameof(LayoutCareer));
+        CallDeferred(nameof(FocusFirst));
 
         // La prueba de escena entra por esta misma escena, como la del editor:
         // imprime su linea por bloque y termina el bucle con su veredicto.
@@ -159,6 +171,7 @@ public partial class Hub : Control
         RenderHeader();
         RenderChallenges();
         RenderUpgrades();
+        LayoutCareer();
     }
 
     /// <summary>
@@ -181,6 +194,12 @@ public partial class Hub : Control
         _resume.Text = Localization.Get("hub.action.resume");
         _settings.Text = Localization.Get("hub.action.settings");
         _back.Text = Localization.Get("hub.action.back");
+        _resume.Disabled = !System.IO.File.Exists(GameFlow.SavePath);
+        AssignFocusOrder();
+        _resumeHint.Text = _resume.Disabled
+            ? Text("Todavía no hay una partida guardada.", "No saved game yet.")
+            : Text("Vuelve a tu última partida guardada.", "Return to your last saved game.");
+        _editorHint.Text = Text("En el editor puedes construir y gestionar mejoras.", "Build and manage upgrades in the editor.");
     }
 
     private void RenderHeader()
@@ -210,7 +229,8 @@ public partial class Hub : Control
             {
                 Text = Notice,
                 AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                CustomMinimumSize = new Vector2(1180, 0),
+                CustomMinimumSize = new Vector2(420, 0),
+                Size = new Vector2(540, 20),
             };
             notice.AddThemeFontSizeOverride("font_size", 12);
             _headerRows.AddChild(notice);
@@ -243,6 +263,15 @@ public partial class Hub : Control
                     state,
                     steps,
                     challenge.Steps.Count), 14));
+            var progress = new ProgressBar
+            {
+                Name = "CareerProgress" + challenge.Id, ShowPercentage = false,
+                MaxValue = challenge.Steps.Count, Value = steps,
+                CustomMinimumSize = new Vector2(0, 4), MouseFilter = MouseFilterEnum.Ignore,
+            };
+            progress.AddThemeStyleboxOverride("background", Rule(new Color(.16f, .24f, .35f)));
+            progress.AddThemeStyleboxOverride("fill", Rule(new Color(.46f, .74f, .94f)));
+            _challengeRows.AddChild(progress);
         }
     }
 
@@ -266,6 +295,7 @@ public partial class Hub : Control
                 .Where(upgrade => ReferenceEquals(RootOf(upgrade), root))
                 .ToArray();
 
+            _upgradeRows.AddChild(new HSeparator());
             int branchBought = branch.Count(upgrade => CareerUpgrades.IsPurchased(Career, upgrade.Id));
             _upgradeRows.AddChild(Line(
                 string.Format(
@@ -304,27 +334,55 @@ public partial class Hub : Control
         return current;
     }
 
-    private void BuildActions(Vector2 size)
+    private void BuildActions()
     {
-        _actions = new HBoxContainer
-        {
-            Name = "Actions",
-            Position = new Vector2(40, size.Y - 88),
-        };
-
-        _actions.AddThemeConstantOverride("separation", 8);
-
-        _build = Action(Localization.Get("hub.action.build"), OnBuild);
-        _actions.AddChild(_build);
-        _resume = Action(Localization.Get("hub.action.resume"), OnResume);
-        _resume.Disabled = !System.IO.File.Exists(GameFlow.SavePath);
-        _actions.AddChild(_resume);
-        _settings = Action(Localization.Get("hub.action.settings"), OnSettings);
+        _actions = new HBoxContainer { Name = "Actions" };
+        _actions.AddThemeConstantOverride("separation", 6);
+        _settings = Action("CareerSettings", string.Empty, OnSettings);
+        _back = Action("CareerBack", string.Empty, OnBack);
         _actions.AddChild(_settings);
-        _back = Action(Localization.Get("hub.action.back"), OnBack);
         _actions.AddChild(_back);
-
         AddChild(_actions);
+    }
+
+    private void LayoutCareer()
+    {
+        Vector2 viewport = GetViewportRect().Size;
+        _background.Size = viewport;
+        float width = Mathf.Min(970, viewport.X - 30);
+        float x = (viewport.X - width) * .5f;
+        const float gap = 12;
+        float leftWidth = width * .45f;
+        float rightWidth = width - leftWidth - gap;
+        _headerCard.Position = new Vector2(x, 16);
+        _headerCard.Size = new Vector2(width, _headerCard.GetCombinedMinimumSize().Y);
+        _actions.Size = _actions.GetCombinedMinimumSize();
+        _actions.Position = new Vector2(x + width - _actions.Size.X - 11, 25);
+        float cardsY = _headerCard.Position.Y + _headerCard.Size.Y + gap;
+        _challengeCard.Position = new Vector2(x, cardsY);
+        _upgradeCard.Position = new Vector2(x + leftWidth + gap, cardsY);
+        _challengeCard.Size = new Vector2(leftWidth, _challengeCard.GetCombinedMinimumSize().Y);
+        _upgradeCard.Size = new Vector2(rightWidth, _upgradeCard.GetCombinedMinimumSize().Y);
+    }
+
+    private void AssignFocusOrder()
+    {
+        Button[] controls = _resume.Disabled ? new[] { _build, _settings, _back }
+            : new[] { _resume, _build, _settings, _back };
+        for (int i = 0; i < controls.Length; i++)
+        {
+            Button button = controls[i];
+            button.FocusPrevious = button.GetPathTo(controls[(i + controls.Length - 1) % controls.Length]);
+            button.FocusNext = button.GetPathTo(controls[(i + 1) % controls.Length]);
+        }
+    }
+
+    private void FocusFirst() => (_resume.Disabled ? _build : _resume).GrabFocus();
+
+    public override void _ExitTree()
+    {
+        if (_window is not null && GodotObject.IsInstanceValid(_window))
+            _window.SizeChanged -= LayoutCareer;
     }
 
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
@@ -355,56 +413,102 @@ public partial class Hub : Control
     /// </summary>
     private void OnSettings()
     {
+        if (_openSettings is not null) return;
         var panel = new SettingsPanel();
+        _openSettings = panel;
+        foreach (Button control in new[] { _resume, _build, _settings, _back })
+            control.FocusMode = FocusModeEnum.None;
         panel.TreeExited += OnSettingsClosed;
         AddChild(panel);
     }
 
     private void OnSettingsClosed()
     {
-        if (IsInsideTree())
+        _openSettings = null;
+        if (IsInsideTree() && !IsQueuedForDeletion())
         {
+            foreach (Button control in new[] { _resume, _build, _settings, _back })
+                control.FocusMode = FocusModeEnum.All;
             Reload();
+            _settings.CallDeferred(Control.MethodName.GrabFocus);
         }
     }
 
     private void OnBack() => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
 
-    /// <summary>Contenedor de un bloque con nombre, posicion y ancho propios.</summary>
-    private static VBoxContainer Block(string name, Vector2 position, Vector2 minimum) => new()
+    private PanelContainer Card(string name, out VBoxContainer content)
     {
-        Name = name,
-        Position = position,
-        CustomMinimumSize = minimum,
-    };
-
-    private static VBoxContainer Rows() => new();
-
-    private static Label Title(string text, int fontSize)
-    {
-        var label = new Label { Text = text };
-        label.AddThemeFontSizeOverride("font_size", fontSize);
-        return label;
+        var card = new PanelContainer { Name = name, MouseFilter = MouseFilterEnum.Ignore };
+        card.AddThemeStyleboxOverride("panel", Plate(new Color(.058f, .095f, .155f)));
+        content = Rows();
+        content.AddThemeConstantOverride("separation", 5);
+        card.AddChild(content);
+        AddChild(card);
+        return card;
     }
+
+    private static VBoxContainer Rows() => new() { MouseFilter = MouseFilterEnum.Ignore };
+
+    private static string Text(string es, string en) => Localization.Current == Language.English ? en : es;
+
+    private static Label Title(string text, int fontSize) => Line(text, fontSize);
 
     private static Label Line(string text, int fontSize)
     {
-        var label = new Label { Text = text };
+        var label = new Label
+        {
+            Text = text, MouseFilter = MouseFilterEnum.Ignore,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Size = new Vector2(380, 20),
+        };
         label.AddThemeFontSizeOverride("font_size", fontSize);
         return label;
     }
 
-    private static Button Action(string text, System.Action onPressed)
+    private static Label Help(string name)
+    {
+        var label = Line(string.Empty, 13);
+        label.Name = name;
+        label.AddThemeColorOverride("font_color", new Color(.75f, .82f, .91f));
+        return label;
+    }
+
+    private static Button Action(string name, string text, System.Action onPressed, bool prominent = false)
     {
         var button = new Button
         {
-            Text = text,
-            CustomMinimumSize = new Vector2(210, 40),
+            Name = name, Text = text, CustomMinimumSize = new Vector2(prominent ? 140 : 96, 36),
+            SizeFlagsHorizontal = prominent ? SizeFlags.ShrinkBegin : SizeFlags.Fill,
         };
-
-        button.AddThemeFontSizeOverride("font_size", 16);
+        button.AddThemeFontSizeOverride("font_size", 15);
+        button.AddThemeStyleboxOverride("normal", Plate(prominent ? new Color(.13f, .26f, .40f) : new Color(.077f, .13f, .22f)));
+        button.AddThemeStyleboxOverride("hover", Plate(new Color(.12f, .23f, .36f)));
+        button.AddThemeStyleboxOverride("pressed", Plate(new Color(.15f, .29f, .42f)));
+        button.AddThemeStyleboxOverride("disabled", Plate(new Color(.061f, .086f, .13f), muted: true));
+        var ring = Plate(Colors.Transparent);
+        ring.BorderColor = new Color(.69f, .85f, 1);
+        ring.SetBorderWidthAll(2);
+        button.AddThemeStyleboxOverride("focus", ring);
         button.Pressed += onPressed;
         return button;
+    }
+
+    private static StyleBoxFlat Plate(Color fill, bool muted = false)
+    {
+        var box = Rule(fill);
+        box.BorderColor = new Color(.29f, .49f, .69f, muted ? .42f : .87f);
+        box.SetBorderWidthAll(1);
+        box.SetCornerRadiusAll(6);
+        box.ContentMarginLeft = box.ContentMarginRight = 10;
+        box.ContentMarginTop = box.ContentMarginBottom = 6;
+        return box;
+    }
+
+    private static StyleBoxFlat Rule(Color color)
+    {
+        var box = new StyleBoxFlat { BgColor = color };
+        box.SetCornerRadiusAll(2);
+        return box;
     }
 
     /// <summary>
