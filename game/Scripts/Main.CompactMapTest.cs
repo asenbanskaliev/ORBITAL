@@ -33,6 +33,7 @@ public partial class Main
                 && fixtureBody is "Io" or "Europa" or "Ganymede" or "Callisto" or "Enceladus" or "Dione"
                 && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_SATELLITE_VISUAL") == "1";
             bool exterior = readability && fixtureBody == "Jupiter";
+            bool venusNear = readability && System.Environment.GetEnvironmentVariable("ORS_CI_VENUS_NEAR") == "1";
             if (lunar || exterior)
             {
                 var moon = _system.Require(exterior ? "Jupiter" : "Moon");
@@ -42,6 +43,15 @@ public partial class Main
                 _fleet!.Clear();
                 _fleet.Adopt(lunarFlight);
                 ActivateFlight(lunarFlight);
+            }
+            if (venusNear)
+            {
+                var body = _system.Require("Venus");
+                var start = ConicOrbit.Circular(body.Radius + Math.Max(200_000, body.AtmosphereHeight + 100_000), body.Mass, 0, .3).Origin;
+                var fixture = new FlightSimulator(_system, _sim.Vessel, body, start);
+                _fleet!.Clear();
+                _fleet.Adopt(fixture);
+                ActivateFlight(fixture);
             }
             if (satelliteVisual)
             {
@@ -66,7 +76,7 @@ public partial class Main
             await Frames();
             if (satelliteVisual)
                 _renderer.Zoom = .08;
-            else if (!exterior)
+            else if (!exterior && !venusNear)
                 await Press(FixedKey(KeyBindings.Fixed.OrbitJump));
             Need(_sim.CurrentOrbit is { IsClosed: true }, "el banco no preparó una órbita visible");
             if (readability)
@@ -105,6 +115,12 @@ public partial class Main
                 "faltan localización o lecturas");
             Need(viewport.Encloses(readout.GetGlobalRect()) && !readout.GetGlobalRect().Intersects(close.GetGlobalRect()),
                 "la telemetría y los mandos se superponen");
+            if (venusNear)
+            {
+                await VerifyVenusNear(stem, output!, expectedSize, Frames, Press, () => Click(close));
+                tree.Quit();
+                return;
+            }
             if (satelliteVisual)
             {
                 Need(!string.IsNullOrWhiteSpace(output), "falta destino para las capturas del satélite");
