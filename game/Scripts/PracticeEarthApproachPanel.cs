@@ -15,6 +15,11 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
     internal Label Shield { get; private set; } = null!;
     internal Func<ManoeuvreNode?> ReadBearingNode { get; set; } = () => null;
     internal PracticePreviewBearing Bearing { get; private set; } = null!;
+    internal Label PreviewProgress { get; private set; } = null!;
+    private FlightSimulator? _comparisonFlight;
+    private ManoeuvreNode? _comparisonNode;
+    private double _initialGap;
+    private bool _comparisonHasThrust;
     private Label _bearingCaption = null!;
     private FlightSimulator? _sampleFlight;
     private double _sampleAge;
@@ -47,6 +52,10 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
         Bearing = new PracticePreviewBearing();
         col.AddChild(Bearing);
         Bearing.Hide();
+        PreviewProgress = Line(col);
+        // Keep the 720p flight column anchored: long status copy wraps instead of growing its minimum width.
+        PreviewProgress.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        PreviewProgress.Hide();
     }
 
     private static Label Line(Container parent)
@@ -78,7 +87,7 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
                     : Text("Periapsis dentro de la atmósfera.", "Periapsis within the atmosphere."))
             : Text("Periapsis actual: sin dato.", "Current periapsis unavailable.");
 
-        RefreshBearing(flight, approach.InAtmosphere);
+        RefreshBearing(flight, approach.InAtmosphere, approach.Periapsis, approach.Atmosphere);
 
         var parts = flight.Vessel.Parts;
         int shieldIndex = -1;
@@ -130,15 +139,48 @@ internal partial class PracticeEarthApproachPanel : PanelContainer
             : Text("Exposición del escudo: sin dato.", "Shield exposure unavailable.");
     }
 
-    private void RefreshBearing(FlightSimulator flight, bool inAtmosphere)
+    private void RefreshBearing(FlightSimulator flight, bool inAtmosphere, double? periapsis, double atmosphere)
     {
         ManoeuvreNode? node = inAtmosphere ? null : ReadBearingNode();
         bool show = node is not null && double.IsFinite(node.BurnDirection.SqrMagnitude)
             && node.BurnDirection.SqrMagnitude > 0 && double.IsFinite(flight.RigidBody.Angle)
             && double.IsFinite(flight.RigidBody.Position.AngleRadians);
         _bearingCaption.Visible = Bearing.Visible = show;
+        PreviewProgress.Visible = show && periapsis is double valid && double.IsFinite(valid) && atmosphere > 0;
         if (!show || node is null)
+        {
+            _comparisonFlight = null;
+            _comparisonNode = null;
             return;
+        }
+
+        if (periapsis is double value && double.IsFinite(value) && atmosphere > 0)
+        {
+            double gap = Math.Max(0, Math.Max(-value, value - atmosphere));
+            if (!ReferenceEquals(flight, _comparisonFlight) || !ReferenceEquals(node, _comparisonNode))
+            {
+                _comparisonFlight = flight;
+                _comparisonNode = node;
+                _initialGap = gap;
+                _comparisonHasThrust = false;
+            }
+            if (!_comparisonHasThrust && _adjustStartedAt is double atStart)
+            {
+                _initialGap = atStart;
+                _comparisonHasThrust = true;
+            }
+            PreviewProgress.Text = value <= 0
+                ? Text("ACTUAL bajo referencia · corta y revisa.", "ACTUAL below reference · cut thrust and reassess.")
+                : value < atmosphere
+                    ? Text("ACTUAL dentro · corta el empuje y revisa.", "ACTUAL in band · cut thrust and reassess.")
+                    : _comparisonHasThrust && gap > _initialGap + 100
+                        ? Text("ACTUAL se aleja · corta y revisa.", "ACTUAL farther away · cut thrust and reassess.")
+                        : Text($"Brecha cerrada: {Progress()}% · propuesta no aplicada.",
+                            $"Gap closed: {Progress()}% · preview not applied.");
+            int Progress() => _comparisonHasThrust && _initialGap > 0
+                ? (int)Math.Clamp(Math.Floor((1 - gap / _initialGap) * 100), 0, 99)
+                : 0;
+        }
 
         double frame = flight.RigidBody.Position.AngleRadians;
         double nose = flight.RigidBody.Angle + Math.PI / 2 - frame;

@@ -141,6 +141,17 @@ public partial class Menu : Control
             examples.AddChild(MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship)));
         }
 
+        var baseExample = MakeButton("menu.exampleBase", OnBaseVisitorExample);
+        baseExample.Disabled = System.IO.File.Exists(GameFlow.SystemPath);
+        if (baseExample.Disabled)
+            baseExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
+        examples.AddChild(baseExample);
+        var dockExample = MakeButton("menu.exampleDock", OnDockStationExample);
+        dockExample.Disabled = baseExample.Disabled;
+        if (dockExample.Disabled)
+            dockExample.TooltipText = Localization.Get("menu.exampleBaseStockOnly");
+        examples.AddChild(dockExample);
+        examples.AddChild(MakeButton("menu.worldLab", OpenWorldLaboratory));
         AddChild(examples);
 
         // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
@@ -181,6 +192,18 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--p8-stock-arrival"))
+        {
+            RunStockDelegatedArrival();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--stock-career-challenge-test"))
+        {
+            RunStockCareerChallenge();
+            return;
+        }
+
         if (SelfTest.HasFlag("--c22-challenge-reopen"))
         {
             RunC22ChallengeReopen();
@@ -196,6 +219,36 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--c22-invalid-challenge-test"))
         {
             RunC22InvalidChallengeStartup();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--world-lab-window-test"))
+        {
+            RunWorldLabProbe();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--local-workshop-window-test"))
+        {
+            RunWorkshopMenuProbe();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--dock-station-window-test"))
+        {
+            RunDockStationWindow();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--base-visitor-window-test"))
+        {
+            RunBaseVisitorWindow();
+            return;
+        }
+
+        if (SelfTest.HasFlag("--ordinary-recovery-test"))
+        {
+            RunOrdinaryRecovery();
             return;
         }
 
@@ -240,7 +293,7 @@ public partial class Menu : Control
         if (SelfTest.HasFlag("--menu-test"))
         {
             // Sin el titulo, que no es un boton.
-            int shipButtons = examples.GetChildCount() - 1;
+            int shipButtons = examples.GetChildCount() - 4;
             bool examplesOk = shipButtons == ExampleShips.All.Count;
 
             // Composicion esperada de cada nave, escrita aca a mano y no leida
@@ -389,7 +442,32 @@ public partial class Menu : Control
         }
     }
 
+    private void OpenWorldLaboratory()
+    {
+        if (FindChild("WorldLaboratory", true, false) is null)
+            AddChild(new WorldLaboratory { Name = "WorldLaboratory" });
+    }
+
     private void OnBuild() => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
+
+    private void OnBaseVisitorExample() => OnPracticeExample(dock: false);
+
+    private void OnDockStationExample() => OnPracticeExample(dock: true);
+
+    private void OnPracticeExample(bool dock)
+    {
+        if (System.IO.File.Exists(GameFlow.SystemPath))
+            return;
+        GameFlow.PendingVessel = null;
+        GameFlow.StartFromSave = false;
+        BaseVisitorTemplate.Pending = !dock;
+        DockStationTemplate.Pending = dock;
+        if (GetTree().ChangeSceneToFile("res://Scenes/Main.tscn") != Error.Ok)
+        {
+            BaseVisitorTemplate.Pending = false;
+            DockStationTemplate.Pending = false;
+        }
+    }
 
     private void OnQuickStart()
     {

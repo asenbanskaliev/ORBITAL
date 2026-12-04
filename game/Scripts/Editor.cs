@@ -140,6 +140,7 @@ public partial class Editor : Node2D
         BuildStageDraft();
         BuildStagePreview();
         BuildShop();
+        BuildLocalWorkshop();
 
         // El editor abre con el ultimo cohete guardado: cerrar el juego no debe
         // costar el disenio.
@@ -291,7 +292,8 @@ public partial class Editor : Node2D
         _selected = PartCatalog.Require("parachute_2x1");
         Place(new Vec2d(0, top));
 
-        _buildTutorial = BuildTutorial.Evaluate(_buildTutorial, _vessel);
+        if (!WorkshopActive)
+            _buildTutorial = BuildTutorial.Evaluate(_buildTutorial, _vessel);
         report = _vessel.Validate();
 
         // El mismo camino que recorre el jugador al colocar la ultima pieza:
@@ -2289,6 +2291,12 @@ public partial class Editor : Node2D
     private void SelectPart(PartDefinition part)
     {
         _notice = string.Empty;
+        if (WorkshopActive)
+        {
+            _selected = part;
+            UpdateStatus();
+            return;
+        }
 
         if (!CareerRules.IsUnlocked(_career, part.Id))
         {
@@ -2393,6 +2401,7 @@ public partial class Editor : Node2D
         UpdateCornerJoins(report);
         UpdateStagePreview(report);
         UpdateStageDraft(report);
+        RefreshLocalWorkshop();
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2401,7 +2410,7 @@ public partial class Editor : Node2D
         // El progreso completado viaja en la partida: se marca una sola vez, al
         // cerrar el ultimo paso, y una partida que ya lo trae no lo vuelve a
         // empezar en la sesion siguiente.
-        if (_buildTutorial.IsComplete && !_buildTutorialRecorded)
+        if (!WorkshopActive && _buildTutorial.IsComplete && !_buildTutorialRecorded)
         {
             _buildTutorialRecorded = true;
             GameFlow.CompleteTutorial(BuildTutorial.TutorialId);
@@ -2410,7 +2419,9 @@ public partial class Editor : Node2D
         bool buildDone = _buildTutorial.IsComplete
                          || GameFlow.Tutorials.IsCompleted(BuildTutorial.TutorialId);
 
-        string tutorial = buildDone
+        string tutorial = WorkshopActive
+            ? WorkshopText("Taller local · prueba sin carrera ni partida normal.", "Local workshop · no career or regular saves.")
+            : buildDone
             ? Localization.Get("editor.tutorial.done")
             : string.Format(
                 Localization.Get("editor.tutorial.step"),
@@ -2420,11 +2431,13 @@ public partial class Editor : Node2D
                 _buildTutorial.Current!.Hint);
 
         string state = Localization.Get(report.IsValid ? "editor.state.valid" : "editor.state.invalid");
-        string details = StageDraftActive ? Localization.Get("editor.stageDraft.launchPaused") : report.IsValid
+        string details = WorkshopActive && report.IsValid
+            ? WorkshopText("Usa Vuelo libre para probar; Enter no abre carrera.", "Use Free flight to test; Enter does not open career.")
+            : StageDraftActive ? Localization.Get("editor.stageDraft.launchPaused") : report.IsValid
             ? _launchSaveRefused ? Localization.Get("editor.launch.saveRequired") : LaunchNotice()
             : string.Join("\n", report.Errors);
         string symmetry = Localization.Get(_symmetry ? "editor.symmetry.on" : "editor.symmetry.off");
-        bool _isUnlocked = CareerRules.IsUnlocked(_career, _selected.Id);
+        bool _isUnlocked = WorkshopActive || CareerRules.IsUnlocked(_career, _selected.Id);
         CareerUpgrade? gate = _isUnlocked ? null : UpgradeTree.UpgradeForPart(_selected.Id);
         int price = _isUnlocked || gate is not null ? 0 : CareerRules.PriceOf(_selected.Id);
 
@@ -2469,7 +2482,9 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             (_cornerJoins.Count == 0 ? string.Empty :
                 string.Format(Localization.Get("editor.structure.cornerAdvice"), _cornerJoins.Count) + "\n") +
-            Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip");
+            (WorkshopActive ? WorkshopText("F5 guardar taller · F9 reabrir · Salir del taller vuelve al plano normal.",
+                "F5 save workshop · F9 reopen · Leave workshop returns to the regular blueprint.")
+                : Localization.Get(StageDraftActive ? "editor.stageDraft.keys" : "editor.keys.strip"));
 
         if (report.IsValid && !_launchSaveRefused)
         {
@@ -2519,7 +2534,7 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (HandleStageDraftInput(@event)) return;
+        if (HandleStageDraftInput(@event) || HandleWorkshopModal(@event)) return;
 
         if (@event is InputEventKey { Pressed: true } key)
         {
@@ -2527,6 +2542,8 @@ public partial class Editor : Node2D
             // funciona con la tienda abierta, junto con Esc para cerrarla.
             if (key.Keycode == Key.F7)
             {
+                if (WorkshopActive)
+                    return;
                 _shop.Toggle();
                 UpdateStatus();
                 QueueRedraw();
@@ -2587,6 +2604,11 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Escape:
+                    if (WorkshopActive)
+                    {
+                        LeaveLocalWorkshop();
+                        return;
+                    }
                     // Volver al menu, no al vuelo: el editor es el punto de
                     // partida, y salir de el no debe lanzar una nave.
                     GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
@@ -2642,7 +2664,7 @@ public partial class Editor : Node2D
         double y = System.Math.Floor(grid.Y);
 
         // La regla de la carrera: no se construye con lo que no esta comprado.
-        if (!CareerRules.IsUnlocked(_career, _selected.Id))
+        if (!WorkshopActive && !CareerRules.IsUnlocked(_career, _selected.Id))
         {
             // Una pieza que entrega una mejora no se compra en la paleta: se
             // avisa cual es la mejora en lugar de mandar al jugador a un boton
@@ -2747,6 +2769,12 @@ public partial class Editor : Node2D
 
     private void Launch()
     {
+        if (WorkshopActive)
+        {
+            _notice = WorkshopText("El taller solo permite vuelo libre.", "The workshop only supports free flight.");
+            UpdateStatus();
+            return;
+        }
         _launchSaveRefused = false;
         StructureReport report = _vessel.Validate();
         if (!report.IsValid)
@@ -2792,6 +2820,8 @@ public partial class Editor : Node2D
     /// <summary>Guarda el cohete actual como plano reutilizable y devuelve si se guardó.</summary>
     private bool SaveDesign(bool forLaunch = false)
     {
+        if (WorkshopActive)
+            return SaveWorkshop();
         bool saved = false;
         try
         {
@@ -2821,6 +2851,11 @@ public partial class Editor : Node2D
     /// <summary>Carga el ultimo disenio guardado, si existe.</summary>
     private void TryLoadDesign(bool announce)
     {
+        if (WorkshopActive)
+        {
+            LoadWorkshop(enter: false);
+            return;
+        }
         if (!System.IO.File.Exists(_designPath))
         {
             if (announce)

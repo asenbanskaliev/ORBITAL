@@ -24,6 +24,7 @@ public partial class MapBrowser : CanvasLayer
     internal Func<PracticeStageOffer?> ReadPracticeStage { get; set; } = null!;
     internal Action<PracticeStageOffer> PracticeSeparate { get; set; } = null!;
     internal PracticeEarthApproachPanel EarthApproach { get; private set; } = null!;
+    internal PracticeLunarDeparturePanel LunarDeparture { get; private set; } = null!;
     internal PracticeStageControls StageControls { get; private set; } = null!;
     internal Func<FlightSimulator?> ReadPracticeParachutes { get; set; } = null!;
     internal Action<FlightSimulator> PracticeDeployParachutes { get; set; } = null!;
@@ -122,6 +123,8 @@ public partial class MapBrowser : CanvasLayer
         column.AddChild(StageControls);
         EarthApproach = new PracticeEarthApproachPanel { Visible = false };
         column.AddChild(EarthApproach);
+        LunarDeparture = new PracticeLunarDeparturePanel { Visible = false };
+        column.AddChild(LunarDeparture);
         _panel = new PanelContainer
         {
             MouseFilter = Control.MouseFilterEnum.Stop,
@@ -140,8 +143,12 @@ public partial class MapBrowser : CanvasLayer
         _header = Readout(content);
         _routeLegend = new MapStrokeLegend();
         content.AddChild(_routeLegend);
+        var mapViews = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        content.AddChild(mapViews);
         SystemButton = ButtonFor(ToggleSystemView);
-        content.AddChild(SystemButton);
+        SystemButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        mapViews.AddChild(SystemButton);
+        InstallDestinationCatalog(mapViews);
         var scroller = new ScrollContainer
         {
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -149,6 +156,7 @@ public partial class MapBrowser : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Stop,
             MouseForcePassScrollEvents = false,
         };
+        ContentScroll = scroller;
         content.AddChild(scroller);
         _rows = new VBoxContainer
         {
@@ -162,10 +170,10 @@ public partial class MapBrowser : CanvasLayer
 
         SetButton = ButtonFor(() =>
         {
-            if (_inspected is CelestialBody body)
+            if (!CatalogOpen && _inspected is CelestialBody body)
                 SetTarget(body);
         });
-        ClearButton = ButtonFor(() => SetTarget(null));
+        ClearButton = ButtonFor(() => { if (!CatalogOpen) SetTarget(null); });
         content.AddChild(SetButton);
         content.AddChild(ClearButton);
         PracticeCard = new LunarPracticeMapCard { Visible = false };
@@ -198,6 +206,8 @@ public partial class MapBrowser : CanvasLayer
         Parachutes.Refresh();
         StageControls.Refresh();
         EarthApproach.Refresh(allowed && LunarPracticeGuide.Enabled ? sim : null, delta, !mapOpen);
+        LunarDeparture.Refresh(sim, allowed && !mapOpen && CanPracticeManual(),
+            allowed && LunarPracticeGuide.Enabled ? PracticeCard.ReadLunarFlightReference(sim) : null);
         if (!allowed || !mapOpen)
             PracticeCard.CancelAdvancePress();
         if (!allowed)
@@ -215,7 +225,16 @@ public partial class MapBrowser : CanvasLayer
             _visibleMap = mapOpen;
         }
         if (!mapOpen)
+        {
+            if (CatalogOpen)
+            {
+                CatalogOpen = false;
+                _inspected = null;
+                _current = null; // reconstruir destinos al volver a abrir
+            }
             return;
+        }
+        RefreshCatalogLabel();
 
         PracticeCard.Visible = LunarPracticeGuide.Enabled;
         if (PracticeCard.Visible)
@@ -251,6 +270,12 @@ public partial class MapBrowser : CanvasLayer
             child.QueueFree();
         }
         _buttons.Clear();
+        if (CatalogOpen)
+        {
+            foreach (var body in CatalogueBodies(sim))
+                AddBody(body, CatalogueName(body));
+            return;
+        }
         AddBody(sim.CurrentBody, Format("rowCurrent", sim.CurrentBody.DisplayName));
         foreach (CelestialBody body in Main.MapTransferDestinations(sim))
             AddBody(body, body.DisplayName);
@@ -260,6 +285,8 @@ public partial class MapBrowser : CanvasLayer
     {
         Button button = ButtonFor(() => TryInspect(body));
         button.ToggleMode = true;
+        // La rueda del catálogo debe llegar al scroll, no atravesar el panel.
+        button.MouseForcePassScrollEvents = CatalogOpen;
         button.Text = label;
         _buttons.Add(body, button);
         _rows.AddChild(button);
@@ -274,15 +301,15 @@ public partial class MapBrowser : CanvasLayer
         _header.Text = Text("title") + "\n" + Format("current", _current!.DisplayName);
         _details.Text = _inspected is null
             ? Text("pick")
-            : Format("info", _inspected.DisplayName, _inspected.Radius / 1000.0);
+            : Format("info", CatalogOpen ? CatalogueName(_inspected) : _inspected.DisplayName, _inspected.Radius / 1000.0);
         _target.Text = target is null ? Text("none") : Format("target", target.DisplayName);
         bool inList = _inspected is not null && !ReferenceEquals(_current, _inspected) && _buttons.ContainsKey(_inspected);
         bool alreadyTarget = inList && ReferenceEquals(_inspected, target);
         SetButton.Text = Text("set");
-        SetButton.Disabled = !inList || alreadyTarget;
+        SetButton.Disabled = CatalogOpen || !inList || alreadyTarget;
         ClearButton.Text = Text("clear");
-        ClearButton.Disabled = target is null;
-        _reason.Text = _inspected is null ? string.Empty
+        ClearButton.Disabled = CatalogOpen || target is null;
+        _reason.Text = CatalogOpen ? CatalogReason() : _inspected is null ? string.Empty
             : !inList ? Text("outside")
             : alreadyTarget ? Text("same") : string.Empty;
         _reason.Visible = _reason.Text.Length > 0;
