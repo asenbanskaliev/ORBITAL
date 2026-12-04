@@ -762,16 +762,55 @@ public partial class Main
                     NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.AirDensity > 0, "no hubo entrada real en la nave");
                     TraceAtlas("CONTINUOUS ATMOSPHERE same=True airPositive=True");
                     await Capture(prefix + "-lunar-return-atmosphere");
-                    await WaitWithShield(() => canopy.IsVisibleInTree() && !canopy.DeployButton.Disabled,
-                        5200, "paracaídas disponibles");
+                    bool ChutesReady() => canopy.IsVisibleInTree() && !canopy.DeployButton.Disabled;
+                    bool LeftAtmosphere() => surfaceTrial && ReadVisibleAltitude() > 80_000 && ReadVisibleVertical() > 1;
+                    int passes = 1;
+                    for (; passes <= 6; passes++)
+                    {
+                        await WaitWithShield(() => ChutesReady() || LeftAtmosphere(),
+                            5200, $"paracaídas disponibles o salida visible del paso {passes}");
+                        if (ChutesReady())
+                            break;
+                        await ChangeTurn(null);
+                        TraceAtlas(FormattableString.Invariant(
+                            $"CONTINUOUS SKIP pass={passes} heightHudM={ReadVisibleAltitude():R} verticalHud={ReadVisibleVertical():R}"));
+                        await Capture(prefix + $"-lunar-return-atmosphere-exit-{passes}");
+                        await Near(true);
+                        await SelectRate("×100", 8);
+                        await WaitVisible(() => ReadVisibleVertical() < -1 && ReadVisibleAltitude() <= 115_000,
+                            6500, $"descenso visible cercano tras el paso {passes}");
+                        await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                        await Near(false);
+                        await WaitWithShield(() => ReadShieldCue() is { } cue && Math.Abs(cue.Error) <= 2 && Math.Abs(cue.Spin) <= 3,
+                            1500, $"orientación del escudo tras el paso {passes}");
+                        await ChangeTurn(null);
+                        await Near(true);
+                        await SelectRate("×5", 4);
+                        await Near(false);
+                        await WaitWithShield(() => approach.IsVisibleInTree() && approach.Heading.Text.Contains(air, StringComparison.Ordinal),
+                            8500, $"inicio visible de la siguiente pasada tras {passes}");
+                        NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.AirDensity > 0,
+                            "la pasada siguiente no ocurrió con aire positivo en la nave original");
+                        TraceAtlas($"CONTINUOUS NEXT_ATMOSPHERE pass={passes + 1} same=True airPositive=True");
+                    }
+                    NeedMapUi(ChutesReady(), "faltan paracaídas disponibles después de las pasadas acotadas");
                     await ChangeTurn(null);
                     await MapUiClick(tree, canopy.DeployButton.GetGlobalRect().GetCenter());
                     NeedMapUi(flight.Vessel.Parts.Count(p => p.Attached && p.Definition.HasParachute && p.ParachuteDeployed) == 3,
                         "el clic no abrió los tres paracaídas unidos");
                     await Capture(prefix + "-lunar-return-chutes");
                     string water = Localization.Get("hud.telemetry.mode.splashed");
-                    await WaitVisible(() => scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase),
-                        10000, "amerizaje");
+                    string dry = Localization.Get("hud.telemetry.mode.landed");
+                    for (int frames = 0; frames < 10000
+                        && !scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase); frames += 2)
+                    {
+                        string mode = es ? "Modo " : "Mode ";
+                        NeedMapUi(!scene._hud.MeasureTelemetry().Text.Contains(mode + dry, StringComparison.OrdinalIgnoreCase),
+                            "contacto en tierra seca; no es un amerizaje");
+                        await MapUiFrames(tree, 2);
+                    }
+                    NeedMapUi(scene._hud.MeasureTelemetry().Text.Contains(water, StringComparison.OrdinalIgnoreCase), "no se observó amerizaje");
+                    TraceAtlas($"CONTINUOUS LANDING passes={passes}");
                     NeedMapUi(ReferenceEquals(flight, scene._sim) && flight.Mode == FlightMode.Splashed
                         && flight.LastImpactSpeed > 0 && flight.CurrentBody.CodeName == "Earth"
                         && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
@@ -853,6 +892,14 @@ public partial class Main
                             await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
                         }
                         NeedMapUi(Selected(), $"el reloj no eligió {wanted}: {card.Clock.Text}");
+                    }
+
+                    double ReadVisibleVertical()
+                    {
+                        string text = scene._hud.MeasureTelemetry().Text;
+                        var match = System.Text.RegularExpressions.Regex.Match(text, @"\bvertical\s+([-+]?\d+(?:[.,]\d+)?)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        NeedMapUi(match.Success, "no se pudo leer la velocidad vertical visible");
+                        return double.Parse(match.Groups[1].Value.Replace(',', '.'), System.Globalization.CultureInfo.InvariantCulture);
                     }
 
                     double ReadVisibleAltitude()
