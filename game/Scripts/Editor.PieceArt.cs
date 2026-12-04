@@ -14,6 +14,9 @@ public partial class Editor
     private static Texture2D? _editorChuteArt;
     private static Texture2D? _editorCapsuleArt;
     private static Texture2D? _editorProbeArt;
+    private static Texture2D? _editorLongStrutArt;
+    private static Texture2D? _editorFuelPipeArt;
+    private static Texture2D? _editorGravityRingArt;
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> TankArtCache = new();
 
     private Texture2D? EditorPieceArt(string id)
@@ -37,6 +40,9 @@ public partial class Editor
             "parachute_2x1" => _editorChuteArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/parachute-2x1.svg"),
             "capsule_small" => _editorCapsuleArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/capsule-small.svg"),
             "probe_core" => _editorProbeArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/probe-core.svg"),
+            "strut_1x4" => _editorLongStrutArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/strut-1x4.svg"),
+            "fuel_pipe_1x1" => _editorFuelPipeArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/fuel-pipe-1x1.svg"),
+            "gravity_ring_4x2" => _editorGravityRingArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/gravity-ring-4x2.svg"),
             _ => null,
         };
     }
@@ -61,8 +67,14 @@ public partial class Editor
         // Giramos la ilustración dentro de la misma huella que usa la cuadrícula.
         DrawSetTransform(center, -Mathf.Pi * .5f * part.Rotation);
         var target = new Rect2(-size * .5f, size);
-        if (TankRegion(part.Definition.Id) is Rect2 tankRegion)
-            DrawTextureRectRegion(art, target, tankRegion);
+        Rect2? sourceRegion = part.Definition.Id switch
+        {
+            "strut_1x4" => new Rect2(48, 0, 32, 128),
+            "gravity_ring_4x2" => new Rect2(0, 32, 128, 64),
+            _ => TankRegion(part.Definition.Id),
+        };
+        if (sourceRegion is Rect2 artRegion)
+            DrawTextureRectRegion(art, target, artRegion);
         else
             DrawTextureRect(art, target, false);
         DrawSetTransform(Vector2.Zero);
@@ -98,12 +110,24 @@ public partial class Editor
             _vessel = new Vessel(DeckText("Muestra de montaje", "Assembly sample"));
             bool recovery = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_RECOVERY") == "1";
             bool command = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_COMMAND") == "1";
-            string firstId = command ? "capsule_small" : recovery ? "heat_shield_2x1" : "decoupler_2x1";
-            string secondId = command ? "probe_core" : recovery ? "parachute_2x1" : "strut_1x1";
+            bool utility = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_STRUCTURE") == "1";
+            string firstId = utility ? "strut_1x4" : command ? "capsule_small" : recovery ? "heat_shield_2x1" : "decoupler_2x1";
+            string secondId = utility ? "fuel_pipe_1x1" : command ? "probe_core" : recovery ? "parachute_2x1" : "strut_1x1";
             PartInstance horizontal;
             PartInstance vertical;
             PartInstance alternate;
-            if (command)
+            PartInstance? ring = null;
+            if (utility)
+            {
+                Add("tank_4x8", -1, 0);
+                Add("capsule_small", 0, 10);
+                horizontal = Add(firstId, -2, 4);
+                alternate = Add(secondId, 3, 5);
+                vertical = Add(firstId, -5, 3, 1);
+                // Huella de cuatro por dos sobre el depósito ancho.
+                ring = Add("gravity_ring_4x2", -1, 8);
+            }
+            else if (command)
             {
                 Add("tank_4x8", -1, 0);
                 horizontal = Add(firstId, 0, 8);
@@ -136,10 +160,12 @@ public partial class Editor
 
             Button? firstButton = null;
             Button? secondButton = null;
+            Button? ringButton = null;
             foreach (var pair in _editorPartLabels)
             {
                 if (pair.Value.Id == firstId) firstButton = pair.Key;
                 if (pair.Value.Id == secondId) secondButton = pair.Key;
+                if (utility && pair.Value.Id == "gravity_ring_4x2") ringButton = pair.Key;
             }
             if (secondButton is null || firstButton is null)
                 throw new System.InvalidOperationException("Faltan las dos entradas del catálogo.");
@@ -149,17 +175,22 @@ public partial class Editor
             double funds = _career.Funds;
             double mass = _vessel.TotalMass;
             MoveMouse(new Vector2(size.X - 12, size.Y - 12));
-            _paletteScroll.EnsureControlVisible(firstButton);
+            _paletteScroll.EnsureControlVisible(utility ? secondButton : firstButton);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             Rect2 beforeFirst = firstButton.GetGlobalRect();
             Rect2 beforeSecond = secondButton.GetGlobalRect();
+            Rect2 beforeRing = ringButton?.GetGlobalRect() ?? default;
             _editorPieceArtPreview = false;
             ApplyEditorPieceIcon(firstButton, firstId);
             ApplyEditorPieceIcon(secondButton, secondId);
+            if (ringButton is not null)
+                ApplyEditorPieceIcon(ringButton, "gravity_ring_4x2");
             using Image before = await CaptureEditorPieceArt("antes");
             _editorPieceArtPreview = true;
             ApplyEditorPieceIcon(firstButton, firstId);
             ApplyEditorPieceIcon(secondButton, secondId);
+            if (ringButton is not null)
+                ApplyEditorPieceIcon(ringButton, "gravity_ring_4x2");
             using Image after = await CaptureEditorPieceArt("despues");
             if (firstButton.Icon is null || secondButton.Icon is null || ReferenceEquals(firstButton.Icon, secondButton.Icon)
                 || beforeFirst != firstButton.GetGlobalRect() || beforeSecond != secondButton.GetGlobalRect()
@@ -167,11 +198,14 @@ public partial class Editor
                 || Changed(before, after, beforeFirst) < 20 || Changed(before, after, beforeSecond) < 20
                 || Changed(before, after, Area(horizontal)) < 100 || Changed(before, after, Area(vertical)) < 100
                 || Changed(before, after, Area(alternate)) < 100
+                || (utility && (ringButton is null || ringButton.Icon is null || ring is null
+                    || !_paletteScroll.GetGlobalRect().Intersects(beforeRing) || beforeRing != ringButton.GetGlobalRect()
+                    || Changed(before, after, beforeRing) < 20 || Changed(before, after, Area(ring)) < 100))
                 || design != VesselDesignStore.ToJson(_vessel) || stages != _vessel.Stages.Count
                 || funds != _career.Funds || mass != _vessel.TotalMass)
                 throw new System.InvalidOperationException("El arte, catálogo, giro o aislamiento no pasó.");
 
-            string subjects = command ? "capsula=True sonda=True" : recovery ? "escudo=True paracaidas=True" : "soporte=True separador=True";
+            string subjects = utility ? "estructuraLarga=True tuberia=True anillo=True" : command ? "capsula=True sonda=True" : recovery ? "escudo=True paracaidas=True" : "soporte=True separador=True";
             GD.Print($"EDITORARTE OK size={size.X}x{size.Y} {subjects} giro=True catalogo=True sinCambios=True");
             GetTree().Quit();
         }
