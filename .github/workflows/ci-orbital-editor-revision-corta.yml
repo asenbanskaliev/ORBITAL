@@ -65,7 +65,7 @@ jobs:
                 $trace -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
                 $trace -notmatch 'EDITORSPATIAL ready=True blocked=True guard=True placement=True reduced=True softField=True' -or
                 $trace -notmatch 'EDITORREVIEW multiple=True career=True lockedClick=True warning=True' -or
-                @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw "Prueba incompleta en $size" }
+                @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 10) { throw "Prueba incompleta en $size" }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
       - name: Conservar evidencia nativa
