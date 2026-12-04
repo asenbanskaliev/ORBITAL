@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 16970)
-Total output lines: 1637
-
 using System.Collections.Generic;
 using Godot;
 using Ors.Core.Numerics;
@@ -744,7 +741,167 @@ public partial class WorldRenderer : Node2D
                 PlanetRing? ring = Features.RingFor(body.CodeName);
 
                 if (ring is not null)
-               …1970 tokens truncated…ra medir el solape: si
+                {
+                    float inner = radius * (float)(ring.InnerRadius / body.Radius);
+                    float outer = radius * (float)(ring.OuterRadius / body.Radius);
+                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity);
+                    DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor, System.Math.Max(1.0f, outer - inner), true);
+                }
+            }
+
+            DrawCircle(point, radius, Color(body.MapColor));
+            DrawMapPlanetVolume(body, point, radius, size);
+
+            // La capa de nubes se dibuja como un anillo de borde y no como un
+            // disco: un disco relleno taparia el planeta, y aca no hay texturas
+            // para imitar el sprite frontal de la referencia. El borde marca la
+            // altura de la capa sobre la superficie, con un minimo en pixeles
+            // para que a escala de mapa no se pierda (ver mas abajo).
+            //
+            // La cobertura es densidad, no oclusion: con cobertura parcial solo
+            // se insinua un halo; el disco relleno queda reservado al caso en
+            // que la capa cubre el planeta entero.
+            if (Features.HasClouds(body.CodeName))
+            {
+                CloudLayer? layer = Features.CloudsFor(body.CodeName);
+
+                if (layer is not null)
+                {
+                    // Separacion radial de la capa respecto del limbo, en
+                    // pixeles. La escala de tamanios del mapa es esquematica
+                    // (ver SystemMapFrame.PixelRadius): con la Tierra dibujada
+                    // en 16 px, los 3000 m de la capa en Normal sobre 6371 km de
+                    // radio dan 0.0075 px y el halo queda pegado al limbo. Por
+                    // eso el desplazamiento se dibuja con un piso: 2.5 px dejan el
+                    // borde interno de la pasada ancha -3 px de grosor, centrada
+                    // en el anillo- a 1 px del disco, que es lo que hace leer la
+                    // capa como una capa aparte.
+                    //
+                    // Se toma el maximo y no el piso a secas para que la altura
+                    // fisica mande cuando el cuerpo se dibuje mas grande: recien
+                    // a unos 5300 px de radio la capa real supera esos 2.5 px.
+                    // La decision es de dibujo, no de fisica: ni el modelo ni el
+                    // valor de altura cambian.
+                    const float minCloudOffsetPixels = 2.5f;
+                    float cloudOffset = Mathf.Max(
+                        radius * (float)(layer.Height / body.Radius),
+                        minCloudOffsetPixels);
+                    float cloudRadius = radius + cloudOffset;
+                    float opacity = (float)layer.Opacity;
+                    float coverage = (float)layer.Coverage;
+
+                    if (coverage >= 1.0f)
+                    {
+                        DrawCircle(point, cloudRadius, new Color(1.0f, 1.0f, 1.0f, opacity));
+                    }
+
+                    // Una pasada ancha y tenue lleva la cobertura; la pasada
+                    // fina y plena dibuja el borde de la capa.
+                    DrawArc(point, cloudRadius, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, opacity * coverage), 3.0f, true);
+                    DrawArc(point, cloudRadius, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, opacity), 1.5f, true);
+                }
+            }
+
+            if (isFocus)
+            {
+                DrawArc(point, radius + 4.0f, 0, Mathf.Tau, 32, new Color(1, 1, 1, 0.85f), 1.5f, true);
+            }
+
+            if (body == Target)
+            {
+                DrawArc(point, radius + 6.0f, 0, Mathf.Tau, 32, TargetColor, 2.0f, true);
+            }
+        }
+
+        // Naves: la flota entera, no solo la activa. El item 440 encontro que la
+        // vista del sistema dibujaba una sola nave: con dos naves en vuelo, la
+        // otra existia en el mundo y no aparecia aca. La proyeccion es la del
+        // sistema (ejes del mundo, sin rotar) y la marca es la misma del mapa.
+        Vec2d shipAbsolute = Sim.CurrentBody.SolarSystemPosition(Sim.Time) + Sim.RigidBody.Position;
+        Vector2 shipPoint = DrawFleetMarkers(
+            frame.Center,
+            relative => Project(relative, center, frame.Scale),
+            shipAbsolute);
+
+        Vec2d velocityTip = shipAbsolute
+                            + Sim.RigidBody.Velocity.Normalized * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.02, 1.0);
+
+        DrawLine(
+            shipPoint,
+            Project(velocityTip - frame.Center, center, frame.Scale),
+            new Color(1.0f, 0.85f, 0.4f),
+            1.5f,
+            true);
+    }
+
+    /// <summary>Proyeccion directa en ejes del mundo, sin rotar.</summary>
+    private static Vector2 Project(Vec2d position, Vector2 center, double scale)
+        => new(
+            center.X + (float)(position.X * scale),
+            center.Y - (float)(position.Y * scale));
+
+    // -----------------------------------------------------------------------
+    // Mapa orbital
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Etiqueta de texto que el mapa escribe sobre un cuerpo o una nave: el
+    /// texto y el rectangulo que ocupa en pantalla, medido con la fuente con
+    /// la que se pinta.
+    ///
+    /// No es un dato del nucleo: es el resultado del dibujo, y por eso vive al
+    /// lado del renderer. La escena la mide contra el viewport para comprobar
+    /// que el mapa no olvida ningun nombre y que ninguno se sale de la pantalla.
+    /// </summary>
+    public readonly record struct MapLabel(string Text, Rect2 Rect, Color? Ink = null);
+
+    /// <summary>
+    /// Etiquetas que dejaria el mapa orbital en el ultimo pedido: el nombre de
+    /// cada cuerpo visible y el de la nave activa.
+    /// </summary>
+    public IReadOnlyList<MapLabel> MapLabels => _mapLabels;
+
+    private readonly List<MapLabel> _mapLabels = new();
+
+    /// <summary>
+    /// Disco del cuerpo central en el mapa orbital: el centro y el radio con los
+    /// que se pinta, y la escala que los produce.
+    ///
+    /// Es una sola cuenta. El dibujo del disco y el ancla de su nombre leen de
+    /// aca, asi que no hay dos numeros que puedan separarse: si el nombre del
+    /// cuerpo se alejara del disco, seria moviendo este unico valor, y no una
+    /// copia de la escala que se quedo atras.
+    /// </summary>
+    public readonly record struct MapDisc(Vector2 Center, float Radius, double Scale);
+
+    /// <summary>
+    /// Distancia declarada, en pixeles, entre el borde del disco del cuerpo
+    /// central y el rectangulo de su nombre. El ancla del texto y la medicion de
+    /// la escena usan este numero: el nombre no se pega al disco ni se aleja de
+    /// el, y un cambio del margen es un cambio visible de la politica.
+    /// </summary>
+    public const float MapLabelBodyGap = 4.0f;
+
+    /// <summary>
+    /// Separacion declarada, en pixeles, entre dos etiquetas del mapa. El ancla
+    /// que llega despues se desplaza hasta dejar al menos este hueco: dos
+    /// nombres nunca se escriben uno encima del otro.
+    /// </summary>
+    public const float MapLabelMargin = 2.0f;
+
+    /// <summary>Distancia entre el borde de la marca de la nave activa y su nombre.</summary>
+    private const float MapLabelMarkerGap = 3.0f;
+
+    /// <summary>
+    /// Distancia entre la marca del destino (4,5 px de radio, <see cref="DrawTarget"/>)
+    /// y su nombre.
+    /// </summary>
+    private const float MapLabelTargetGap = 7.0f;
+
+    /// <summary>
+    /// Separacion entre dos rectangulos, en pixeles: cero si se tocan o se
+    /// superponen, y la distancia entre bordes si no. Es la cuenta con la que el
+    /// mapa desplaza una etiqueta y la que usa la escena para medir el solape: si
     /// cada lado tuviera su formula, la medicion mediria su copia y no el mapa.
     /// </summary>
     public static float MapLabelGap(Rect2 first, Rect2 second)
