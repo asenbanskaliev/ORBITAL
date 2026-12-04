@@ -72,7 +72,9 @@ public partial class WorldRenderer
         DrawMapSunCorona(center, radius, limit);
         DrawCircle(center, radius, new Color(.92f, .39f, .09f), true, -1, true);
         float e = radius * 2f;
-        DrawTextureRect(surface, new Rect2(center - Vector2.One * radius, Vector2.One * e), false);
+        if (!ReferenceEquals(surface, _sunPhotosphereAtlas) || MapSunUseUncroppedPhotosphere
+            || !DrawCroppedMapSunPhotosphere(surface, center, radius))
+            DrawTextureRect(surface, new Rect2(center - Vector2.One * radius, Vector2.One * e), false);
 
         for (int j = 0; j < 4; j++)
         {

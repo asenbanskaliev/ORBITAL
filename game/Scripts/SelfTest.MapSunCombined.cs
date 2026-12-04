@@ -37,6 +37,7 @@ public static partial class SelfTest
             map = new WorldRenderer { MapMode = true, Zoom = 1, MapSunEnabled = true, Sim = sim,
                 Fleet = new[] { sim }, MapSunUseOriginalPhotosphere = true, MapSunUseOriginalCorona = true };
             tree.Root.AddChild(map);
+            bool cropProbe = OS.GetEnvironment("ORS_DIAG_MAP_SUN_CROP_PROBE") == "1";
 
             foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
             {
@@ -58,6 +59,33 @@ public static partial class SelfTest
                     map.MapSunUseOriginalPhotosphere = false;
                     map.MapSunUseOriginalCorona = false;
                     var after = await Capture(prefix + "-" + name + "-b", size);
+                    if (cropProbe)
+                    {
+                        map.MapSunUseUncroppedPhotosphere = true;
+                        var incumbent = await Capture(prefix + "-" + name + "-actual", size);
+                        map.MapSunUseUncroppedPhotosphere = false;
+                        int maxDelta = 0, pixels = 0, outsideAtlas = 0;
+                        long deltaSum = 0;
+                        for (int y = 0; y < size.Y; y++)
+                        for (int x = 0; x < size.X; x++)
+                        {
+                            int i = (y * size.X + x) * 4;
+                            int delta = 0;
+                            for (int ch = 0; ch < 4; ch++)
+                                delta = Math.Max(delta, Math.Abs(incumbent[i + ch] - after[i + ch]));
+                            if (delta == 0) continue;
+                            pixels++;
+                            maxDelta = Math.Max(maxDelta, delta);
+                            deltaSum += delta;
+                            if (Math.Abs(x + .5f - disc.Center.X) > disc.Radius + 1
+                                || Math.Abs(y + .5f - disc.Center.Y) > disc.Radius + 1)
+                                outsideAtlas++;
+                        }
+                        double average = deltaSum / (Math.PI * disc.Radius * disc.Radius);
+                        GD.Print(FormattableString.Invariant($"MAPSUNCROP PIXELS {prefix} {name} outside={outsideAtlas} changed={pixels} max={maxDelta} average={average:F5}"));
+                        Need(outsideAtlas == 0 && maxDelta <= 3 && average <= .04,
+                            "El recorte cambió el atlas de forma perceptible o invadió su exterior.");
+                    }
                     Need(map.MapSunHasPhotosphereAtlas && map.MapSunPhase == phase
                         && disc.Equals(map.MapDiscFor(new Vector2(size.X, size.Y))) 
                         && labels.SequenceEqual(map.MapLabels) && markers.SequenceEqual(map.MapMarkers)
@@ -132,6 +160,41 @@ public static partial class SelfTest
             }
             double a = P99(stock), b = P99(atlas);
             int slowA = stock.Count(x => x > 33.3), slowB = atlas.Count(x => x > 33.3);
+            if (cropProbe)
+            {
+                Need(map.MapSunCropBuilds == 1, "No se reutilizó la única geometría del atlas.");
+                double[] stockCrop = new double[2 * count], trimmedCrop = new double[2 * count];
+                var seriesLog = new System.Collections.Generic.List<string> { "slot;rectangle;time_ms" };
+                int si = 0, ti = 0, slot = 0;
+                map.MapSunUseOriginalPhotosphere = false;
+                map.MapSunUseOriginalCorona = false;
+                foreach (bool square in new[] { true, false, false, true })
+                {
+                    map.MapSunUseUncroppedPhotosphere = square;
+                    await Frames(36);
+                    ulong tick = Godot.Time.GetTicksUsec();
+                    var run = new double[count];
+                    slot++;
+                    for (int i = 0; i < count; i++)
+                    {
+                        await Frames(1);
+                        ulong now = Godot.Time.GetTicksUsec();
+                        double ms = (now - tick) / 1000d;
+                        tick = now;
+                        run[i] = ms;
+                        if (square) stockCrop[si++] = ms;
+                        else trimmedCrop[ti++] = ms;
+                        seriesLog.Add(FormattableString.Invariant($"{slot};{square};{ms:F4}"));
+                    }
+                    GD.Print(FormattableString.Invariant($"MAPSUNCROP FRAME slot={slot} rectangle={square} p99={P99(run):F2} count={count}"));
+                }
+                File.WriteAllLines(Path.Combine(folder, "recorte-cuadros.csv"), seriesLog);
+                double incumbent = P99(stockCrop), trimmed = P99(trimmedCrop);
+                int lateStock = stockCrop.Count(x => x > 33.3), lateTrim = trimmedCrop.Count(x => x > 33.3);
+                bool meets = trimmed <= 33.3 && trimmed <= incumbent + 1.0 && lateTrim <= lateStock + 10;
+                GD.Print(FormattableString.Invariant($"MAPSUNCROP PERF incumbent99={incumbent:F2} crop99={trimmed:F2} slowA={lateStock} slowB={lateTrim} meets={meets}"));
+                Need(meets, "El recorte no supera la puerta de cuadros pareada con el Sol actual.");
+            }
             bool accepted = b <= 33.3 && b <= a + 4.0 && slowB <= slowA + 10;
             GD.Print(FormattableString.Invariant($"MAPSUNCOMB PERF a99={a:F2} b99={b:F2} slowA={slowA} slowB={slowB} withinBudget={accepted}"));
             Need(accepted, "El acabado conjunto supera el presupuesto de cuadros.");
