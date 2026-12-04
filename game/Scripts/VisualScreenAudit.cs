@@ -111,7 +111,8 @@ public partial class VisualScreenAudit : Node
             var pauseStatus = Controls<Label>(Current).Single(p => p.Name == "PauseStatus");
             Need(flight.AuditAltitude - flight.AuditGroundHeight > 100 && flight.AuditGroundHeight is >= 12 and < 30,
                 "el escenario no prueba un despegue bajo desde una base elevada");
-            Need(pauseStatus.Text == flight.AuditExpectedSurfacePause,
+            Need(pauseStatus.Text == flight.AuditExpectedSurfacePause
+                && pauseStatus.Text.StartsWith(flight.AuditExpectedAltitudeText, StringComparison.Ordinal),
                 $"Pausa debe usar la misma altura sobre superficie que la cabina: {pauseStatus.Text}");
             await Capture("08-pausa", "Pausa real desde ascenso sobre base elevada; misma referencia de superficie que la cabina.");
             var frame = Controls<Panel>(Current).Single(p => p.Name == "PauseFrame");
