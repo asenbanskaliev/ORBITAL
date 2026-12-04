@@ -219,6 +219,8 @@ public partial class Main : Node2D, IFixedKeySink
     internal bool Piloting => _guidance is not null || _transferPilot is not null || _burnPilot is not null;
     private IReadOnlyList<PredictedSegment>? _prediction;
     private double _predictionTime;
+    private double _predictionFuel;
+    private bool _predictionUnderThrust;
 
     public override void _Ready()
     {
@@ -3818,6 +3820,14 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        bool opensLocalMap = mapAfter && !systemAfter && !_renderer.MapMode && !_renderer.SystemView;
+        if (opensLocalMap && LunarPredictionNeedsPostBurnRefresh(reopened: true))
+        {
+            // No dibujar un cruce de la etapa con empuje al volver al mapa.
+            // El siguiente fotograma pide una sola traza del vuelo actual.
+            _prediction = null;
+            _renderer.Prediction = null;
+        }
         _renderer.MapMode = mapAfter;
         _renderer.SystemView = systemAfter;
         if (mapAfter || systemAfter)
@@ -4373,7 +4383,8 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        if (_prediction is not null && System.Math.Abs(_sim.Time - _predictionTime) < 2.0)
+        if (_prediction is not null && System.Math.Abs(_sim.Time - _predictionTime) < 2.0
+            && !LunarPredictionNeedsPostBurnRefresh(reopened: false))
         {
             return;
         }
@@ -4384,8 +4395,17 @@ public partial class Main : Node2D, IFixedKeySink
             new OrbitalState(_sim.Time, _sim.RigidBody.Position, _sim.RigidBody.Velocity));
 
         _predictionTime = _sim.Time;
+        _predictionFuel = _sim.Vessel.FuelMass;
+        _predictionUnderThrust = _sim.Throttle > 0;
         _renderer.Prediction = _prediction;
     }
+
+    // El combustible cubre una maniobra hecha por entero con el mapa cerrado.
+    // Una vez calculada la traza a empuje cero vuelve a regir la cadencia usual.
+    private bool LunarPredictionNeedsPostBurnRefresh(bool reopened)
+        => _prediction is not null && LunarPracticeGuide.Enabled
+            && _sim.CurrentBody.CodeName == "Moon" && _sim.Throttle == 0
+            && (_predictionUnderThrust || (reopened && _sim.Vessel.FuelMass < _predictionFuel));
 
     /// <summary>
     /// Recalcula el plan como mucho cada dos segundos de mision: la busqueda de

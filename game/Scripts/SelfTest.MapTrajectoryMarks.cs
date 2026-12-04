@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -45,7 +46,12 @@ public partial class Main
             string? screenDir = System.Environment.GetEnvironmentVariable("ORS_CI_TRAJECTORY_SCREEN_DIR");
             bool rendered = !string.IsNullOrEmpty(screenDir);
             int captureCount = 0;
-            foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
+            string? controlTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_CONTROL_TRIAL");
+            bool compareControls = controlTrial is "traditional" or "atlas";
+            NeedMapUi(controlTrial is null || compareControls, "rama desconocida de comparación lunar");
+            var viewports = compareControls ? new[] { new Vector2I(1280, 720) }
+                : new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) };
+            foreach (var size in viewports)
             {
                 tree.Root.ContentScaleSize = size;
                 if (rendered)
@@ -201,6 +207,11 @@ public partial class Main
                 var card = browser.PracticeCard;
                 bool es = prefix == "720p";
                 bool continuous = System.Environment.GetEnvironmentVariable("ORS_CI_CONTINUOUS_PROTECTED") == "1";
+                bool atlasDeparture = continuous && (controlTrial == "atlas"
+                    || (!compareControls && System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_PROTECTED_DEPARTURE") == "1"));
+                string atlasThrust = es ? "EMPUJE " : "THRUST ";
+                var atlas = scene._atlasFlightDial;
+                double startFuel = 0;
                 string historyFile = System.IO.Path.Combine(GameFlow.UserDataDir, FlightCheckpointStore.HistoryFileName);
                 FlightSimulator? startFlight = null;
                 string missing = es ? "Sin cruce" : "No crossing";
@@ -208,6 +219,27 @@ public partial class Main
                 string thrust = es ? "Empuje:" : "Thrust:";
                 var panel = browser.ManualControls;
                 Vector2? heldAt = null;
+                bool freshPredictionTrial = controlTrial == "atlas"
+                    && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_FRESH_PREDICTION") == "1";
+                bool verifyPostBurnRefresh = freshPredictionTrial
+                    && System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_VERIFY_PREDICTION_FIX") == "1";
+                bool traditionalTrial = controlTrial == "traditional";
+                // Este banco conserva el mando de empuje utilizado para aislar
+                // la caché. Los mandos modernos tienen una puerta independiente.
+                bool oldArt = atlas.UseLegacyArt;
+                if (freshPredictionTrial)
+                    atlas.UseLegacyArt = true;
+
+                if (traditionalTrial)
+                {
+                    // En el banco A/B se muestra el panel alternativo existente
+                    // a la misma resolución, sin modificar la presentación normal.
+                    atlas.SetProcess(false);
+                    atlas.Hide();
+                    scene._flightClock.SetProcess(false);
+                    scene._flightClock.Hide();
+                    scene.SetAtlasPresentation(false);
+                }
                 try
                 {
                     LunarPracticeGuide.SetEnabled(true);
@@ -222,6 +254,8 @@ public partial class Main
                         scene._sim.Vessel.SetEngines(true);
                     }
                     startFlight = scene._sim;
+                    startFuel = startFlight.Vessel.FuelMass;
+                    TraceAtlas("checkpoint");
                     await Near(true);
                     scene.UpdatePrediction();
                     await DrawFrames();
@@ -236,31 +270,74 @@ public partial class Main
                     await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     NeedMapUi(card.Clock.Text.Contains("×1", StringComparison.Ordinal), "Tiempo real no se reflejó en el reloj visible");
                     await Near(false);
-                    NeedMapUi(browser.ManualControls.IsVisibleInTree(), "no aparecieron mandos de giro y empuje");
-                    scene.SetProcess(true);
+                    if (atlasDeparture || compareControls)
+                    {
+                        scene.SetProcess(true);
+                        await DrawFrames();
+                        NeedMapUi(atlas.IsVisibleInTree() == atlasDeparture
+                            && panel.IsVisibleInTree() != atlasDeparture,
+                            "los mandos visibles no corresponden a la rama del ensayo");
+                        await Capture(prefix + "-atlas-protected-before");
+                    }
+                    else
+                    {
+                        NeedMapUi(panel.IsVisibleInTree(), "no aparecieron mandos de giro y empuje");
+                        scene.SetProcess(true);
+                    }
+                    TraceAtlas("before-thrust");
                     await HoldForReading(PracticeManualCommand.More, 100);
+                    TraceAtlas("full-thrust");
                     await Capture(prefix + "-lunar-next-thrust-up");
                     await Near(true);
 
                     // Sólo la etiqueta visible puede cerrar esta espera: no se
                     // consultan conicas, fuerzas ni transiciones internas.
-                    for (int frames = 0; frames < 1680 && !ShowsEscape(); frames += 30)
+                    string firstEscape = string.Empty;
+                    for (int frames = 0; frames < 1680 && !ReadyToCut(); frames += 30)
+                    {
+                        if ((atlasDeparture || compareControls) && firstEscape.Length == 0 && ShowsEscape())
+                        {
+                            firstEscape = card.Forecast.Text.Replace('\n', '|');
+                            TraceAtlas($"first-forecast {firstEscape}");
+                        }
+                        if (compareControls && frames % 120 == 0)
+                            TraceAtlas($"burn-frame={frames}");
                         await MapUiFrames(tree, 30);
+                    }
                     string atStop = card.Forecast.Text.Replace('\n', '|');
-                    bool observed = ShowsEscape();
+                    bool observed = ReadyToCut();
+                    double preCutCacheEpoch = scene._predictionTime;
+                    if (freshPredictionTrial)
+                        ObservePrediction("before-cut");
+                    TraceAtlas($"before-cut ready={observed} forecast={atStop}");
                     await Near(false);
                     await HoldForReading(PracticeManualCommand.Less, 0);
+                    if (freshPredictionTrial)
+                        ObservePrediction("cut-in-flight");
                     await Capture(prefix + "-lunar-next-thrust-zero");
                     await Near(true);
+                    if (freshPredictionTrial)
+                    {
+                        await VerifyPredictionWindow(preCutCacheEpoch);
+                        return;
+                    }
                     await Capture(prefix + "-lunar-next-result");
-                    NeedMapUi(observed && ShowsEscape(),
-                        $"no se confirmó la salida en el pronóstico antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
+                    TraceAtlas($"after-cut ready={ReadyToCut()} forecast={card.Forecast.Text.Replace('\n', '|')}");
+                    NeedMapUi(observed && ReadyToCut(),
+                        $"no se confirmó el pronóstico de salida antes y después de cortar empuje: {atStop} / {card.Forecast.Text}");
                     if (continuous)
                         NeedMapUi(card.Proposal.Text.Contains(es ? "Escudo y paracaídas unidos" : "Shield and chutes attached",
                             StringComparison.Ordinal), "el mapa no confirmó protección disponible antes de avanzar");
                     GD.Print($"LUNARNEXTTST OK {prefix} mouseOnly=True thrustUp100=True thrustDown0=True uiOnlyAfterFixture=True escapeObserved={observed} visible={atStop}");
                     if (continuous || System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_RETURN_UI") == "1")
                         await FollowVisibleReturn();
+                    if (compareControls)
+                        TraceAtlas("result=arrived");
+                }
+                catch (InvalidOperationException failure) when (compareControls)
+                {
+                    TraceAtlas("result=failed reason=" + failure.Message.Replace('\n', '|'));
+                    throw;
                 }
                 finally
                 {
@@ -270,6 +347,12 @@ public partial class Main
                         Input.FlushBufferedEvents();
                     }
                     scene.SetProcess(false);
+                    if (traditionalTrial)
+                    {
+                        atlas.SetProcess(true);
+                        scene._flightClock.SetProcess(true);
+                    }
+                    atlas.UseLegacyArt = oldArt;
                     if (continuous && File.Exists(historyFile))
                         File.Delete(historyFile);
                     scene.ApplyLoadedFlight(new LoadedSave(new System.Collections.Generic.List<FlightSimulator> { restored },
@@ -279,11 +362,137 @@ public partial class Main
                     await Near(false);
                 }
 
+                // El primer cruce cerca del límite del predictor no basta.
+                // La prueba Atlas sólo acelera con el horizonte ya comprobado
+                // en el trayecto anterior, leído de la tarjeta y no del motor físico.
+                bool ReadyToCut()
+                {
+                    if (!ShowsEscape())
+                        return false;
+                    if (!atlasDeparture || compareControls)
+                        return true;
+                    string value = card.Forecast.Text.Split('\n').Skip(1).FirstOrDefault() ?? string.Empty;
+                    var match = System.Text.RegularExpressions.Regex.Match(value, @"^(?:En|In) (?:(\d+) h )?(\d+) min ");
+                    if (!match.Success || !int.TryParse(match.Groups[2].Value, out int minutes))
+                        return false;
+                    int hours = int.TryParse(match.Groups[1].Value, out int n) ? n : 0;
+                    return hours <= 3 || (hours == 4 && minutes == 0);
+                }
+
+                void TraceAtlas(string detail)
+                {
+                    if ((!atlasDeparture && !compareControls) || screenDir is null)
+                        return;
+                    var flight = scene._sim;
+                    var body = flight.RigidBody;
+                    string state = FormattableString.Invariant(
+                        $"t={flight.Time:R} body={flight.CurrentBody.CodeName} same={ReferenceEquals(startFlight, flight)} mode={flight.Mode} command={scene._throttle:R} throttle={flight.Throttle:R} turn={flight.TurnAxis:R} fuel={flight.Vessel.FuelMass:R} headingRad={body.Angle:R} spinRadSec={body.AngularVelocity:R} clockSel={scene.Warp.Speed:R} clockApplied={flight.Warp.Speed:R}");
+                    string forecast = card.Forecast.Text.Replace('\n', '|');
+                    File.AppendAllText(Path.Combine(screenDir, "atlas-protected-flight.txt"),
+                        $"{prefix} arm={controlTrial ?? "atlas"} {detail} {state} forecastVisible={card.Forecast.IsVisibleInTree()} forecastText={forecast}{System.Environment.NewLine}");
+                }
+
+                async Task VerifyPredictionWindow(double preCutCacheEpoch)
+                {
+                    double begin = scene._sim.Time;
+                    double lastCacheEpoch = scene._predictionTime;
+                    int updates = 0;
+                    int cachedOnly = 0;
+                    int freshOnly = 0;
+                    bool firstFresh = lastCacheEpoch > preCutCacheEpoch && begin - lastCacheEpoch <= 0.25;
+                    if (verifyPostBurnRefresh)
+                        NeedMapUi(firstFresh, "al reabrir el mapa quedó la traza anterior al corte");
+                    for (int sample = 0; sample <= 12; sample++)
+                    {
+                        var flight = scene._sim;
+                        NeedMapUi(ReferenceEquals(flight, startFlight) && flight.CurrentBody.CodeName == "Moon"
+                            && flight.Mode == FlightMode.Physics && flight.Throttle == 0 && scene._throttle == 0
+                            && flight.TurnAxis == 0 && flight.Warp.Speed == 1 && scene.Warp.Speed == 1
+                            && scene._burnPilot is null && scene._transferPilot is null
+                            && card.IsVisibleInTree(), "la ventana de observación no mantuvo el vuelo lunar manual a ×1");
+                        var (cached, fresh) = ObservePrediction($"window-{sample:00}");
+                        if (cached && !fresh) cachedOnly++;
+                        if (!cached && fresh) freshOnly++;
+                        if (verifyPostBurnRefresh)
+                            NeedMapUi(!cached && !fresh && card.Forecast.Text.Contains(missing, StringComparison.Ordinal),
+                                "el mapa publicó un cruce que no existe en la lectura fresca del banco");
+                        if (scene._predictionTime > lastCacheEpoch)
+                        {
+                            double interval = scene._predictionTime - lastCacheEpoch;
+                            if (verifyPostBurnRefresh)
+                                NeedMapUi(interval >= 2.0 && interval < 2.26,
+                                    $"la renovación forzada se repitió en vuelo estable: {interval:R}");
+                            updates++;
+                            lastCacheEpoch = scene._predictionTime;
+                        }
+                        if (sample < 12)
+                            await MapUiFrames(tree, 15);
+                    }
+                    double elapsed = scene._sim.Time - begin;
+                    NeedMapUi(elapsed >= 2.9 && elapsed <= 3.2 && updates >= 1,
+                        $"No se observó una ventana suficiente ni se renovó la traza: tiempo {elapsed:R}, cambios {updates}");
+                    await Capture(prefix + "-prediction-window-end");
+                    string result = FormattableString.Invariant(
+                        $"PREDICTIONWINDOW END samples=13 span={elapsed:R} updates={updates} cachedOnly={cachedOnly} freshOnly={freshOnly} sameShip=True clock=1");
+                    TraceAtlas(result);
+                    GD.Print(result);
+                    if (verifyPostBurnRefresh)
+                    {
+                        NeedMapUi(updates == 1, $"la ventana estable esperaba una renovación normal, no {updates}");
+                        const string fix = "PREDICTIONPOSTBURN OK freshOnOpen=True noFalseCross=True steadyRefreshes=1 sameShip=True";
+                        TraceAtlas(fix);
+                        GD.Print(fix);
+                    }
+                }
+
+                (bool Cached, bool Fresh) ObservePrediction(string phase)
+                {
+                    // Diagnóstico de solo lectura; este cálculo nunca se entrega al
+                    // mapa ni se consulta para decidir empuje, giro o reloj.
+                    var flight = scene._sim;
+                    var state = new OrbitalState(flight.Time, flight.RigidBody.Position, flight.RigidBody.Velocity);
+                    double cacheEpoch = scene._predictionTime;
+                    var cached = scene._prediction;
+                    var renderedPath = renderer.Prediction;
+                    var fresh = TrajectoryPredictor.Predict(flight.World, flight.CurrentBody, state);
+                    double? cachedEta = EarthTransition(cached);
+                    double? freshEta = EarthTransition(fresh);
+                    NeedMapUi(ReferenceEquals(flight, scene._sim) && state.Time == flight.Time
+                        && state.Position == flight.RigidBody.Position && state.Velocity == flight.RigidBody.Velocity
+                        && ReferenceEquals(cached, scene._prediction) && cacheEpoch == scene._predictionTime
+                        && ReferenceEquals(renderedPath, renderer.Prediction), "el diagnóstico modificó vuelo o predictor visible");
+                    TraceAtlas(FormattableString.Invariant(
+                        $"PREDICTIONWINDOW SAMPLE phase={phase} cacheEpoch={cacheEpoch:R} age={state.Time-cacheEpoch:R} cachedEarth={cachedEta.HasValue} freshEarth={freshEta.HasValue} cachedEta={cachedEta.GetValueOrDefault(-1):R} freshEta={freshEta.GetValueOrDefault(-1):R} visibleEarth={card.IsVisibleInTree() && ShowsEscape()} cacheIsRendered={ReferenceEquals(cached, renderedPath)} pX={state.Position.X:R} pY={state.Position.Y:R} vX={state.Velocity.X:R} vY={state.Velocity.Y:R}"));
+                    return (cachedEta.HasValue, freshEta.HasValue);
+
+                    double? EarthTransition(System.Collections.Generic.IReadOnlyList<PredictedSegment>? path)
+                    {
+                        if (path is null)
+                            return null;
+                        for (int i = 1; i < path.Count; i++)
+                        {
+                            var before = path[i - 1];
+                            var next = path[i];
+                            double eta = next.StartTime - state.Time;
+                            if (before.Body.CodeName == "Moon" && next.Body.CodeName == "Earth"
+                                && ReferenceEquals(before.NextBody, next.Body) && double.IsFinite(before.EndTime)
+                                && Math.Abs(before.EndTime - next.StartTime) <= 0.1
+                                && double.IsFinite(eta) && eta > 0 && eta <= 1e7)
+                                return eta;
+                        }
+                        return null;
+                    }
+                }
+
                 async Task HoldForReading(PracticeManualCommand action, int percent)
                 {
-                    Button button = panel.ButtonFor(action);
+                    bool useAtlas = atlasDeparture && ReferenceEquals(startFlight, scene._sim)
+                        && scene._sim.CurrentBody.CodeName == "Moon";
+                    Button button = useAtlas
+                        ? (action == PracticeManualCommand.More ? atlas.ThrustMore : atlas.ThrustLess)
+                        : panel.ButtonFor(action);
                     NeedMapUi(button.IsVisibleInTree() && !button.Disabled
-                        && tree.Root.GetVisibleRect().Encloses(panel.GetGlobalRect()),
+                        && tree.Root.GetVisibleRect().Encloses((useAtlas ? (Control)atlas : panel).GetGlobalRect()),
                         "el control o la lectura de empuje no están al alcance");
                     Vector2 point = tree.Root.GetFinalTransform() * button.GetGlobalRect().GetCenter();
                     Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });
@@ -304,6 +513,9 @@ public partial class Main
 
                     bool ReadoutReached()
                     {
+                        if (useAtlas)
+                            return atlas.GetChildren().OfType<Label>().Any(label => label.IsVisibleInTree()
+                                && label.Text == $"{atlasThrust}{percent}%");
                         var match = System.Text.RegularExpressions.Regex.Match(panel.ThrustReadout,
                             System.Text.RegularExpressions.Regex.Escape(thrust) + @" (\d+)%");
                         return match.Success && int.TryParse(match.Groups[1].Value, out int seen)
@@ -378,13 +590,21 @@ public partial class Main
                     string applied = es ? "Ritmo aplicado: ×2500" : "Applied rate: ×2500";
                     // Escalón moderado dado el tiempo mostrado; no sube al
                     // máximo. Termina la espera al cambiar el cuerpo visible.
+                    TraceAtlas($"advance-start clock={card.Clock.Text.Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
                     for (int click = 0; click < 13 && !ReadsEarth()
                         && !card.Clock.Text.Contains(selected, StringComparison.Ordinal) && !card.AdvanceTime.Disabled; click++)
+                    {
                         await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
-
+                        TraceAtlas($"advance-click={click + 1} clock={card.Clock.Text.Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
+                    }
                     bool warped = card.Clock.Text.Contains(applied, StringComparison.Ordinal);
                     for (int frames = 0; frames < 1200 && !ReadsEarth(); frames++)
+                    {
+                        if (frames % 120 == 0)
+                            TraceAtlas($"advance-frame={frames} heading={ReadMapHeading().Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
                         await MapUiFrames(tree, 1);
+                    }
+                    TraceAtlas($"advance-end earth={ReadsEarth()} heading={ReadMapHeading().Replace('\n', '|')} forecast={card.Forecast.Text.Replace('\n', '|')}");
 
                     string heading = ReadMapHeading().Replace('\n', '|');
                     bool earthSeen = ReadsEarth();
@@ -416,6 +636,14 @@ public partial class Main
                         if (outside)
                             NeedMapUi(approach.Flow.Text.Contains("×1", StringComparison.Ordinal),
                                 "no se explica el siguiente paso de esta aproximación");
+                        if (atlasDeparture)
+                        {
+                            NeedMapUi(scene._sim.Vessel.FuelMass < startFuel && scene._sim.Throttle == 0
+                                && scene._burnPilot is null && scene._transferPilot is null,
+                                "no se distinguieron el empuje aplicado, el corte manual y la continuidad del vuelo");
+                            bool observedAir = scene._sim.AirDensity > 0;
+                            GD.Print($"ATLASPROTECTEDTST ARRIVAL {prefix} checkpoint=True sameCraft=True mouseOnlyDeparture=True spentFuel=True cut=True protected=True outsideAtmosphere={outside} observedAir={observedAir}");
+                        }
                         GD.Print($"LUNARCONTINUOUSTST OK {prefix} initialChoice=True sameFlight=True protected=True outsideAtmosphere={outside} visible={path} next={approach.Flow.Text}");
                         if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_PREVIEW") == "1")
                         {
