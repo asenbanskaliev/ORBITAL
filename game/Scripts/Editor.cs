@@ -126,6 +126,7 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
+        GetViewport().SizeChanged += QueueRedraw;
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
         BuildStatus();
@@ -306,12 +307,13 @@ public partial class Editor : Node2D
         // Y de la geometria de la pantalla: la paleta y la barra de estado
         // contra el viewport real. Antes el editor no imprimia ninguna medida y
         // un bloque que se saliera del lienzo pasaba en verde.
+        bool deckOk = await ReportCompactDeck();
         bool screenOk = ReportScreenGeometry();
 
         bool ok = report.IsValid && _buildTutorial.IsComplete && tutorialRecorded
                   && shopOk && challengesOk && catalogOk
                   && partsDeducted && careerGateOk && flyableOk && partDeltaVOk && clicksOk
-                  && englishOk && screenOk && colorOk && difficultyOk && noticeOk;
+                  && englishOk && screenOk && deckOk && colorOk && difficultyOk && noticeOk;
 
         // El veredicto nombra lo que fallo: con varias comprobaciones en juego,
         // "estructura valida" no explica por que el autotest no paso.
@@ -333,6 +335,7 @@ public partial class Editor : Node2D
         if (!clicksOk) { failures.Add("clics reales: un clic sobre la paleta o sobre la rejilla no coloca la pieza"); }
         if (!englishOk) { failures.Add("ingles: la barra o los avisos conservan castellano o no dicen lo que la tabla traduce"); }
         if (!noticeOk) { failures.Add("aviso: la barra no pone el aviso en su propia linea con un salto de verdad"); }
+        if (!deckOk) { failures.Add("mandos compactos: etapas o detalles no responden o tapan la rejilla"); }
         if (!screenOk) { failures.Add("medidas de pantalla: la barra horizontal de la paleta tapa una pieza o el bloque se sale del viewport"); }
         if (!colorOk) { failures.Add("color por pieza: C no pinta, el editor no lee el color propio o el diseno no lo conserva"); }
         if (!difficultyOk) { failures.Add("dificultad de la pieza: no se escala con la del vuelo que abre el editor"); }
@@ -918,7 +921,7 @@ public partial class Editor : Node2D
         // que el contenido pide, que es justo lo que hay que comparar contra la
         // caja y no confundir con ella.
         Rect2 palette = _paletteScroll.GetGlobalRect();
-        Rect2 status = SelfTest.OccupiedRect(_status);
+        Rect2 status = _editorDeck.GetGlobalRect();
 
         int paletteMargin = SelfTest.SmallestMargin(palette, viewport);
         int statusMargin = SelfTest.SmallestMargin(status, viewport);
@@ -1870,6 +1873,7 @@ public partial class Editor : Node2D
     private void RefreshTexts()
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
+        RefreshEditorPaletteLanguage();
     }
 
     /// <summary>
@@ -1931,7 +1935,8 @@ public partial class Editor : Node2D
                 continue;
             }
 
-            var header = new Label { Text = category.ToString() };
+            var header = new Label { Text = EditorCategory(category) };
+            _editorCategoryLabels.Add(category, header);
             header.AddThemeFontSizeOverride("font_size", 11);
             header.Modulate = new Color(1, 1, 1, 0.55f);
             column.AddChild(header);
@@ -1948,12 +1953,14 @@ public partial class Editor : Node2D
                     familyHeader.AddThemeFontSizeOverride("font_size", 13);
                     familyHeader.Modulate = new Color(0.80f, 0.88f, 1.0f, 0.95f);
                     column.AddChild(familyHeader);
+                    _editorFamilies.Add((familyHeader, familyParts, familyName));
                 }
 
                 foreach (PartDefinition part in familyParts)
                 {
                     Button button = PartButton(part);
                     _paletteButtons.Add(button);
+                    _editorPartLabels.Add(button, part);
                     column.AddChild(button);
                 }
             }
@@ -1972,7 +1979,7 @@ public partial class Editor : Node2D
     {
         var button = new Button
         {
-            Text = part.DisplayName,
+            Text = EditorPartName(part),
             ToggleMode = false,
             CustomMinimumSize = new Vector2(190, 24),
         };
@@ -2258,22 +2265,7 @@ public partial class Editor : Node2D
         UpdateStatus();
     }
 
-    private void BuildStatus()
-    {        _status = new Label
-        {
-            // La columna de estado arranca donde termina la paleta mas 12 px de
-            // aire: con la paleta en 240 (12..252) el margen derecho sigue en
-            // 12 px al ancho del viewport.
-            Position = new Vector2(264, 12),
-            Size = new Vector2(GetViewportRect().Size.X - 276, 120),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        };
-
-        _status.AddThemeFontSizeOverride("font_size", 15);
-        _status.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.9f));
-        _status.AddThemeConstantOverride("outline_size", 4);
-        AddChild(_status);
-    }
+    private void BuildStatus() => BuildCompactDeck();
 
     /// <summary>
     /// Aviso del panel cuando la estructura esta bien. Lanzar se permite
@@ -2391,6 +2383,7 @@ public partial class Editor : Node2D
             $"{state}: {details}\n" +
             Localization.Get("editor.keys.strip");
 
+        UpdateCompactDeck(report, details);
         if (report.IsValid)
         {
             _status.Modulate = new Color(0.7f, 1.0f, 0.7f);
@@ -2445,6 +2438,9 @@ public partial class Editor : Node2D
             // funciona con la tienda abierta, junto con Esc para cerrarla.
             if (key.Keycode == Key.F7)
             {
+                CloseEditorUtility();
+                _editorDetails.Hide();
+                _editorReview.Hide();
                 _shop.Toggle();
                 UpdateStatus();
                 QueueRedraw();
@@ -2501,6 +2497,14 @@ public partial class Editor : Node2D
                     TryLoadDesign(announce: true);
                     return;
 
+                case Key.Escape when _editorDetails.Visible || _editorReview.Visible || _editorUtility.Visible:
+                    _editorDetails.Hide();
+                    _editorReview.Hide();
+                    CloseEditorUtility();
+                    QueueRedraw();
+                    GetViewport().SetInputAsHandled();
+                    return;
+
                 case Key.Escape:
                     // Volver al menu, no al vuelo: el editor es el punto de
                     // partida, y salir de el no debe lanzar una nave.
@@ -2515,6 +2519,13 @@ public partial class Editor : Node2D
             // podria llegar igual: con la tienda abierta no se construye.
             if (_shop.IsOpen)
             {
+                return;
+            }
+
+            if (mouse.ButtonIndex == MouseButton.Left && _editorUtility.Visible)
+            {
+                CloseEditorUtility();
+                GetViewport().SetInputAsHandled();
                 return;
             }
 
@@ -2758,7 +2769,7 @@ public partial class Editor : Node2D
     public override void _Draw()
     {
         var size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
+        DrawEditorBackdrop(size);
 
         DrawGrid();
         DrawVessel();
@@ -2771,38 +2782,7 @@ public partial class Editor : Node2D
         }
     }
 
-    private void DrawGrid()
-    {
-        Vector2 origin = Origin;
-        double height = (GridTop - GridBottom) * PixelsPerUnit;
-        double width = GridHalfWidth * 2 * PixelsPerUnit;
-
-        DrawRect(
-            new Rect2(new Vector2(origin.X - (float)(GridHalfWidth * PixelsPerUnit), origin.Y - (float)(GridTop * PixelsPerUnit)),
-                new Vector2((float)width, (float)height)),
-            new Color(0.10f, 0.13f, 0.19f));
-
-        var lineColor = new Color(0.20f, 0.26f, 0.34f, 0.55f);
-
-        for (double x = -GridHalfWidth; x <= GridHalfWidth; x += 1.0)
-        {
-            Vector2 from = ToScreen(x, GridBottom);
-            Vector2 to = ToScreen(x, GridTop);
-            DrawLine(from, to, lineColor, 1.0f);
-        }
-
-        for (double y = GridBottom; y <= GridTop; y += 1.0)
-        {
-            Vector2 from = ToScreen(-GridHalfWidth, y);
-            Vector2 to = ToScreen(GridHalfWidth, y);
-            DrawLine(from, to, lineColor, 1.0f);
-        }
-
-        // Linea central: es el eje de simetria.
-        DrawLine(ToScreen(0, GridBottom), ToScreen(0, GridTop), new Color(0.45f, 0.70f, 1.0f, 0.8f), 1.5f);
-        // Linea del suelo.
-        DrawLine(ToScreen(-GridHalfWidth, 0), ToScreen(GridHalfWidth, 0), new Color(0.45f, 0.75f, 0.45f, 0.8f), 2.0f);
-    }
+    private void DrawGrid() => DrawIntegratedBuildGrid();
 
     private void DrawVessel()
     {
@@ -2855,38 +2835,7 @@ public partial class Editor : Node2D
         }
     }
 
-    private void DrawGhost(double x, double y)
-    {
-        double width = _rotation % 2 == 0 ? _selected.Width : _selected.Height;
-        double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
-
-        Color color = PartColors.For(_selected.Category);
-        color.A = 0.45f;
-
-        var corners = new[]
-        {
-            ToScreen(x, y),
-            ToScreen(x + width, y),
-            ToScreen(x + width, y + height),
-            ToScreen(x, y + height),
-        };
-
-        DrawColoredPolygon(corners, color);
-
-        if (_symmetry)
-        {
-            color.A = 0.22f;
-            var mirrored = new[]
-            {
-                ToScreen(-x - width, y),
-                ToScreen(-x, y),
-                ToScreen(-x, y + height),
-                ToScreen(-x - width, y + height),
-            };
-
-            DrawColoredPolygon(mirrored, color);
-        }
-    }
+    private void DrawGhost(double x, double y) => DrawFocusedPlacement(x, y);
 
     // -----------------------------------------------------------------------
     // Coordenadas
