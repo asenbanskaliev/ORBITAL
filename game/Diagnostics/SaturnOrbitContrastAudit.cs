@@ -153,26 +153,45 @@ public partial class SaturnOrbitContrastAudit : Node
             renderer.Sim = flight;
             renderer.Fleet = new[] {flight};
 
-            var times = new[] {new List<double>(), new List<double>()};
-            foreach (bool on in new[] {false,true,true,false})
+            // Tres cruces pareados del mismo ejecutable: un control sin cambios,
+            // el coste del contorno sin cielo y el coste real con cielo.
+            await MeasureFrames("A/A", (false,false), (false,false));
+            await MeasureFrames("plano", (false,false), (false,true));
+            var skyFrames = await MeasureFrames("estelar", (true,false), (true,true));
+            // Medición complementaria que varía sólo el cielo, con el contorno activo.
+            await MeasureFrames("solo-cielo", (false,true), (true,true));
+            renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Production;
+            GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={skyFrames.A:F2}ms p95B={skyFrames.B:F2}ms lentosA={skyFrames.SlowA} lentosB={skyFrames.SlowB}");
+            Need(skyFrames.B <= skyFrames.A+2 && skyFrames.SlowB <= skyFrames.SlowA+2,
+                "Regresión pareada de cuadro.");
+
+            async Task<(double A, double B, int SlowA, int SlowB)> MeasureFrames(
+                string label, (bool Sky, bool Outline) a, (bool Sky, bool Outline) b)
             {
-                renderer.SaturnRingOrbitContrastEnabled = on;
-                await Draw(12);
-                var w = Stopwatch.StartNew();
-                double prev = 0;
-                for (int i=0;i<76;i++)
+                var times = new[] {new List<double>(), new List<double>()};
+                foreach (int side in new[] {0,1,1,0})
                 {
-                    renderer.QueueRedraw();
-                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                    double ms = w.Elapsed.TotalMilliseconds;
-                    if (i>0) times[on?1:0].Add(ms-prev);
-                    prev = ms;
+                    var mode = side == 0 ? a : b;
+                    renderer.MapSkyBenchmark = mode.Sky ? WorldRenderer.MapSkyMeasureMode.Replace
+                        : WorldRenderer.MapSkyMeasureMode.Flat;
+                    renderer.SaturnRingOrbitContrastEnabled = mode.Outline;
+                    await Draw(12);
+                    var w = Stopwatch.StartNew();
+                    double prev = 0;
+                    for (int i=0;i<76;i++)
+                    {
+                        renderer.QueueRedraw();
+                        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                        double ms = w.Elapsed.TotalMilliseconds;
+                        if (i>0) times[side].Add(ms-prev);
+                        prev = ms;
+                    }
                 }
+                var p95 = times.Select(series => series.Order().ElementAt((int)(.95*series.Count))).ToArray();
+                var slow = times.Select(series => series.Count(x=>x>33)).ToArray();
+                GD.Print($"CONTRASTE SATURNO MATRIZ {name} {label} muestras=150 p95A={p95[0]:F2}ms p95B={p95[1]:F2}ms lentosA={slow[0]} lentosB={slow[1]}");
+                return (p95[0],p95[1],slow[0],slow[1]);
             }
-            var p95 = times.Select(series => series.Order().ElementAt((int)(.95*series.Count))).ToArray();
-            var slow = times.Select(series => series.Count(x=>x>33)).ToArray();
-            GD.Print($"CONTRASTE SATURNO A/B {name} dentro={inside} fuera={outside} oscuro={darker} azul={blueCore} nave=True global=True cuadro150 p95A={p95[0]:F2}ms p95B={p95[1]:F2}ms lentosA={slow[0]} lentosB={slow[1]}");
-            Need(p95[1] <= p95[0]+2 && slow[1] <= slow[0]+2, "Regresión pareada de cuadro.");
 
             async Task EqualSwitch(string test)
             {
