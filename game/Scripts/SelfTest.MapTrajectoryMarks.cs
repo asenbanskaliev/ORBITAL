@@ -660,6 +660,58 @@ public partial class Main
                                                         "la flecha no quedó estable al finalizar la frenada");
                                                 }
                                                 GD.Print($"HELDBRAKETST OK {prefix} sameFlight=True noBurn=True heldStatus=True stable={settled} aligned={last < 11} holds={holds} brakeFrames={brakeFrames} final={last:F1} heldText={duringBrake}");
+                                                if (System.Environment.GetEnvironmentVariable("ORS_CI_PRACTICE_BRAKE_REACQUIRE") == "1")
+                                                {
+                                                    // Banco solamente: no usa orientación interna ni aplica empuje.
+                                                    // Cada corrección parte de dos flechas dibujadas y termina en reposo.
+                                                    int corrections = 0;
+                                                    for (; corrections < 6 && settled && last >= 11; corrections++)
+                                                    {
+                                                        var beforeCorrection = ReadBearingFromPixels();
+                                                        float priorGap = Gap(beforeCorrection);
+                                                        bool correctRight = beforeCorrection.Nose.Cross(beforeCorrection.Target) < 0;
+                                                        await BeginHeld(correctRight);
+                                                        int frames = Math.Clamp((int)(10 * Math.Sqrt(priorGap)), 20, 92);
+                                                        await MapUiFrames(tree, frames);
+                                                        await ReleaseHeld();
+
+                                                        for (int attempts = 0; attempts < 3; attempts++)
+                                                        {
+                                                            string readout = panel.TurnReadout;
+                                                            if (readout.Contains(steady, StringComparison.Ordinal))
+                                                                break;
+                                                            NeedMapUi(readout.Contains(residual, StringComparison.Ordinal), "el mando suelto no muestra giro residual");
+                                                            bool brakeRight = readout.EndsWith("→", StringComparison.Ordinal);
+                                                            NeedMapUi(brakeRight || readout.EndsWith("←", StringComparison.Ordinal), "no hay indicación visible de frenada");
+                                                            await BeginHeld(brakeRight);
+                                                            await MapUiFrames(tree, 2);
+                                                            string almost = es ? "giro casi quieto" : "turn nearly stopped";
+                                                            for (int tick = 0; tick < 110 && panel.ActiveMotionReadout != almost; tick++)
+                                                                await MapUiFrames(tree, 1);
+                                                            await ReleaseHeld();
+                                                        }
+
+                                                        await MapUiFrames(tree, 18);
+                                                        var afterCorrection = ReadBearingFromPixels();
+                                                        last = Gap(afterCorrection);
+                                                        settled = panel.TurnReadout.Contains(steady, StringComparison.Ordinal);
+                                                        NeedMapUi(Math.Abs(SignedMove(origin.Target, afterCorrection.Target)) < 4
+                                                            && ReferenceEquals(live, scene._sim) && live.Throttle == 0 && scene._burnPilot is null,
+                                                            "la propuesta cambió o el banco alteró el vuelo");
+                                                        GD.Print($"REACQUIRETST {prefix} correction={corrections + 1} stable={settled} before={priorGap:F1} after={last:F1}");
+                                                    }
+
+                                                    var stopped = ReadBearingFromPixels();
+                                                    await MapUiFrames(tree, 18);
+                                                    var confirmed = ReadBearingFromPixels();
+                                                    bool stableAlignment = settled && last < 11 && Gap(confirmed) < 11
+                                                        && panel.TurnReadout.Contains(steady, StringComparison.Ordinal)
+                                                        && stopped.Nose.Dot(confirmed.Nose) >= 0.997f
+                                                        && Math.Abs(SignedMove(origin.Target, confirmed.Target)) < 4
+                                                        && ReferenceEquals(live, scene._sim) && live.Throttle == 0 && scene._burnPilot is null;
+                                                    await Capture(prefix + "-alignment-reacquire");
+                                                    GD.Print($"REACQUIRETST RESULT {prefix} alignedAndStable={stableAlignment} sameFlight=True noBurn=True corrections={corrections} final={Gap(confirmed):F1}");
+                                                }
                                             }
 
                                             async Task BeginHeld(bool pressRight)
