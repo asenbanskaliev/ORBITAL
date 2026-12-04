@@ -161,6 +161,13 @@ public partial class Editor
         bool reducedImage = await CaptureEditorDeck("vista-reducida");
         if (_editorReview.Visible)
             PressKey(Key.Escape);
+        await Settle();
+        Click(_editorMenu.GetGlobalRect().GetCenter());
+        await Settle();
+        bool reducedMenu = EditorMenuFits() && _utilityItems.Visible && EditorPaletteFits();
+        bool reducedMenuImage = await CaptureEditorDeck("menu-reducido");
+        if (_editorUtility.Visible)
+            PressKey(Key.Escape);
         window.ContentScaleSize = initialContent;
         window.Size = initialSize;
         await Settle();
@@ -169,10 +176,11 @@ public partial class Editor
         bool softSurface = mask.GetWidth() == 64 && mask.GetPixel(0, 0).A < .001f
             && mask.GetPixel(32, 32).A is > .14f and < .20f;
         GD.Print($"EDITORSPATIAL ready={readyLabel && readyReason} blocked={blockedLabel && blockedReason} guard={guard} placement={placed} reduced={reducedFits} softField={softSurface}");
+        GD.Print($"EDITORMENUS_REDUCED menu={reducedMenu} palette={reducedMenu}");
         GD.Print($"EDITORREVIEW multiple={multiple} career={careerCard} lockedClick={lockedGuard} warning={warned}");
         return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && idleImage && readyImage && guard
             && multiple && multipleImage && careerCard && careerImage && lockedGuard && lockedImage && warned
-            && ghostImage && placed && reducedFits && reducedImage && softSurface;
+            && ghostImage && placed && reducedFits && reducedImage && softSurface && reducedMenu && reducedMenuImage;
 
         async System.Threading.Tasks.Task Settle()
         {
