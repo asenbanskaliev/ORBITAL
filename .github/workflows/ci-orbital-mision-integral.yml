@@ -38,10 +38,29 @@ jobs:
           & $godot --headless --path game --export-release "Windows Desktop" "$exe"
           if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
           "ORS_MISSION_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Reproducir la proyección degenerada sin perder escombros visibles
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force -Path 'orbital-mision-evidencia').FullName
+          $log = Join-Path $out 'escombros.log'
+          $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_MISSION_EXE)
+          $info.WorkingDirectory = Split-Path -Parent $env:ORS_MISSION_EXE
+          $info.UseShellExecute = $false
+          foreach ($arg in @('--headless','--audio-driver','Dummy','--log-file',$log,'--','--escombros-proyeccion-test')) { $info.ArgumentList.Add($arg) }
+          $process = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$process.WaitForExit(30000)) { throw 'Tiempo agotado en la proyección focal' }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($process.ExitCode -ne 0 -or !$trace.Contains('ESCOMBROS OK degeneradoAnterior=True fuera=True cercaIgual=True borde=True subpixel=True invalido=True') -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:)') { throw 'Falló la proyección focal' }
+          } finally {
+            if (!$process.HasExited) { $process.Kill($true); $null = $process.WaitForExit(5000) }
+            $process.Dispose()
+          }
       - name: Ejecutar los hitos consecutivos sin recargar la partida
         shell: pwsh
         run: |
-          $out = (New-Item -ItemType Directory -Path 'orbital-mision-evidencia').FullName
+          $out = (New-Item -ItemType Directory -Force -Path 'orbital-mision-evidencia').FullName
           $profile = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ("ors-mision-" + [guid]::NewGuid().ToString()))).FullName
           $hostProfile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-mision-host-" + [guid]::NewGuid().ToString()))).FullName
           $exec = Split-Path -Parent $env:ORS_MISSION_EXE
@@ -60,6 +79,7 @@ jobs:
           $i.Environment['APPDATA'] = $hostProfile
           $i.Environment['LOCALAPPDATA'] = $hostProfile
           $i.Environment['ORS_MISSION_PROFILE'] = $profile
+          $i.Environment['ORS_MISSION_DEBRIS_WITNESS'] = '1'
           $i.Environment['ORS_CI_MOON_STAGE_CHECKPOINT'] = 'fly'
           foreach ($flag in @('ORS_CI_FIRST_MOON_LEG','ORS_CI_MOON_LANDING','ORS_CI_MOON_MANUAL_PARKING','ORS_CI_MOON_EARTH_FROM_PARKING','ORS_CI_MOON_EARTH_TOUCHDOWN','ORS_CI_MOON_EARTH_THIRD_CHUTE')) {
             $i.Environment[$flag] = '1'

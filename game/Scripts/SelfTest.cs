@@ -43,6 +43,13 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--escombros-proyeccion-test"))
+        {
+            bool ok = RunDebrisProjectionAudit();
+            if (Engine.GetMainLoop() is SceneTree scene)
+                scene.Quit(ok ? 0 : 1);
+            return true;
+        }
         if (HasFlag("--mision-lunar-integral-test"))
         {
             if (!TryPrepareMissionAudit())
