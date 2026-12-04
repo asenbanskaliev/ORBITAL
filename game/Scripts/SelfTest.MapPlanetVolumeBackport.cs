@@ -34,6 +34,8 @@ public static partial class SelfTest
             var system = DefaultSolarSystem.Create();
             var earth = system.Require("Earth");
             var moon = system.Require("Moon");
+            bool inner = System.Environment.GetEnvironmentVariable("ORS_CI_MAP_PLANET_INNER") == "1";
+            var bodies = inner ? new[] { system.Require("Mercury"), system.Require("Venus") } : new[] { earth, moon };
             renderer = new WorldRenderer { MapMode = true, Zoom = .1, Visible = false, Sim = MakeFlight(earth) };
             tree.Root.AddChild(renderer);
             var root = tree.Root;
@@ -52,14 +54,15 @@ public static partial class SelfTest
                 root.ContentScaleSize = size;
                 root.Size = size;
                 await DrawFrames(5);
-                foreach (var body in new[] { earth, moon })
+                foreach (var body in bodies)
                 {
                     bool lunar = ReferenceEquals(body, moon);
-                    string prefix = (spanish ? "720p-es" : "1080p-en") + (lunar ? "-moon" : "-earth");
+                    bool venus = body.CodeName == "Venus";
+                    string prefix = (spanish ? "720p-es" : "1080p-en") + "-" + body.CodeName.ToLowerInvariant();
                     var sim = MakeFlight(body);
                     renderer.Sim = sim;
                     renderer.Fleet = new[] { sim };
-                    renderer.Target = lunar ? earth : moon;
+                    renderer.Target = inner ? null : lunar ? earth : moon;
                     renderer.Zoom = 1;
                     renderer.MapPlanetVolumeEnabled = false;
                     byte[] baseline = await Capture(prefix + "-flat", size);
@@ -83,7 +86,7 @@ public static partial class SelfTest
                         && state.Equals((sim.CurrentBody, sim.Time, sim.RigidBody.Position, sim.RigidBody.Velocity,
                             renderer.Target, renderer.Zoom, renderer.Prediction)), "Cambió la geometría o el estado.");
 
-                    int changed = 0, outside = 0, orbit = 0, blue = 0;
+                    int changed = 0, outside = 0, orbit = 0, blue = 0, warm = 0;
                     // El acabado nuevo también tiñe el píxel del borde del
                     // mismo disco. Se discrimina el círculo rasterizado del
                     // halo/espacio exterior por media diagonal de píxel.
@@ -105,10 +108,13 @@ public static partial class SelfTest
                         {
                             changed++;
                             if (volume[i + 2] - volume[i] > 30 && volume[i + 2] - volume[i + 1] > 18) blue++;
+                            if (volume[i] > 135 && volume[i] - volume[i + 2] > 26) warm++;
                         }
                     }
-                    Validate(outside == 0 && orbit > 80 && changed > 3500 && (lunar ? blue < 350 : blue > 450),
-                        $"Falló el A/B {prefix}: dentro={changed} fuera={outside} órbita={orbit} azul={blue}.");
+                    bool appropriateColor = inner ? blue == 0 && (venus ? warm > 900 : warm < 600)
+                        : lunar ? blue < 350 : blue > 450;
+                    Validate(outside == 0 && orbit > 80 && changed > 3500 && appropriateColor,
+                        $"Falló el A/B {prefix}: dentro={changed} fuera={outside} órbita={orbit} azul={blue} cálido={warm}.");
 
                     int requested = renderer.MapPlanetVolumeRequested;
                     renderer.MapPlanetVolumeForceUnavailableForTest = true;
@@ -116,13 +122,16 @@ public static partial class SelfTest
                     renderer.MapPlanetVolumeForceUnavailableForTest = false;
                     Validate(baseline.AsSpan().SequenceEqual(fallback) && requested == renderer.MapPlanetVolumeRequested,
                         $"No se preservó el respaldo plano de {prefix}.");
-                    GD.Print($"MAPPLANETBACKPORT EVIDENCE {prefix} inside={changed} outside={outside} orbit={orbit} blue={blue}");
+                    GD.Print($"MAPPLANETBACKPORT EVIDENCE {prefix} inside={changed} outside={outside} orbit={orbit} blue={blue} warm={warm}");
                 }
             }
 
             Validate(renderer.MapPlanetVolumeRequested == 2 && renderer.MapPlanetVolumeCompleted == 2
                 && !renderer.MapPlanetVolumePending, "No se reutilizaron las dos texturas.");
-            GD.Print("MAPPLANETBACKPORT OK pairs=4 outside=0 cache=2 farIdle=True hiddenIdle=True flatFallback=True trajectory=True");
+            if (inner)
+                GD.Print("MAPINNERPLANETS OK pairs=4 outside=0 cache=2 farIdle=True hiddenIdle=True flatFallback=True trajectory=True");
+            else
+                GD.Print("MAPPLANETBACKPORT OK pairs=4 outside=0 cache=2 farIdle=True hiddenIdle=True flatFallback=True trajectory=True");
             tree.Quit(0);
 
             FlightSimulator MakeFlight(CelestialBody body)
