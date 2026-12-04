@@ -44,7 +44,7 @@ jobs:
           } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-visual-net8.sha256')
           "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
           "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
-      - name: Construir en el editor con ratón, cerrar fichas y capturar la bahía
+      - name: Construir en el editor con ratón, cerrar fichas y capturar el editor
         shell: pwsh
         run: |
           $out = (New-Item -ItemType Directory -Path 'visual-net8-evidence').FullName
@@ -55,7 +55,7 @@ jobs:
             $env:ORS_EDITOR_VISUAL_EVIDENCE=$folder
             $log = Join-Path $folder 'editor.log'
             $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
-              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--scene','res://Scenes/Editor.tscn','--','--editor-test')
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--editor-test')
             if (!$p.WaitForExit(160000)) { $p.Kill($true); throw "Tiempo agotado en el editor $size" }
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw

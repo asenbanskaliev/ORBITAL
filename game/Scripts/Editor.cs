@@ -43,7 +43,6 @@ public partial class Editor : Node2D
     private int _rotation;
     private bool _symmetry = true;
     private Label _status = null!;
-    private Texture2D? _assemblyBay;
 
     /// <summary>
     /// Titulo de la paleta. Se guarda para poder volver a escribirlo cuando
@@ -127,7 +126,6 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
-        _assemblyBay = GD.Load<Texture2D>("res://Assets/Editor/atlas-assembly-bay.svg");
         GetViewport().SizeChanged += QueueRedraw;
         _selected = PartCatalog.Require("tank_1x2");
         BuildPalette();
@@ -2755,13 +2753,6 @@ public partial class Editor : Node2D
     {
         var size = GetViewportRect().Size;
         DrawRect(new Rect2(Vector2.Zero, size), new Color(0.05f, 0.07f, 0.11f));
-        if (_assemblyBay is not null && size.X >= 1000 && size.Y >= 600)
-        {
-            // Escalar para cubrir, sin deformar vigas ni pasarelas.
-            float scale = Mathf.Max(size.X / _assemblyBay.GetWidth(), size.Y / _assemblyBay.GetHeight());
-            Vector2 artwork = _assemblyBay.GetSize() * scale;
-            DrawTextureRect(_assemblyBay, new Rect2((size - artwork) / 2f, artwork), false);
-        }
 
         DrawGrid();
         DrawVessel();
@@ -2783,9 +2774,7 @@ public partial class Editor : Node2D
         DrawRect(
             new Rect2(new Vector2(origin.X - (float)(GridHalfWidth * PixelsPerUnit), origin.Y - (float)(GridTop * PixelsPerUnit)),
                 new Vector2((float)width, (float)height)),
-            new Color(0.10f, 0.13f, 0.19f,
-                _assemblyBay is not null && GetViewportRect().Size.X >= 1000
-                && GetViewportRect().Size.Y >= 600 ? 0.92f : 1f));
+            new Color(0.10f, 0.13f, 0.19f));
 
         var lineColor = new Color(0.20f, 0.26f, 0.34f, 0.55f);
 
