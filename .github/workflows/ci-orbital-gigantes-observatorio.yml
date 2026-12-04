@@ -40,13 +40,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
           $exeDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-gigantes')).FullName
           $exe = Join-Path $exeDir 'OrbitalRocketSimulator.exe'
-          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No hay ejecutable exportado' }
+          # La plantilla release no admite --scene. Ajustar solo el punto de
+          # entrada de esta exportación de diagnóstico, sin versionar el cambio.
+          $project = (Resolve-Path 'game/project.godot').Path
+          $original = [System.IO.File]::ReadAllBytes($project)
+          $source = [System.IO.File]::ReadAllText($project)
+          $diagnostic = $source.Replace('run/main_scene="res://Scenes/Menu.tscn"', 'run/main_scene="res://Diagnostics/GiantPlanetAudit.tscn"')
+          if ($diagnostic -eq $source) { throw 'Falta el punto de entrada original' }
+          try {
+            [System.IO.File]::WriteAllText($project, $diagnostic)
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No hay ejecutable exportado' }
+          } finally {
+            [System.IO.File]::WriteAllBytes($project, $original)
+          }
           $exeSha = (Get-FileHash -LiteralPath $exe).Hash
           $folder = (New-Item -ItemType Directory -Path 'gigantes-evidencia').FullName
           $log = Join-Path $folder 'renderer.log'
           $env:ORS_GIANT_AUDIT_DIR=$folder
-          $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--scene','res://Diagnostics/GiantPlanetAudit.tscn')
+          $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log))
           $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru -ArgumentList $nativeArgs
           if (!$p.WaitForExit(120000)) { $p.Kill($true); throw 'Agotado el banco de gigantes' }
           $p.Refresh()
@@ -57,6 +69,7 @@ jobs:
               (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 16) { throw 'Banco de gigantes incompleto' }
           if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }
           "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          "PUNTO_ENTRADA=escena de diagnóstico local; mismo WorldRenderer y física" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
           "EXE_SHA256=$exeSha" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
       - name: Conservar capturas nativas
         if: always()
