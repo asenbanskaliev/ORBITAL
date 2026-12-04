@@ -28,7 +28,9 @@ public partial class Main
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
-        bool expiry = System.Environment.GetEnvironmentVariable("ORS_ATLAS_EXPIRY") == "1";
+        bool endpoints = System.Environment.GetEnvironmentVariable("ORS_ATLAS_ENDPOINTS") == "1";
+        bool staleFine = System.Environment.GetEnvironmentVariable("ORS_ATLAS_STALE_FINE") == "1";
+        bool expiry = staleFine || System.Environment.GetEnvironmentVariable("ORS_ATLAS_EXPIRY") == "1";
         bool feedback = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FEEDBACK") == "1";
         // El banco declara un aparcamiento lunar de juego, y no cambia el estado
         // después de comenzar la interacción.
@@ -37,6 +39,8 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
+        if (endpoints)
+            vessel.SetEngines(false);
         var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck || expiry ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
         var vessels = new List<FlightSimulator> { fixture };
         FlightSimulator? alternate = null;
@@ -50,6 +54,9 @@ public partial class Main
             vessels.Add(alternate);
         }
         ApplyLoadedFlight(new LoadedSave(vessels, _system, _world, null, 0, GameFlow.Tutorials));
+        // Orden de banco declarada antes del primer fotograma medido. Motor apagado.
+        if (endpoints)
+            _throttle = es ? .003 : .997;
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
         // Solo el control público de acercar cambia la cámara tras cargar el banco.
@@ -67,6 +74,11 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
+        if (endpoints)
+        {
+            await VerifyThrottleEndpoints();
+            return;
+        }
         if (feedback || fineCheck || expiry)
         {
             await Feedback();
@@ -142,6 +154,35 @@ public partial class Main
         NeedMapUi(atlas.IsVisibleInTree() && !atlas.Hint.Visible && _turn == 0,
             "al volver, la ayuda insistió o quedó un giro activo");
         GD.Print($"ATLASTURN OK {h}p {lang} hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True");
+
+        async Task VerifyThrottleEndpoints()
+        {
+            string prefix = es ? "EMPUJE " : "THRUST ";
+            string near = prefix + (es ? "1%" : "99%");
+            string reached = prefix + (es ? "0%" : "100%");
+            var readout = atlas.GetChildren().OfType<Label>().SingleOrDefault(l =>
+                l.IsVisibleInTree() && l.Text.StartsWith(prefix, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException("no hay lectura visible de empuje");
+            double fuel = fixture.Vessel.FuelMass;
+            int speed = fixture.Warp.Index;
+            await Capture("endpoint-near");
+            NeedMapUi(readout.Text == near && _throttle == (es ? .003 : .997) && (fixture.Throttle == _throttle)
+                && fixture.Vessel.ActiveThrust == 0 && _turn == 0,
+                $"la lectura redondeó un valor parcial al extremo: {readout.Text}");
+            Button button = es ? atlas.ThrustLess : atlas.ThrustMore;
+            Vector2 position = button.GetGlobalRect().GetCenter();
+            await MovePoint(position, false);
+            await AtlasButton(position, true, alt: false);
+            for (int frames = 0; frames < 30 && readout.Text != reached; frames++)
+                await MapUiFrames(tree, 1);
+            await AtlasButton(position, false, alt: false);
+            await Capture("endpoint-reached");
+            NeedMapUi(readout.Text == reached && _throttle == (es ? 0 : 1) && fixture.Throttle == _throttle
+                && fixture.Vessel.ActiveThrust == 0 && fixture.Vessel.FuelMass == fuel
+                && fixture.Warp.Index == speed && ReferenceEquals(_sim, fixture) && _turn == 0,
+                $"el extremo mostrado no coincide con lo que dejó el mando nativo: {readout.Text}");
+            GD.Print($"ATLASENDPOINT OK {h}p {lang} near={near} exact={reached} native=True noThrust=True");
+        }
 
         async Task Feedback()
         {
@@ -245,6 +286,9 @@ public partial class Main
             var caption = atlas.Hint;
             string historical = es ? "Referencia vencida · no aplicada" : "Expired reference · not applied";
             string held = es ? "Giro pulsado" : "Turn held";
+            string on = es ? "Fino: sí" : "Fine: on";
+            string off = es ? "Fino: no" : "Fine: off";
+            double activeAxis = staleFine ? -.25 : -1;
             string prefix = es ? "Ritmo aplicado: " : "Applied rate: ";
             string timer = es ? @"Nodo en (-?\d+) s" : @"Node in (-?\d+) s";
             double fuelBefore = fixture.Vessel.FuelMass, throttleBefore = fixture.Throttle;
@@ -274,11 +318,18 @@ public partial class Main
                 await Tap(map.ToggleButton);
                 await MapUiFrames(tree, 6);
                 NeedMapUi(atlas.IsVisibleInTree() && caption.Text.EndsWith(" s", StringComparison.Ordinal), "no volvió la marca vigente");
+                NeedMapUi(atlas.FineTurn.IsVisibleInTree() && atlas.FineTurn.Text == off, "faltó el modo normal de inicio");
+                if (staleFine)
+                {
+                    await Tap(atlas.FineTurn);
+                    NeedMapUi(atlas.FineTurn.Text == on && fixture.TurnAxis == 0, "activar Fino aplicó una orden");
+                }
                 point = atlas.Right.GetGlobalRect().GetCenter();
                 await MovePoint(point, false);
                 await AtlasButton(point, true, alt: false);
                 down = true;
-                NeedMapUi(caption.Text.Contains(held, StringComparison.Ordinal), "no se observa un giro normal pulsado");
+                NeedMapUi(caption.Text.Contains(held, StringComparison.Ordinal) && fixture.TurnAxis == activeAxis,
+                    "no se observa la orden de giro elegida antes de vencer");
                 double first = atlas.VisiblePreview ?? double.NaN;
                 for (int i = 0; i < 730 && caption.Text != historical; i++)
                     await MapUiFrames(tree, 1);
@@ -286,18 +337,50 @@ public partial class Main
                 float width = caption.GetThemeFont("font").GetStringSize(caption.Text,
                     HorizontalAlignment.Left, -1, caption.GetThemeFontSize("font_size")).X;
                 NeedMapUi(caption.Text == historical && bounds.Encloses(caption.GetGlobalRect())
-                    && width <= caption.Size.X && !atlas.FineTurn.IsVisibleInTree()
+                    && width <= caption.Size.X && atlas.FineTurn.IsVisibleInTree()
+                    && atlas.FineTurn.Text == (staleFine ? on : off)
+                    && !caption.Text.EndsWith(" s", StringComparison.Ordinal)
                     && CountColor("#817a8a") > 2 && CountColor("#c3a6ef") == 0
                     && atlas.VisiblePreview is double expired && double.IsFinite(first) && first != expired
-                    && fixture.TurnAxis == -1 && ReferenceEquals(_sim, fixture),
+                    && fixture.TurnAxis == activeAxis && ReferenceEquals(_sim, fixture),
                     $"la marca histórica no se distingue durante el mismo gesto: {caption.Text}");
                 await AtlasButton(point, false, alt: false);
                 down = false;
                 await Capture("historic-released");
+                string zero = es ? "EMPUJE 0%" : "THRUST 0%";
                 NeedMapUi(fixture.TurnAxis == 0 && fixture.Vessel.FuelMass == fuelBefore
                     && fixture.Throttle == throttleBefore && fixture.Warp.Index == 0
+                    && atlas.GetChildren().OfType<Label>().Any(label => label.IsVisibleInTree() && label.Text == zero)
                     && _burnPilot is null && _transferPilot is null,
                     "el rótulo histórico alteró la orden, reloj o empuje");
+                if (staleFine)
+                {
+                    await Tap(atlas.FineTurn);
+                    NeedMapUi(atlas.FineTurn.Text == off && fixture.TurnAxis == 0, "desactivar Fino aplicó giro");
+                    await MovePoint(point, false);
+                    await AtlasButton(point, true, alt: false);
+                    down = true;
+                    NeedMapUi(fixture.TurnAxis == -1, "el giro normal no se puede recuperar viendo la referencia vencida");
+                    await AtlasButton(point, false, alt: false);
+                    down = false;
+                    await Tap(atlas.FineTurn);
+                    await MovePoint(point, false);
+                    await AtlasButton(point, true, alt: false);
+                    down = true;
+                    NeedMapUi(fixture.TurnAxis == -.25, "no se pudo volver a elegir Fino con la referencia histórica");
+                    // Notificación real del ciclo de Godot inyectada por la prueba; no afirma un cambio real de ventana de Windows.
+                    map.ManualControls.Notification((int)NotificationApplicationFocusOut);
+                    atlas.Notification((int)NotificationApplicationFocusOut);
+                    await MapUiFrames(tree, 4);
+                    NeedMapUi(fixture.TurnAxis == 0 && atlas.FineTurn.Text == off && caption.Text == historical,
+                        "la pérdida de foco conservó una orden o el modo fino");
+                    await AtlasButton(point, false, alt: false);
+                    down = false;
+                    await Tap(atlas.FineTurn); // Verificar que limpiar/cambiar descarta un modo efectivamente activo.
+                    NeedMapUi(atlas.FineTurn.Text == on && fixture.TurnAxis == 0
+                        && fixture.Vessel.FuelMass == fuelBefore && fixture.Throttle == throttleBefore,
+                        "el modo histórico dejó una orden o gasto no solicitado");
+                }
                 if (es)
                 {
                     await Tap(map.ToggleButton);
@@ -318,8 +401,10 @@ public partial class Main
                         "el cambio nativo no devolvió el dial a la nave original");
                 }
                 await Capture("cleared");
-                NeedMapUi(!caption.Visible && atlas.VisiblePreview is null && CountColor("#817a8a") == 0,
+                NeedMapUi(!caption.Visible && !atlas.FineTurn.Visible && atlas.VisiblePreview is null && CountColor("#817a8a") == 0,
                     "la referencia vencida sobrevivió a su contexto");
+                if (staleFine)
+                    GD.Print($"ATLASSTALEFINE OK {h}p {lang} ownedFineThroughExpiry=True returnedNormal=True focusCancels=True historicalOnly=True noThrust=True");
                 GD.Print($"ATLASEXPIRY OK {h}p {lang} live=True expiredDuringHeld=True sameCraft=True mode={ (es ? "clear" : "switch") } noThrust=True");
             }
             finally

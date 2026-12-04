@@ -115,9 +115,7 @@ internal partial class PracticeManualControls : PanelContainer
         ButtonFor(PracticeManualCommand.Right).Text = Text("Gira →", "Turn →");
         ButtonFor(PracticeManualCommand.More).Text = Text("＋ Empuje", "＋ Thrust");
         ButtonFor(PracticeManualCommand.Less).Text = Text("− Empuje", "− Thrust");
-        double thrust = ReadThrust();
-        int percent = thrust <= 0 ? 0 : thrust >= 1 ? 100
-            : Math.Clamp((int)Math.Round(thrust * 100), 1, 99);
+        int percent = ThrottlePercent(ReadThrust());
         (double command, double motion) = ReadTurn();
         // El mando puede volver a cero mientras la nave conserva su giro.
         // La tolerancia sólo afecta al rótulo, jamás al simulador.
@@ -144,6 +142,10 @@ internal partial class PracticeManualControls : PanelContainer
             + (ActiveMotionReadout.Length == 0 ? string.Empty : " " + ActiveMotionReadout)
             + "\n" + Text($"Empuje: {percent}% (se mantiene).", $"Thrust: {percent}% (stays set).");
     }
+
+    // Para los extremos, el texto no puede redondear una orden parcial a cero o al máximo.
+    internal static int ThrottlePercent(double thrust) => thrust <= 0 ? 0 : thrust >= 1 ? 100
+        : Math.Clamp((int)Math.Round(thrust * 100), 1, 99);
 
     internal Button ButtonFor(PracticeManualCommand command) => _buttons[command];
 
