@@ -108,7 +108,9 @@ public partial class Main
                 ProbeMapBackdrop();
             if (exterior && depthProbe)
             {
-                await VerifyOrbitalReadability();
+                Need(_renderer.MapMarkers.Any(marker => marker.Active && marker.Color == WorldRenderer.MapFocusColor)
+                    && WorldRenderer.MapApsides(_sim.CurrentOrbit, _sim.CurrentBody.Radius) is not null,
+                    "el mapa exterior no muestra nave activa u órbita válida");
                 await VerifyBackdropZoom();
                 GD.Print("MAINMAPDEPTHOUTER OK body=Jupiter orbit=True marker=True zoom=True");
                 tree.Quit(0);
