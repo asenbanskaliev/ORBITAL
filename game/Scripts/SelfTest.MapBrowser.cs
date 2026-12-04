@@ -31,6 +31,11 @@ public partial class Main
             int togglePresses = 0;
             ui.ToggleButton.Pressed += () => togglePresses++;
             await MapUiClick(tree, toggleRect.GetCenter());
+            if (ui.UsesCompactMap)
+            {
+                NeedMapUi(scene._renderer.MapMode && !ui.Surface.Visible, "el mapa compacto no abrió plegado");
+                await MapUiClick(tree, ui.CompactMenuButton.GetGlobalRect().GetCenter());
+            }
             NeedMapUi(scene._renderer.MapMode && ui.Surface.Visible,
                 $"el botón no abre el mapa: rect={toggleRect}, viewport={tree.Root.GetVisibleRect()}, pressed={togglePresses}");
             var catcher = new MapUiPointerWitness();
