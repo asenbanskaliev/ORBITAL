@@ -380,12 +380,12 @@ public static class FleetSaveService
             // una compilacion posterior trae todas sus naves en la misma version:
             // no hay una nave culpable a la que atribuirle el rechazo.
             if (save.Version < SaveGameService.FirstSupportedVersion
-                || save.Version > SaveGameService.CurrentVersion)
+                || save.Version > SaveGameService.HighestReadableVersion)
             {
                 throw new FleetSaveException(
                     $"La flota guardada tiene la version de partida {save.Version}, no soportada " +
                     $"(se aceptan de {SaveGameService.FirstSupportedVersion} a " +
-                    $"{SaveGameService.CurrentVersion}).");
+                    $"{SaveGameService.HighestReadableVersion}).");
             }
         }
 
@@ -449,11 +449,11 @@ public static class FleetSaveService
         // mismo rango que la carga de una nave, o subir el formato dejaria de
         // abrir partidas viejas por la ruta de flota.
         if (save.Version < SaveGameService.FirstSupportedVersion
-            || save.Version > SaveGameService.CurrentVersion)
+            || save.Version > SaveGameService.HighestReadableVersion)
         {
             throw new FleetSaveException(
                 $"Version de partida {save.Version} no soportada (se esperaba entre " +
-                $"{SaveGameService.FirstSupportedVersion} y {SaveGameService.CurrentVersion}).");
+                $"{SaveGameService.FirstSupportedVersion} y {SaveGameService.HighestReadableVersion}).");
         }
 
         var file = new FleetSaveFile { World = save.World };

@@ -30,6 +30,9 @@ public static partial class VesselDesignStore
     /// </summary>
     public const int CurrentVersion = 2;
 
+    // Document-level opt-in; unchanged plans keep v1/v2/v3 reading and v2/v3 writing.
+    internal const int ReflectionVersion = 4;
+
     /// <summary>
     /// Version mas vieja que se puede leer: la que existia antes de las cifras por
     /// pieza. Se acepta porque hay planos ya escritos en disco.
@@ -58,6 +61,8 @@ public static partial class VesselDesignStore
             // catalogo no la puede reconstruir, asi que sus dos cifras propias
             // viajan con el identificador. Sin escala no se escribe nada.
             (double? isp, double? dryMass) = ScaledNumbers.Of(part.Definition);
+            int? reflection = EncodeDesignReflection(part);
+            if (reflection is not null) design.Version = ReflectionVersion;
 
             design.Parts.Add(new DesignPart
             {
@@ -65,6 +70,7 @@ public static partial class VesselDesignStore
                 GridX = part.GridX,
                 GridY = part.GridY,
                 Rotation = part.Rotation,
+                VisualReflection = reflection,
                 CustomColor = part.CustomColor?.ToHex(),
                 Isp = isp,
                 DryMass = dryMass,
@@ -73,6 +79,10 @@ public static partial class VesselDesignStore
 
         return design;
     }
+
+    private static int? EncodeDesignReflection(PartInstance part)
+        => ReflectionFields.TryEncode(part, out int? value)
+            ? value : throw new DesignException("La pieza no admite estas marcas de reflexión visual.");
 
     public static string ToJson(VesselDesign design)
     {
@@ -89,16 +99,19 @@ public static partial class VesselDesignStore
     {
         ArgumentNullException.ThrowIfNull(design);
 
-        if (design.Version < FirstSupportedVersion || design.Version > StageDraftVersion)
+        if (design.Version < FirstSupportedVersion || design.Version > ReflectionVersion)
         {
             throw new DesignException(
-                $"Version de disenio {design.Version} no soportada (se aceptan de {FirstSupportedVersion} a {StageDraftVersion}).");
+                $"Version de disenio {design.Version} no soportada (se aceptan de {FirstSupportedVersion} a {ReflectionVersion}).");
         }
 
         if (design.Parts is null || design.Parts.Count == 0)
         {
             throw new DesignException("El disenio no tiene piezas.");
         }
+
+        if (design.Version == ReflectionVersion && !design.Parts.Any(p => p?.VisualReflection is not null))
+            throw new DesignException("El formato optativo no incluye ninguna reflexión visual.");
 
         var vessel = new Vessel(string.IsNullOrWhiteSpace(design.Name) ? "Nave" : design.Name);
 
@@ -153,6 +166,10 @@ public static partial class VesselDesignStore
                 saved.GridX,
                 saved.GridY,
                 saved.Rotation);
+
+            if (!ReflectionFields.TryDecode(saved.VisualReflection, design.Version, ReflectionVersion, part.Definition.Id, out VisualReflection reflection))
+                throw new DesignException("Reflexión visual de pieza incompatible con el formato o catálogo.");
+            part.Reflection = reflection;
 
             string cellError = PartCell.ErrorOf(saved.GridX, saved.GridY, part.CurrentMass);
             if (cellError.Length > 0)

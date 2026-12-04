@@ -47,6 +47,9 @@ public sealed class PartInstance
     /// <summary>Rotacion en cuartos de vuelta (0, 1, 2, 3).</summary>
     public int Rotation { get; set; }
 
+    // Inert persistence experiment: no editor, renderer, collision or simulation reads these flags.
+    internal VisualReflection Reflection { get; set; }
+
     /// <summary>
     /// Color propio de la pieza, elegido por el jugador. Nulo significa que la
     /// pieza no tiene color propio y manda el color del catalogo.
@@ -192,6 +195,7 @@ public sealed class PartInstance
             GasRemaining = GasRemaining,
             BalloonVented = BalloonVented,
             CustomColor = CustomColor,
+            Reflection = Reflection,
         };
 
         // Se copia el mapa completo, no sólo el combustible.

@@ -22,6 +22,9 @@ public sealed class PartSave
 
     public int Rotation { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? VisualReflection { get; set; }
+
     /// <summary>
     /// Cantidades guardadas por recurso, con el nombre del recurso como clave.
     ///
@@ -547,7 +550,12 @@ public static class SaveGameService
     /// no pierde nada al ser rechazada por la compilacion anterior, que es el
     /// unico lector que la borraria.
     /// </remarks>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 6; // Default writer when the part state contains no reflection.
+    internal const int ReflectionVersion = 7;
+    internal const int HighestReadableVersion = ReflectionVersion;
+
+    internal static bool IsCheckpointVersion(int version)
+        => version is CurrentVersion or ReflectionVersion;
 
     /// <summary>
     /// Version mas vieja que se puede leer: la que existia antes del mapa de
@@ -755,6 +763,9 @@ public static class SaveGameService
             // cifras propias viajan con el identificador y sin escala no se
             // escribe nada (item 494).
             (double? isp, double? dryMass) = ScaledNumbers.Of(part.Definition);
+            if (!ReflectionFields.TryEncode(part, out int? reflection))
+                throw new SaveGameException("La pieza no admite estas marcas de reflexión visual.");
+            if (reflection is not null) save.Version = ReflectionVersion;
 
             save.Vessel.Parts.Add(new PartSave
             {
@@ -762,6 +773,7 @@ public static class SaveGameService
                 GridX = part.GridX,
                 GridY = part.GridY,
                 Rotation = part.Rotation,
+                VisualReflection = reflection,
                 Isp = isp,
                 DryMass = dryMass,
                 Resources = CaptureResources(part),
@@ -1085,10 +1097,10 @@ public static class SaveGameService
             throw new SaveGameException("La partida guardada esta vacia.");
         }
 
-        if (save.Version < FirstSupportedVersion || save.Version > CurrentVersion)
+        if (save.Version < FirstSupportedVersion || save.Version > HighestReadableVersion)
         {
             throw new SaveGameException(
-                $"Version de partida {save.Version} no soportada (se aceptan de {FirstSupportedVersion} a {CurrentVersion}).");
+                $"Version de partida {save.Version} no soportada (se aceptan de {FirstSupportedVersion} a {HighestReadableVersion}).");
         }
 
         CelestialBody body = system.Find(save.BodyCodeName)
@@ -1103,6 +1115,9 @@ public static class SaveGameService
         {
             throw new SaveGameException("La partida no tiene lista de piezas.");
         }
+
+        if (save.Version == ReflectionVersion && !save.Vessel.Parts.Any(p => p?.VisualReflection is not null))
+            throw new SaveGameException("El formato optativo no incluye ninguna reflexión visual.");
 
         var vessel = new Vessel(save.Vessel.Name);
 
@@ -1146,6 +1161,9 @@ public static class SaveGameService
             string subject = $"La pieza '{saved.DefinitionId}'";
 
             PartInstance part = vessel.AddPart(definition, saved.GridX, saved.GridY, saved.Rotation);
+            if (!ReflectionFields.TryDecode(saved.VisualReflection, save.Version, ReflectionVersion, part.Definition.Id, out VisualReflection reflection))
+                throw new SaveGameException("Reflexión visual de pieza incompatible con el formato o catálogo.");
+            part.Reflection = reflection;
 
             if (saved.Resources is not null)
             {
