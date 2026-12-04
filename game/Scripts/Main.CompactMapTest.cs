@@ -361,15 +361,22 @@ public partial class Main
 
                 int done = _renderer.MapMarsMotionCompleted;
                 int submitted = _renderer.MapPlanetVolumeRequested;
-                double timeAfterSpin = initialTime + body.RotationPeriod * .025;
+                // La órbita comprimida de Mercurio mueve demasiado la luz en
+                // el 2,5 % de su día. Una vuelta orbital conserva exactamente
+                // la dirección solar y muestra un meridiano distinto.
+                double timeAfterSpin = initialTime + (fixtureBody == "Mercury"
+                    ? body.Orbit!.Period : body.RotationPeriod * .025);
                 RestoreClock(timeAfterSpin, same.Item5);
                 _renderer.QueueRedraw();
                 await Frames();
                 await WaitMotion(done + 1);
                 var sun2 = VerifyDirection(timeAfterSpin);
-                Need(sun2.Dot(firstSun) > (fixtureBody == "Mercury" ? .98f : .999f) && Math.Abs(Math.IEEERemainder(
-                    _renderer.MapMarsMotionLongitude!.Value - phase0, Math.Tau)) > .10,
-                    "no se distinguió giro de la superficie y giro de la luz");
+                float sameSunDot = sun2.Dot(firstSun);
+                double spinDelta = Math.Abs(Math.IEEERemainder(
+                    _renderer.MapMarsMotionLongitude!.Value - phase0, Math.Tau));
+                Need(sameSunDot > .999f && spinDelta > .10,
+                    $"no se distinguió giro y luz en {body.CodeName}: sol={sameSunDot:F5}, giro={spinDelta:F4}");
+                GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION SPIN {stem} body={body.CodeName} sun_dot={sameSunDot:F5} spin_rad={spinDelta:F4}"));
                 var surface = await CaptureAtSameOrbit(rockyVisual ? "superficie-avanzada" : "marte-superficie-avanzada");
                 Compare(first, surface, "giro");
                 cpus.Add(_renderer.MapMarsMotionLastCpuMs);
