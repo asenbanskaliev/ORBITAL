@@ -46,6 +46,7 @@ public partial class Editor
             _placementPointer = position;
             _placementViewport = GetViewportRect().Size;
         }
+        HandleBuildPopoverInput(input);
     }
 
     public override void _Notification(int what)

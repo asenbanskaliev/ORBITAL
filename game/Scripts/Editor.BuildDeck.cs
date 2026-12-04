@@ -211,7 +211,7 @@ public partial class Editor
         _buildPopoverText.Text = help ? _buildHelpText : _buildDetailsText;
     }
 
-    public override void _Input(InputEvent @event)
+    private void HandleBuildPopoverInput(InputEvent @event)
     {
         if (_buildPopoverMode == BuildPopover.Closed)
             return;
