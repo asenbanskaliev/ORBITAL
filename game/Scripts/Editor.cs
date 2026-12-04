@@ -1925,7 +1925,8 @@ public partial class Editor : Node2D
     /// </summary>
     private void RefreshTexts()
     {
-        _paletteTitle.Text = Localization.Get("editor.palette");
+        _paletteTitle.Text = Localization.Get("editor.atlas.title");
+        RefreshAtlasCatalog();
     }
 
     /// <summary>
@@ -1941,9 +1942,10 @@ public partial class Editor : Node2D
 
     private void BuildPalette()
     {
+        BuildAtlasControls();
         var scroll = _catalogScroll = new ScrollContainer
         {
-            Position = new Vector2(12, 12),
+            Position = new Vector2(12, 108),
 
             // La paleta se ensancha a lo que mide su etiqueta mas larga
             // (`Tuberia de combustible 1x1`, 222 px) mas el ancho de la barra
@@ -1954,8 +1956,8 @@ public partial class Editor : Node2D
             // `analisis/C08-VENTANA-RESULTADO.md`; lo mide `EDITORTEST
             // medidas_pantalla`). La barra de estado arranca en 264 para dejar
             // 12 px entre los dos bloques.
-            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 153),
-            Size = new Vector2(240, GetViewportRect().Size.Y - 153),
+            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 361),
+            Size = new Vector2(240, GetViewportRect().Size.Y - 361),
 
             // Sin barra horizontal: la columna mide lo que el boton y no hay
             // nada que desplazar a lo ancho. Con la barra permitida, la caja le
@@ -1974,10 +1976,8 @@ public partial class Editor : Node2D
             SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
         };
 
-        var title = new Label { Text = Localization.Get("editor.palette") };
-        _paletteTitle = title;
-        title.AddThemeFontSizeOverride("font_size", 14);
-        column.AddChild(title);
+        _atlasEmpty = new Label { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        column.AddChild(_atlasEmpty);
 
         foreach (PartCategory category in System.Enum.GetValues<PartCategory>())
         {
@@ -1991,6 +1991,7 @@ public partial class Editor : Node2D
             header.AddThemeFontSizeOverride("font_size", 11);
             header.Modulate = new Color(1, 1, 1, 0.55f);
             column.AddChild(header);
+            _atlasHeaders.Add((header, category));
 
             // Dentro de la categoria la paleta agrupa por familia: arriba el
             // nombre de la familia, debajo sus variantes. Una pieza sin
@@ -1998,18 +1999,22 @@ public partial class Editor : Node2D
             // no cambia.
             foreach ((string? familyName, List<PartDefinition> familyParts) in GroupByFamily(parts))
             {
+                Label? familyLabel = null;
                 if (familyName is not null)
                 {
                     var familyHeader = new Label { Text = familyName };
                     familyHeader.AddThemeFontSizeOverride("font_size", 13);
                     familyHeader.Modulate = new Color(0.80f, 0.88f, 1.0f, 0.95f);
                     column.AddChild(familyHeader);
+                    familyLabel = familyHeader;
+                    _atlasFamilies.Add((familyHeader, category));
                 }
 
                 foreach (PartDefinition part in familyParts)
                 {
                     Button button = PartButton(part);
                     _paletteButtons.Add(button);
+                    _atlasRows.Add((part, button, familyLabel));
                     column.AddChild(button);
                 }
             }
@@ -2021,21 +2026,22 @@ public partial class Editor : Node2D
     }
 
     /// <summary>
-    /// Boton de la paleta que elige una pieza, o la compra si esta bloqueada:
-    /// no hay tienda aparte, el boton de la pieza es la tienda.
+    /// Botón de catálogo: permite inspeccionar y seleccionar piezas disponibles sin comprar.
     /// </summary>
     private Button PartButton(PartDefinition part)
     {
         var button = new Button
         {
             Text = part.DisplayName,
+            FocusMode = Control.FocusModeEnum.None,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
             ToggleMode = false,
             CustomMinimumSize = new Vector2(190, 24),
         };
 
         button.Pressed += () =>
         {
-            SelectPart(part);
+            InspectAtlasPart(part);
         };
 
         return button;
@@ -2287,8 +2293,7 @@ public partial class Editor : Node2D
     }
 
     /// <summary>
-    /// Elige una pieza de la paleta. Si esta bloqueada, intenta comprarla: no
-    /// hay tienda aparte, el boton de la pieza es la tienda.
+    /// Autoriza la compra explícita o selecciona una pieza de la paleta ya disponible.
     /// </summary>
     private void SelectPart(PartDefinition part)
     {
@@ -2541,6 +2546,17 @@ public partial class Editor : Node2D
 
         if (@event is InputEventKey { Pressed: true } key)
         {
+            if (_atlasSearch.HasFocus() || _atlasCategory.HasFocus() || _atlasCategory.GetPopup().Visible)
+            {
+                if (key.Keycode == Key.Escape)
+                {
+                    _atlasSearch.ReleaseFocus();
+                    _atlasCategory.ReleaseFocus();
+                }
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
             // F7 abre y cierra la tienda de mejoras; es la unica tecla que
             // funciona con la tienda abierta, junto con Esc para cerrarla.
             if (key.Keycode == Key.F7)
@@ -2628,6 +2644,8 @@ public partial class Editor : Node2D
                 return;
             }
 
+            _atlasSearch.ReleaseFocus();
+            _atlasCategory.ReleaseFocus();
             Vec2d grid = ToGrid(mouse.Position);
 
             if (mouse.ButtonIndex == MouseButton.Left)
