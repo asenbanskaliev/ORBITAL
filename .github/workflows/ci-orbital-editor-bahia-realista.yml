@@ -1,0 +1,161 @@
+name: ORBITAL · bahía realista Atlas y legibilidad
+on:
+  push:
+    branches: [candidate/orbital-editor-bahia-realista-20261204]
+
+permissions:
+  contents: read
+concurrency:
+  group: orbital-editor-bahia-realista-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  atlas-placement-windows:
+    runs-on: windows-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Comparar la bahía y el fondo plano en la misma exportación
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
+          DOTNET_NOLOGO: 'true'
+          DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ('atlas-catalog-' + [guid]::NewGuid().ToString('N')))).FullName
+          $out = (New-Item -ItemType Directory -Path 'atlas-realistic-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          try {
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación de Godot' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+            "exe sha256=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Set-Content (Join-Path $out 'export-sha256.txt')
+            $contextOut = (New-Item -ItemType Directory -Path (Join-Path $out 'mounted-context')).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-rotation-context-$height"))).FullName
+              $log = Join-Path $contextOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MOUNTED_ROTATION_PROFILE'] = $profile
+              $info.Environment['ORS_MOUNTED_CONTEXT_QA'] = '1'
+              $info.Environment['ORS_MOUNTED_ROTATION_HEIGHT'] = $height
+              $info.Environment['ORS_MOUNTED_ROTATION_EVIDENCE'] = $contextOut
+              foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-mounted-rotation-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Se agotó el tiempo del inspector $height" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "ATLASCONTEXT OK $label " -or $trace -notmatch "ATLASMINI OK $label " -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MOUNTEDROTATION FAIL)') { throw "Falló la comprobación del inspector $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $contextOut -Filter '*.png').Count -ne 14) { throw 'Faltan capturas del inspector y los mandos mínimos' }
+
+            $atlasOut = $out
+            $out = (New-Item -ItemType Directory -Path (Join-Path $atlasOut 'hangar')).FullName
+            foreach ($variant in @('original','hangar')) {
+            $variantOut = (New-Item -ItemType Directory -Path (Join-Path $out $variant)).FullName
+            foreach ($height in @('720','1080')) {
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $scratch ("ors-ci-editor-reflection-$variant-$height"))).FullName
+              $log = Join-Path $variantOut "$height.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $export
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_REFLECTION_PROFILE'] = $profile
+              $info.Environment['ORS_REFLECTION_HEIGHT'] = $height
+              $info.Environment['ORS_REFLECTION_EVIDENCE'] = $variantOut
+              $info.Environment['ORS_HANGAR_VARIANT'] = $variant
+              $info.Environment['ORS_EDITOR_CLEAR_DECK_QA'] = '1'
+              foreach ($arg in @('--rendering-method','gl_compatibility','--disable-vsync','--audio-driver','Dummy','--log-file',$log,'--','--c22-purchase-test','--editor-reflection-test')) { $info.ArgumentList.Add($arg) }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Se agotó el tiempo de la prueba $height" }
+                $text = Get-Content -LiteralPath $log -Raw
+                Write-Host $text
+                $label = if ($height -eq '720') { '1280x720 es' } else { '1920x1080 en' }
+                if ($proc.ExitCode -ne 0 -or $text -notmatch 'HANGAR PERF p50_ms=([0-9.]+) p95_ms=([0-9.]+) draws=([0-9]+)' -or $text -notmatch 'HANGAR REDUCED OK [0-9]+ 960x540' -or $text -notmatch "REFLECTION MENU BUILD OK" -or $text -notmatch "ATLASDECK LAUNCH OK mouse=1" -or $text -notmatch "REFLECTION OK $label " -or $text -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|REFLECTION FAIL)') { throw "Falló la evidencia $height" }
+              } finally {
+                try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                finally { $proc.Dispose() }
+              }
+            }
+            if (@(Get-ChildItem -LiteralPath $variantOut -Filter '*.png').Count -ne 18) { throw 'Faltan capturas' }
+            }
+            Add-Type -AssemblyName System.Drawing
+            $audit = foreach ($height in @(720,1080)) {
+              $reducedA = (Get-FileHash -LiteralPath (Join-Path $out "original/$height-reduced.png") -Algorithm SHA256).Hash
+              $reducedB = (Get-FileHash -LiteralPath (Join-Path $out "hangar/$height-reduced.png") -Algorithm SHA256).Hash
+              if ($reducedA -ne $reducedB) { throw "Cambió la ventana reducida ($height)" }
+              "$height reduced_raster_exact=true sha256=$reducedA"
+              $left = [Drawing.Bitmap]::new((Join-Path $out "original/$height-original.png"))
+              $right = [Drawing.Bitmap]::new((Join-Path $out "hangar/$height-original.png"))
+              try {
+                $mid = [int]($left.Width / 2)
+                if ($right.Width -ne $left.Width -or $right.Height -ne $left.Height -or $left.Height -ne $height) { throw 'No coincide el tamaño nativo' }
+                $checked = 0
+                $modified = 0
+                $details = [Collections.Generic.HashSet[int]]::new()
+                $peak = 0.0
+                for ($y=172; $y -lt ($height * .81); $y+=7) {
+                  for ($x=$mid-194; $x -lt $mid+194; $x+=7) {
+                    if ($left.GetPixel($x, $y).ToArgb() -ne $right.GetPixel($x, $y).ToArgb()) { throw "Cambió la rejilla o la pieza: $x,$y" }
+                    $checked++
+                  }
+                  foreach ($x in @(($mid-235),($mid+222))) {
+                    $a = $left.GetPixel($x,$y)
+                    $b = $right.GetPixel($x,$y)
+                    # Solo fondo, sin texto suavizado en el perímetro.
+                    if ($a.R -eq 13 -and $a.G -eq 18 -and $a.B -eq 28 -and $a.ToArgb() -ne $b.ToArgb()) {
+                      $modified++
+                      $null = $details.Add($b.ToArgb())
+                      $peak = [Math]::Max($peak, (.2126*$b.R + .7152*$b.G + .0722*$b.B))
+                    }
+                  }
+                }
+                if ($modified -lt 50 -or $details.Count -lt 8 -or $peak -gt 85) { throw "Falló la separación del hangar: changed=$modified colors=$($details.Count) luma8=$peak" }
+                foreach ($variant in @('original','hangar')) {
+                  $perf = Get-Content -LiteralPath (Join-Path $out "$variant/$height.log") | Select-String 'HANGAR PERF' | Select-Object -First 1
+                  "$height $variant $perf"
+                }
+                "$height grid_samples=$checked unchanged=$checked changed_hangar_samples=$modified perimeter_shades=$($details.Count) peak_luma8=$peak"
+              } finally {
+                $left.Dispose()
+                $right.Dispose()
+              }
+            }
+            $audit | Tee-Object -FilePath (Join-Path $out 'raster-and-render-audit.txt')
+          } finally {
+            Remove-Item -LiteralPath $scratch -Recurse -Force
+          }
+      - name: Conservar evidencia de la revisión
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-bahia-realista
+          path: atlas-realistic-evidence/
+          if-no-files-found: error
+          retention-days: 7

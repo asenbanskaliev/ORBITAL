@@ -4,7 +4,9 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private const string EditorHangarTexture = "res://Assets/Editor/atlas-hangar.svg";
+    private const string EditorHangarTexture = "res://Assets/Editor/atlas-high-bay.webp";
+    // Ajuste de exposición solo para el decorado; la UI y la rejilla se dibujan encima.
+    private static readonly Color HangarExposure = new(.9f, .9f, .9f);
     private static readonly Color FlatEditorBackdrop = new(.05f, .07f, .11f);
     private Texture2D? _editorHangar;
     private bool _hangarTextureRequested;
@@ -37,7 +39,7 @@ public partial class Editor
             }
             if (_editorHangar is not null)
             {
-                DrawTextureRect(_editorHangar, destination, false);
+                DrawTextureRect(_editorHangar, destination, false, HangarExposure);
                 return;
             }
         }
