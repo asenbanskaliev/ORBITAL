@@ -23,7 +23,9 @@ internal sealed partial class MapFlightControls : PanelContainer
     private readonly Dictionary<MapPilotCommand, Button> _buttons = new();
     private Button _fold = null!;
     private Button _motor = null!;
-    private HBoxContainer _controls = null!;
+    private GridContainer _strip = null!;
+    private HBoxContainer _turnGroup = null!;
+    private HBoxContainer _powerGroup = null!;
     private Label _throttleText = null!;
     private Label _heading = null!;
     private Label _status = null!;
@@ -48,10 +50,11 @@ internal sealed partial class MapFlightControls : PanelContainer
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", 2);
         AddChild(column);
-        var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        column.AddChild(header);
-        _fold = ButtonFor(header, "MapPilotFold");
-        _fold.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _strip = new GridContainer { Columns = 4, MouseFilter = MouseFilterEnum.Ignore };
+        _strip.AddThemeConstantOverride("h_separation", 8);
+        _strip.AddThemeConstantOverride("v_separation", 4);
+        column.AddChild(_strip);
+        _fold = ButtonFor(_strip, "MapPilotFold");
         _fold.Pressed += () =>
         {
             if (!_focused || !Read().Shown) return;
@@ -59,36 +62,38 @@ internal sealed partial class MapFlightControls : PanelContainer
             Cancel();
             Refresh();
         };
-        _throttleText = TextLine(header, "MapPilotThrottle");
-        _throttleText.VerticalAlignment = VerticalAlignment.Center;
 
-        _controls = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _controls.AddThemeConstantOverride("separation", 6);
-        column.AddChild(_controls);
-        var turnArea = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var powerArea = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        turnArea.AddThemeConstantOverride("separation", 1);
-        powerArea.AddThemeConstantOverride("separation", 1);
-        _controls.AddChild(turnArea);
-        _controls.AddChild(powerArea);
-        _heading = TextLine(turnArea, "MapPilotHeading");
-        _heading.HorizontalAlignment = HorizontalAlignment.Center;
-        var turnButtons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        turnArea.AddChild(turnButtons);
-        HoldButton(turnButtons, MapPilotCommand.Left, "MapPilotLeft", "↶");
-        HoldButton(turnButtons, MapPilotCommand.Right, "MapPilotRight", "↷");
+        _turnGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _turnGroup.AddThemeConstantOverride("separation", 4);
+        _strip.AddChild(_turnGroup);
+        _heading = TextLine(_turnGroup, "MapPilotHeading");
+        _heading.CustomMinimumSize = new Vector2(76, 0);
+        _heading.VerticalAlignment = VerticalAlignment.Center;
+        HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
+        HoldButton(_turnGroup, MapPilotCommand.Right, "MapPilotRight", "↷");
+
+        _powerGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _powerGroup.AddThemeConstantOverride("separation", 4);
+        _strip.AddChild(_powerGroup);
+        HoldButton(_powerGroup, MapPilotCommand.Less, "MapPilotLess", "−");
+        var readout = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+        readout.AddThemeConstantOverride("separation", 2);
+        _powerGroup.AddChild(readout);
+        _throttleText = TextLine(readout, "MapPilotThrottle");
+        _throttleText.CustomMinimumSize = new Vector2(112, 0);
+        _throttleText.HorizontalAlignment = HorizontalAlignment.Center;
         _throttle = new ProgressBar
         {
             Name = "MapPilotPowerBar", ShowPercentage = false, MouseFilter = MouseFilterEnum.Ignore,
-            CustomMinimumSize = new Vector2(0, 7), SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, 3), SizeFlagsHorizontal = SizeFlags.ExpandFill,
         };
-        powerArea.AddChild(_throttle);
-        var powerButtons = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        powerArea.AddChild(powerButtons);
-        HoldButton(powerButtons, MapPilotCommand.Less, "MapPilotLess", "−");
-        HoldButton(powerButtons, MapPilotCommand.More, "MapPilotMore", "+");
-        _motor = ButtonFor(powerButtons, "MapPilotMotor");
-        _motor.CustomMinimumSize = new Vector2(102, 36);
+        _throttle.AddThemeStyleboxOverride("background", Gauge(new Color(.15f, .22f, .31f)));
+        _throttle.AddThemeStyleboxOverride("fill", Gauge(new Color(.52f, .76f, .95f)));
+        readout.AddChild(_throttle);
+        HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", "+");
+
+        _motor = ButtonFor(_strip, "MapPilotMotor");
+        _motor.CustomMinimumSize = new Vector2(108, 36);
         _motor.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
@@ -172,11 +177,11 @@ internal sealed partial class MapFlightControls : PanelContainer
         Visible = state.Shown;
         if (!Visible) return;
 
-        _fold.Text = _open ? Text("Pilotar −", "Pilot −") : Text("Pilotar +", "Pilot +");
+        _fold.Text = _open ? Text("⌄ Pilotar", "⌄ Pilot") : Text("⌃ Pilotar", "⌃ Pilot");
         _fold.TooltipText = Text("Mandos de vuelo por ratón. No cambia el reloj.", "Mouse flight controls. Does not change time.");
         int percent = (int)Math.Round(Math.Clamp(state.Throttle, 0, 1) * 100);
         _throttleText.Text = Text($"Acelerador {percent} %", $"Throttle {percent}%");
-        _controls.Visible = _open;
+        _turnGroup.Visible = _powerGroup.Visible = _motor.Visible = _open;
         _status.Visible = _open && (!_focused || state.Block.Length > 0);
         _status.Text = !_focused ? Text("Sin foco · mandos bloqueados", "No focus · controls locked") : state.Block;
         _throttle.Value = percent;
@@ -196,8 +201,11 @@ internal sealed partial class MapFlightControls : PanelContainer
         _motor.TooltipText = state.EngineBlock.Length > 0 ? state.EngineBlock
             : state.EngineOn ? Text("Motor encendido. Pulsa para apagar.", "Engine on. Select to switch it off.")
                 : Text("Motor apagado. Pulsa para encender con acelerador a cero.", "Engine off. Select to switch it on at zero throttle.");
-        Size = GetCombinedMinimumSize();
         Vector2 v = GetViewportRect().Size;
+        float singleRow = _fold.GetCombinedMinimumSize().X + _turnGroup.GetCombinedMinimumSize().X
+            + _powerGroup.GetCombinedMinimumSize().X + _motor.GetCombinedMinimumSize().X + 52;
+        _strip.Columns = v.X >= singleRow ? 4 : v.X >= 404 ? 2 : 1;
+        Size = GetCombinedMinimumSize();
         Position = new Vector2(Math.Max(6, (v.X - Size.X) / 2), Math.Max(0, v.Y - Size.Y - 12));
     }
 
@@ -249,6 +257,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         var label = new Label { Name = name, MouseFilter = MouseFilterEnum.Ignore };
         label.AddThemeFontSizeOverride("font_size", 13);
+        label.AddThemeColorOverride("font_color", new Color(.73f, .8f, .89f));
         parent.AddChild(label);
         return label;
     }
@@ -257,25 +266,41 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         var button = new Button
         {
-            Name = name, CustomMinimumSize = new Vector2(0, 32),
+            Name = name, CustomMinimumSize = new Vector2(0, 36),
             FocusMode = FocusModeEnum.None, MouseFilter = MouseFilterEnum.Stop,
             MouseForcePassScrollEvents = false,
         };
+        button.AddThemeFontSizeOverride("font_size", 14);
+        foreach (var (key, color) in new[]
+        {
+            ("normal", new Color(.077f, .13f, .22f)),
+            ("hover", new Color(.12f, .23f, .36f)),
+            ("pressed", new Color(.15f, .29f, .42f)),
+            ("disabled", new Color(.058f, .095f, .155f)),
+        })
+            button.AddThemeStyleboxOverride(key, Plate(color, new Color(.29f, .49f, .69f, key == "disabled" ? .40f : .68f), 7, 0));
         parent.AddChild(button);
         return button;
     }
 
+    // Misma escala y paleta local que las acciones del mapa; no sustituye el tema del juego.
     private static StyleBoxFlat Surface()
+        => Plate(new Color(.058f, .095f, .155f, .88f), new Color(.29f, .49f, .69f, .71f), 5, 3);
+
+    private static StyleBoxFlat Gauge(Color color)
     {
-        var box = new StyleBoxFlat
-        {
-            BgColor = new Color(0.055f, 0.091f, 0.144f, 0.92f),
-            BorderColor = new Color(0.30f, 0.48f, 0.64f, 0.75f),
-            ContentMarginLeft = 8, ContentMarginRight = 8,
-            ContentMarginTop = 2, ContentMarginBottom = 3,
-        };
+        var box = new StyleBoxFlat { BgColor = color };
+        box.SetCornerRadiusAll(2);
+        return box;
+    }
+
+    private static StyleBoxFlat Plate(Color fill, Color border, int horizontal, int vertical)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border };
         box.SetBorderWidthAll(1);
         box.SetCornerRadiusAll(6);
+        box.ContentMarginLeft = box.ContentMarginRight = horizontal;
+        box.ContentMarginTop = box.ContentMarginBottom = vertical;
         return box;
     }
 }

@@ -70,6 +70,7 @@ jobs:
               Write-Host $native
               $expected=if ($language -eq 'en') { '1920x1080' } else { '1280x720' }
               if ($process.ExitCode -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAPFLIGHTCONTROL FAIL)' -or
+                  !$native.Contains('MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True') -or
                   !$native.Contains("MAPFLIGHTCONTROL OK $expected lang=$language sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True")) {
                 throw "No se acreditó el pilotaje desde el mapa en $language"
               }

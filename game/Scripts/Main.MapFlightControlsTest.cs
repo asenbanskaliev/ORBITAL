@@ -61,6 +61,11 @@ public partial class Main
             Need(MapPilotReservedSpace is { } rect && GetViewport().GetVisibleRect().Encloses(rect)
                 && rect.GetCenter().Y >= size.Y - 100 && Math.Abs(rect.GetCenter().X - size.X / 2) <= 1
                 && !rect.HasPoint(size / 2), "el panel deja de ser inferior/centrado");
+            Need(MapPilotReservedSpace!.Value.Size.Y <= 48
+                && SameRow(fold, left) && SameRow(left, right) && SameRow(right, more) && SameRow(more, motor)
+                && left.Size.X >= 44 && more.Size.X >= 44 && motor.Size.X >= 102
+                && left.Size.Y >= 36 && more.Size.Y >= 36 && motor.Size.Y >= 36,
+                "la tira ordinaria ocupa más de una fila o reduce los mandos");
             var reservations = new System.Collections.Generic.List<Rect2>();
             _renderer.MapLabelReservations?.Invoke(reservations);
             Need(reservations.Contains(MapPilotReservedSpace!.Value), "las etiquetas no reservan el panel inferior");
@@ -190,8 +195,29 @@ public partial class Main
             await KeyPress(FixedKey(KeyBindings.Fixed.Map));
             Need(close.IsVisibleInTree() && !left.IsVisibleInTree() && !EngineOn(),
                 "reabrir no empieza plegado o prende el motor");
+            var narrow = new Vector2I(480, 540);
+            tree.Root.ContentScaleSize = narrow;
+            tree.Root.Size = narrow;
+            await Frames(12);
+            Need(GetViewport().GetVisibleRect().Size == new Vector2(narrow.X, narrow.Y),
+                "la ventana estrecha no alcanzó el tamaño pedido");
+            await Click(fold);
+            Need(MapPilotReservedSpace is { } narrowRect && GetViewport().GetVisibleRect().Encloses(narrowRect)
+                && !narrowRect.HasPoint(new Vector2(narrow.X / 2f, narrow.Y / 2f))
+                && !SameRow(fold, motor) && left.Size.X >= 44 && left.Size.Y >= 36 && more.Size.Y >= 36,
+                "la salida estrecha recorta el panel, cubre la nave o encoge un mando");
+            await Down(right);
+            await Frames(8);
+            Need(_sim.TurnAxis < 0 && !EngineOn(), "el giro estrecho no responde o prende el motor");
+            await Release(right);
+            Need(_sim.TurnAxis == 0, "la ventana estrecha dejó un giro activo");
+            await Capture("estrecho");
+            GD.Print("MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True");
             GD.Print($"MAPFLIGHTCONTROL OK {expected.X}x{expected.Y} lang={(english ? "en" : "es")} sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True");
             tree.Quit(0);
+
+            static bool SameRow(Control a, Control b) =>
+                Math.Abs(a.GetGlobalRect().GetCenter().Y - b.GetGlobalRect().GetCenter().Y) <= 1;
 
             bool EngineOn() => _vessel.Parts.Any(p => p.Attached && p.StageIndex == _vessel.ActiveStageIndex
                 && p.IsEngine && !p.Definition.SolidFuel && p.EngineOn);
