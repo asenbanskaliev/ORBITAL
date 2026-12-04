@@ -74,6 +74,12 @@ public partial class Main
                 "Enter no despegó con los dos motores de la etapa real");
             GD.Print(FormattableString.Invariant($"MOONMANUALTST LIFTOFF OK body=Moon t={launchTime:F3} fuel={launchFuel:F3}"));
 
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_STOCK_CAPTURE") is string capturePath)
+            {
+                await CaptureAtlasAfterNaturalLiftoff(tree, flight, capturePath);
+                return;
+            }
+
             // Ascenso casi radial. Se estima el pequeño impulso aún por aplicar
             // mientras S baja el mando; no se escribe posición ni velocidad.
             bool cut = false;

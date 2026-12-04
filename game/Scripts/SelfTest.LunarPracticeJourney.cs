@@ -61,9 +61,18 @@ public partial class Main
         string hint = prefix + LunarPracticeGuide.Text(spanish, english);
         // MeasureTelemetry publica la misma Label de _Process: no crea una
         // segunda interfaz ni acelera el reloj para obtener la comprobación.
+        bool forAtlasCapture = System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_STOCK_CAPTURE") is not null;
+        bool openDetails = forAtlasCapture && _hud.AtlasDetails.IsVisibleInTree() && !_hud.AtlasLegacyVisible;
+        if (openDetails)
+            ClickOrdinaryButton(_hud.AtlasDetails);
         var painted = _hud.MeasureTelemetry();
         bool actualVisibleLabel = _hud.FindChildren("*", "Label", true, false).OfType<Label>().Any(label =>
             label.IsVisibleInTree() && label.Text == painted.Text && label.Text.Contains(hint, StringComparison.Ordinal));
+        if (openDetails)
+        {
+            ClickOrdinaryButton(_hud.AtlasDetails);
+            _hud.AtlasDetails.ReleaseFocus();
+        }
         C22RequireFlight(LunarPracticeGuide.Enabled && _hud.Sim == _sim && actualVisibleLabel,
             $"La pista {milestone} no está en la etiqueta real; se esperó: {hint}");
         GD.Print($"LUNARPRACTICEROUTETST HINT OK step={milestone}");
