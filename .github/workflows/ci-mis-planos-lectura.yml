@@ -1,0 +1,25 @@
+name: Validar consulta sin escrituras de Mis planos
+on:
+  push:
+    branches:
+      - candidate/orbital-mis-planos-lectura-20261204
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consulta-planos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lectura:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Probar biblioteca sin rescate ni escritura
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --filter FullyQualifiedName~NamedVesselDesign
