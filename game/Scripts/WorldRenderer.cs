@@ -196,6 +196,7 @@ public partial class WorldRenderer : Node2D
         if (SystemView)
         {
             _hasFlightFrame = false;
+            DrawMapBackdrop(size);
             DrawSystemView(size);
             return;
         }
@@ -203,6 +204,7 @@ public partial class WorldRenderer : Node2D
         if (MapMode)
         {
             _hasFlightFrame = false;
+            DrawMapBackdrop(size);
             DrawMap(size);
             return;
         }
