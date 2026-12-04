@@ -28,6 +28,13 @@ public partial class Editor
         => Localization.Current == Language.English && EditorEnglishParts.TryGetValue(part.Id, out string? name)
             ? name : part.DisplayName;
 
+    // Solo cambia el rótulo de un motor del catálogo dentro del aviso.
+    // La razón y los identificadores de carrera siguen siendo del núcleo.
+    private static string EditorEngineNameInReason(string reason, PartDefinition part)
+        => part.Category == PartCategory.Engine && part.DisplayName.Contains(" ORB-", System.StringComparison.Ordinal)
+            ? reason.Replace($"'{part.Id}'", $"'{EditorPartName(part)}'", System.StringComparison.Ordinal)
+            : reason;
+
     private void RefreshEditorPaletteLanguage()
     {
         foreach ((PartCategory category, Label label) in _editorCategoryLabels)
