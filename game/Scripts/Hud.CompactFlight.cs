@@ -24,6 +24,7 @@ public partial class Hud
         if (_flightReadings is not null) return;
         _flightReadings = new PanelContainer { Name = "FlightReadings", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         _flightReadings.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .94f)));
+        AddChild(_flightReadings);
         var rows = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _flightReadings.AddChild(rows);
         rows.AddThemeConstantOverride("separation", 3);
