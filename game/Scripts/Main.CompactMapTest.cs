@@ -100,6 +100,12 @@ public partial class Main
                 _hud.ShowMessage(string.Empty);
                 await Frames();
                 Need(string.IsNullOrEmpty(_hud.MeasureMessage().Text), "quedó un aviso del perfil de prueba");
+                if (System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_MARS_NATIVE_CLIP") == "1")
+                {
+                    await CaptureNativeMarsClip();
+                    tree.Quit(0);
+                    return;
+                }
                 bool benchVisual = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_MARS_BENCH") == "1";
                 if (benchVisual)
                 {
@@ -280,6 +286,47 @@ public partial class Main
                     Input.FlushBufferedEvents();
                     await Frames();
                 }
+            }
+
+            async Task CaptureNativeMarsClip()
+            {
+                int index = Enumerable.Range(0, Warp.MaxIndex + 1).First(i => Warp.SpeedAt(i) == 500);
+                Warp.SetIndex(index);
+                SetProcess(true);
+                ulong warmupEnd = Time.GetTicksMsec() + 1800;
+                while (Time.GetTicksMsec() < warmupEnd)
+                    await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                Need(_renderer.MapMarsMotionCompleted > 0 && _sim.CurrentBody.CodeName == "Mars"
+                    && _renderer.MapMode && Warp.Speed == 500, "secuencia fuera de Marte/tiempo esperado");
+                _hud.ShowMessage(string.Empty);
+                int bakedBefore = _renderer.MapMarsMotionCompleted;
+                double clockStart = _sim.Time;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                double nextSample = 0;
+                int indexFrame = 0;
+                var timeline = new List<string> { "frame,wall_ms,sim_time_s,warp,bakes,surface_longitude,sun_x,sun_y" };
+                while (clock.Elapsed.TotalMilliseconds < 10_000)
+                {
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                    double ms = clock.Elapsed.TotalMilliseconds;
+                    if (ms < nextSample) continue;
+                    nextSample = ms + 200;
+                    var baked = _renderer.MapMarsMotionSun;
+                    Need(baked.HasValue, "frame sin luz solar planificada");
+                    using var image = tree.Root.GetTexture().GetImage();
+                    string filename = $"marte-{indexFrame:0000}.png";
+                    Need(image.GetSize() == expectedSize && image.SavePng(Path.Combine(output!, filename)) == Error.Ok,
+                        "no se pudo guardar fotograma nativo");
+                    timeline.Add(FormattableString.Invariant(
+                        $"{filename},{ms:F3},{_sim.Time:F6},{Warp.Speed:F0},{_renderer.MapMarsMotionCompleted},{_renderer.MapMarsMotionLongitude:F6},{baked!.Value.X:F6},{baked.Value.Y:F6}"));
+                    indexFrame++;
+                }
+                SetProcess(false);
+                int diff = _renderer.MapMarsMotionCompleted - bakedBefore;
+                Need(indexFrame >= 28 && diff >= 6 && _sim.CurrentBody.CodeName == "Mars"
+                    && _sim.Time > clockStart + 1800, "faltan muestras nativas durante movimiento de Marte");
+                File.WriteAllLines(Path.Combine(output!, "timeline.csv"), timeline);
+                GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION CLIP frames={indexFrame} simulated_s={_sim.Time-clockStart:F2} warp={Warp.Speed:F0} bakes={diff}"));
             }
 
             async Task MeasureMarsMotion()

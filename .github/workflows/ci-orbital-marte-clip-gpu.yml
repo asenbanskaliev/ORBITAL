@@ -1,0 +1,88 @@
+name: ORBITAL · Marte luz GPU · secuencia nativa
+on:
+  push:
+    branches: [qa/orbital-marte-clip-gpu-20261204]
+    paths:
+      - '.github/workflows/ci-orbital-marte-clip-gpu.yml'
+      - 'game/Scripts/Hud*'
+      - 'game/Scripts/Main*'
+      - 'game/Scripts/WorldRenderer*'
+      - 'game/Scripts/SelfTest*'
+      - 'game/Assets/PlanetMaps/**'
+      - 'game/Assets/UI/map-*'
+      - 'game/Shaders/map_planet_*'
+permissions:
+  contents: read
+concurrency:
+  group: marte-clip-gpu-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar el mismo piloto con captura temporal QA
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-map-readability')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-map-readability.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Registrar cuadros nativos y reloj continuo a ×500
+        shell: pwsh
+        run: |
+          Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF,Env:ORS_DIAG_MAP_PLANET_MOTION_OFF -ErrorAction SilentlyContinue
+          $out = (New-Item -ItemType Directory -Path 'orbital-mars-native-clip').FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-mars-native-clip')).FullName
+          $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+          $env:ORS_MAIN_MAP_CAPTURE_DIR=$out
+          $env:ORS_MAIN_MAP_CAPTURE_NAME='720p-es'
+          $env:ORS_MAIN_MAP_ENGLISH='0'
+          $env:ORS_MAIN_MAP_READABILITY='1'
+          $env:ORS_MAIN_MAP_MARS_VISUAL='1'
+          $env:ORS_MAIN_MAP_MARS_NATIVE_CLIP='1'
+          $env:ORS_MAIN_MAP_BODY='Mars'
+          $log = Join-Path $out 'clip.log'
+          $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+          if (!$p.WaitForExit(90000)) { $p.Kill($true); throw 'Tiempo agotado' }
+          $p.Refresh()
+          $trace = Get-Content -LiteralPath $log -Raw
+          Write-Host $trace
+          if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPMARSMOTION CLIP frames=\d+ simulated_s=[0-9.]+ warp=500 bakes=\d+' -or
+              $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') { throw 'No se obtuvo una secuencia válida' }
+          $manifest = @(Import-Csv -LiteralPath (Join-Path $out 'timeline.csv'))
+          if ($manifest.Count -lt 28 -or $manifest.Count -ne (Get-ChildItem -LiteralPath $out -Filter '*.png').Count) { throw 'Faltan los cuadros del reloj' }
+          if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'Cambió el EXE durante la secuencia' }
+          "HEAD=$env:GITHUB_SHA renderer=0c061cbd0a35336475bac0b7ff66797687c3ea3f EXE_SHA=$env:ORS_VISUAL_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar fotogramas y tiempos originales
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mars-native-clip
+          path: orbital-mars-native-clip/
+          if-no-files-found: warn
+          retention-days: 7
