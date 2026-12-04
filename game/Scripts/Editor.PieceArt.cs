@@ -10,6 +10,8 @@ public partial class Editor
     private bool _editorPieceArtPreview = true;
     private static Texture2D? _editorStrutArt;
     private static Texture2D? _editorSeparatorArt;
+    private static Texture2D? _editorShieldArt;
+    private static Texture2D? _editorChuteArt;
 
     private Texture2D? EditorPieceArt(string id)
     {
@@ -19,6 +21,8 @@ public partial class Editor
         {
             "strut_1x1" => _editorStrutArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/strut-1x1.svg"),
             "decoupler_2x1" => _editorSeparatorArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/decoupler-2x1.svg"),
+            "heat_shield_2x1" => _editorShieldArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/heat-shield-2x1.svg"),
+            "parachute_2x1" => _editorChuteArt ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/parachute-2x1.svg"),
             _ => null,
         };
     }
@@ -61,28 +65,44 @@ public partial class Editor
             GetWindow().Size = size;
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             _vessel = new Vessel(DeckText("Muestra de montaje", "Assembly sample"));
-            Add("engine_hawk", 0, 0);
-            Add("tank_2x4", 0, 2);
-            var horizontal = Add("decoupler_2x1", 0, 6);
-            Add("tank_2x4", 0, 7);
-            Add("capsule_small", 0, 11);
-            var vertical = Add("decoupler_2x1", 2, 4, 1);
-            var connector = Add("strut_1x1", -1, 5);
-            Add("strut_1x1", -1, 6, 1);
+            bool recovery = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_RECOVERY") == "1";
+            string firstId = recovery ? "heat_shield_2x1" : "decoupler_2x1";
+            string secondId = recovery ? "parachute_2x1" : "strut_1x1";
+            PartInstance horizontal;
+            PartInstance vertical;
+            PartInstance alternate;
+            if (recovery)
+            {
+                horizontal = Add(firstId, 0, 5);
+                Add("capsule_small", 0, 6);
+                alternate = Add(secondId, 0, 8);
+                vertical = Add(firstId, 2, 6, 1);
+            }
+            else
+            {
+                Add("engine_hawk", 0, 0);
+                Add("tank_2x4", 0, 2);
+                horizontal = Add(firstId, 0, 6);
+                Add("tank_2x4", 0, 7);
+                Add("capsule_small", 0, 11);
+                vertical = Add(firstId, 2, 4, 1);
+                alternate = Add(secondId, -1, 5);
+                Add(secondId, -1, 6, 1);
+            }
             UpdateStatus();
             for (int i = 0; i < 10; i++)
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             if (GetWindow().Size != size || GetViewportRect().Size != (Vector2)size || !_vessel.Validate().IsValid)
                 throw new System.InvalidOperationException("No se pudo preparar la muestra o el tamaño exacto.");
 
-            Button? separatorButton = null;
-            Button? connectorButton = null;
+            Button? firstButton = null;
+            Button? secondButton = null;
             foreach (var pair in _editorPartLabels)
             {
-                if (pair.Value.Id == "decoupler_2x1") separatorButton = pair.Key;
-                if (pair.Value.Id == "strut_1x1") connectorButton = pair.Key;
+                if (pair.Value.Id == firstId) firstButton = pair.Key;
+                if (pair.Value.Id == secondId) secondButton = pair.Key;
             }
-            if (connectorButton is null || separatorButton is null)
+            if (secondButton is null || firstButton is null)
                 throw new System.InvalidOperationException("Faltan las dos entradas del catálogo.");
 
             string design = VesselDesignStore.ToJson(_vessel);
@@ -90,29 +110,30 @@ public partial class Editor
             double funds = _career.Funds;
             double mass = _vessel.TotalMass;
             MoveMouse(new Vector2(size.X - 12, size.Y - 12));
-            _paletteScroll.EnsureControlVisible(separatorButton);
+            _paletteScroll.EnsureControlVisible(firstButton);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-            Rect2 oldSeparator = separatorButton.GetGlobalRect();
-            Rect2 oldConnector = connectorButton.GetGlobalRect();
+            Rect2 beforeFirst = firstButton.GetGlobalRect();
+            Rect2 beforeSecond = secondButton.GetGlobalRect();
             _editorPieceArtPreview = false;
-            ApplyEditorPieceIcon(separatorButton, "decoupler_2x1");
-            ApplyEditorPieceIcon(connectorButton, "strut_1x1");
+            ApplyEditorPieceIcon(firstButton, firstId);
+            ApplyEditorPieceIcon(secondButton, secondId);
             using Image before = await CaptureEditorPieceArt("antes");
             _editorPieceArtPreview = true;
-            ApplyEditorPieceIcon(separatorButton, "decoupler_2x1");
-            ApplyEditorPieceIcon(connectorButton, "strut_1x1");
+            ApplyEditorPieceIcon(firstButton, firstId);
+            ApplyEditorPieceIcon(secondButton, secondId);
             using Image after = await CaptureEditorPieceArt("despues");
-            if (separatorButton.Icon is null || connectorButton.Icon is null || ReferenceEquals(separatorButton.Icon, connectorButton.Icon)
-                || oldSeparator != separatorButton.GetGlobalRect() || oldConnector != connectorButton.GetGlobalRect()
-                || !_paletteScroll.GetGlobalRect().Intersects(oldSeparator) || !_paletteScroll.GetGlobalRect().Intersects(oldConnector)
-                || Changed(before, after, oldSeparator) < 20 || Changed(before, after, oldConnector) < 20
+            if (firstButton.Icon is null || secondButton.Icon is null || ReferenceEquals(firstButton.Icon, secondButton.Icon)
+                || beforeFirst != firstButton.GetGlobalRect() || beforeSecond != secondButton.GetGlobalRect()
+                || !_paletteScroll.GetGlobalRect().Intersects(beforeFirst) || !_paletteScroll.GetGlobalRect().Intersects(beforeSecond)
+                || Changed(before, after, beforeFirst) < 20 || Changed(before, after, beforeSecond) < 20
                 || Changed(before, after, Area(horizontal)) < 100 || Changed(before, after, Area(vertical)) < 100
-                || Changed(before, after, Area(connector)) < 100
+                || Changed(before, after, Area(alternate)) < 100
                 || design != VesselDesignStore.ToJson(_vessel) || stages != _vessel.Stages.Count
                 || funds != _career.Funds || mass != _vessel.TotalMass)
                 throw new System.InvalidOperationException("El arte, catálogo, giro o aislamiento no pasó.");
 
-            GD.Print($"EDITORARTE OK size={size.X}x{size.Y} soporte=True separador=True giro=True catalogo=True sinCambios=True");
+            string subjects = recovery ? "escudo=True paracaidas=True" : "soporte=True separador=True";
+            GD.Print($"EDITORARTE OK size={size.X}x{size.Y} {subjects} giro=True catalogo=True sinCambios=True");
             GetTree().Quit();
         }
         catch (System.Exception error)

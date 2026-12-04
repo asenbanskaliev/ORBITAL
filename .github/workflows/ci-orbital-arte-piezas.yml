@@ -1,7 +1,7 @@
-name: ORBITAL · Arte de uniones y separadores en Windows
+name: ORBITAL · Arte de piezas en Windows
 on:
   push:
-    branches: [candidate/orbital-arte-conector-separador-20261204]
+    branches: [candidate/orbital-arte-conector-separador-20261204, candidate/orbital-arte-escudo-paracaidas-20261204]
   workflow_dispatch:
 permissions:
   contents: read
@@ -55,6 +55,8 @@ jobs:
       - name: Capturar antes y después en dos tamaños con el mismo ejecutable
         shell: pwsh
         run: |
+          $recovery = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-escudo-paracaidas-20261204'
+          $subjects = if ($recovery) { 'escudo=True paracaidas=True' } else { 'soporte=True separador=True' }
           foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
             $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT $case.Label)).FullName
             $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
@@ -66,6 +68,7 @@ jobs:
             $info.Environment['LOCALAPPDATA'] = $profile
             $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
             $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
+            $info.Environment['ORS_EDITOR_ART_RECOVERY'] = if ($recovery) { '1' } else { '0' }
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
               $info.ArgumentList.Add($arg)
             }
@@ -74,7 +77,7 @@ jobs:
               if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORARTE OK size=$($case.Size) soporte=True separador=True giro=True catalogo=True sinCambios=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORARTE OK size=$($case.Size) $subjects giro=True catalogo=True sinCambios=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
               foreach ($file in @('antes.png','despues.png')) {
