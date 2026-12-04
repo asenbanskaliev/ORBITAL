@@ -40,6 +40,7 @@ public partial class Editor : Node2D
     /// </summary>
     private Vessel _vessel = new("Nave");
     private PartDefinition _selected = null!;
+    private ScrollContainer _catalogScroll = null!;
     private int _rotation;
     private bool _symmetry = true;
     private Label _status = null!;
@@ -137,6 +138,7 @@ public partial class Editor : Node2D
         BuildPalette();
         BuildStatus();
         BuildConstructionUndo();
+        BuildMountedRotation();
         BuildStageDraft();
         BuildStagePreview();
         BuildShop();
@@ -150,6 +152,12 @@ public partial class Editor : Node2D
         if (c22BuildLaunch)
         {
             RunC22BuildLaunch();
+            return;
+        }
+
+        if (OS.GetCmdlineUserArgs().Contains(MountedRotationTestFlag))
+        {
+            RunMountedRotationTest();
             return;
         }
 
@@ -1939,7 +1947,7 @@ public partial class Editor : Node2D
 
     private void BuildPalette()
     {
-        var scroll = new ScrollContainer
+        var scroll = _catalogScroll = new ScrollContainer
         {
             Position = new Vector2(12, 12),
 
@@ -1952,8 +1960,8 @@ public partial class Editor : Node2D
             // `analisis/C08-VENTANA-RESULTADO.md`; lo mide `EDITORTEST
             // medidas_pantalla`). La barra de estado arranca en 264 para dejar
             // 12 px entre los dos bloques.
-            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 80),
-            Size = new Vector2(240, GetViewportRect().Size.Y - 80),
+            CustomMinimumSize = new Vector2(240, GetViewportRect().Size.Y - 114),
+            Size = new Vector2(240, GetViewportRect().Size.Y - 114),
 
             // Sin barra horizontal: la columna mide lo que el boton y no hay
             // nada que desplazar a lo ancho. Con la barra permitida, la caja le
@@ -2402,6 +2410,7 @@ public partial class Editor : Node2D
         UpdateStagePreview(report);
         UpdateStageDraft(report);
         RefreshLocalWorkshop();
+        RefreshMountedRotation();
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
@@ -2629,9 +2638,9 @@ public partial class Editor : Node2D
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                Place(grid);
+                if (!SelectMountedAt(grid)) Place(grid);
             }
-            else if (mouse.ButtonIndex == MouseButton.Right)
+            else if (mouse.ButtonIndex == MouseButton.Right && !_selectMounted)
             {
                 RemoveAt(grid);
             }
@@ -2904,7 +2913,7 @@ public partial class Editor : Node2D
         DrawVessel();
 
         // Vista previa de la pieza en el cursor.
-        if (GetViewport().GetMousePosition().IsFinite())
+        if (!_selectMounted && GetViewport().GetMousePosition().IsFinite())
         {
             Vec2d grid = ToGrid(GetViewport().GetMousePosition());
             DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
@@ -2995,6 +3004,7 @@ public partial class Editor : Node2D
                 new Color(0, 0, 0, 0.55f), 1.0f);
             DrawStagePreviewOutline(corners, part.Id);
             DrawStageDraftSelection(corners, part.Id);
+            DrawMountedOrientation(corners, part);
         }
     }
 
