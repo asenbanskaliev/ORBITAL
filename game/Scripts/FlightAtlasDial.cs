@@ -90,6 +90,7 @@ internal partial class FlightAtlasDial : Control
     private Label _thrust = null!;
     private Label _numbers = null!;
     internal Label Hint { get; private set; } = null!;
+    internal Label TurnTitle { get; private set; } = null!;
     private bool _shown;
     private AtlasDirectionSample _directions;
     internal double? VisiblePreview => _directions.Preview;
@@ -105,6 +106,9 @@ internal partial class FlightAtlasDial : Control
         Hint.AddThemeFontSizeOverride("font_size", 14);
         Hint.AddThemeColorOverride("font_color", new Color("#edf6f9"));
         AddChild(Hint);
+        TurnTitle = InstrumentLabel(new Vector2(87, 33), 130);
+        TurnTitle.Name = "AtlasTurnTitle";
+        TurnTitle.AddThemeFontSizeOverride("font_size", 17);
         FineTurn = new Button { Name = "AtlasFineTurn", ToggleMode = true,
             Position = new Vector2(213, 74), Size = new Vector2(82, 25),
             MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false };
@@ -181,6 +185,8 @@ internal partial class FlightAtlasDial : Control
         Left.TooltipText = LunarPracticeGuide.Text("Mantén para girar a la izquierda", "Hold to turn left");
         Right.TooltipText = LunarPracticeGuide.Text("Mantén para girar a la derecha", "Hold to turn right");
         var next = Read();
+        TurnTitle.Text = LunarPracticeGuide.Text("Giro", "Turn");
+        TurnTitle.Visible = next.Preview is null;
         RefreshHint(next);
         var owner = ReadFineOwner();
         if (_fineOwner is not null && !ReferenceEquals(_fineOwner, owner))
@@ -191,12 +197,12 @@ internal partial class FlightAtlasDial : Control
         FineTurn.Visible = owner is not null;
         FineTurn.Text = _fineOwner is null ? LunarPracticeGuide.Text("Fino: no", "Fine: off")
             : LunarPracticeGuide.Text("Fino: sí", "Fine: on");
-        FineTurn.TooltipText = LunarPracticeGuide.Text("Giro fino al mantener pulsado un lado",
-            "Fine turn while holding a side");
+        FineTurn.TooltipText = LunarPracticeGuide.Text("Giro fino al mantener pulsada una flecha",
+            "Fine turn while holding an arrow");
         FineTurn.SetPressedNoSignal(_fineOwner is not null);
         Hint.Size = new Vector2(FineTurn.Visible ? 203 : 294, 23);
         Hint.AddThemeFontSizeOverride("font_size", FineTurn.Visible ? 12 : 14);
-        if (next.Motion != _directions.Motion || next.Preview != _directions.Preview
+        if (next.Preview != _directions.Preview
             || (next.Remaining is <= 0) != (_directions.Remaining is <= 0))
             QueueRedraw();
         _directions = next;
@@ -231,7 +237,7 @@ internal partial class FlightAtlasDial : Control
         }
         else
             text = GameFlow.Settings.AtlasDialUsed ? string.Empty
-                : LunarPracticeGuide.Text("Mantén un lado para girar", "Hold either side to turn");
+                : LunarPracticeGuide.Text("Mantén pulsada una flecha para girar", "Hold an arrow to turn");
         Hint.Text = text;
         Hint.Visible = text.Length != 0;
     }
@@ -243,8 +249,6 @@ internal partial class FlightAtlasDial : Control
             CornerRadiusTopLeft = 15, CornerRadiusTopRight = 15, CornerRadiusBottomLeft = 15,
             CornerRadiusBottomRight = 15 }, new Rect2(-220, 0, 758, 103));
         Vector2 center = new(152, 52), oval = new(149, 49);
-        var white = new Color("#eef8ff");
-        var cyan = new Color("#64ebe8");
         var lilac = new Color("#c3a6ef");
         // Caducada: queda como referencia histórica de comparación, no como propuesta vigente.
         var previewInk = _directions.Remaining is <= 0 ? new Color("#817a8a") : lilac;
@@ -252,16 +256,11 @@ internal partial class FlightAtlasDial : Control
         DrawColoredPolygon(Arc(center, oval, 0, MathF.Tau, 64, closed: false), new Color("#121f2d"));
         DrawPolyline(Arc(center, oval, 0, MathF.Tau, 64), new Color("#487488"), 1.5f, true);
         DrawPolyline(Arc(center, new Vector2(108, 32), 3.53f, 5.89f, 32), new Color("#2b4c61"), 1.2f, true);
-        DrawLine(new Vector2(152, 34), new Vector2(152, 65), new Color("#36566a"), 1);
-        DrawColoredPolygon(new[] { new Vector2(152, 14), new Vector2(161, 31), new Vector2(143, 31) }, white);
-        if (_directions.Motion is double motion)
-        {
-            Vector2 p = Pin(motion);
-            DrawColoredPolygon(new[] { p + new Vector2(0, -7), p + new Vector2(7, 0),
-                p + new Vector2(0, 7), p + new Vector2(-7, 0) }, cyan);
-        }
+        // En vuelo normal sólo quedan los mandos. El mapa conserva la trayectoria.
+        // Durante la guía, una marca de referencia se compara con el centro fijo.
         if (_directions.Preview is double preview)
         {
+            DrawLine(new Vector2(152, 22), new Vector2(152, 58), new Color("#8eaabb"), 2, true);
             Vector2 p = Pin(preview);
             for (int i = 0; i < 4; i++)
                 DrawArc(p, 9, i * Mathf.Pi * .5f, i * Mathf.Pi * .5f + .89f, 6, previewInk, 1.9f, true);
