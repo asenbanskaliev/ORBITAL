@@ -13,36 +13,51 @@ public partial class WorldRenderer
     private readonly MarsGpuBuffer?[] _marsGpuBuffers = new MarsGpuBuffer?[2];
     private int _marsGpuFront = -1;
     private bool _marsGpuUnavailable;
+    internal bool MapRockyMeasuredReliefBound { get; private set; }
 
     private Texture2D? MarsGpuTexture
         => _marsGpuFront >= 0 && _marsGpuBuffers[_marsGpuFront] is { } buffer
             && GodotObject.IsInstanceValid(buffer.View) ? buffer.View.GetTexture() : null;
 
-    private async void UpdateMarsGpu(MapPlanetPaint paint, MarsMotionFrame sample)
+    private async void UpdateRockyGpu(int slot, MapPlanetPaint paint, MarsMotionFrame sample)
     {
         long start = Stopwatch.GetTimestamp();
         try
         {
-            if (_marsGpuUnavailable || !CanAnimateMars())
+            if (_rockyMotionOwner != slot || _marsGpuUnavailable || !CanAnimateRocky(slot))
                 return;
+            var flight = Sim;
             int next = _marsGpuFront == 0 ? 1 : 0;
             if (_marsGpuBuffers[next] is null)
             {
                 Shader? shader = GD.Load<Shader>(paint.ShaderPath);
                 Texture2D? surface = GD.Load<Texture2D>(paint.SurfacePath);
-                if (shader is null || surface is null)
+                Texture2D? detail = paint.DetailPath is { } detailPath
+                    ? GD.Load<Texture2D>(detailPath) : null;
+                if (shader is null || surface is null || (paint.DetailPath is not null && detail is null))
                 {
                     _marsGpuUnavailable = true;
                     return;
                 }
-                var view = CreateMapPlanetViewport(MarsMotionSlot, shader, MarsMotionTextureSize, surface, null,
+                var view = CreateMapPlanetViewport(slot, shader, MarsMotionTextureSize, surface, detail,
                     out ShaderMaterial material);
+                if (slot is 0 or MarsMotionSlot)
+                    material.SetShaderParameter("live_inputs", true);
+                if (slot == MarsMotionSlot
+                    && GD.Load<Texture2D>("res://Assets/PlanetMaps/mars-mola-relief.webp") is { } relief)
+                {
+                    material.SetShaderParameter("relief_map", relief);
+                    material.SetShaderParameter("measured_relief", true);
+                    MapRockyMeasuredReliefBound = true;
+                }
+                else if (slot == 3 && detail is not null)
+                    MapRockyMeasuredReliefBound = true;
                 _marsGpuBuffers[next] = new MarsGpuBuffer(view, material);
             }
 
             var target = _marsGpuBuffers[next]!;
             target.Material.SetShaderParameter("sun_direction", sample.Sun);
-            target.Material.SetShaderParameter("surface_longitude", sample.Longitude);
+            target.Material.SetShaderParameter("surface_longitude", sample.Longitude + (slot == 3 ? .13f : 0f));
             target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             MapPlanetVolumeRequested++;
             double submitMs = StampMs(start);
@@ -52,7 +67,7 @@ public partial class WorldRenderer
             if (!GodotObject.IsInstanceValid(this) || !GodotObject.IsInstanceValid(target.View))
                 return;
             target.View.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-            if (!CanAnimateMars())
+            if (_rockyMotionOwner != slot || !ReferenceEquals(Sim, flight) || !CanAnimateRocky(slot))
                 return;
 
             long publishStart = Stopwatch.GetTimestamp();
@@ -75,7 +90,7 @@ public partial class WorldRenderer
         {
             if (GodotObject.IsInstanceValid(this))
             {
-                _mapPlanetPending[MarsMotionSlot] = false;
+                _mapPlanetPending[slot] = false;
                 if (IsInsideTree() && MapMode)
                     QueueRedraw();
             }

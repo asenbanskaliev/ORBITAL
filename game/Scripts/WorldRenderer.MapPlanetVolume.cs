@@ -41,7 +41,8 @@ public partial class WorldRenderer
         switch (code)
         {
             case "Mars": GetMarsPlanetPaint(code, ref paint); break;
-            case "Mercury": case "Venus": GetInnerPlanetPaint(code, ref paint); break;
+            case "Mercury": GetInnerPlanetPaint(code, ref paint); paint ??= MercuryPaint; break;
+            case "Venus": GetInnerPlanetPaint(code, ref paint); break;
             case "Jupiter": case "Saturn": case "Uranus": case "Neptune":
                 GetGiantPlanetPaint(code, ref paint); break;
         }
@@ -67,8 +68,8 @@ public partial class WorldRenderer
         if (slot >= 2 && paint is null)
             return;
 
-        MarsMotionFrame? motion = slot == MarsMotionSlot && !_mapPlanetPending[slot]
-            && _mapPlanetTextures[slot] is not null ? ReadMarsMotion(body, size) : null;
+        MarsMotionFrame? motion = UseRockyMotion(slot) && !_mapPlanetLegacyLook && !_mapPlanetPending[slot]
+            && _mapPlanetTextures[slot] is not null ? ReadRockyMotion(slot, body, size) : null;
         if (_mapPlanetTextures[slot] is { } texture)
         {
             // La esfera ocupa 2/2.37 del cuadro fuente. El lienzo se escala
@@ -89,12 +90,12 @@ public partial class WorldRenderer
                 Color night = paint?.Night ?? (slot == 1 ? new Color(.060f, .058f, .055f) : new Color(.035f, .081f, .123f));
                 DrawCircle(center, radius, night, filled: true, antialiased: false);
             }
-            if (slot == MarsMotionSlot && MapMode && !SystemView && ReferenceEquals(Sim.CurrentBody, body)
+            if (_rockyMotionOwner == slot && UseRockyMotion(slot) && MapMode && !SystemView && ReferenceEquals(Sim.CurrentBody, body)
                 && MarsGpuTexture is { } live)
                 texture = live;
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             if (motion is { } update && !_mapPlanetUnavailable[slot])
-                ScheduleMapPlanetBake(slot, paint, update);
+                ScheduleMapPlanetBake(slot, slot == 0 ? EarthLivePaint : paint, update);
             return;
         }
 
@@ -108,7 +109,7 @@ public partial class WorldRenderer
         if (motion is { } sample && paint is not null)
         {
             MarkMarsMotionRequest();
-            Callable.From(() => UpdateMarsGpu(paint, sample)).CallDeferred();
+            Callable.From(() => UpdateRockyGpu(slot, paint, sample)).CallDeferred();
         }
         else
             Callable.From(() => BakeMapPlanet(slot, paint)).CallDeferred();

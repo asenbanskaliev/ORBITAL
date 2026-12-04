@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode unshaded, cull_back;
 
 uniform bool lunar = false;
+uniform bool live_inputs = false;
+uniform vec3 sun_direction = vec3(-0.70, 0.65, 0.44);
+uniform float surface_longitude = 0.0;
 uniform sampler2D surface_map : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D detail_map : filter_linear_mipmap, repeat_enable;
 varying vec3 sphere_direction;
@@ -35,8 +38,9 @@ void fragment() {
         float exposure = 0.063 + direct * (0.50 + 0.48 * max(lambert, 0.0) - relief);
         ALBEDO = vec3(1.0, 0.989, 0.970) * gray * exposure;
     } else {
-        vec2 uv = surface_uv(n, radians(15.0), radians(15.0));
-        vec3 sun = normalize(vec3(-0.70, 0.65, 0.44));
+        float longitude = radians(15.0) + (live_inputs ? surface_longitude : 0.0);
+        vec2 uv = surface_uv(n, radians(15.0), longitude);
+        vec3 sun = live_inputs ? normalize(sun_direction) : normalize(vec3(-0.70, 0.65, 0.44));
         float lambert = dot(n, sun);
         float daylight = smoothstep(-0.055, 0.25, lambert);
         vec3 ground = texture(surface_map, uv).rgb;
