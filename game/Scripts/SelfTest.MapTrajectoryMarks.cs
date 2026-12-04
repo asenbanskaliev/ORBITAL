@@ -238,6 +238,8 @@ public partial class Main
                 bool completeTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_CONTINUOUS_RETURN") == "1";
                 NeedMapUi(!completeTrial || (atlasDeparture && verifyFineResolution),
                     "el ensayo continuo exige la vista previa fina y el punto protegido de Atlas");
+                bool surfaceTrial = System.Environment.GetEnvironmentVariable("ORS_CI_LUNAR_SURFACE_RETURN") == "1";
+                NeedMapUi(!surfaceTrial || completeTrial, "la prueba desde superficie exige la puerta hasta agua");
                 bool traditionalTrial = controlTrial == "traditional";
                 if (traditionalTrial)
                 {
@@ -265,8 +267,11 @@ public partial class Main
                     startFlight = scene._sim;
                     startFuel = startFlight.Vessel.FuelMass;
                     TraceAtlas("checkpoint");
+                    if (surfaceTrial)
+                        await LiftFromLunarSurface(startFlight);
                     await Near(true);
-                    scene.UpdatePrediction();
+                    if (!surfaceTrial)
+                        scene.UpdatePrediction();
                     await DrawFrames();
                     NeedMapUi(card.IsVisibleInTree() && card.Forecast.Text.Contains(missing, StringComparison.Ordinal)
                         && card.Proposal.Text.Contains(es ? "×1 → ajusta en vuelo → mapa." : "×1 → adjust in flight → map.", StringComparison.Ordinal)
@@ -553,11 +558,64 @@ public partial class Main
                             + $" card={card.GetGlobalRect()} viewport={tree.Root.GetVisibleRect()} visible={button.IsVisibleInTree()} disabled={button.Disabled}");
                         await MapUiClick(tree, button.GetGlobalRect().GetCenter());
                         await DrawFrames();
+                        bool sameTimeline = surfaceTrial ? flight.Time >= time && flight.Time < time + 180
+                            : flight.Time == time && flight.RigidBody.Position == position && flight.RigidBody.Velocity == velocity;
                         NeedMapUi(ReferenceEquals(scene._sim, flight) && flight.CurrentBody.CodeName == "Moon"
-                            && flight.Time == time && flight.RigidBody.Position == position && flight.RigidBody.Velocity == velocity
-                            && flight.Vessel.FuelMass == fuel && flight.Throttle == 0 && scene._burnPilot is null && scene._transferPilot is null,
+                            && sameTimeline && flight.Vessel.FuelMass == fuel && flight.Throttle == 0 && scene._burnPilot is null && scene._transferPilot is null,
                             "un gesto de vista previa actuó sobre el punto protegido");
                     }
+                }
+
+                async Task LiftFromLunarSurface(FlightSimulator flight)
+                {
+                    var launch = browser.PracticeAscentButton;
+                    string liftoff = es ? "Despegar a órbita (asistido)" : "Lift off to orbit (assisted)";
+                    string landed = Localization.Get("hud.telemetry.mode.landed");
+                    string destroyed = Localization.Get("hud.telemetry.mode.destroyed");
+                    string Telemetry() => scene._hud.MeasureTelemetry().Text;
+                    NeedMapUi(launch.IsVisibleInTree() && !launch.Disabled && launch.Text == liftoff
+                        && Telemetry().Contains(landed, StringComparison.OrdinalIgnoreCase)
+                        && flight.Mode == FlightMode.Landed && flight.CurrentBody.CodeName == "Moon",
+                        "no aparece el despegue desde una nave protegida apoyada en Luna");
+                    var vessel = flight.Vessel;
+                    var retained = vessel.Parts.Where(p => p.Attached).ToArray();
+                    double initial = flight.Time;
+                    await Capture(prefix + "-lunar-surface-before");
+                    scene.SetProcess(true);
+                    await MapUiClick(tree, launch.GetGlobalRect().GetCenter());
+                    NeedMapUi(ReferenceEquals(flight, scene._sim) && ReferenceEquals(vessel, flight.Vessel)
+                        && flight.Mode == FlightMode.Physics && launch.Text.Contains(es ? "Cancelar" : "Cancel", StringComparison.Ordinal),
+                        "el clic de despegue no inició vuelo real en la nave apoyada");
+                    TraceAtlas("CONTINUOUS SURFACE_LIFTOFF same=True uiClick=True");
+                    await Capture(prefix + "-lunar-surface-liftoff");
+                    await Near(true);
+                    string fast = es ? "Ritmo elegido: ×5" : "Selected rate: ×5";
+                    for (int click = 0; click < 4 && !card.Clock.Text.Split('\n')[0].Equals(fast, StringComparison.Ordinal); click++)
+                        await MapUiClick(tree, card.AdvanceTime.GetGlobalRect().GetCenter());
+                    NeedMapUi(card.Clock.Text.Split('\n')[0].Equals(fast, StringComparison.Ordinal),
+                        $"el reloj no eligió velocidad física para el ascenso: {card.Clock.Text}");
+                    const string orbitNotice = "Ascenso completado:";
+                    for (int frames = 0; frames < 4800 && !scene._hud.MessageText.StartsWith(orbitNotice, StringComparison.Ordinal); frames++)
+                    {
+                        if (frames % 120 == 0)
+                        {
+                            NeedMapUi(!Telemetry().Contains(destroyed, StringComparison.OrdinalIgnoreCase),
+                                "no sobrevivió el despegue: " + Telemetry().Replace('\n', '|'));
+                            TraceAtlas($"CONTINUOUS ASCENT progressFrame={frames} visible={Telemetry().Split('\n')[0]}");
+                        }
+                        await MapUiFrames(tree, 1);
+                    }
+                    NeedMapUi(scene._hud.MessageText.StartsWith(orbitNotice, StringComparison.Ordinal),
+                        "no se observó el fin del ascenso: " + Telemetry().Replace('\n', '|'));
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    NeedMapUi(ReferenceEquals(flight, scene._sim) && ReferenceEquals(vessel, flight.Vessel)
+                        && scene._guidance is null && flight.CurrentOrbit is { IsClosed: true } orbit
+                        && orbit.Periapsis - moon.Radius > 0 && flight.Time > initial && flight.Throttle == 0
+                        && flight.Vessel.FuelMass > 0 && flight.Vessel.FuelMass < startFuel && retained.All(p => p.Attached),
+                        "el rótulo no correspondió a una órbita lunar intacta del despegue original");
+                    TraceAtlas(FormattableString.Invariant(
+                        $"CONTINUOUS SURFACE_ORBIT same=True noReload=True periAboveM={flight.CurrentOrbit!.Periapsis - moon.Radius:F1}"));
+                    await Capture(prefix + "-lunar-surface-orbit");
                 }
 
                 async Task FlyVisibleManoeuvre(FlightSimulator flight, double initialFuel)
@@ -643,7 +701,7 @@ public partial class Main
                         "el hito visible no coincidió con contacto real de la nave original");
                     await Capture(prefix + "-lunar-return-water");
                     GD.Print(FormattableString.Invariant(
-                        $"LUNARCONTINUOUSWATER OK {prefix} same=True mouseAfterLunarCheckpoint=True air=True splashed=True impact={flight.LastImpactSpeed:F3}"));
+                        $"LUNARCONTINUOUSWATER OK {prefix} same=True mouseAfterLunarCheckpoint=True air=True splashed=True impact={flight.LastImpactSpeed:F3} initialSurface={surfaceTrial}"));
 
                     async Task WaitWithShield(Func<bool> ready, int limit, string stage)
                     {
@@ -935,7 +993,9 @@ public partial class Main
                 {
                     if (File.Exists(historyFile))
                         File.Delete(historyFile);
-                    string good = es ? "Practica lunar - escudo y paracaidas" : "Lunar practice - shield and chutes";
+                    string good = surfaceTrial
+                        ? (es ? "Superficie lunar - escudo y paracaidas" : "Lunar surface - shield and chutes")
+                        : (es ? "Practica lunar - escudo y paracaidas" : "Lunar practice - shield and chutes");
                     string bare = es ? "Practica lunar - sin escudo" : "Lunar practice - no shield";
                     var store = new FlightCheckpointStore(GameFlow.UserDataDir);
                     Seed(good, true);
@@ -975,7 +1035,13 @@ public partial class Main
                         var fleet = new VesselFleet(scene._system);
                         var flight = fleet.Add(vessel, moon, ConicOrbit.Circular(moon.Radius + 30_000, moon.Mass, 0, 0.3).Origin);
                         flight.RigidBody.Angle = 0.3;
-                        flight.Vessel.SetEngines(true);
+                        if (surfaceTrial)
+                        {
+                            const double phase = -0.5;
+                            var surface = Vec2d.FromAngle(phase, scene._system.SurfaceRadiusAt(moon, phase));
+                            flight.RestoreState(0, surface, Vec2d.Zero, phase - Math.PI / 2, FlightMode.Landed, 0);
+                        }
+                        flight.Vessel.SetEngines(!surfaceTrial);
                         store.Capture(name, fleet, GameFlow.Tutorials,
                             (scene._income ?? throw new InvalidOperationException("sin carrera")).Career.CompletedMissions, flight);
                     }

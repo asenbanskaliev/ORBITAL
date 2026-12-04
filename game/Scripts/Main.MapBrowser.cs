@@ -16,6 +16,8 @@ public partial class Main
     private CelestialBody? _previewNodeBody;
     private ConicOrbit? _previewNodeOrbit;
     private bool _previewOnly;
+    private FlightSimulator? _lunarAscentFlight;
+    private AscentGuidance? _lunarAscentGuide;
 
     // Una sola selección elegible para Tab y para el panel. Inspeccionar no
     // llama a esta puerta y no cambia la cámara, la nave ni la transferencia.
@@ -27,6 +29,48 @@ public partial class Main
     private bool CanUsePracticeLiftoff => LunarPracticeGuide.Enabled && CanUseMapBrowser
         && !_renderer.MapMode && !_renderer.SystemView && !_pause.IsOpen && !_sandboxPanel.IsOpen
         && !_hud.LogOpen && _sim.Mode == FlightMode.Landed && _sim.CurrentBody.CodeName == "Moon";
+
+    private string? ReadLunarAscentAction()
+    {
+        if (!LunarPracticeGuide.Enabled || !CanUseMapBrowser || _renderer.MapMode || _renderer.SystemView
+            || _pause.IsOpen || _sandboxPanel.IsOpen || _hud.LogOpen || _sim.CurrentBody.CodeName != "Moon")
+            return null;
+        if (_lunarAscentGuide is not null && ReferenceEquals(_guidance, _lunarAscentGuide)
+            && ReferenceEquals(_sim, _lunarAscentFlight))
+            return LunarPracticeGuide.Text("Cancelar ascenso asistido", "Cancel assisted ascent");
+        if (!CanUsePracticeLiftoff || Piloting || !_vessel.HasFuelInActiveStage)
+            return null;
+        return LunarPracticeGuide.Text("Despegar a órbita (asistido)", "Lift off to orbit (assisted)");
+    }
+
+    private void UseLunarAscentAction()
+    {
+        if (ReadLunarAscentAction() is null)
+            return;
+        if (_lunarAscentGuide is not null && ReferenceEquals(_guidance, _lunarAscentGuide)
+            && ReferenceEquals(_sim, _lunarAscentFlight))
+        {
+            _guidance = null;
+            _hud.Guidance = null;
+            _lunarAscentGuide = null;
+            _lunarAscentFlight = null;
+            _throttle = _sim.Throttle = 0;
+            return;
+        }
+        // El mando manual conserva su acción histórica. La opción de esta
+        // práctica usa el mismo lanzamiento y el guiado normal, ajustado a Luna.
+        LaunchCurrentFlight();
+        _lunarAscentFlight = _sim;
+        _lunarAscentGuide = new AscentGuidance
+        {
+            TargetAltitude = 30_000,
+            TurnStartAltitude = 250,
+            TurnEndAltitude = 7_500,
+            OrbitTolerance = 0.995,
+        };
+        _guidance = _lunarAscentGuide;
+        _hud.Guidance = _guidance;
+    }
 
     private bool CanShowPracticeChutes => LunarPracticeGuide.Enabled && CanUseMapBrowser
         && !_renderer.MapMode && !_renderer.SystemView && !_pause.IsOpen && !_sandboxPanel.IsOpen
@@ -58,6 +102,8 @@ public partial class Main
                     DeployCurrentParachutes();
             },
             CanPracticeManual = () => CanUsePracticeManual,
+            ReadPracticeAscent = ReadLunarAscentAction,
+            PracticeAscent = UseLunarAscentAction,
             CanPracticeLiftoff = () => CanUsePracticeLiftoff,
             PracticeLiftoff = () =>
             {
