@@ -2490,8 +2490,10 @@ public partial class Editor : Node2D
                     TryLoadDesign(announce: true);
                     return;
 
-                case Key.Escape when _editorDetails.Visible:
+                case Key.Escape when _editorDetails.Visible || _editorReview.Visible:
                     _editorDetails.Hide();
+                    _editorReview.Hide();
+                    QueueRedraw();
                     GetViewport().SetInputAsHandled();
                     return;
 
@@ -2818,38 +2820,7 @@ public partial class Editor : Node2D
         }
     }
 
-    private void DrawGhost(double x, double y)
-    {
-        double width = _rotation % 2 == 0 ? _selected.Width : _selected.Height;
-        double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
-
-        Color color = PartColors.For(_selected.Category);
-        color.A = 0.45f;
-
-        var corners = new[]
-        {
-            ToScreen(x, y),
-            ToScreen(x + width, y),
-            ToScreen(x + width, y + height),
-            ToScreen(x, y + height),
-        };
-
-        DrawColoredPolygon(corners, color);
-
-        if (_symmetry)
-        {
-            color.A = 0.22f;
-            var mirrored = new[]
-            {
-                ToScreen(-x - width, y),
-                ToScreen(-x, y),
-                ToScreen(-x, y + height),
-                ToScreen(-x - width, y + height),
-            };
-
-            DrawColoredPolygon(mirrored, color);
-        }
-    }
+    private void DrawGhost(double x, double y) => DrawFocusedPlacement(x, y);
 
     // -----------------------------------------------------------------------
     // Coordenadas

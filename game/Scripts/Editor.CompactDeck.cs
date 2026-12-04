@@ -40,7 +40,7 @@ public partial class Editor
             Alignment = HorizontalAlignment.Left,
         };
         _editorBrief.AddThemeFontSizeOverride("font_size", 13);
-        _editorBrief.Pressed += () => ToggleEditorDetails(false);
+        _editorBrief.Pressed += ToggleQuickReview;
         _editorDeckColumn.AddChild(_editorBrief);
 
         _editorDetails = DeckPanel("EditorDetailsPanel");
@@ -56,6 +56,7 @@ public partial class Editor
         _editorStageList = DeckReadout();
         rows.AddChild(_status);
         rows.AddChild(_editorStageList);
+        BuildQuickReview();
         GetViewport().SizeChanged += LayoutCompactDeck;
         _editorDeck.Resized += LayoutCompactDeck;
         LayoutCompactDeck();
@@ -108,12 +109,14 @@ public partial class Editor
         _editorDeck.Position = new Vector2(Mathf.Max(8, size.X - 12 - _editorDeck.Size.X), 12);
         _editorDetails.Position = new Vector2(size.X - 12 - panelWidth, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
         _editorDetails.Size = new Vector2(panelWidth, Mathf.Min(300, Mathf.Max(100, size.Y - _editorDetails.Position.Y - 12)));
+        LayoutQuickReview();
     }
 
     private void ToggleEditorDetails(bool stages)
     {
         if (_shop.IsOpen)
             return;
+        _editorReview.Hide();
         bool open = !_editorDetails.Visible || _editorShowsStages != stages;
         _editorShowsStages = stages;
         _editorReason.Visible = _status.Visible = !stages;
