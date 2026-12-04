@@ -153,7 +153,7 @@ public partial class WorldRenderer
                 return;
             }
 
-            view = CreateMapPlanetViewport(lunar, _mapPlanetShader, size, surface, detail);
+            view = CreateMapPlanetViewport(slot, shader, size, surface, detail);
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             MapPlanetVolumeRequested++;
             submitMs = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;
