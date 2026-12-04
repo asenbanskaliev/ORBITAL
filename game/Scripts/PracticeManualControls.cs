@@ -17,7 +17,16 @@ internal partial class PracticeManualControls : PanelContainer
     internal string ThrustReadout => _note.Text;
     private readonly Dictionary<PracticeManualCommand, Button> _buttons = new();
     private PracticeManualCommand? _held;
-    private Button? _gestureButton;
+    private Control? _gestureButton;
+    internal bool HeldOnAtlas { get; private set; }
+    private bool _atlasPresentation;
+    internal void UseAtlasPresentation(bool active)
+    {
+        _atlasPresentation = active;
+        if (active) Hide();
+        ButtonFor(PracticeManualCommand.Left).Visible = !active;
+        ButtonFor(PracticeManualCommand.Right).Visible = !active;
+    }
     private Label _header = null!;
     private Label _note = null!;
     private static string Text(string es, string en) => LunarPracticeGuide.Text(es, en);
@@ -77,13 +86,7 @@ internal partial class PracticeManualControls : PanelContainer
         };
         button.GuiInput += input =>
         {
-            if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false } click
-                && !click.AltPressed && !click.CtrlPressed && !click.ShiftPressed && !click.MetaPressed
-                && _gestureButton is null && Allowed())
-            {
-                _held = command;
-                _gestureButton = button;
-            }
+            TryHoldPointer(input, command, button, atlas: false);
         };
         button.MouseExited += () =>
         {
@@ -92,6 +95,17 @@ internal partial class PracticeManualControls : PanelContainer
         };
         _buttons.Add(command, button);
         parent.AddChild(button);
+    }
+
+    internal void TryHoldPointer(InputEvent input, PracticeManualCommand command, Control target, bool atlas)
+    {
+        if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true, DoubleClick: false } click
+            || click.AltPressed || click.CtrlPressed || click.ShiftPressed || click.MetaPressed
+            || _gestureButton is not null || !target.IsVisibleInTree() || !Allowed())
+            return;
+        _held = command;
+        _gestureButton = target;
+        HeldOnAtlas = atlas;
     }
 
     private void UpdateText()
@@ -137,23 +151,27 @@ internal partial class PracticeManualControls : PanelContainer
     {
         if (!available)
             Cancel();
-        Visible = available;
+        Visible = available && !_atlasPresentation;
         if (available)
             UpdateText();
     }
 
     internal PracticeManualCommand? ReadHeld()
     {
-        if (_held is not null && (!IsVisibleInTree() || !Allowed()))
+        if (_held is not null && (_gestureButton is not { } button || !button.IsVisibleInTree() || !Allowed()))
             Cancel();
         return _held;
     }
 
-    internal void Cancel() => _held = null;
+    internal void Cancel()
+    {
+        _held = null;
+        HeldOnAtlas = false;
+    }
 
     internal bool ObservePointer(InputEvent input)
     {
-        if (_gestureButton is not Button button)
+        if (_gestureButton is not Control button)
             return false;
         if (input is InputEventMouseMotion move && !button.GetGlobalRect().HasPoint(move.Position))
             Cancel();

@@ -20,8 +20,17 @@ public partial class Main
     {
         try
         {
-            Editor.C22ValidateProfile(fresh: true);
             var tree = (SceneTree)Engine.GetMainLoop();
+            if (System.Environment.GetEnvironmentVariable("ORS_CI_ATLAS_RUN_STATE") is string atlasState)
+            {
+                Editor.C22ValidateProfile(fresh: atlasState == "fresh");
+                await MapUiFrames(tree, 4);
+                var atlasScene = tree.CurrentScene as Main ?? throw new InvalidOperationException("falta escena Atlas");
+                await atlasScene.VerifyAtlasTurnHint(atlasState);
+                tree.Quit(0);
+                return;
+            }
+            Editor.C22ValidateProfile(fresh: true);
             await MapUiFrames(tree, 4);
             var scene = tree.CurrentScene as Main ?? throw new InvalidOperationException("falta Main");
             // Banco de interfaz: fija el estado de vuelo para comparar dibujo,
