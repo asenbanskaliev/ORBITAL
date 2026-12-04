@@ -107,6 +107,10 @@ public partial class Hud : CanvasLayer
     private bool _atlasVisible;
     private bool _atlasExpanded;
     internal Button AtlasDetails => _atlasDetails;
+    internal Button AtlasZoomOut { get; private set; } = null!;
+    internal Button AtlasZoomIn { get; private set; } = null!;
+    internal event System.Action<bool>? AtlasZoomRequested;
+
     internal bool AtlasLegacyVisible => _telemetry.Visible && _strip.Visible;
 
     /// <summary>
@@ -181,6 +185,9 @@ public partial class Hud : CanvasLayer
             PlaceMessage();
         };
         AddChild(_atlasDetails);
+        AtlasZoomOut = AddAtlasZoomButton("AtlasZoomOut", "−", 190, false);
+        AtlasZoomIn = AddAtlasZoomButton("AtlasZoomIn", "+", 242, true);
+
 
         UpdateControls();
         PlaceMessage();
@@ -439,9 +446,30 @@ public partial class Hud : CanvasLayer
         UpdateAtlasDetails();
     }
 
+    private Button AddAtlasZoomButton(string name, string text, float x, bool closer)
+    {
+        var button = new Button
+        {
+            Name = name, Text = text, Position = new Vector2(x, 14), Size = new Vector2(48, 44),
+            FocusMode = Control.FocusModeEnum.All, Visible = false, MouseForcePassScrollEvents = false
+        };
+        button.Pressed += () =>
+        {
+            if (_atlasVisible)
+                AtlasZoomRequested?.Invoke(closer);
+        };
+        AddChild(button);
+        return button;
+    }
+
     private void UpdateAtlasDetails()
     {
         _atlasDetails.Visible = _atlasVisible;
+        AtlasZoomOut.Visible = _atlasVisible;
+        AtlasZoomIn.Visible = _atlasVisible;
+        AtlasZoomOut.TooltipText = LunarPracticeGuide.Text("Alejar cámara", "Zoom camera out");
+        AtlasZoomIn.TooltipText = LunarPracticeGuide.Text("Acercar cámara", "Zoom camera in");
+
         _atlasDetails.Text = _atlasExpanded
             ? LunarPracticeGuide.Text("Ocultar detalles", "Hide details")
             : LunarPracticeGuide.Text("Ver detalles", "Show details");

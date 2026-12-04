@@ -332,6 +332,12 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels, LaunchArtworkRenderer = _renderer };
         AddChild(_hud);
+        _hud.AtlasZoomRequested += closer =>
+        {
+            if (CanShowAtlasFlightDial)
+                _renderer.Zoom = ApplyZoomStep(_renderer.Zoom, closer);
+        };
+
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -3416,6 +3422,9 @@ public partial class Main : Node2D, IFixedKeySink
     /// unica que puede notar que acercar y alejar siguen siendo inversas y que
     /// los topes no se movieron.
     /// </summary>
+    private static double ApplyZoomStep(double zoom, bool closer)
+        => closer ? System.Math.Min(64.0, zoom * 1.25) : System.Math.Max(0.02, zoom / 1.25);
+
     internal static bool ApplyZoomKey(Key keycode, double zoom, out double zoomAfter)
     {
         zoomAfter = zoom;
@@ -3423,11 +3432,11 @@ public partial class Main : Node2D, IFixedKeySink
         switch (KeyMap.ActionFor(keycode))
         {
             case KeyAction.ZoomIn:
-                zoomAfter = System.Math.Min(64.0, zoom * 1.25);
+                zoomAfter = ApplyZoomStep(zoom, true);
                 return true;
 
             case KeyAction.ZoomOut:
-                zoomAfter = System.Math.Max(0.02, zoom / 1.25);
+                zoomAfter = ApplyZoomStep(zoom, false);
                 return true;
 
             default:

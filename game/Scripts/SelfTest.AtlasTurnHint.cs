@@ -27,6 +27,7 @@ public partial class Main
         tree.Root.Size = tree.Root.ContentScaleSize;
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
+        bool cameraCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_CAMERA") == "1";
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
         bool endpoints = System.Environment.GetEnvironmentVariable("ORS_ATLAS_ENDPOINTS") == "1";
         bool staleFine = System.Environment.GetEnvironmentVariable("ORS_ATLAS_STALE_FINE") == "1";
@@ -59,6 +60,46 @@ public partial class Main
             _throttle = es ? .003 : .997;
         LunarPracticeGuide.SetEnabled(true);
         await MapUiFrames(tree, 8);
+        if (cameraCheck)
+        {
+            var zoomIn = _hud.AtlasZoomIn;
+            var zoomOut = _hud.AtlasZoomOut;
+            var mapButton = _mapBrowser.ToggleButton;
+            var details = _hud.AtlasDetails;
+            var view = GetViewportRect();
+            NeedMapUi(zoomIn.IsVisibleInTree() && zoomOut.IsVisibleInTree()
+                && view.Encloses(zoomIn.GetGlobalRect()) && view.Encloses(zoomOut.GetGlobalRect())
+                && !zoomIn.GetGlobalRect().Intersects(zoomOut.GetGlobalRect())
+                && !zoomOut.GetGlobalRect().Intersects(details.GetGlobalRect())
+                && !zoomIn.GetGlobalRect().Intersects(mapButton.GetGlobalRect())
+                && zoomIn.TooltipText == (es ? "Acercar cámara" : "Zoom camera in")
+                && zoomOut.TooltipText == (es ? "Alejar cámara" : "Zoom camera out"),
+                "la cámara no tiene dos mandos claros e independientes");
+            double original = _renderer.Zoom, throttleBefore = fixture.Throttle, fuelBefore = fixture.Vessel.FuelMass;
+            int warpBefore = fixture.Warp.Index;
+            bool enginesBefore = fixture.Vessel.Parts.Any(part => part.EngineOn);
+            await Capture("camera-before");
+            for (int i = 0; i < 21; i++)
+                await Tap(zoomIn);
+            NeedMapUi(_renderer.Zoom == 64 && ReferenceEquals(_sim, fixture)
+                && fixture.Throttle == throttleBefore && fixture.Vessel.FuelMass == fuelBefore
+                && fixture.Warp.Index == warpBefore && _turn == 0
+                && fixture.Vessel.Parts.Any(part => part.EngineOn) == enginesBefore,
+                "acercar no respetó el límite o cambió el vuelo");
+            await Capture("camera-closer");
+            await Tap(zoomOut);
+            NeedMapUi(Math.Abs(_renderer.Zoom - 51.2) < 1e-8 && _renderer.Zoom > original,
+                "alejar no usó la escala de la cámara");
+            double zoomAfter = _renderer.Zoom;
+            await Tap(mapButton);
+            NeedMapUi(!zoomIn.IsVisibleInTree() && !zoomOut.IsVisibleInTree() && _renderer.Zoom == zoomAfter,
+                "los mandos siguen visibles en el mapa o abrirlo alteró la cámara de vuelo");
+            await Tap(mapButton);
+            NeedMapUi(zoomIn.IsVisibleInTree() && zoomOut.IsVisibleInTree() && _renderer.Zoom == zoomAfter,
+                "cerrar el mapa perdió el encuadre de vuelo");
+            GD.Print($"ATLASCAMERA OK {h}p {lang} mouse=True limit=64 roundtripMap=True isolated=True");
+            return;
+        }
         // Solo el control público de acercar cambia la cámara tras cargar el banco.
         for (int i = 0; i < 19; i++)
             C22TapFlightKey(Key.Equal);
