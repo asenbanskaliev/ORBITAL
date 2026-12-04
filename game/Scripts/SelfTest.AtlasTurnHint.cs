@@ -28,6 +28,7 @@ public partial class Main
         Localization.SetLanguage(es ? Language.Spanish : Language.English);
 
         bool fineCheck = System.Environment.GetEnvironmentVariable("ORS_ATLAS_FINE") == "1";
+        bool ownership = state == "fresh" && System.Environment.GetEnvironmentVariable("ORS_ATLAS_OWNERSHIP") == "1";
         bool endpoints = System.Environment.GetEnvironmentVariable("ORS_ATLAS_ENDPOINTS") == "1";
         bool staleFine = System.Environment.GetEnvironmentVariable("ORS_ATLAS_STALE_FINE") == "1";
         bool expiry = staleFine || System.Environment.GetEnvironmentVariable("ORS_ATLAS_EXPIRY") == "1";
@@ -39,12 +40,12 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 2);
         vessel.AddPart(PartCatalog.Require("engine_kolibri"), 0, 4);
-        if (endpoints)
+        if (endpoints || ownership)
             vessel.SetEngines(false);
         var fixture = new FlightSimulator(_system, vessel, moon, ConicOrbit.Circular(moon.Radius + (feedback || fineCheck || expiry ? 30_000 : 4_500), moon.Mass, 0, .3).Origin);
         var vessels = new List<FlightSimulator> { fixture };
         FlightSimulator? alternate = null;
-        if (expiry && !es)
+        if (ownership || (expiry && !es))
         {
             // Un cuerpo distinto aísla el ciclo de propiedad de Atlas del render
             // de naves lejanas del mismo cuerpo (error independiente en el primer ensayo).
@@ -74,6 +75,11 @@ public partial class Main
             "el dial de juego no cabe o no tiene dos blancos amplios");
         NeedMapUi(!manual.ButtonFor(PracticeManualCommand.Left).Visible && !manual.ButtonFor(PracticeManualCommand.Right).Visible,
             "persisten los dos botones antiguos en el dial");
+        if (ownership)
+        {
+            await VerifyPointerOwnership(alternate!);
+            return;
+        }
         if (endpoints)
         {
             await VerifyThrottleEndpoints();
@@ -154,6 +160,77 @@ public partial class Main
         NeedMapUi(atlas.IsVisibleInTree() && !atlas.Hint.Visible && _turn == 0,
             "al volver, la ayuda insistió o quedó un giro activo");
         GD.Print($"ATLASTURN OK {h}p {lang} hoverKept=True rejectedKept=True accepted=True released=True hintHidden=True mapCancel=True intact=True");
+
+        async Task VerifyPointerOwnership(FlightSimulator second)
+        {
+            Vector2 left = atlas.Left.GetGlobalRect().GetCenter();
+            Vector2 more = atlas.ThrustMore.GetGlobalRect().GetCenter();
+            NeedMapUi(!atlas.Left.GetGlobalRect().HasPoint(more) && !atlas.ThrustMore.GetGlobalRect().HasPoint(left),
+                "el banco no distingue los controles");
+            int warp = fixture.Warp.Index;
+            double initialFuel = fixture.Vessel.FuelMass;
+
+            // Salir del blanco cancela el giro sin iniciar empuje en el blanco vecino.
+            await MovePoint(left, false);
+            await AtlasButton(left, true, alt: false);
+            NeedMapUi(fixture.TurnAxis > 0 && manual.HeldOnAtlas, "la pulsación no inició giro");
+            await MovePoint(more, true);
+            await MapUiFrames(tree, 5);
+            NeedMapUi(fixture.TurnAxis == 0 && fixture.Throttle == 0 && manual.ReadHeld() is null,
+                "arrastrar a empuje dejó giro o cambió el acelerador");
+            await MovePoint(left, true);
+            NeedMapUi(fixture.TurnAxis == 0, "volver sin soltar reanudó el giro cancelado");
+            await AtlasButton(left, false, alt: false);
+
+            // Abrir y cerrar el mapa sin soltar no transfiere el gesto ni lo rearma.
+            await MovePoint(more, false);
+            await AtlasButton(more, true, alt: false);
+            double retained = fixture.Throttle;
+            NeedMapUi(retained > 0 && retained < 1, "no hubo ajuste de empuje antes del mapa");
+            C22TapFlightKey(Key.M);
+            await MapUiFrames(tree, 6);
+            NeedMapUi(!atlas.IsVisibleInTree() && manual.ReadHeld() is null && fixture.Throttle == retained,
+                "el mapa no canceló el cambio de empuje al abrir");
+            C22TapFlightKey(Key.M);
+            await MapUiFrames(tree, 8);
+            NeedMapUi(atlas.IsVisibleInTree() && fixture.Throttle == retained && fixture.TurnAxis == 0,
+                "cerrar el mapa reactivó el gesto");
+            await AtlasButton(more, false, alt: false);
+            NeedMapUi(fixture.Throttle == retained, "la liberación tardía cambió el ajuste");
+
+            // Propagamos la notificación de aplicación a la escena, sin llamar Cancel.
+            await MovePoint(more, false);
+            await AtlasButton(more, true, alt: false);
+            double beforeFocus = fixture.Throttle;
+            NeedMapUi(beforeFocus > retained && beforeFocus < 1, "no se rearmó el acelerador con una pulsación nueva");
+            tree.Root.PropagateNotification((int)NotificationApplicationFocusOut);
+            await MapUiFrames(tree, 8);
+            NeedMapUi(fixture.Throttle == beforeFocus && fixture.TurnAxis == 0 && manual.ReadHeld() is null,
+                "al perder foco el acelerador siguió variando");
+            await AtlasButton(more, false, alt: false);
+
+            // Se cambia de nave mediante el control del juego sin soltar el dial.
+            await MovePoint(left, false);
+            await AtlasButton(left, true, alt: false);
+            NeedMapUi(fixture.TurnAxis > 0, "no se rearmó giro tras recuperar foco");
+            C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+            await MapUiFrames(tree, 8);
+            NeedMapUi(ReferenceEquals(_sim, second) && fixture.TurnAxis == 0 && fixture.Throttle == 0 &&
+                second.TurnAxis == 0 && second.Throttle == 0 && manual.ReadHeld() is null,
+                "la nave anterior o la nueva conservaron mandos de la anterior");
+            C22TapFlightKey(KeyMap.KeyFor(KeyAction.Fleet));
+            await MapUiFrames(tree, 8);
+            NeedMapUi(ReferenceEquals(_sim, fixture) && atlas.IsVisibleInTree() && fixture.TurnAxis == 0 &&
+                fixture.Throttle == 0 && fixture.Warp.Index == warp && fixture.Vessel.FuelMass == initialFuel,
+                "volver antes de soltar alteró giro, empuje, reloj o combustible");
+            await AtlasButton(left, false, alt: false);
+            await MovePoint(left, false);
+            await AtlasButton(left, true, alt: false);
+            NeedMapUi(fixture.TurnAxis > 0, "la liberación tardía bloqueó una pulsación posterior");
+            await AtlasButton(left, false, alt: false);
+            NeedMapUi(fixture.TurnAxis == 0 && !manual.HeldOnAtlas, "el nuevo giro no se libera");
+            GD.Print($"ATLASOWNERSHIP OK {h}p {lang} drag=True map=True focus=True fleet=True rearm=True");
+        }
 
         async Task VerifyThrottleEndpoints()
         {
