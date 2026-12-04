@@ -1,0 +1,92 @@
+name: ORBITAL - Atlas respuesta táctil
+on:
+  push:
+    branches: [ux/orbital-atlas-respuesta-tactil-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-atlas-jugable-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/ux/orbital-atlas-respuesta-tactil-20261204'
+    runs-on: windows-latest
+    timeout-minutes: 26
+    env:
+      DOTNET_ROLL_FORWARD: LatestMajor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          global-json-file: global.json
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar la cabina operativa con el ratón
+        shell: pwsh
+        run: |
+          $native = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$native/$($native)_console.exe"
+          $output = (New-Item -ItemType Directory -Path 'atlas-jugable-evidence').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-atlas-export')).FullName
+          $bin = Join-Path $export 'OrbitalRocketSimulator.exe'
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'No compiló Atlas.' }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+          & $godot --headless --path game --export-release 'Windows Desktop' $bin
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $bin -PathType Leaf)) { throw 'Falló la exportación.' }
+          foreach ($h in @('720','1080')) {
+            foreach ($lang in @('es','en')) {
+              if (($h -eq '720' -and $lang -ne 'es') -or ($h -eq '1080' -and $lang -ne 'en')) { continue }
+              $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ors-ci-c22-editor-" + [guid]::NewGuid().ToString('N'))
+              New-Item -ItemType Directory -Path $scratch | Out-Null
+              try {
+                foreach ($state in @('fresh')) {
+                  $log = Join-Path $output "${h}p-$lang-$state.log"
+                  $info = [Diagnostics.ProcessStartInfo]::new($bin)
+                  $info.UseShellExecute = $false
+                  $info.WorkingDirectory = $export
+                  $info.Environment['APPDATA'] = $scratch
+                  $info.Environment['LOCALAPPDATA'] = $scratch
+                  $info.Environment['ORS_CI_C22_PROFILE'] = $scratch
+                  $info.Environment['ORS_CI_ATLAS_RUN_STATE'] = $state
+                  $info.Environment['ORS_ATLAS_LIVE_DECK'] = '1'
+                  $info.Environment['ORS_ATLAS_HEIGHT'] = $h
+                  $info.Environment['ORS_ATLAS_LANG'] = $lang
+                  $info.Environment['ORS_ATLAS_EVIDENCE'] = $output
+                  foreach ($arg in @('--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'--','--map-trajectory-marks-test')) { $info.ArgumentList.Add($arg) }
+                  $proc = [Diagnostics.Process]::Start($info)
+                  try {
+                    if (!$proc.WaitForExit(90000)) { throw "Tiempo excedido ${h}p $lang $state" }
+                    $logText = Get-Content -LiteralPath $log -Raw
+                    Write-Host $logText
+                    $expected = "ATLASLIVE OK ${h}p $lang native=True lever=True map=True focus=True vessel=True turn=True clockX1=True extremes=True"
+                    if ($proc.ExitCode -ne 0 -or !$logText.Contains($expected) -or
+                        $logText -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|TRAJECTORYMARKTST FAIL)') { throw "Falta evidencia ${h}p $lang $state" }
+                    if (!$logText.Contains("ATLASCOMPACT OK ${h}p $lang height=134 realTimeLabel=True targetsClear=True clockKept=True tactile=True")) { throw "Falta prueba de tiempo real y espacio ${h}p $lang" }
+                  } finally {
+                    try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
+                    finally { $proc.Dispose() }
+                  }
+                }
+              } finally {
+                Remove-Item -LiteralPath $scratch -Recurse -Force
+              }
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $output -Filter "*-atlas-jugable.png").Count -ne 2 -or
+              @(Get-ChildItem -LiteralPath $output -Filter "*-atlas-reloj-*.png").Count -ne 2) { throw "Faltan capturas nativas." }
+      - name: Conservar capturas nativas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: atlas-jugable-evidence
+          path: atlas-jugable-evidence/
+          if-no-files-found: warn
+          retention-days: 7

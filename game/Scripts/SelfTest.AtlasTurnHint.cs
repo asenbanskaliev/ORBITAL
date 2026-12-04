@@ -672,8 +672,20 @@ public partial class Main
                 "el primer giro no retiró naturalmente la ayuda");
             await AtlasButton(firstTurn, false, alt: false);
 
-            await Tap(deck.ClockUp);
-            NeedMapUi(shot.Warp.Speed == 2 && shot.Throttle == retained && shot.TurnAxis == 0,
+            Vector2 clockPlus = deck.ClockUp.GetGlobalRect().GetCenter();
+            await MovePoint(clockPlus, false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Hover && shot.Warp.Speed == 1,
+                "pasar sobre + cambió el tiempo o no marcó el mando");
+            if (es)
+                await Capture("atlas-reloj-hover");
+            await AtlasButton(clockPlus, true, alt: false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Pressed && shot.Warp.Speed == 1,
+                "el reloj no separa pulsación visual de aplicación de la acción");
+            if (es)
+                await Capture("atlas-reloj-pulsado");
+            await AtlasButton(clockPlus, false, alt: false);
+            NeedMapUi(deck.PaintedClockUp == AtlasControlPaint.Hover
+                && shot.Warp.Speed == 2 && shot.Throttle == retained && shot.TurnAxis == 0,
                 "el reloj nuevo no seleccionó ×2 o contaminó otro mando");
             double clockStarted = shot.Time;
             for (int i = 0; i < 330 && (shot.Time - clockStarted < 1.7 || _hud.MessageText.Length != 0); i++)
@@ -694,13 +706,14 @@ public partial class Main
                 && labelWidth <= FlightAtlasDeck.ClockTarget(1).Size.X - 8
                 && !realRect.Intersects(deck.ClockDown.GetGlobalRect())
                 && !realRect.Intersects(deck.ClockUp.GetGlobalRect()),
-                "el botón Tiempo real no cabe o se mezcla con +/−");
+                $"Tiempo real desbordó: texto='{deck.ClockRealTime.Text}', ancho={labelWidth:F1}, "
+                + $"real={realRect}, menos={deck.ClockDown.GetGlobalRect()}, más={deck.ClockUp.GetGlobalRect()}");
             double missionClockBeforeReset = shot.Time;
             await Tap(deck.ClockRealTime);
             NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained
-                && shot.Time >= missionClockBeforeReset,
+                && shot.Time >= missionClockBeforeReset && deck.PaintedClockRealTime == AtlasControlPaint.Disabled,
                 "el botón Tiempo real reinició el cronómetro o tocó el empuje");
-            GD.Print($"ATLASCOMPACT OK {h}p {lang} height=134 realTimeLabel=True targetsClear=True clockKept=True");
+            GD.Print($"ATLASCOMPACT OK {h}p {lang} height=134 realTimeLabel=True targetsClear=True clockKept=True tactile=True");
 
             // Mapa abierto y cerrado antes de liberar: no hay reanudación ni
             // entrega de la liberación al mapa o al control que queda debajo.

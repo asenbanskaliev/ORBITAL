@@ -5,6 +5,8 @@ using Godot;
 
 namespace Ors.Game;
 
+internal enum AtlasControlPaint { Idle, Hover, Pressed, Disabled }
+
 // Dibuja la cabina. Los mandos nativos se superponen en FlightAtlasDial.
 internal partial class FlightAtlasDeck : Control
 {
@@ -20,9 +22,12 @@ internal partial class FlightAtlasDeck : Control
     internal int AppliedTier { get; set; }
     internal int Tiers { get; set; }
     internal bool ClockLocked { get; set; }
-    internal bool ThrottleHeld { get; set; }
-    internal bool LeftHeld { get; set; }
-    internal bool RightHeld { get; set; }
+    internal AtlasControlPaint ThrottlePaint { get; set; }
+    internal AtlasControlPaint LeftPaint { get; set; }
+    internal AtlasControlPaint RightPaint { get; set; }
+    internal AtlasControlPaint ClockDownPaint { get; set; }
+    internal AtlasControlPaint ClockRealTimePaint { get; set; }
+    internal AtlasControlPaint ClockUpPaint { get; set; }
     internal double? MotionOffset { get; set; }
     internal double? PreviewOffset { get; set; }
     internal bool PreviewExpired { get; set; }
@@ -37,9 +42,9 @@ internal partial class FlightAtlasDeck : Control
     internal static string RealTimeActionLabel(bool spanish) => spanish ? "Tiempo real" : "Real time";
     internal static Rect2 ClockTarget(int index) => index switch
     {
-        0 => new Rect2(680, 78, 54, 44),
-        1 => new Rect2(743, 78, 84, 44),
-        _ => new Rect2(836, 78, 54, 44),
+        0 => new Rect2(680, 78, 48, 44),
+        1 => new Rect2(736, 78, 98, 44),
+        _ => new Rect2(842, 78, 48, 44),
     };
 
     private static readonly Color Ink = new("#f0f7fe");
@@ -51,6 +56,8 @@ internal partial class FlightAtlasDeck : Control
     private static readonly Color ActionEdge = new("#6a8798");
     private static readonly Color Well = new("#0a1420");
     private static readonly Color EdgeLight = new("#476679");
+    private static readonly Color HoverEdge = new("#8cbdb8");
+    private static readonly Color RecessPressed = new("#263c4d");
     private static readonly Color PanelShadow = new(0f, 0f, 0f, .34f);
     private static readonly CultureInfo English = CultureInfo.InvariantCulture;
     private static readonly CultureInfo SpanishNumbers = CultureInfo.GetCultureInfo("es-ES");
@@ -95,11 +102,17 @@ internal partial class FlightAtlasDeck : Control
         Text(108, bottom + 4, "0", 11, Muted);
         float knob = bottom - (bottom - top) * (float)throttle;
         DrawLine(new Vector2(center, bottom), new Vector2(center, knob), Accent, 2, true);
-        Box(center - 18, knob - 9, 36, 18, ThrottleHeld ? new Color("#3d6268") : new Color("#253e49"), Accent, 5);
-        DrawLine(new Vector2(center - 12, knob - 6), new Vector2(center + 12, knob - 6),
-            new Color("#61918f"), 1, true);
+        bool grabbed = ThrottlePaint == AtlasControlPaint.Pressed;
+        if (!grabbed)
+            Box(center - 18, knob - 7, 36, 18, Well, Well, 5);
+        float face = knob + (grabbed ? 1f : 0f);
+        Box(center - 18, face - 9, 36, 18, grabbed ? new Color("#3d6268") : new Color("#253e49"),
+            ThrottlePaint == AtlasControlPaint.Hover ? HoverEdge : Accent, 5);
+        if (!grabbed)
+            DrawLine(new Vector2(center - 12, face - 6), new Vector2(center + 12, face - 6),
+                new Color("#61918f"), 1, true);
         for (int i = -1; i <= 1; i++)
-            DrawLine(new Vector2(center - 7, knob + i * 3), new Vector2(center + 7, knob + i * 3), Accent, 1, true);
+            DrawLine(new Vector2(center - 7, face + i * 3), new Vector2(center + 7, face + i * 3), Accent, 1, true);
     }
 
     private void DrawFlight()
@@ -126,8 +139,8 @@ internal partial class FlightAtlasDeck : Control
         if (PreviewOffset is double offset && double.IsFinite(offset))
             DrawBearing(center, heading + Radians(offset), 27, 33,
                 PreviewExpired ? new Color("#a49caf") : new Color("#d0b6ff"));
-        TurnButton(LeftTarget.Position.X, LeftTarget.Position.Y, false, LeftHeld);
-        TurnButton(RightTarget.Position.X, RightTarget.Position.Y, true, RightHeld);
+        TurnButton(LeftTarget.Position.X, LeftTarget.Position.Y, false, LeftPaint);
+        TurnButton(RightTarget.Position.X, RightTarget.Position.Y, true, RightPaint);
 
         Sep(238, 84, 632, 84);
         Sep(435, 94, 435, 121);
@@ -169,14 +182,11 @@ internal partial class FlightAtlasDeck : Control
         DrawCircle(p, 2, Accent, true, -1, true);
     }
 
-    private void TurnButton(float x, float y, bool right, bool pressed)
+    private void TurnButton(float x, float y, bool right, AtlasControlPaint paint)
     {
-        Box(x, y + 2, 48, 48, Well, Well, 9);
-        Box(x, y, 48, 48, pressed ? new Color("#263c4d") : Surface, ActionEdge, 9);
-        if (!pressed)
-            DrawLine(new Vector2(x + 9, y + 2), new Vector2(x + 39, y + 2), EdgeLight, 1, true);
+        float offset = DrawActionFace(new Rect2(x, y, 48, 48), paint);
         float dx = right ? 1 : -1;
-        var center = new Vector2(x + 24, y + 24);
+        var center = new Vector2(x + 24, y + 24 + offset);
         var points = new Vector2[23];
         for (int i = 0; i < points.Length; i++)
         {
@@ -208,9 +218,9 @@ internal partial class FlightAtlasDeck : Control
         float start = 785 - ((n - 1) * pitch + 8) / 2;
         for (int i = 0; i < n; i++)
             DrawRect(new Rect2(start + i * pitch, 67, 8, 2), i <= AppliedTier ? Accent : i <= RequestedTier ? Muted : Border);
-        ClockButton(0, "−", ClockLocked || RequestedTier <= 0);
-        ClockButton(1, RealTimeActionLabel(Spanish), ClockLocked || RequestedTier <= 0);
-        ClockButton(2, "+", ClockLocked || RequestedTier >= Tiers - 1);
+        ClockButton(0, "−", ClockDownPaint);
+        ClockButton(1, RealTimeActionLabel(Spanish), ClockRealTimePaint);
+        ClockButton(2, "+", ClockUpPaint);
     }
 
     private string CompactNumber(double value, string format) => double.IsFinite(value)
@@ -229,17 +239,31 @@ internal partial class FlightAtlasDeck : Control
         return $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
-    private void ClockButton(int index, string text, bool disabled)
+    private void ClockButton(int index, string text, AtlasControlPaint paint)
     {
         Rect2 r = ClockTarget(index);
-        float x = r.Position.X, y = r.Position.Y, w = r.Size.X, h = r.Size.Y;
-        Box(x, y + 2, w, h, Well, Well, 9);
-        Box(x, y, w, h, disabled ? Panel : Surface, disabled ? Border : ActionEdge, 9);
-        if (!disabled)
-            DrawLine(new Vector2(x + 8, y + 2), new Vector2(x + w - 8, y + 2), EdgeLight, 1, true);
+        float offset = DrawActionFace(r, paint);
         int size = index == 1 ? RealTimeFontSize : 20;
-        Text(x + (w - Measure(text, size)) / 2, y + (index == 1 ? 27 : 29),
-            text, size, disabled ? Muted : index == 1 ? Accent : Ink);
+        Text(r.Position.X + (r.Size.X - Measure(text, size)) / 2,
+            r.Position.Y + (index == 1 ? 27 : 29) + offset,
+            text, size, paint == AtlasControlPaint.Disabled ? Muted : index == 1 ? Accent : Ink);
+    }
+
+    private float DrawActionFace(Rect2 r, AtlasControlPaint paint)
+    {
+        float x = r.Position.X, y = r.Position.Y, w = r.Size.X, h = r.Size.Y;
+        float offset = paint == AtlasControlPaint.Pressed ? 2 : 0;
+        if (paint is AtlasControlPaint.Idle or AtlasControlPaint.Hover)
+            Box(x, y + 2, w, h, Well, Well, 9);
+        Color border = paint is AtlasControlPaint.Hover or AtlasControlPaint.Pressed ? HoverEdge
+            : paint == AtlasControlPaint.Disabled ? Border : ActionEdge;
+        Color fill = paint == AtlasControlPaint.Disabled ? Panel
+            : paint == AtlasControlPaint.Pressed ? RecessPressed : Surface;
+        Box(x, y + offset, w, h, fill, border, 9);
+        if (paint is AtlasControlPaint.Idle or AtlasControlPaint.Hover)
+            DrawLine(new Vector2(x + 8, y + 2), new Vector2(x + w - 8, y + 2),
+                paint == AtlasControlPaint.Hover ? HoverEdge : EdgeLight, 1, true);
+        return offset;
     }
 
     private void Text(float x, float baseline, string text, int size, Color ink)
