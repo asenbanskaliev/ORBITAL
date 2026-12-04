@@ -362,6 +362,11 @@ public partial class Main
                 int liveStep = Enumerable.Range(0, _sim.Warp.MaxIndex + 1)
                     .First(index => _sim.Warp.SpeedAt(index) == 500);
                 RestoreClock(otherSideTime, liveStep);
+                // En juego la flota publica el escalón desde su reloj; editar
+                // sólo el de la nave se sobrescribe en el siguiente avance.
+                int fleetWarpBeforeLive = Warp.Index;
+                Warp.SetIndex(liveStep);
+                Need(Warp.Speed == 500, "la flota no configuró ×500");
                 int doneBeforeLive = _renderer.MapMarsMotionCompleted;
                 double clockBeforeLive = _sim.Time;
                 SetProcess(true);
@@ -371,13 +376,14 @@ public partial class Main
                     await Frames();
                 Need(_renderer.MapMarsMotionCompleted > doneBeforeLive
                     && _sim.Time > clockBeforeLive && _sim.CurrentBody == body,
-                    $"vuelo vivo sin actualización: tiempo={_sim.Time - clockBeforeLive:F2}, texturas={_renderer.MapMarsMotionCompleted - doneBeforeLive}");
+                    $"vuelo vivo sin actualización: tiempo={_sim.Time - clockBeforeLive:F2}, texturas={_renderer.MapMarsMotionCompleted - doneBeforeLive}, warp={Warp.Speed}, modo={_sim.Mode}");
                 await Press(Key.Escape);
                 double clockPaused = _sim.Time;
                 int pausedRequests = _renderer.MapPlanetVolumeRequested;
                 await CheckIdle(pausedRequests, "pausa en vuelo vivo");
                 Need(_renderer.MapPlanetMotionPaused && _sim.Time == clockPaused, "el reloj siguió corriendo en pausa");
                 SetProcess(false);
+                Warp.SetIndex(fleetWarpBeforeLive);
                 await Press(Key.Escape);
                 GD.Print(FormattableString.Invariant($"MAINMAPMARSMOTION LIVE {stem} advanced_s={clockPaused - clockBeforeLive:F2} updated=True pausedClock=True"));
 
