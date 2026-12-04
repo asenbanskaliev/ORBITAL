@@ -25,6 +25,7 @@ public partial class Editor
         foreach (string key in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
             _editorBrief.AddThemeColorOverride(key, color);
         _editorReason.Text = reason + (notice && _notice != reason ? "\n" + _notice : string.Empty);
+        UpdateQuickReview(report, rejected.Length > 0);
     }
 
     private async System.Threading.Tasks.Task<bool> ReportEditorSpatialPreview()
@@ -36,52 +37,109 @@ public partial class Editor
         Vector2I initialSize = window.Size, initialContent = window.ContentScaleSize;
         var ready = _vessel;
         var selection = _selected;
+        var career = _career;
         bool symmetry = _symmetry;
         int rotation = _rotation;
         int readyParts = ready.Parts.Count;
 
+        await PointAt(new Vector2(24, 28));
+        bool idleImage = await CaptureEditorDeck("reposo");
         bool readyLabel = _editorBrief.Text == DeckText("Listo", "Ready") && StatusFits();
         Click(_editorBrief.GetGlobalRect().GetCenter());
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        bool readyReason = _editorReason.IsVisibleInTree() && _editorReason.Text.Contains(LaunchNotice(), System.StringComparison.Ordinal);
-        if (_editorDetails.Visible)
+        await Settle();
+        bool readyReason = CardFits() && CurrentStep("ready") && !_reviewNavigation.Visible;
+        bool readyImage = await CaptureEditorDeck("listo-tarjeta");
+        GD.Print($"EDITORREVIEW_READY label={readyLabel} open={_editorReview.Visible} fit={CardFits()} step={_reviewSteps[_reviewIndex].Code} nav={_reviewNavigation.Visible}");
+        if (_editorReview.Visible)
             PressKey(Key.Escape);
 
         _vessel = new Vessel("Banco de estructura sin piezas");
         _notice = string.Empty;
         UpdateStatus();
         QueueRedraw();
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Settle();
         bool blockedLabel = _editorBrief.Text == DeckText("Revisar", "Review") && StatusFits();
         Click(_editorBrief.GetGlobalRect().GetCenter());
-        bool blockedReason = _editorReason.IsVisibleInTree() && _vessel.Validate().Errors.Any()
-            && _vessel.Validate().Errors.All(error => _editorReason.Text.Contains(error, System.StringComparison.Ordinal));
+        await Settle();
+        bool blockedReason = CardFits() && CurrentStep("empty") && !_reviewNavigation.Visible;
         bool blockedImage = await CaptureEditorDeck("revisar");
-        if (_editorDetails.Visible)
+        if (_editorReview.Visible)
             PressKey(Key.Escape);
+
         var previousPending = GameFlow.PendingVessel;
         bool designExisted = System.IO.File.Exists(_designPath);
         byte[] previousDesign = designExisted ? System.IO.File.ReadAllBytes(_designPath) : [];
         Click(_editorLaunch.GetGlobalRect().GetCenter());
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Settle();
         bool guard = GetTree().CurrentScene == this && GameFlow.PendingVessel == previousPending
             && System.IO.File.Exists(_designPath) == designExisted
             && (!designExisted || System.IO.File.ReadAllBytes(_designPath).SequenceEqual(previousDesign));
 
+        _vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 0);
+        _vessel.AddPart(PartCatalog.Require("tank_1x2"), 4, 0);
+        UpdateStatus();
+        QueueRedraw();
+        Click(_editorBrief.GetGlobalRect().GetCenter());
+        await Settle();
+        bool multiple = CardFits() && CurrentStep("command") && _reviewNavigation.Visible
+            && _reviewSteps.Count == 2 && _reviewPrevious.Disabled && !_reviewNext.Disabled;
+        if (!_reviewNext.Disabled)
+            Click(_reviewNext.GetGlobalRect().GetCenter());
+        await Settle();
+        multiple &= CardFits() && CurrentStep("disconnected") && !_reviewPrevious.Disabled && _reviewNext.Disabled
+            && _reviewPosition.Text == DeckText("2 de 2", "2 of 2");
+        bool multipleImage = await CaptureEditorDeck("revision-multiple");
+        if (!_reviewPrevious.Disabled)
+            Click(_reviewPrevious.GetGlobalRect().GetCenter());
+        await Settle();
+        multiple &= CurrentStep("command") && _vessel.Parts.Count == 2;
+        if (_editorReview.Visible)
+            PressKey(Key.Escape);
+
         _vessel = ready.Clone();
-        _selected = PartCatalog.Require("tank_1x2");
+        _career = Ors.Core.Career.CareerRules.NewCareer();
+        _shop.Initialize(_career);
+        _selected = PartCatalog.All.First(part => !Ors.Core.Career.CareerRules.IsUnlocked(_career, part.Id));
         _symmetry = false;
         _rotation = 0;
-        UpdateStatus();
-        // La guía es decorativa: esta misma coordenada pasa por el encaje de producción.
         double top = ready.Parts.Where(part => part.Attached).Max(part => GridRect.Of(part).MaxY);
         Vector2 target = ToScreen(.5, top + .5);
-        MoveMouse(target);
+        var locked = _selected;
+        _vessel.AddPart(locked, 0, top);
+        double funds = _career.Funds;
+        UpdateStatus();
         QueueRedraw();
-        bool ghostImage = await CaptureEditorDeck("colocar");
+        Click(_editorBrief.GetGlobalRect().GetCenter());
+        await Settle();
+        bool careerCard = _vessel.Validate().IsValid && CardFits() && CurrentStep("career")
+            && !_reviewNavigation.Visible && _career.Funds == funds && !_shop.IsOpen;
+        bool careerImage = await CaptureEditorDeck("revision-carrera");
+        if (_editorReview.Visible)
+            PressKey(Key.Escape);
+        _vessel = ready.Clone();
+        UpdateStatus();
+        await PointAt(target);
+        bool lockedImage = await CaptureEditorDeck("celda-bloqueada");
+        bool lockedBefore = _drawnPlacementHint == PlacementHint.Locked && MarkerHasContrast();
         Click(target);
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        bool placed = _vessel.Parts.Count == readyParts + 1 && _vessel.Parts.Any(part =>
+        await Settle();
+        bool lockedGuard = lockedBefore && _vessel.Parts.Count == readyParts && _career.Funds == funds;
+
+        _career = career;
+        _shop.Initialize(_career);
+        _vessel = ready.Clone();
+        _selected = PartCatalog.Require("tank_1x2");
+        UpdateStatus();
+        var overlap = ToScreen(.5, .5);
+        await PointAt(overlap);
+        bool warned = _drawnPlacementHint == PlacementHint.Review;
+        await PointAt(target);
+        bool ghostImage = await CaptureEditorDeck("colocar");
+        bool validBefore = _drawnPlacementHint == PlacementHint.Fits && MarkerHasContrast();
+        Click(target);
+        await Settle();
+        GD.Print($"EDITORREVIEW_POINT viewport={GetViewport().GetMousePosition()} intended={target} hint={_drawnPlacementHint} contrast={validBefore} marker={_drawnMarkerCenter}");
+        bool placed = validBefore && _vessel.Parts.Count == readyParts + 1 && _vessel.Parts.Any(part =>
             part.Definition.Id == "tank_1x2" && part.Attached && GridRect.Of(part).MinY == top
             && GridRect.Of(part).MinX == 0.0);
 
@@ -96,19 +154,64 @@ public partial class Editor
         window.Size = reduced;
         for (int i = 0; i < 10; i++)
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Click(_editorBrief.GetGlobalRect().GetCenter());
+        await Settle();
         bool reducedFits = window.Size == reduced && StatusFits() && !UseEditorHangar(GetViewportRect().Size)
-            && GetViewportRect().Encloses(_editorDeck.GetGlobalRect());
+            && GetViewportRect().Encloses(_editorDeck.GetGlobalRect()) && CardFits();
         bool reducedImage = await CaptureEditorDeck("vista-reducida");
+        if (_editorReview.Visible)
+            PressKey(Key.Escape);
         window.ContentScaleSize = initialContent;
         window.Size = initialSize;
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await Settle();
 
         using Image mask = _workSurfaceMask?.GetImage() ?? Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
         bool softSurface = mask.GetWidth() == 64 && mask.GetPixel(0, 0).A < .001f
-            && mask.GetPixel(32, 32).A is > .30f and < .40f;
+            && mask.GetPixel(32, 32).A is > .14f and < .20f;
         GD.Print($"EDITORSPATIAL ready={readyLabel && readyReason} blocked={blockedLabel && blockedReason} guard={guard} placement={placed} reduced={reducedFits} softField={softSurface}");
-        return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && guard
+        GD.Print($"EDITORREVIEW multiple={multiple} career={careerCard} lockedClick={lockedGuard} warning={warned}");
+        return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && idleImage && readyImage && guard
+            && multiple && multipleImage && careerCard && careerImage && lockedGuard && lockedImage && warned
             && ghostImage && placed && reducedFits && reducedImage && softSurface;
+
+        async System.Threading.Tasks.Task Settle()
+        {
+            for (int i = 0; i < 3; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        async System.Threading.Tasks.Task PointAt(Vector2 position)
+        {
+            // Una notificación sintética no mueve el cursor físico que consulta el dibujado.
+            GetViewport().WarpMouse(position);
+            MoveMouse(position);
+            QueueRedraw();
+            await Settle();
+        }
+
+        bool CurrentStep(string key) => _reviewSteps[_reviewIndex].Code == key;
+        bool CardFits()
+            => _editorReview.IsVisibleInTree() && !_editorDetails.Visible
+               && _editorReview.Size.Y <= 112 && GetViewportRect().Encloses(_editorReview.GetGlobalRect())
+               && _reviewTitle.GetLineCount() + _reviewAction.GetLineCount() is >= 2 and <= 3;
+
+        bool MarkerHasContrast()
+        {
+            using Image image = GetViewport().GetTexture().GetImage();
+            int cx = Mathf.RoundToInt(_drawnMarkerCenter.X), cy = Mathf.RoundToInt(_drawnMarkerCenter.Y);
+            if (cx < 8 || cy < 8 || cx + 8 >= image.GetWidth() || cy + 8 >= image.GetHeight())
+                return false;
+            float min = 1, max = 0;
+            for (int y = cy - 8; y <= cy + 8; y++)
+            for (int x = cx - 8; x <= cx + 8; x++)
+            {
+                Color color = image.GetPixel(x, y);
+                float light = .2126f * color.R + .7152f * color.G + .0722f * color.B;
+                min = Mathf.Min(min, light);
+                max = Mathf.Max(max, light);
+            }
+            return max - min > .30f;
+        }
 
         bool StatusFits()
         {

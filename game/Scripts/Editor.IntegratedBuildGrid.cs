@@ -38,14 +38,14 @@ public partial class Editor
         var colors = new List<Color>(400);
         var axisPoints = new List<Vector2>(18);
         var axisColors = new List<Color>(9);
-        var upper = new Color(.71f, .73f, .73f, .30f);
-        const float sideFade = 36f;
-        const float topFade = 52f;
+        var upper = new Color(.68f, .69f, .68f, .15f);
+        const float sideFade = 65f;
+        const float topFade = 72f;
         for (double x = -GridHalfWidth; x <= GridHalfWidth; x += 1.0)
         {
             float px = ToScreen(x, 0).X;
             float weight = Mathf.SmoothStep(0f, sideFade, Mathf.Min(px - field.Position.X, field.End.X - px));
-            Color line = x == 0 ? new Color(.82f, .80f, .73f, .57f) : upper;
+            Color line = x == 0 ? new Color(.78f, .75f, .69f, .22f) : upper;
             line.A *= weight;
             AppendFadedGuide(x == 0 ? axisPoints : points, x == 0 ? axisColors : colors,
                 new Vector2(px, field.Position.Y), new Vector2(px, field.End.Y), topFade, line);
@@ -71,8 +71,8 @@ public partial class Editor
         [
             new(points.ToArray(), colors.ToArray(), 1f),
             new(axisPoints.ToArray(), axisColors.ToArray(), 1.4f),
-            GroundStroke(left + Vector2.Down, right + Vector2.Down, new Color(.05f, .05f, .06f, .72f), 3f),
-            GroundStroke(left, right, new Color(.82f, .78f, .65f, .68f), 1.6f),
+            GroundStroke(left + Vector2.Down, right + Vector2.Down, new Color(.05f, .05f, .06f, .42f), 1.7f),
+            GroundStroke(left, right, new Color(.82f, .78f, .65f, .46f), 1f),
         ];
 
         GuideStroke GroundStroke(Vector2 from, Vector2 to, Color color, float width)
@@ -94,7 +94,7 @@ public partial class Editor
             for (int x = 0; x < edge; x++)
             {
                 float u = Mathf.SmoothStep(0f, 10f, Mathf.Min(x, edge - 1 - x));
-                mask.SetPixel(x, y, new Color(.16f, .17f, .18f, .35f * u * v));
+                mask.SetPixel(x, y, new Color(.16f, .17f, .18f, .17f * u * v));
             }
         }
         return ImageTexture.CreateFromImage(mask);
