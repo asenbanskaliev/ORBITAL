@@ -181,6 +181,12 @@ public partial class Menu : Control
             return;
         }
 
+        if (SelfTest.HasFlag("--p8-stock-arrival"))
+        {
+            RunStockDelegatedArrival();
+            return;
+        }
+
         if (SelfTest.HasFlag("--stock-career-challenge-test"))
         {
             RunStockCareerChallenge();
