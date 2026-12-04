@@ -104,8 +104,11 @@ jobs:
             # Los gigantes comprueban exclusivamente el disco; Saturno mide la corona en su propio banco.
             if ($case.Name -eq 'gigantes') { $env:ORS_DIAG_SATURN_RING_OFF='1' }
             $log = Join-Path $folder 'renderer.log'
-            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
-              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--',$case.Flag)
+            $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy')
+            # El banco de contraste (#274) mide cadencia real; su reloj no se fuerza.
+            if ($case.Name -ne 'saturno-contraste') { $nativeArgs += @('--fixed-fps','60') }
+            $nativeArgs += @('--log-file',('"{0}"' -f $log),'--',$case.Flag)
+            $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru -ArgumentList $nativeArgs
             try {
               if (!$p.WaitForExit(180000)) { throw "Tiempo agotado en $($case.Name)" }
               $p.Refresh()
