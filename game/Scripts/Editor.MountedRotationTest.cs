@@ -173,7 +173,7 @@ public partial class Editor
                 await Wait();
                 Click(_buildStages.GetGlobalRect().GetCenter());
                 await Wait();
-                CheckCornerTest(StageShelfFits(), "La estantería de etapas no se abrió fuera de la rejilla.");
+                CheckCornerTest(StageShelfFits(), $"La estantería de etapas no se abrió fuera de la rejilla: {StageLayoutTrace()}");
                 Click(_stagePreviewNext.GetGlobalRect().GetCenter());
                 await Wait();
                 CheckCornerTest(_previewStageIndex == 0 && _stagePreviewInfo.IsVisibleInTree(), "No se abrió la primera etapa.");
@@ -243,6 +243,12 @@ public partial class Editor
                         box.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit &&
                         box.Encloses(_buildLaunch.GetGlobalRect());
                 }
+
+                string StageLayoutTrace() =>
+                    $"open={_stageShelfOpen} stage_disabled={_buildStages.Disabled} deck={_buildDeck.GetGlobalRect()} " +
+                    $"draft={_stageDraftPanel.Visible}:{_stageDraftPanel.GetGlobalRect()} " +
+                    $"preview={_stagePreviewPanel.Visible}:{_stagePreviewPanel.GetGlobalRect()} " +
+                    $"popover={_buildPopover.Visible} mounted={_mountedContext.Visible} view={GetViewportRect()}";
 
                 bool StageShelfFits()
                 {
