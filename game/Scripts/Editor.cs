@@ -128,6 +128,10 @@ public partial class Editor : Node2D
         LoadChallenges();
         GetViewport().SizeChanged += QueueRedraw;
         _selected = PartCatalog.Require("tank_1x2");
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0
+            && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
+            Localization.SetLanguage(OS.GetEnvironment("ORS_PLANOS_INGLES") == "1"
+                ? Language.English : Language.Spanish);
         BuildPalette();
         BuildStatus();
         BuildShop();
