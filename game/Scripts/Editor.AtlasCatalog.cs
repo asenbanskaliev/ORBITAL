@@ -12,11 +12,17 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private readonly List<(PartDefinition Part, Button Button, Label? Family)> _atlasRows = new();
+    private readonly List<(PartDefinition Part, Button Button, Label WidthGroup)> _atlasRows = new();
     private readonly List<(Label Header, PartCategory Category)> _atlasHeaders = new();
-    private readonly List<(Label Header, PartCategory Category)> _atlasFamilies = new();
+    private readonly List<(Label Header, PartCategory Category, double Width)> _atlasWidthGroups = new();
+    private static readonly double[] AtlasWidths = PartCatalog.All.Select(part => part.Width).Distinct().Order().ToArray();
     private LineEdit _atlasSearch = null!;
-    private OptionButton _atlasCategory = null!;
+    private OptionButton _atlasCategory = null!, _atlasWidth = null!;
+    private bool AtlasFilterPopupVisible => _atlasCategory.GetPopup().Visible || _atlasWidth.GetPopup().Visible;
+    private double? ChosenAtlasWidth => _atlasWidth.GetSelectedId() is int id && id > 0 && id <= AtlasWidths.Length
+        ? AtlasWidths[id - 1] : null;
+    private static CultureInfo AtlasNumbers => Localization.Current == Language.Spanish
+        ? CultureInfo.GetCultureInfo("es-ES") : CultureInfo.InvariantCulture;
     private Button _atlasClear = null!, _atlasBuy = null!;
     private Label _atlasEmpty = null!, _atlasInspection = null!;
     private PartDefinition? _atlasInspected;
@@ -51,8 +57,20 @@ public partial class Editor
     {
         _paletteTitle = new Label { Position = new Vector2(12, 12), MouseFilter = Control.MouseFilterEnum.Ignore };
         _paletteTitle.AddThemeFontSizeOverride("font_size", 16);
-        _atlasCategory = new OptionButton { Name = "AtlasCategory", Position = new Vector2(12, 38), Size = new Vector2(240, 29) };
+        _atlasCategory = new OptionButton
+        {
+            Name = "AtlasCategory", Position = new Vector2(12, 38), Size = new Vector2(135, 29),
+            FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        };
+        _atlasWidth = new OptionButton
+        {
+            Name = "AtlasWidth", Position = new Vector2(153, 38), Size = new Vector2(99, 29),
+            FitToLongestItem = false, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        };
+        _atlasCategory.AddThemeFontSizeOverride("font_size", 13);
+        _atlasWidth.AddThemeFontSizeOverride("font_size", 13);
         _atlasCategory.ItemSelected += _ => FilterAtlas();
+        _atlasWidth.ItemSelected += _ => FilterAtlas();
         _atlasSearch = new LineEdit
         {
             Name = "AtlasSearch", Position = new Vector2(12, 73), Size = new Vector2(170, 30), MaxLength = 72,
@@ -62,9 +80,11 @@ public partial class Editor
         {
             _atlasSearch.Text = string.Empty;
             _atlasCategory.Select(0);
+            _atlasWidth.Select(0);
             _atlasInspected = null;
             _atlasSearch.ReleaseFocus();
             _atlasCategory.ReleaseFocus();
+            _atlasWidth.ReleaseFocus();
             RefreshAtlasInspection();
             FilterAtlas();
         });
@@ -83,6 +103,7 @@ public partial class Editor
         _atlasBuy.Visible = false;
         AddChild(_paletteTitle);
         AddChild(_atlasCategory);
+        AddChild(_atlasWidth);
         AddChild(_atlasSearch);
         AddChild(_atlasClear);
         AddChild(_atlasInspection);
@@ -111,6 +132,7 @@ public partial class Editor
         if (!AtlasCatalogAvailable) return;
         _atlasSearch.ReleaseFocus();
         _atlasCategory.ReleaseFocus();
+        _atlasWidth.ReleaseFocus();
         _atlasInspected = part;
         if (WorkshopActive || CareerRules.IsUnlocked(_career, part.Id))
             SelectPart(part);
@@ -123,21 +145,27 @@ public partial class Editor
         if (_atlasLanguage != (int)Localization.Current)
         {
             int selected = System.Math.Max(0, _atlasCategory.Selected);
+            int width = System.Math.Max(0, _atlasWidth.Selected);
             _atlasCategory.Clear();
-            _atlasCategory.AddItem(Localization.Get("editor.atlas.all"), 0);
+            _atlasCategory.AddItem(Localization.Get("editor.atlas.allShort"), 0);
             foreach (PartCategory category in Enum.GetValues<PartCategory>())
                 _atlasCategory.AddItem(AtlasCategoryName(category), 1 + (int)category);
             _atlasCategory.Select(selected);
+            _atlasWidth.Clear();
+            _atlasWidth.AddItem(Localization.Get("editor.atlas.widthAny"), 0);
+            for (int i = 0; i < AtlasWidths.Length; i++)
+                _atlasWidth.AddItem(string.Format(AtlasNumbers, Localization.Get("editor.atlas.widthChoice"), AtlasWidths[i]), i + 1);
+            _atlasWidth.Select(width);
+            _atlasWidth.TooltipText = Localization.Get("editor.atlas.widthTip");
             _atlasSearch.PlaceholderText = Localization.Get("editor.atlas.search");
             _atlasClear.Text = Localization.Get("editor.atlas.clear");
             _atlasEmpty.Text = Localization.Get("editor.atlas.none");
             foreach (var row in _atlasRows) row.Button.Text = AtlasName(row.Part);
             foreach (var group in _atlasHeaders) group.Header.Text = AtlasCategoryName(group.Category);
-            foreach (var group in _atlasFamilies)
+            foreach (var group in _atlasWidthGroups)
             {
-                if (!group.Header.HasMeta("atlas_es"))
-                    group.Header.SetMeta("atlas_es", group.Header.Text);
-                group.Header.Text = Localization.Current == Language.Spanish ? group.Header.GetMeta("atlas_es").AsString() : AtlasCategoryName(group.Category);
+                group.Header.Text = string.Format(AtlasNumbers, Localization.Get("editor.atlas.widthGroup"), group.Width);
+                group.Header.TooltipText = Localization.Get("editor.atlas.widthTip");
             }
             _atlasLanguage = (int)Localization.Current;
             FilterAtlas();
@@ -149,17 +177,20 @@ public partial class Editor
     {
         if (_atlasEmpty is null) return;
         int category = _atlasCategory.GetSelectedId();
+        double? width = ChosenAtlasWidth;
         var tokens = NormalizeAtlasText(_atlasSearch.Text.Trim())
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var (part, button, _) in _atlasRows)
         {
             var searchable = NormalizeAtlasText($"{part.DisplayName} {AtlasEnglishNames.GetValueOrDefault(part.Id, part.DisplayName)} {part.Id.Replace('_', ' ')}");
-            button.Visible = (category <= 0 || category == 1 + (int)part.Category) && tokens.All(token => searchable.Contains(token, StringComparison.Ordinal));
+            button.Visible = (category <= 0 || category == 1 + (int)part.Category)
+                && (width is null || part.Width == width.Value)
+                && tokens.All(token => searchable.Contains(token, StringComparison.Ordinal));
         }
         foreach (var (header, kind) in _atlasHeaders)
             header.Visible = _atlasRows.Any(row => row.Part.Category == kind && row.Button.Visible);
-        foreach (var (header, _) in _atlasFamilies)
-            header.Visible = _atlasRows.Any(row => row.Family == header && row.Button.Visible);
+        foreach (var (header, _, _) in _atlasWidthGroups)
+            header.Visible = _atlasRows.Any(row => row.WidthGroup == header && row.Button.Visible);
         _atlasEmpty.Visible = !_atlasRows.Any(row => row.Button.Visible);
         if (_atlasInspected is { } inspected && !_atlasRows.Any(row => row.Part == inspected && row.Button.Visible))
         {
@@ -184,7 +215,8 @@ public partial class Editor
             last = string.Format(Localization.Get("editor.atlas.upgrade"), UpgradeText.Name(upgrade));
         else
             last = string.Format(Localization.Get("editor.atlas.locked"), CareerRules.PriceOf(inspected.Id));
-        _atlasInspection.Text = $"{AtlasName(inspected)}\n{AtlasCategoryName(inspected.Category)} · {inspected.Width:g} × {inspected.Height:g}\n{last}";
+        string size = string.Format(AtlasNumbers, "{0:g} × {1:g} m", inspected.Width, inspected.Height);
+        _atlasInspection.Text = $"{AtlasName(inspected)}\n{AtlasCategoryName(inspected.Category)} · {size}\n{last}";
         _atlasBuy.Text = string.Format(Localization.Get("editor.atlas.buy"), CareerRules.PriceOf(inspected.Id));
     }
 }
