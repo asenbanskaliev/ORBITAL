@@ -24,6 +24,7 @@ internal partial class FlightAtlasConcept : Control
     private static readonly Color Surface = new("#182736");
     private static readonly Color Border = new("#3a5368");
     private static readonly Color Accent = new("#6fe2d2");
+    private static readonly Color ActionEdge = new("#6a8798");
     private static readonly CultureInfo English = CultureInfo.InvariantCulture;
     private static readonly CultureInfo SpanishNumbers = CultureInfo.GetCultureInfo("es-ES");
     private CultureInfo Numbers => Spanish ? SpanishNumbers : English;
@@ -48,7 +49,7 @@ internal partial class FlightAtlasConcept : Control
 
         const float top = 60, bottom = 123;
         const int center = 161;
-        Box(center - 4, top - 4, 8, bottom - top + 8, Surface, Border, 4);
+        Box(center - 4, top - 4, 8, bottom - top + 8, Surface, ActionEdge, 4);
         for (int i = 0; i <= 4; i++)
         {
             float y = top + (bottom - top) * i / 4f;
@@ -60,6 +61,8 @@ internal partial class FlightAtlasConcept : Control
         float knob = bottom - (bottom - top) * (float)throttle;
         DrawLine(new Vector2(center, bottom), new Vector2(center, knob), Accent, 2, true);
         Box(center - 18, knob - 9, 36, 18, new Color("#253e49"), Accent, 5);
+        DrawLine(new Vector2(center - 12, knob - 6), new Vector2(center + 12, knob - 6),
+            new Color("#61918f"), 1, true);
         for (int i = -1; i <= 1; i++)
             DrawLine(new Vector2(center - 7, knob + i * 3), new Vector2(center + 7, knob + i * 3), Accent, 1, true);
     }
@@ -120,12 +123,21 @@ internal partial class FlightAtlasConcept : Control
 
     private void TurnButton(float x, float y, bool right)
     {
-        Box(x, y, 48, 48, Surface, Border, 9);
+        Box(x, y, 48, 48, Surface, ActionEdge, 9);
         float dx = right ? 1 : -1;
         var center = new Vector2(x + 24, y + 24);
-        var head = center + new Vector2(10 * dx, 0);
-        DrawLine(center - new Vector2(10 * dx, 0), head, Ink, 2, true);
-        DrawPolyline(new[] { head + new Vector2(-7 * dx, -7), head, head + new Vector2(-7 * dx, 7) }, Ink, 2, true);
+        var points = new Vector2[23];
+        for (int i = 0; i < points.Length; i++)
+        {
+            float angle = 2.6f + 3.27f * i / (points.Length - 1);
+            points[i] = center + new Vector2(dx * MathF.Cos(angle), MathF.Sin(angle)) * 10;
+        }
+        DrawPolyline(points, Ink, 2, true);
+        Vector2 head = points[^1];
+        Vector2 tangent = (head - points[^2]).Normalized();
+        Vector2 normal = new(-tangent.Y, tangent.X);
+        DrawPolyline(new[] { head - tangent * 6 + normal * 4, head,
+            head - tangent * 6 - normal * 4 }, Ink, 2, true);
     }
 
     private void DrawClock()
@@ -148,14 +160,24 @@ internal partial class FlightAtlasConcept : Control
 
     private void ClockButton(float x, string text, bool disabled)
     {
-        Box(x, 91, 64, 44, disabled ? Panel : Surface, Border, 9);
+        Box(x, 91, 64, 44, disabled ? Panel : Surface, disabled ? Border : ActionEdge, 9);
         Text(x + (64 - Measure(text, 20)) / 2, 119, text, 20, disabled ? Muted : Ink);
     }
 
-    private void Text(float x, float baseline, string text, int size, Color ink) =>
-        DrawString(ThemeDB.FallbackFont, new Vector2(x, baseline), text, HorizontalAlignment.Left, -1, size, ink);
-    private static float Measure(string text, int size) =>
-        ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
+    private void Text(float x, float baseline, string text, int size, Color ink)
+    {
+        // Rasteriza el texto al tamaño final del framebuffer. Escalar un atlas
+        // de glifos de 720p desenfoca los contornos en la captura a 1080p.
+        float scale = Scale.X;
+        DrawSetTransform(new Vector2(x, baseline), 0, Vector2.One / scale);
+        DrawString(ThemeDB.FallbackFont, Vector2.Zero, text,
+            HorizontalAlignment.Left, -1, Mathf.RoundToInt(size * scale), ink);
+        DrawSetTransform(Vector2.Zero);
+    }
+
+    private float Measure(string text, int size) =>
+        ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1,
+            Mathf.RoundToInt(size * Scale.X)).X / Scale.X;
     private void Sep(float x1, float y1, float x2, float y2) =>
         DrawLine(new Vector2(x1, y1), new Vector2(x2, y2), Border, 1, true);
     private void Box(float x, float y, float w, float h, Color fill, Color outline, int radius)
