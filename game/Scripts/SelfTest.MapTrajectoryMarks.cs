@@ -2290,7 +2290,7 @@ public partial class Main
                         && new[] { (Control)card.Proposal, card.Forecast, card.RealTime }
                             .All(child => rect.Encloses(child.GetGlobalRect()) && child.GetGlobalRect().HasArea())
                         && scene._hud.MapTrajectoryHudBounds().All(hud => !rect.Intersects(hud)),
-                        $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}");
+                        $"tarjeta fuera de margen o sobre HUD: {rect} en {screen}; {card.Proposal.Text} / {card.Forecast.Text}");
                 }
             }
 

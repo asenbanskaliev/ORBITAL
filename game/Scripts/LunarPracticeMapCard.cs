@@ -66,6 +66,7 @@ internal partial class LunarPracticeMapCard : PanelContainer
         _header = Line(col, new Color(0.72f, 0.87f, 1));
         Proposal = Line(col, new Color(1, 0.84f, 0.59f));
         Forecast = Line(col, new Color(0.71f, 0.97f, 1));
+        Forecast.AddThemeConstantOverride("line_spacing", 0);
         Clock = Line(col, new Color(0.82f, 0.91f, 1));
         Clock.AutowrapMode = TextServer.AutowrapMode.Off;
         var clockActions = new GridContainer { Columns = 2, MouseFilter = MouseFilterEnum.Ignore };
@@ -426,8 +427,15 @@ internal partial class LunarPracticeMapCard : PanelContainer
                 "FORECAST · No crossing.\nWait for “Escape to Earth”.");
         }
         else if (target is not null)
+        {
+            // La explicación ocupa el espacio de la segunda línea de propuesta
+            // en pantallas pequeñas; mantiene claro que el plan no se aplica.
+            if (ReferenceEquals(target.Parent, current) && plan is not null && orbit)
+                Proposal.Text = Text($"PROPUESTA · {BodyName(target)} (no aplicada)",
+                    $"PROPOSAL · {BodyName(target)} (not applied)");
             Forecast.Text = Text($"No se prevé un encuentro con {BodyName(target)} en el tramo mostrado.\nUn cruce de líneas no confirma un encuentro.",
                 $"No encounter with {BodyName(target)} is predicted on the shown segment.\nCrossing lines do not confirm an encounter.");
+        }
         else
             Forecast.Text = Text("PRONÓSTICO · Sin cruce en la traza actual.",
                 "FORECAST · No crossing on current path.");
