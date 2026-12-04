@@ -1458,7 +1458,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (BlockUnscheduledEngineClick(picked))
         {
-            _hud.ShowMessage(StageText("Usa el mando de encendido de la etapa.", "Use the stage ignition control."));
+            _hud.ShowMessage(StageDirectIgnitionHint());
             return;
         }
 

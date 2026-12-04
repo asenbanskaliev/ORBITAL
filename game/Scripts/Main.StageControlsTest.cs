@@ -97,11 +97,15 @@ public partial class Main
                 && _burnPilot is null && _transferPilot is null && _guidance is null
                 && BlockUnscheduledEngineClick(upper),
                 "un atajo, piloto o acceso directo ignoró el encendido explícito");
+            NeedStage(_hud.MeasureMessage().Text == StageIgnitionHint(inMap: false),
+                "el atajo bloqueado no mostró un aviso útil");
             await StageClick(_stageIgnite.GetGlobalRect().GetCenter());
             await StageFrames(20);
             NeedStage(ReferenceEquals(flight, _sim) && upper.EngineOn && !_stageAwaitingIgnition
                 && nextTank.Fuel < beforeSeparation && flight.Vessel.ActiveThrust > 0,
                 "el clic de encendido no produjo empuje y consumo en la misma nave");
+            NeedStage(_hud.MeasureMessage().Text == StageText("Motores de la etapa encendidos.", "Stage engines started."),
+                "el aviso de la etapa pendiente sobrevivió al encendido");
             await StageCapture("segunda-encendida", evidence);
 
             // Negativo de cobertura: se introduce una obstrucción en la etapa de arriba,
@@ -127,6 +131,8 @@ public partial class Main
             await StageClick(_stageIgnite.GetGlobalRect().GetCenter());
             NeedStage(!covered.EngineOn && coveredFlight.Vessel.ActiveThrust == 0,
                 "un clic encendió un motor cubierto");
+            NeedStage(_stageMouseStatus.Text.Contains(english ? "obstructed" : "tapado", StringComparison.Ordinal),
+                "el error legítimo desapareció al pulsar el mando bloqueado");
 
             FlightSimulator automatic = await InstallAtPad(DemoRocket.Build());
             NeedStage(!_manualStageIgnition && !_stageAwaitingIgnition, "un vuelo nuevo no volvió a automático");

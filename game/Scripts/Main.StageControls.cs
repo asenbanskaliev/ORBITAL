@@ -24,10 +24,16 @@ public partial class Main
 
     private string? MapStageIgnitionInstruction()
         => ManualStageCommandsActive && _stageAwaitingIgnition
-            ? _renderer.MapMode || _renderer.SystemView
-                ? StageText("Cierra el mapa. En Etapas: «Encender siguiente».", "Close the map. In Stages, choose ‘Ignite next stage’.")
-                : StageText("En Etapas, pulsa «Encender siguiente».", "In Stages, choose ‘Ignite next stage’.")
+            ? StageIgnitionHint(_renderer.MapMode || _renderer.SystemView)
             : null;
+
+    private static string StageIgnitionHint(bool inMap)
+        => inMap
+            ? StageText("Cierra el mapa. En Etapas: «Encender siguiente».", "Close the map. In Stages, choose ‘Ignite next stage’.")
+            : StageText("En Etapas, pulsa «Encender siguiente».", "In Stages, choose ‘Ignite next stage’.");
+
+    private static string StageDirectIgnitionHint()
+        => StageText("Usa el mando de encendido de la etapa.", "Use the stage ignition control.");
 
     private string? StageAssistanceBlock()
         => ManualStageCommandsActive
@@ -291,6 +297,12 @@ public partial class Main
             _vessel.SetEngines(true);
 
         _stageAwaitingIgnition = false;
+        // Reemplazar únicamente el recordatorio ya resuelto. Otro aviso de
+        // vuelo puede seguir siendo válido y no lo debe tapar este mando.
+        string notice = _hud.MeasureMessage().Text;
+        if (notice.Length == 0 || notice == StageIgnitionHint(inMap: true)
+            || notice == StageIgnitionHint(inMap: false) || notice == StageDirectIgnitionHint())
+            _hud.ShowMessage(StageText("Motores de la etapa encendidos.", "Stage engines started."));
         RefreshStageControls();
     }
 
