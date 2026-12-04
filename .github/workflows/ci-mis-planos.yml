@@ -38,10 +38,9 @@ jobs:
       - name: Exportar un solo ejecutable
         shell: pwsh
         run: |
-          $bin = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (!$bin) { $bin = (Get-Command godot4).Source }
-          $cli = [IO.Path]::ChangeExtension($bin, '_console.exe')
-          if (Test-Path $cli) { $bin = $cli }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $bin = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $bin -PathType Leaf)) { throw "No se encontró la consola de Godot: $bin" }
           $export = (New-Item -ItemType Directory -Force export).FullName
           & $bin --headless --path game --editor --import
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
