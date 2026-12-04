@@ -1,0 +1,82 @@
+name: ORBITAL · Despegue y etapas con ratón
+on:
+  push:
+    branches: [candidate/orbital-flight-stage-mouse-20261204]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flight-stage:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Validar el núcleo y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-stage-mouse')).FullName
+          $exe = Join-Path $scratch 'ORBITAL.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación' }
+          $logRoot = (New-Item -ItemType Directory -Path 'orbital-stage-mouse-evidence').FullName
+          "ORS_STAGE_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_STAGE_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_STAGE_LOG_ROOT=$logRoot" >> $env:GITHUB_ENV
+          "SHA=$env:GITHUB_SHA" | Set-Content (Join-Path $logRoot 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $logRoot 'manifiesto.txt')
+      - name: Despegar y separar la misma nave con clics en español e inglés
+        shell: pwsh
+        run: |
+          foreach ($case in @(@{Size='1280x720'; Locale='es'; English='0'},@{Size='1920x1080'; Locale='en'; English='1'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_STAGE_LOG_ROOT $case.Locale)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_STAGE_ROOT $case.Locale)).FullName
+            $log = Join-Path $folder 'vuelo.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_STAGE_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $env:ORS_STAGE_ROOT
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_STAGE_ENGLISH'] = $case.English
+            $info.Environment['ORS_STAGE_EVIDENCE'] = $folder
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--manual-flight-staging-test')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(170000)) { throw 'El banco de etapas agotó su tiempo' }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              $expected = "MANUALSTAGING OK size=$($case.Size) lang=$($case.Locale) contact=True lift=True same=True coastDry=True explicitIgnition=True covered=True automatic=True mapPauseFocus=True keyboardMenu=True"
+              if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or
+                  @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 3) {
+                throw "No se verificó la secuencia completa: $($case.Locale)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: orbital-stage-mouse-windows
+          path: orbital-stage-mouse-evidence

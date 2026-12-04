@@ -322,6 +322,7 @@ public partial class Main : Node2D, IFixedKeySink
         _sandboxPanel = new SandboxPanel();
         AddChild(_sandboxPanel);
         InstallSandboxScreen(_sandboxPanel, _pause, _hud);
+        InstallStageControls();
 
         // La carrera se lee una sola vez (item 477): de ese estado salen la
         // tolerancia de aterrizaje que hereda la flota y la economia que paga
@@ -354,6 +355,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--manual-flight-staging-test"))
+            CallDeferred(nameof(RunManualFlightStagingTest));
     }
 
     /// <summary>
@@ -910,6 +913,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Process(double delta)
     {
+        RefreshStageControls();
         if (_renderer is null || _paused)
         {
             return;
@@ -1106,6 +1110,9 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleStageShelfKey(key.Keycode))
+            return;
+
         if (ApplyPauseKey(key.Keycode, _paused, out bool pausedAfter))
         {
             if (pausedAfter)
@@ -1197,6 +1204,11 @@ public partial class Main : Node2D, IFixedKeySink
                 out string nodeKeyMessage))
         {
             HandleNodeOutcome(nodePlan, nodeCancelled, nodeKeyMessage);
+            return;
+        }
+
+        if (HandleManualStagingKey(key))
+        {
             return;
         }
 
@@ -1444,6 +1456,12 @@ public partial class Main : Node2D, IFixedKeySink
         ActivationZone? zone = ActivationZones.Zones(_vessel, _sim, _fleet!)
             .FirstOrDefault(candidate => ReferenceEquals(candidate.Part, picked));
 
+        if (BlockUnscheduledEngineClick(picked))
+        {
+            _hud.ShowMessage(StageText("Usa el mando de encendido de la etapa.", "Use the stage ignition control."));
+            return;
+        }
+
         if (!ActivationZones.TryActivate(_vessel, picked, _sim, _fleet!, out string reason))
         {
             _hud.ShowMessage($"{picked.Definition.DisplayName}: {reason}");
@@ -1558,6 +1576,12 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void ToggleAutopilot()
     {
+        if (ManualStageCommandsActive)
+        {
+            _hud.ShowMessage(StageText("Desactiva el encendido manual antes de usar el piloto.",
+                "Turn off manual staging before using the autopilot."));
+            return;
+        }
         _guidance = _guidance is null ? new AscentGuidance() : null;
         _hud.Guidance = _guidance;
 
@@ -2895,6 +2919,12 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        ExecuteLaunch(sim, vessel, revert);
+        return true;
+    }
+
+    private static void ExecuteLaunch(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
@@ -2902,7 +2932,6 @@ public partial class Main : Node2D, IFixedKeySink
 
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
     }
 
     /// <summary>
@@ -3955,6 +3984,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void ActivateFlight(FlightSimulator sim)
     {
+        if (!ReferenceEquals(_sim, sim))
+            ResetManualStageControls();
         _sim = sim;
         _vessel = sim.Vessel;
 
