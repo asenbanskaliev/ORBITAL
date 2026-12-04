@@ -82,11 +82,13 @@ public partial class VisualScreenAudit : Node
             var mute = Controls<CheckButton>(Current).Single(c => c.Name == "SettingsMute");
             var language = Controls<OptionButton>(Current).Single(c => c.Name == "Language");
             var back = Controls<Button>(Current).Single(c => c.Name == "SettingsBack");
-            Need(before == File.ReadAllText(settingsPath) && shield.Color.A == 1
-                && shield.GetGlobalRect().Encloses(GetViewport().GetVisibleRect())
-                && GetViewport().GetVisibleRect().Encloses(frame.GetGlobalRect())
+            await Capture("03-ajustes", "Marco abierto; incluye geometría del banco en el log.");
+            Need(before == File.ReadAllText(settingsPath), "abrir Ajustes escribió el perfil");
+            Need(shield.Color.A == 1 && shield.GetGlobalRect().Encloses(GetViewport().GetVisibleRect()),
+                $"el escudo no cubre entero: alfa={shield.Color.A}, rect={shield.GetGlobalRect()}, viewport={GetViewport().GetVisibleRect()}");
+            Need(GetViewport().GetVisibleRect().Encloses(frame.GetGlobalRect())
                 && frame.GetGlobalRect().Encloses(card.GetGlobalRect()),
-                "abrir Ajustes escribió el perfil, dejó el título detrás o perdió el marco");
+                $"marco={frame.GetGlobalRect()}, columna={card.GetGlobalRect()}, viewport={GetViewport().GetVisibleRect()}");
             await Frames();
             Need(GetViewport().GuiGetFocusOwner() == language, "el primer foco no entró al selector de idioma");
             await KeyPress(Key.Tab, shift: true);
@@ -101,7 +103,7 @@ public partial class VisualScreenAudit : Node
             Need(ReferenceEquals(Current.GetChildren().OfType<SettingsPanel>().Single(), panel)
                 && before == File.ReadAllText(settingsPath) && GameFlow.PendingVessel is null,
                 "el clic exterior atravesó Ajustes o cambió ajustes");
-            await Capture("03-ajustes", "Ajustes opaco, foco encerrado y clic fuera sin alterar el menú.");
+            // La captura ya se tomó sin foco cualificado antes de tocar nada.
             bool previousMute = GameFlow.Settings.Muted;
             await ClickPoint(mute.GetGlobalRect().GetCenter());
             Need(GameFlow.Settings.Muted != previousMute && AudioServer.IsBusMute(0) == !previousMute
