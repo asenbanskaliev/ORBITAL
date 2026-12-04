@@ -715,7 +715,7 @@ public partial class Main
                                                     {
                                                         string probeInsideAtmosphere = es ? "Periapsis dentro de la atmósfera." : "Periapsis within the atmosphere.";
                                                         string probeInsideHeading = es ? "TIERRA · EN ATMÓSFERA" : "EARTH · IN ATMOSPHERE";
-                                                        string closer = es ? "más cerca de la banda" : "closer to the band";
+                                                        string probeCloser = es ? "más cerca de la banda" : "closer to the band";
                                                         string probeStop = "alignment";
                                                         bool probeWitnessedAir = false;
                                                         int probePulses = 0;
