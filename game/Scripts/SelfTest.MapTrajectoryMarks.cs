@@ -583,25 +583,35 @@ public partial class Main
                     string inside = es ? "dentro de la atmósfera" : "within the atmosphere";
                     NeedMapUi(approach.Approach.Text.Contains(inside, StringComparison.Ordinal),
                         $"la maniobra real no dejó el periapsis en banda: {approach.Approach.Text}");
+                    TraceAtlas("CONTINUOUS EARTH_BAND same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
+                    // Cruzar a Tierra aún deja varios megámetros de costa.
+                    // Subimos el ritmo por controles visibles y bajamos con
+                    // margen antes de separar, sin alterar el estado de vuelo.
+                    await Near(true);
+                    if (ReadVisibleAltitude() > 1_000_000)
+                    {
+                        await SelectRate("×2500", 10);
+                        await WaitVisible(() => ReadVisibleAltitude() <= 1_000_000, 3600, "aproximación visible a 1 Mm");
+                        await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    }
+                    if (ReadVisibleAltitude() > 115_000)
+                    {
+                        await SelectRate("×100", 8);
+                        await WaitVisible(() => ReadVisibleAltitude() <= 115_000, 3600, "aproximación visible a 115 km");
+                    }
+                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
+                    TraceAtlas(FormattableString.Invariant($"CONTINUOUS COAST heightHudM={ReadVisibleAltitude():R}"));
+                    await Near(false);
                     await WaitVisible(() => stages.IsVisibleInTree() && !stages.SeparateButton.Disabled,
                         120, "separación visible de la etapa de retorno");
                     await MapUiClick(tree, stages.SeparateButton.GetGlobalRect().GetCenter());
                     NeedMapUi(ReferenceEquals(flight, scene._sim)
                         && flight.Vessel.Parts.Any(p => p.Attached && p.Definition.Id == "heat_shield_2x1"),
                         "se perdió la nave protegida al separar la etapa");
-                    TraceAtlas("CONTINUOUS EARTH_BAND same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
+                    TraceAtlas("CONTINUOUS CAPSULE same=True shield=True visible=" + approach.Approach.Text.Replace('\n', '|'));
                     await Capture(prefix + "-lunar-return-capsule");
                     await Near(true);
-                    // Se acelera sólo lejos del borde; para volver a física
-                    // el guion lee el indicador de altura del mismo HUD.
-                    if (ReadVisibleAltitude() > 115_000)
-                    {
-                        await SelectRate("×100", 8);
-                        await WaitVisible(() => ReadVisibleAltitude() <= 115_000, 6000, "aproximación visible a 115 km");
-                    }
-                    await MapUiClick(tree, card.RealTime.GetGlobalRect().GetCenter());
                     await SelectRate("×5", 4);
-                    TraceAtlas(FormattableString.Invariant($"CONTINUOUS COAST heightHudM={ReadVisibleAltitude():R}"));
                     await Near(false);
                     string air = es ? "EN ATMÓSFERA" : "IN ATMOSPHERE";
                     string thermal = Localization.Get("hud.telemetry.thermal").Split('{')[0].Trim();
@@ -632,7 +642,7 @@ public partial class Main
                     {
                         string wanted = (es ? "Ritmo elegido: " : "Selected rate: ") + rate;
                         bool Selected() => card.Clock.Text.Split('\n')[0]
-                            .Equals(wanted + (rate == "×100" ? (es ? " (rieles)" : " (rails)") : ""), StringComparison.Ordinal);
+                            .Equals(wanted + (rate != "×5" ? (es ? " (rieles)" : " (rails)") : ""), StringComparison.Ordinal);
                         for (int click = 0; click < limit && !Selected(); click++)
                         {
                             NeedMapUi(card.AdvanceTime.IsVisibleInTree() && !card.AdvanceTime.Disabled, "el reloj no ofrece este escalón");
