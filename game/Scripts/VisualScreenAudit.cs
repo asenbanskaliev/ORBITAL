@@ -90,12 +90,16 @@ public partial class VisualScreenAudit : Node
             await Screen<Menu>();
             await Click("menu.quick");
             flight = await Screen<Main>();
+            for (int i = 0; i < 180 && flight.AuditMode == FlightMode.Physics; i++)
+                await Frames(1);
             double pad = flight.AuditAltitude;
-            Need(flight.AuditMode is FlightMode.Landed or FlightMode.Physics && !flight.AuditMap
-                && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no inició cerca de la plataforma");
-            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida en superficie.");
-            await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
+            Need(flight.AuditMode == FlightMode.Landed && !flight.AuditMap
+                && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no se apoyó en la plataforma");
+            await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en superficie.");
             KeyEvent(Key.W, true);
+            await Frames(90);
+            Need(flight.AuditMode == FlightMode.Landed, "Acelerar antes de lanzar no debe soltar la plataforma");
+            await KeyPress(KeyMap.KeyFor(KeyAction.Launch));
             for (int i = 0; i < 420 && flight.AuditAltitude < pad + 12; i++)
                 await Frames(1);
             KeyEvent(Key.W, false);
