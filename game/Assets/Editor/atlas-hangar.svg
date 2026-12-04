@@ -1,27 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1280 720">
-  <title>Orbital: hangar Atlas</title>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 1280 720">
+  <title>Orbital: bahía de integración Atlas</title>
   <defs>
-    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#0e1621"/><stop offset=".48" stop-color="#1b2b3b"/><stop offset="1" stop-color="#141f2b"/></linearGradient>
-    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0" gradientUnits="objectBoundingBox"><stop stop-color="#141f2b"/><stop offset=".48" stop-color="#2a3c4d"/><stop offset="1" stop-color="#121c28"/></linearGradient>
-    <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#223343"/><stop offset=".44" stop-color="#172432"/><stop offset="1" stop-color="#101923"/></linearGradient>
-    <linearGradient id="side" x1="0" y1="0" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#1b2b3a"/><stop offset="1" stop-color="#111b27"/></linearGradient>
-    <radialGradient id="pool"><stop stop-color="#4f738b" stop-opacity=".48"/><stop offset=".52" stop-color="#37536a" stop-opacity=".22"/><stop offset="1" stop-color="#233746" stop-opacity="0"/></radialGradient>
-    <radialGradient id="shadow"><stop stop-color="#05080e" stop-opacity=".8"/><stop offset="1" stop-color="#05080e" stop-opacity="0"/></radialGradient>
+    <linearGradient id="depth" x2="0" y2="1"><stop stop-color="#101721"/><stop offset=".48" stop-color="#283746"/><stop offset="1" stop-color="#111b27"/></linearGradient>
+    <linearGradient id="steel" x2="1" y2="0"><stop stop-color="#1b2733"/><stop offset=".25" stop-color="#344654"/><stop offset=".76" stop-color="#263743"/><stop offset="1" stop-color="#131e29"/></linearGradient>
+    <linearGradient id="deck" x2="0" y2="1"><stop stop-color="#344450"/><stop offset=".23" stop-color="#293743"/><stop offset="1" stop-color="#111923"/></linearGradient>
+    <radialGradient id="light"><stop stop-color="#59738a" stop-opacity=".42"/><stop offset="1" stop-color="#3b556a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="vignette" cx=".5" cy=".45" r=".75"><stop offset=".38" stop-color="#0b121a" stop-opacity="0"/><stop offset="1" stop-color="#090e16" stop-opacity=".63"/></radialGradient>
+    <g id="tower">
+      <path d="M240 0h26v496l-26 17zm156 0h18v490l-18 7z" fill="url(#steel)" stroke="#0f1822" stroke-width="3"/>
+      <path d="M271 0v496m120-496v491" stroke="#526778" stroke-opacity=".56" stroke-width="2"/>
+      <path d="m272 36 118 72-118 42 118 61-118 31 118 54-118 25 118 48-118 16 118 42-118 11" fill="none" stroke="#3b5060" stroke-width="7"/>
+      <path d="m272 36 118 72-118 42 118 61-118 31 118 54-118 25 118 48-118 16 118 42-118 11" fill="none" stroke="#536775" stroke-opacity=".45" stroke-width="2"/>
+      <path d="m266 123 143-20v9l-143 22zm0 99 143-10v9l-143 12zm0 93 143-2v9l-143 4zm0 90 143 7v9l-143-6z" fill="#111b26" stroke="#526675" stroke-width="1.5"/>
+      <path d="m275 118 121-17m-121 117 121-9m-121 101 121-2m-121 92 121 6" stroke="#788286" stroke-opacity=".55" fill="none"/>
+      <path d="M309 170v249m16-252v253m-15-235 15-1m-15 17 15-1m-15 17 15-1m-15 17 15-1m-15 17 15-1m-15 17h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15m-15 16h15" stroke="#6b7172" stroke-opacity=".55" fill="none"/>
+      <path d="M239 492l29-6 7 28-43 12zm153-5h26l7 18-40 1z" fill="#121d28" stroke="#415461" stroke-width="1.5"/>
+      <path d="m270 133 32-5m-32 106 39-3m-39 97 30-1m-30 87 30 1" stroke="#a78653" stroke-opacity=".71" stroke-width="2"/>
+    </g>
   </defs>
-  <path fill="url(#wall)" d="M0 0h1280v720H0z"/>
-  <ellipse fill="url(#pool)" cx="630" cy="270" rx="568" ry="360"/>
-  <path fill="url(#floor)" d="M0 493L1280 510v210H0z"/>
-  <ellipse fill="url(#shadow)" cx="650" cy="655" rx="345" ry="35"/>
-  <ellipse fill="url(#pool)" cx="614" cy="561" rx="304" ry="42"/>
-  <path fill="none" stroke="#283e50" stroke-opacity=".48" d="M0 545h1280M0 578h1280M0 623h1280M0 685h1280M366 502L116 720M458 505L331 720M536 507L484 720M754 510l48 210M833 511l114 209M914 512l235 208"/>
-  <path fill="#101a25" d="M0 0h1280v58H0zm0 49 372 77 474 0 434-71v-11l-435 60H375L0 27z"/>
-  <path fill="url(#beam)" d="M0 60l355 78 536 0 389-76v13l-387 84H353L0 77zM376 158h22v351h-22zm483 0h22v351h-22z"/>
-  <path fill="#0c141e" opacity=".8" d="M371 159h5v349h-5zm510 0h8v353h-8z"/>
-  <path fill="url(#side)" stroke="#2b4052" stroke-opacity=".55" d="M274 177l69 18v259l-69 27zm640 16 81-18v307l-81-29z"/>
-  <path fill="#101d2a" d="M279 206l48 8v218l-48 18zm653 6 50-8v242l-50-14z"/>
-  <path fill="none" stroke="#34495b" stroke-opacity=".59" d="M285 228l35 5m-35 7 35 5m-35 7 35 5m618-24 37-6m-37 18 37-6m-37 18 37-6"/>
-  <path fill="none" stroke="#58798f" stroke-opacity=".49" stroke-width="2" d="M353 139h58m442 0h55"/>
-  <path fill="none" stroke="#526778" stroke-opacity=".38" stroke-width="2" d="M374 503h27m454 0h30"/>
-  <path fill="none" stroke="#72593b" stroke-opacity=".5" stroke-width="3" d="M300 547h39m-47 8h39m619-8h32m-25 8h32"/>
-  <path fill="#0b121a" opacity=".54" d="M0 0h246l-27 720H0zm1009 0h271v720h-245z"/>
+
+  <path fill="url(#depth)" d="M0 0h1280v720H0z"/>
+  <ellipse fill="url(#light)" cx="630" cy="279" rx="568" ry="278"/>
+  <!-- Fondo a distancia: paredes nervadas y vano de transferencia, no puertas a escala humana. -->
+  <path fill="#141e29" stroke="#354655" stroke-width="2" d="M0 54 423 6v456L0 540zm1280 0L857 6v456l423 78z"/>
+  <path d="M0 126l243-34m-243 158 243-21M0 378l243-11M0 490l243-29m1037-335-243-34m243 158-243-21m243 149-243-11m243 123-243-29" fill="none" stroke="#526372" stroke-opacity=".23"/>
+  <path d="M411 0h458v465H411z" fill="#1b2834"/>
+  <path d="M451 0v464m23-464v464m331-464v464m23-464v464" stroke="#536572" stroke-opacity=".26" fill="none"/>
+  <path d="M503 28h274v438H503z" fill="#121b26" stroke="#354754" stroke-width="10"/>
+  <path d="M520 38h240v424H520z" fill="#243441"/>
+  <path fill="none" stroke="#455964" stroke-opacity=".53" d="M520 102h240m-240 49h240m-240 49h240m-240 49h240m-240 49h240m-240 49h240m-240 49h240m-240 49h240"/>
+
+  <!-- La vía de transferencia converge bajo la plataforma de montaje. -->
+  <path fill="url(#deck)" d="m0 531 369-65h542l369 65v189H0z"/>
+  <path fill="none" stroke="#485d6c" stroke-opacity=".61" d="M0 572h1280M0 615h1280M0 670h1280M103 720l396-253M1177 720 781 467M255 720l270-253M1025 720 755 467"/>
+  <path fill="#101a24" opacity=".8" d="m565 470-167 250h25l150-250zm150 0 167 250h-25L707 470z"/>
+  <path d="m402 489-172 231m648-231 172 231" stroke="#111a24" stroke-width="8" fill="none"/>
+  <path d="m402 489-172 231m648-231 172 231" stroke="#4e6574" stroke-opacity=".62" stroke-width="2" fill="none"/>
+  <path d="m571 470-156 250m294-250 156 250" stroke="#65707a" stroke-opacity=".68" stroke-width="2" fill="none"/>
+  <path fill="#14202b" stroke="#4e626f" stroke-width="2" d="M471 653h338l37 33v10H434v-10z"/>
+  <path fill="#364753" d="M468 659h344l25 24H443z"/>
+  <path d="M443 691l6-6 M455 691l6-6 M467 691l6-6 M479 691l6-6 M491 691l6-6 M503 691l6-6 M515 691l6-6 M527 691l6-6 M539 691l6-6 M551 691l6-6 M563 691l6-6 M575 691l6-6 M587 691l6-6 M599 691l6-6 M611 691l6-6 M623 691l6-6 M635 691l6-6 M647 691l6-6 M659 691l6-6 M671 691l6-6 M683 691l6-6 M695 691l6-6 M707 691l6-6 M719 691l6-6 M731 691l6-6 M743 691l6-6 M755 691l6-6 M767 691l6-6 M779 691l6-6 M791 691l6-6 M803 691l6-6 M815 691l6-6 M827 691l6-6" stroke="#9e7950" stroke-opacity=".56" stroke-width="2" fill="none"/>
+  <path fill="none" stroke="#a68650" stroke-opacity=".66" stroke-width="2" d="m404 605-63 66m65-53-37 40m507-53 63 66m-65-53 37 40"/>
+  <path d="m311 579 3-4h39l-3 4zm-35 47 4-5h49l-4 5zm693-47-3-4h-39l3 4zm35 47-4-5h-49l4 5z" fill="#8b7557" opacity=".48"/>
+
+  <!-- Dos torres de servicio con pasarelas, escalera, arriostramiento y grúa puente. -->
+  <use xlink:href="#tower"/>
+  <use xlink:href="#tower" transform="translate(1280 0) scale(-1 1)"/>
+  <path d="M228 36 412 5h456l184 31v21L866 34H414L228 57z" fill="#101b26" stroke="#465b6c" stroke-width="2"/>
+  <path d="m230 43 182-28h456l182 28m-813 9 29-19 31 13 32-20 35 13 33-23 23 14 29-15 31 15 31-15 31 15 31-15 31 15 31-15 31 15 31-15 31 15 31-15 31 15 31-15 31 15 23-14 33 23 35-13 32 20 31-13 29 19" fill="none" stroke="#617583" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M327 62h626v11H327z" fill="#293d4b" stroke="#111c28" stroke-width="2"/>
+  <path d="M321 74h638" stroke="#56707e" stroke-opacity=".64" stroke-width="2"/>
+  <path d="M372 69h36v17h-36z" fill="#76674d" stroke="#20252c" stroke-width="2"/>
+  <path d="M386 86v31m7-31v31m-7 0h7v7l-4 5-5-3v-4" fill="none" stroke="#7f8e93" stroke-opacity=".75" stroke-width="2"/>
+  <path d="M332 75h25m544 0h45m-546 158h22m438 0h21" stroke="#82a2b3" stroke-opacity=".62" stroke-width="3"/>
+  <path d="M120 487V232l56-10v274zm984 9V222l56 10v255z" fill="#151f29" stroke="#323f4b" stroke-width="2"/>
+  <path d="m126 242 44-7m-44 24 44-7m-44 191 44 6m984-207-44-7m44 24-44-7m44 191-44 6" stroke="#5d6d75" stroke-opacity=".43" fill="none"/>
+  <path fill="#0b121a" opacity=".55" d="M0 0h231l-20 720H0zm1049 0h231v720h-211z"/>
+  <path fill="url(#vignette)" d="M0 0h1280v720H0z"/>
 </svg>
