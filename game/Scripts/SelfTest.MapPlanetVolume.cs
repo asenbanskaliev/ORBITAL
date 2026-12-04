@@ -67,6 +67,11 @@ public partial class Main
             await MapUiFrames(tree, 7);
             if (ReferenceEquals(body, earth))
             {
+                // Al cambiar de nave, el vuelo descarta el plan pero conserva el
+                // destino. El botón Fijar queda deshabilitado hasta quitarlo.
+                if (_target is not null)
+                    await MapUiClick(tree, ui.ClearButton.GetGlobalRect().GetCenter());
+                NeedMapUi(_target is null, "No se pudo quitar el destino de la comparación anterior.");
                 await MapUiClick(tree, ui.BodyButton(moon).GetGlobalRect().GetCenter());
                 await MapUiClick(tree, ui.SetButton.GetGlobalRect().GetCenter());
                 NeedMapUi(ReferenceEquals(_target, moon) && _plan is not null,
