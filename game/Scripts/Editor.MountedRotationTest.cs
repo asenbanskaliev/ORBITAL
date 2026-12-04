@@ -216,7 +216,7 @@ public partial class Editor
                 Press(Key.Escape);
                 await Wait();
                 CheckCornerTest(originalContext.SequenceEqual(File.ReadAllBytes(_designPath)) &&
-                    File.ReadAllBytes(_careerPath).SequenceEqual(careerBefore) && !File.Exists(GameFlow.SavePath),
+                    File.ReadAllBytes(GameFlow.CareerPath).SequenceEqual(careerBefore) && !File.Exists(GameFlow.SavePath),
                     "Los paneles cambiaron el plano, la carrera o el vuelo.");
                 var reduced = new Vector2I(960, 540);
                 tree.Root.ContentScaleSize = reduced;
