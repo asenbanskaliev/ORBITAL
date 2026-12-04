@@ -14,9 +14,10 @@ public partial class WorldRenderer
     private const int ObservatoryPlanetTextureSize = 512;
     private readonly bool _mapPlanetLegacyLook
         = System.Environment.GetEnvironmentVariable("ORS_DIAG_MAP_PLANET_LEGACY_LOOK") == "1";
-    private readonly Texture2D?[] _mapPlanetTextures = new Texture2D?[2];
-    private readonly bool[] _mapPlanetPending = new bool[2];
-    private readonly bool[] _mapPlanetUnavailable = new bool[2];
+    private const int MapPlanetSlots = 11;
+    private readonly Texture2D?[] _mapPlanetTextures = new Texture2D?[MapPlanetSlots];
+    private readonly bool[] _mapPlanetPending = new bool[MapPlanetSlots];
+    private readonly bool[] _mapPlanetUnavailable = new bool[MapPlanetSlots];
     private Shader? _mapPlanetShader;
     private bool? _mapPlanetDisplaySupported;
     internal bool MapPlanetVolumeEnabled { get; set; }
@@ -25,17 +26,48 @@ public partial class WorldRenderer
     internal int MapPlanetVolumeRequested { get; private set; }
     internal int MapPlanetVolumeCompleted { get; private set; }
     internal double MapPlanetVolumeLastCpuMs { get; private set; }
-    internal bool MapPlanetVolumePending => _mapPlanetPending[0] || _mapPlanetPending[1];
+    internal bool MapPlanetVolumePending => Array.Exists(_mapPlanetPending, static pending => pending);
+
+    // El sombreado y el color del disco son de presentación. Un proveedor no
+    // implementado deja el mismo disco plano y no genera una textura.
+    private sealed record MapPlanetPaint(string ShaderPath, string SurfacePath, string? DetailPath, Color Night);
+    static partial void GetMarsPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
+    static partial void GetDwarfPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
+    static partial void GetInnerPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
+    static partial void GetGiantPlanetPaint(string bodyCode, ref MapPlanetPaint? paint);
+
+    private static MapPlanetPaint? FindSupplementalPaint(string code)
+    {
+        MapPlanetPaint? paint = null;
+        switch (code)
+        {
+            case "Mars": GetMarsPlanetPaint(code, ref paint); break;
+            case "Ceres": case "Pluto": GetDwarfPlanetPaint(code, ref paint); break;
+            case "Mercury": case "Venus": GetInnerPlanetPaint(code, ref paint); break;
+            case "Jupiter": case "Saturn": case "Uranus": case "Neptune":
+                GetGiantPlanetPaint(code, ref paint); break;
+        }
+        return paint;
+    }
 
     // Esta capa ornamental es una orden de dibujo; no crea un Control sobre
     // el mapa, no recibe clic y no participa en el cálculo del radio.
     private void DrawMapPlanetVolume(CelestialBody body, Vector2 center, float radius, Vector2 size)
     {
-        int slot = body.CodeName switch { "Earth" => 0, "Moon" => 1, _ => -1 };
+        string code = body.CodeName;
+        int slot = code switch
+        {
+            "Earth" => 0, "Moon" => 1, "Mars" => 2, "Mercury" => 3, "Venus" => 4,
+            "Jupiter" => 5, "Saturn" => 6, "Uranus" => 7, "Neptune" => 8,
+            "Ceres" => 9, "Pluto" => 10, _ => -1,
+        };
         if (slot < 0 || !MapPlanetVolumeEnabled || MapPlanetVolumeForceUnavailableForTest
             || !center.IsFinite() || !float.IsFinite(radius) || radius < MapPlanetVolumeMinRadius
             || center.X + radius < 0 || center.X - radius > size.X
             || center.Y + radius < 0 || center.Y - radius > size.Y)
+            return;
+        MapPlanetPaint? paint = slot < 2 || _mapPlanetLegacyLook ? null : FindSupplementalPaint(code);
+        if (slot >= 2 && paint is null)
             return;
 
         if (_mapPlanetTextures[slot] is { } texture)
@@ -55,7 +87,7 @@ public partial class WorldRenderer
             // no deben asomar como un halo alrededor de la parte no iluminada.
             if (!_mapPlanetLegacyLook)
             {
-                Color night = slot == 1 ? new Color(.060f, .058f, .055f) : new Color(.035f, .081f, .123f);
+                Color night = paint?.Night ?? (slot == 1 ? new Color(.060f, .058f, .055f) : new Color(.035f, .081f, .123f));
                 DrawCircle(center, radius, night, filled: true, antialiased: false);
             }
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
@@ -64,7 +96,7 @@ public partial class WorldRenderer
 
         if (_mapPlanetUnavailable[slot] || _mapPlanetPending[slot] || !MayBakeMapPlanet()) return;
         _mapPlanetPending[slot] = true;
-        Callable.From(() => BakeMapPlanet(slot)).CallDeferred();
+        Callable.From(() => BakeMapPlanet(slot, paint)).CallDeferred();
     }
 
     private bool MayBakeMapPlanet()
@@ -72,7 +104,7 @@ public partial class WorldRenderer
             && MapPlanetVolumeEnabled && !MapPlanetVolumeForceUnavailableForTest
             && (_mapPlanetDisplaySupported ??= DisplayServer.GetName() != "headless") == true;
 
-    private SubViewport CreateMapPlanetViewport(bool lunar, Shader shader, int textureSize, Texture2D? surface, Texture2D? detail)
+    private SubViewport CreateMapPlanetViewport(int slot, Shader shader, int textureSize, Texture2D? surface, Texture2D? detail)
     {
         var world = new SubViewport
         {
@@ -81,12 +113,12 @@ public partial class WorldRenderer
         };
         AddChild(world);
         var material = new ShaderMaterial { Shader = shader };
-        material.SetShaderParameter("lunar", lunar);
-        if (surface is not null && detail is not null)
-        {
+        if (slot < 2)
+            material.SetShaderParameter("lunar", slot == 1);
+        if (surface is not null)
             material.SetShaderParameter("surface_map", surface);
+        if (detail is not null)
             material.SetShaderParameter("detail_map", detail);
-        }
         world.AddChild(new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = 1, Height = 2, RadialSegments = _mapPlanetLegacyLook ? 48 : 128, Rings = _mapPlanetLegacyLook ? 32 : 64 },
@@ -100,7 +132,7 @@ public partial class WorldRenderer
         return world;
     }
 
-    private async void BakeMapPlanet(int slot)
+    private async void BakeMapPlanet(int slot, MapPlanetPaint? paint)
     {
         SubViewport? view = null;
         long cpuStart = Stopwatch.GetTimestamp();
@@ -111,17 +143,20 @@ public partial class WorldRenderer
             bool lunar = slot == 1;
             var size = _mapPlanetLegacyLook ? LegacyMapPlanetTextureSize : ObservatoryPlanetTextureSize;
             string body = lunar ? "moon" : "earth";
-            Texture2D? surface = _mapPlanetLegacyLook ? null : GD.Load<Texture2D>($"res://Assets/PlanetMaps/{body}-surface.jpg");
-            Texture2D? detail = _mapPlanetLegacyLook ? null : GD.Load<Texture2D>($"res://Assets/PlanetMaps/{body}-detail.jpg");
-            _mapPlanetShader ??= GD.Load<Shader>(_mapPlanetLegacyLook
-                ? "res://Shaders/map_planet_volume.gdshader" : "res://Shaders/map_planet_observatory.gdshader");
-            if (_mapPlanetShader is null || (!_mapPlanetLegacyLook && (surface is null || detail is null)))
+            string? detailPath = paint is null ? $"res://Assets/PlanetMaps/{body}-detail.jpg" : paint.DetailPath;
+            Texture2D? surface = _mapPlanetLegacyLook ? null
+                : GD.Load<Texture2D>(paint?.SurfacePath ?? $"res://Assets/PlanetMaps/{body}-surface.jpg");
+            Texture2D? detail = _mapPlanetLegacyLook || detailPath is null ? null : GD.Load<Texture2D>(detailPath);
+            Shader? shader = paint is not null ? GD.Load<Shader>(paint.ShaderPath)
+                : (_mapPlanetShader ??= GD.Load<Shader>(_mapPlanetLegacyLook
+                    ? "res://Shaders/map_planet_volume.gdshader" : "res://Shaders/map_planet_observatory.gdshader"));
+            if (shader is null || (!_mapPlanetLegacyLook && (surface is null || (detailPath is not null && detail is null))))
             {
                 _mapPlanetUnavailable[slot] = true;
                 return;
             }
 
-            view = CreateMapPlanetViewport(lunar, _mapPlanetShader, size, surface, detail);
+            view = CreateMapPlanetViewport(slot, shader, size, surface, detail);
             view.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
             MapPlanetVolumeRequested++;
             submitMs = (Stopwatch.GetTimestamp() - cpuStart) * 1000.0 / Stopwatch.Frequency;

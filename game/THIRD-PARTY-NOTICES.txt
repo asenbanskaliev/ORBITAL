@@ -54,3 +54,8 @@ SOFTWARE.
     del segundo archivo. Su extensión y la restricción de editar únicamente
     este archivo mediante patch impiden incorporarlos en esta entrega.
     Estas rutas locales no sustituyen los avisos en una distribución.
+
+Texturas decorativas de Mercurio y nubes de Venus: Solar System Scope / INOVE, CC BY 4.0.
+Fuente y transformaciones: Assets/PlanetMaps/INNER-PLANETS.md.
+https://www.solarsystemscope.com/textures/
+https://creativecommons.org/licenses/by/4.0/
