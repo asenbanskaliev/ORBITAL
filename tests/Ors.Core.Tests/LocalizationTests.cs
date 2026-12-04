@@ -22,6 +22,41 @@ namespace Ors.Core.Tests;
 public class LocalizationTests
 {
 
+    [Fact]
+    public void UnaPartidaV2ConUnMotor_ConservaElIdAlMostrarElNombreNuevo()
+    {
+        const string fixture = """
+            {
+              "Version": 2, "BodyCodeName": "Earth",
+              "PositionX": 7000000, "PositionY": 0, "Mode": "Physics",
+              "Vessel": {
+                "Name": "Vuelo anterior",
+                "Parts": [
+                  { "DefinitionId": "capsule_small" },
+                  { "DefinitionId": "engine_hawk", "GridY": -2 }
+                ]
+              }
+            }
+            """;
+        var before = Localization.Current;
+        try
+        {
+            Localization.SetLanguage(Language.Spanish);
+            var flight = SaveGameService.Load(fixture, Ors.Core.World.DefaultSolarSystem.Create());
+            var engine = flight.Vessel.Parts.Single(p => p.Definition.Id == "engine_hawk");
+            Assert.Equal("Motor ORB-A120 · Ascenso", engine.Definition.DisplayName);
+            string capture = SaveGameService.ToJson(SaveGameService.Capture(flight));
+            Localization.SetLanguage(Language.English);
+            Assert.Equal("Engine ORB-A120 · Ascent", engine.Definition.DisplayName);
+            Assert.Equal(capture, SaveGameService.ToJson(SaveGameService.Capture(flight)));
+        }
+        finally
+        {
+            Localization.SetLanguage(before);
+        }
+    }
+
+
     [Theory]
     [InlineData("engine_kolibri", "Motor ORB-M15 · Ligero", "Engine ORB-M15 · Light", 15.0, 0.5, 260.0, 0.0)]
     [InlineData("engine_hawk", "Motor ORB-A120 · Ascenso", "Engine ORB-A120 · Ascent", 120.0, 3.5, 240.0, 0.0)]
