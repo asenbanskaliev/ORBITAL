@@ -39,14 +39,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación local.' }
           foreach ($height in @('576','720','1080')) {
             foreach ($lang in @('es','en')) {
-              foreach ($proposal in @('0','1')) {
+              foreach ($case in @('first-preview','settled-preview','settled-clear')) {
+              $proposal = if ($case -eq 'settled-clear') { '0' } else { '1' }
+              $onboard = if ($case -eq 'first-preview') { '1' } else { '0' }
               $mode = if ($proposal -eq '1') { 'with-preview' } else { 'without-preview' }
-              $log = Join-Path $out "$($height)p-$lang-$mode.log"
+              $hint = if ($onboard -eq '1') { 'first-use' } else { 'settled' }
+              $log = Join-Path $out "$($height)p-$lang-$mode-$hint.log"
               $info = [Diagnostics.ProcessStartInfo]::new($godot)
               $info.UseShellExecute = $false
               $info.WorkingDirectory = $project
               $info.Environment['ORS_CABIN_LANG'] = $lang
               $info.Environment['ORS_DISK_PROPOSAL'] = $proposal
+              $info.Environment['ORS_DISK_ONBOARD'] = $onboard
               $info.Environment['ORS_CABIN_HEIGHT'] = $height
               $info.Environment['ORS_CABIN_EVIDENCE'] = $out
               foreach ($arg in @('--path',$project,'--rendering-method','gl_compatibility','--fixed-fps','60','--audio-driver','Dummy','--log-file',$log,'res://Scenes/PracticeCabinPreview.tscn')) { $info.ArgumentList.Add($arg) }
@@ -56,7 +60,7 @@ jobs:
                 $lines = Get-Content -LiteralPath $log -Raw
                 Write-Host $lines
                 if ($proc.ExitCode -ne 0 -or
-                    $lines -notmatch "(?m)^CABINPROTOTYPE OK ${height}p $lang bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True disk=True rim=True preview=$mode" -or
+                    $lines -notmatch "(?m)^CABINPROTOTYPE OK ${height}p $lang bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True disk=True rim=True preview=$mode hint=$hint shallow=True" -or
                     $lines -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|CABINPROTOTYPE FAIL)') { throw "No se validó la maqueta ${height}p $lang." }
               } finally {
                 try { if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) } }
@@ -65,7 +69,7 @@ jobs:
               }
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 12) { throw 'Faltan capturas.' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 18) { throw 'Faltan capturas.' }
       - name: Guardar solo capturas y trazas de la maqueta
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

@@ -26,12 +26,14 @@ public partial class PracticeCabinPreview : Control
     private Rect2 _shipBounds;
     private bool _es;
     private bool _fits;
+    private bool _showHint;
 
     private string Tr(string es, string en) => _es ? es : en;
 
     public override void _Ready()
     {
         _es = System.Environment.GetEnvironmentVariable("ORS_CABIN_LANG") != "en";
+        _showHint = System.Environment.GetEnvironmentVariable("ORS_DISK_ONBOARD") != "0";
         MouseFilter = MouseFilterEnum.Ignore;
         _announcement = LabelAt(this, Tr("ATLAS DE VUELO  /  MAQUETA", "FLIGHT ATLAS  /  MOCKUP"), 14, Soft,
             new Rect2(0, 0, 326, 23), center: true);
@@ -133,7 +135,7 @@ public partial class PracticeCabinPreview : Control
         var v = GetViewportRect().Size;
         _fits = v.X >= 960 && v.Y >= 550;
         _disk.Visible = _fits;
-        _hint.Visible = _fits;
+        _hint.Visible = _fits && _showHint;
         foreach (Panel panel in _panels)
             panel.Visible = _fits;
         _announcement.Text = _fits ? Tr("ATLAS DE VUELO  /  MAQUETA · MANDOS INACTIVOS", "FLIGHT ATLAS  /  MOCKUP · CONTROLS INACTIVE")
@@ -150,8 +152,8 @@ public partial class PracticeCabinPreview : Control
         Place(_speed, new Rect2(38, readingTop, 171, 62));
         Place(_height, new Rect2(38, readingTop + 73, 171, 62));
         Place(_map, new Rect2(v.X - 170, 29, 132, 37));
-        Place(_disk, new Rect2(middle - 92, v.Y - 228, 184, 184));
-        Place(_hint, new Rect2(middle - 135, v.Y - 35, 270, 23));
+        Place(_disk, new Rect2(middle - 152, v.Y - 135, 304, 103));
+        Place(_hint, new Rect2(middle - 95, v.Y - 67, 190, 23));
         Place(_thrust, new Rect2(38, v.Y - 103, 162, 66));
         Place(_clock, new Rect2(v.X - 200, v.Y - 103, 162, 66));
         _shipBounds = new Rect2(middle - 44, v.Y * 0.41f - 66, 88, 132);
@@ -198,14 +200,17 @@ public partial class PracticeCabinPreview : Control
             var viewport = GetViewportRect();
             Rect2 disk = _disk.GetGlobalRect(), hint = _hint.GetGlobalRect();
             Require(_fits && viewport.Size == new Vector2(w, h) && viewport.Encloses(_announcement.GetGlobalRect()), "la maqueta no cabe");
-            Require(viewport.Encloses(disk) && _disk.IsVisibleInTree() && viewport.Encloses(hint)
-                && Math.Abs(disk.GetCenter().X - w / 2f) < 1 && h - disk.End.Y is > 32 and < 50
-                && disk.End.Y + 5 < hint.Position.Y && _shipBounds.End.Y < disk.Position.Y,
-                "el disco no está centrado abajo o tapa la nave");
+            Require(viewport.Encloses(disk) && _disk.IsVisibleInTree() && disk.Encloses(hint)
+                && Math.Abs(disk.GetCenter().X - w / 2f) < 1 && disk.Size.Y is >= 95 and <= 110
+                && h - disk.End.Y is >= 24 and <= 44 && _shipBounds.End.Y < disk.Position.Y
+                && _hint.IsVisibleInTree() == _showHint,
+                "el dial no es bajo, no está centrado, tapa la nave o la ayuda no sigue el estado");
             var left = _disk.LeftRim;
             var right = _disk.RightRim;
-            Require(left.Size.X >= 52 && left.Size.Y >= 80 && right.Size == left.Size && !left.Intersects(right)
-                && _hint.Text == Tr("Mantén un lado para girar", "Hold either side to turn"),
+            Require(left.Size.X >= 44 && left.Size.Y >= 44 && right.Size == left.Size && !left.Intersects(right)
+                && new Rect2(Vector2.Zero, disk.Size).Encloses(left) && new Rect2(Vector2.Zero, disk.Size).Encloses(right)
+                && _hint.Text == Tr("Mantén un lado para girar", "Hold either side to turn")
+                && _hint.GetMinimumSize().X <= _hint.Size.X,
                 "las zonas o el aviso no comunican la acción");
             for (int i = 0; i < _panels.Count; i++)
             {
@@ -231,16 +236,17 @@ public partial class PracticeCabinPreview : Control
             var image = tree.Root.GetTexture().GetImage();
             string folder = System.Environment.GetEnvironmentVariable("ORS_CABIN_EVIDENCE")!;
             Require(image is not null && image.GetWidth() == w && image.GetHeight() == h, "falta framebuffer a tamaño real");
-            Require(CountInk(image!, disk, new Rect2(78, 18, 30, 26), 0) > 8
-                && CountInk(image, disk, new Rect2(117, 44, 35, 31), 1) > 8,
+            Require(CountInk(image!, disk, new Rect2(136, 12, 32, 25), 0) > 8
+                && CountInk(image, disk, new Rect2(174, 30, 35, 29), 1) > 8,
                 "morro o movimiento no aparece en la captura");
-            int proposedInk = CountInk(image, disk, new Rect2(35, 38, 32, 31), 2);
+            int proposedInk = CountInk(image, disk, new Rect2(96, 29, 35, 31), 2);
             Require(_disk.ProposalShown ? proposedInk > 5 : proposedInk == 0,
                 "la propuesta no se distingue o se dibuja sin estar presente");
             string mode = _disk.ProposalShown ? "with-preview" : "without-preview";
-            Require(image.SavePng(Path.Combine(folder, $"{h}p-{(_es ? "es" : "en")}-{mode}.png")) == Error.Ok,
+            string onboarding = _showHint ? "first-use" : "settled";
+            Require(image.SavePng(Path.Combine(folder, $"{h}p-{(_es ? "es" : "en")}-{mode}-{onboarding}.png")) == Error.Ok,
                 "no se guardó la captura");
-            GD.Print($"CABINPROTOTYPE OK {h}p {(_es ? "es" : "en")} bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True disk=True rim=True preview={mode}");
+            GD.Print($"CABINPROTOTYPE OK {h}p {(_es ? "es" : "en")} bounds=True noOverlap=True static=True rendered=True bottomCentered=True shipClear=True disk=True rim=True preview={mode} hint={onboarding} shallow=True");
             tree.Quit(0);
         }
         catch (Exception ex)
@@ -287,30 +293,30 @@ public partial class PracticeCabinPreview : Control
 internal partial class AtlasOrientationMock : Control
 {
     internal bool ProposalShown { get; init; }
-    internal Rect2 LeftRim => new(3, 52, 52, 80);
-    internal Rect2 RightRim => new(129, 52, 52, 80);
+    internal Rect2 LeftRim => new(13, 16, 68, 66);
+    internal Rect2 RightRim => new(223, 16, 68, 66);
 
     public override void _Draw()
     {
-        var center = new Vector2(92, 92);
+        Vector2 center = new(152, 52), oval = new(149, 49);
         var white = new Color("#eef8ff");
         var cyan = new Color("#64ebe8");
         var lilac = new Color("#c3a6ef");
         var rim = new Color("#8eaabb");
-        DrawCircle(center, 89, new Color("#121f2d"), true, -1, true);
-        DrawCircle(center, 87, new Color("#365568"), false, 1.5f, true);
-        DrawCircle(center, 56, new Color("#294459"), false, 1.1f, true);
-        DrawLine(new Vector2(36, 92), new Vector2(148, 92), new Color("#2e4c5d"), 1);
-        DrawLine(new Vector2(92, 36), new Vector2(92, 148), new Color("#2e4c5d"), 1);
 
-        // Morro fijo arriba; movimiento en rombo cian; propuesta hueca y segmentada.
-        DrawColoredPolygon(new[] { new Vector2(92, 18), new Vector2(100, 33), new Vector2(84, 33) }, white);
-        Vector2 movement = new(133, 59);
-        DrawColoredPolygon(new[] { movement + new Vector2(0, -8), movement + new Vector2(8, 0),
-            movement + new Vector2(0, 8), movement + new Vector2(-8, 0) }, cyan);
+        DrawColoredPolygon(Arc(center, oval, 0, MathF.Tau, 64, closed: false), new Color("#121f2d"));
+        DrawPolyline(Arc(center, oval, 0, MathF.Tau, 64), new Color("#487488"), 1.5f, true);
+        DrawPolyline(Arc(center, new Vector2(108, 32), 3.53f, 5.89f, 32), new Color("#2b4c61"), 1.2f, true);
+        DrawLine(new Vector2(152, 34), new Vector2(152, 65), new Color("#36566a"), 1);
+
+        // Marcas gráficas fijas del banco de diseño.
+        DrawColoredPolygon(new[] { new Vector2(152, 14), new Vector2(161, 31), new Vector2(143, 31) }, white);
+        Vector2 movement = new(190, 43);
+        DrawColoredPolygon(new[] { movement + new Vector2(0, -9), movement + new Vector2(9, 0),
+            movement + new Vector2(0, 9), movement + new Vector2(-9, 0) }, cyan);
         if (ProposalShown)
         {
-            Vector2 proposed = new(51, 51);
+            Vector2 proposed = new(113, 43);
             for (int k = 0; k < 4; k++)
             {
                 float angle = k * Mathf.Pi * .5f;
@@ -319,12 +325,23 @@ internal partial class AtlasOrientationMock : Control
             DrawLine(proposed + new Vector2(-3, 10), proposed + new Vector2(3, 10), lilac, 1, true);
         }
 
-        DrawArc(center, 79, 2.55f, 3.75f, 18, rim, 2.4f, true);
-        DrawArc(center, 79, -.62f, .59f, 18, rim, 2.4f, true);
-        DrawLine(new Vector2(28, 67), new Vector2(23, 71), rim, 2, true);
-        DrawLine(new Vector2(23, 71), new Vector2(25, 78), rim, 2, true);
-        DrawLine(new Vector2(156, 67), new Vector2(161, 71), rim, 2, true);
-        DrawLine(new Vector2(161, 71), new Vector2(159, 78), rim, 2, true);
+        DrawPolyline(Arc(center, new Vector2(129, 34), 2.29f, 3.94f, 24), rim, 2.4f, true);
+        DrawPolyline(Arc(center, new Vector2(129, 34), -.80f, .85f, 24), rim, 2.4f, true);
+        DrawLine(new Vector2(67, 22), new Vector2(58, 26), rim, 2, true);
+        DrawLine(new Vector2(58, 26), new Vector2(59, 34), rim, 2, true);
+        DrawLine(new Vector2(237, 22), new Vector2(246, 26), rim, 2, true);
+        DrawLine(new Vector2(246, 26), new Vector2(245, 34), rim, 2, true);
         DrawCircle(center, 4, new Color("#8eacb9"), false, 1.1f, true);
+    }
+
+    private static Vector2[] Arc(Vector2 center, Vector2 radius, float start, float end, int count, bool closed = true)
+    {
+        var points = new Vector2[count + (closed ? 1 : 0)];
+        for (int i = 0; i < points.Length; i++)
+        {
+            float angle = start + (end - start) * i / count;
+            points[i] = center + new Vector2(MathF.Cos(angle) * radius.X, MathF.Sin(angle) * radius.Y);
+        }
+        return points;
     }
 }
