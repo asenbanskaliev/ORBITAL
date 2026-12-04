@@ -8,7 +8,7 @@ namespace Ors.Game;
 // Dibuja la cabina. Los mandos nativos se superponen en FlightAtlasDial.
 internal partial class FlightAtlasDeck : Control
 {
-    internal const float DeckWidth = 908, DeckHeight = 146;
+    internal const float DeckWidth = 908, DeckHeight = 134;
     internal bool Spanish { get; set; }
     internal double Throttle { get; set; }
     internal double Altitude { get; set; }
@@ -27,13 +27,20 @@ internal partial class FlightAtlasDeck : Control
     internal double? PreviewOffset { get; set; }
     internal bool PreviewExpired { get; set; }
     internal float PixelScale { get; set; } = 1f;
-    internal const float ThrottleTop = 60f, ThrottleBottom = 123f;
+    internal const float ThrottleTop = 51f, ThrottleBottom = 110f;
     internal static Rect2 ThrottleTarget(double throttle) => new(137,
         ThrottleBottom - (ThrottleBottom - ThrottleTop) * (float)Math.Clamp(throttle, 0, 1) - 22, 48, 44);
-    internal static Rect2 LeftTarget => new(335, 27, 48, 48);
-    internal static Rect2 RightTarget => new(487, 27, 48, 48);
-    internal static Rect2 FineTarget => new(550, 38, 82, 26);
-    internal static Rect2 ClockTarget(int index) => new(680 + 73 * index, 91, 64, 44);
+    internal static Rect2 LeftTarget => new(335, 22, 48, 48);
+    internal static Rect2 RightTarget => new(487, 22, 48, 48);
+    internal static Rect2 FineTarget => new(550, 33, 82, 26);
+    internal const int RealTimeFontSize = 14;
+    internal static string RealTimeActionLabel(bool spanish) => spanish ? "Tiempo real" : "Real time";
+    internal static Rect2 ClockTarget(int index) => index switch
+    {
+        0 => new Rect2(680, 78, 54, 44),
+        1 => new Rect2(743, 78, 84, 44),
+        _ => new Rect2(836, 78, 54, 44),
+    };
 
     private static readonly Color Ink = new("#f0f7fe");
     private static readonly Color Muted = new("#9fb3c5");
@@ -42,6 +49,9 @@ internal partial class FlightAtlasDeck : Control
     private static readonly Color Border = new("#3a5368");
     private static readonly Color Accent = new("#6fe2d2");
     private static readonly Color ActionEdge = new("#6a8798");
+    private static readonly Color Well = new("#0a1420");
+    private static readonly Color EdgeLight = new("#476679");
+    private static readonly Color PanelShadow = new(0f, 0f, 0f, .34f);
     private static readonly CultureInfo English = CultureInfo.InvariantCulture;
     private static readonly CultureInfo SpanishNumbers = CultureInfo.GetCultureInfo("es-ES");
     private readonly Dictionary<(Color Fill, Color Outline, int Radius), StyleBoxFlat> _skins = new();
@@ -49,25 +59,32 @@ internal partial class FlightAtlasDeck : Control
 
     public override void _Draw()
     {
-        Box(0, 0, 208, DeckHeight, Panel, Border, 14);
-        Box(220, 0, 430, DeckHeight, Panel, Border, 14);
-        Box(662, 0, 246, DeckHeight, Panel, Border, 14);
+        DrawPlate(0, 208);
+        DrawPlate(220, 430);
+        DrawPlate(662, 246);
         DrawThrottle();
         DrawFlight();
         DrawClock();
     }
 
+    private void DrawPlate(float x, float width)
+    {
+        Box(x + 1, 4, width, DeckHeight, PanelShadow, PanelShadow, 14);
+        Box(x, 0, width, DeckHeight, Panel, Border, 14);
+        DrawLine(new Vector2(x + 15, 2), new Vector2(x + width - 15, 2), EdgeLight, 1, true);
+    }
+
     private void DrawThrottle()
     {
-        Text(18, 30, Spanish ? "EMPUJE" : "THROTTLE", 15, Muted);
-        Sep(18, 44, 190, 44);
+        Text(18, 25, Spanish ? "EMPUJE" : "THROTTLE", 15, Muted);
+        Sep(18, 37, 190, 37);
         double throttle = Math.Clamp(Throttle, 0, 1);
-        Text(18, 95, $"{PracticeManualControls.ThrottlePercent(throttle)}", 39, Ink);
-        Text(Measure($"{PracticeManualControls.ThrottlePercent(throttle)}", 39) + 22, 94, "%", 18, Accent);
+        Text(18, 86, $"{PracticeManualControls.ThrottlePercent(throttle)}", 39, Ink);
+        Text(Measure($"{PracticeManualControls.ThrottlePercent(throttle)}", 39) + 22, 85, "%", 18, Accent);
 
         const float top = ThrottleTop, bottom = ThrottleBottom;
         const int center = 161;
-        Box(center - 4, top - 4, 8, bottom - top + 8, Surface, ActionEdge, 4);
+        Box(center - 4, top - 4, 8, bottom - top + 8, Well, ActionEdge, 4);
         for (int i = 0; i <= 4; i++)
         {
             float y = top + (bottom - top) * i / 4f;
@@ -87,10 +104,10 @@ internal partial class FlightAtlasDeck : Control
 
     private void DrawFlight()
     {
-        Text(238, 30, Spanish ? "VUELO" : "FLIGHT", 15, Muted);
+        Text(238, 25, Spanish ? "VUELO" : "FLIGHT", 15, Muted);
         // La silueta no es una brújula fija: gira con la actitud del cuerpo.
-        float cx = 435, cy = 51;
-        Box(cx - 36, cy - 36, 72, 72, Surface, Border, 13);
+        float cx = 435, cy = 46;
+        Box(cx - 34, cy - 34, 68, 68, Well, Border, 13);
         Sep(cx, cy - 32, cx, cy - 25);
         Sep(cx, cy + 25, cx, cy + 32);
         Sep(cx - 32, cy, cx - 25, cy);
@@ -109,13 +126,13 @@ internal partial class FlightAtlasDeck : Control
         if (PreviewOffset is double offset && double.IsFinite(offset))
             DrawBearing(center, heading + Radians(offset), 27, 33,
                 PreviewExpired ? new Color("#a49caf") : new Color("#d0b6ff"));
-        TurnButton(335, 27, false, LeftHeld);
-        TurnButton(487, 27, true, RightHeld);
+        TurnButton(LeftTarget.Position.X, LeftTarget.Position.Y, false, LeftHeld);
+        TurnButton(RightTarget.Position.X, RightTarget.Position.Y, true, RightHeld);
 
-        Sep(238, 93, 632, 93);
-        Sep(435, 104, 435, 132);
-        DrawAltitudeIcon(new Vector2(258, 119));
-        DrawSpeedIcon(new Vector2(472, 120));
+        Sep(238, 84, 632, 84);
+        Sep(435, 94, 435, 121);
+        DrawAltitudeIcon(new Vector2(258, 108));
+        DrawSpeedIcon(new Vector2(472, 109));
         if (Altitude < 1000) DisplayNumber(282, Altitude, "0", "m");
         else DisplayNumber(282, Altitude / 1000, "0.00", "km");
         DisplayNumber(495, Speed, "0", "m/s");
@@ -132,8 +149,8 @@ internal partial class FlightAtlasDeck : Control
     private void DisplayNumber(float x, double number, string format, string unit)
     {
         var value = CompactNumber(number, format);
-        Text(x, 129, value, 27, Ink);
-        Text(x + Measure(value, 27) + 7, 128, unit, 14, Muted);
+        Text(x, 118, value, 27, Ink);
+        Text(x + Measure(value, 27) + 7, 117, unit, 14, Muted);
     }
 
     private void DrawAltitudeIcon(Vector2 p)
@@ -154,7 +171,10 @@ internal partial class FlightAtlasDeck : Control
 
     private void TurnButton(float x, float y, bool right, bool pressed)
     {
+        Box(x, y + 2, 48, 48, Well, Well, 9);
         Box(x, y, 48, 48, pressed ? new Color("#263c4d") : Surface, ActionEdge, 9);
+        if (!pressed)
+            DrawLine(new Vector2(x + 9, y + 2), new Vector2(x + 39, y + 2), EdgeLight, 1, true);
         float dx = right ? 1 : -1;
         var center = new Vector2(x + 24, y + 24);
         var points = new Vector2[23];
@@ -173,23 +193,24 @@ internal partial class FlightAtlasDeck : Control
 
     private void DrawClock()
     {
-        Text(680, 30, Spanish ? "TIEMPO DE VUELO" : "FLIGHT TIME", 15, Muted);
+        Text(680, 25, Spanish ? "TIEMPO DE VUELO" : "FLIGHT TIME", 15, Muted);
         if (ClockLocked || RequestedTier != AppliedTier)
         {
             string note = ClockLocked ? (Spanish ? "PILOTO" : "PILOT") : (Spanish ? "LÍMITE" : "LIMIT");
-            Text(890 - Measure(note, 11), 30, note, 11, Muted);
+            Text(890 - Measure(note, 11), 25, note, 11, Muted);
         }
-        Text(680, 64, FormatElapsed(Elapsed), 26, Ink);
+        Box(674, 32, 222, 29, Well, Well, 6);
+        Text(680, 55, FormatElapsed(Elapsed), 24, Ink);
         string rate = "×" + CompactNumber(Rate, "0.#");
-        Text(890 - Measure(rate, 20), 63, rate, 20, Accent);
+        Text(890 - Measure(rate, 20), 54, rate, 20, Accent);
         int n = Math.Clamp(Tiers, 1, 16);
         const float pitch = 13;
         float start = 785 - ((n - 1) * pitch + 8) / 2;
         for (int i = 0; i < n; i++)
-            DrawRect(new Rect2(start + i * pitch, 77, 8, 2), i <= AppliedTier ? Accent : i <= RequestedTier ? Muted : Border);
-        ClockButton(680, "−", ClockLocked || RequestedTier <= 0);
-        ClockButton(753, "×1", ClockLocked || RequestedTier <= 0);
-        ClockButton(826, "+", ClockLocked || RequestedTier >= Tiers - 1);
+            DrawRect(new Rect2(start + i * pitch, 67, 8, 2), i <= AppliedTier ? Accent : i <= RequestedTier ? Muted : Border);
+        ClockButton(0, "−", ClockLocked || RequestedTier <= 0);
+        ClockButton(1, RealTimeActionLabel(Spanish), ClockLocked || RequestedTier <= 0);
+        ClockButton(2, "+", ClockLocked || RequestedTier >= Tiers - 1);
     }
 
     private string CompactNumber(double value, string format) => double.IsFinite(value)
@@ -208,10 +229,17 @@ internal partial class FlightAtlasDeck : Control
         return $"{(int)elapsed.TotalHours:00}:{elapsed.Minutes:00}:{elapsed.Seconds:00}";
     }
 
-    private void ClockButton(float x, string text, bool disabled)
+    private void ClockButton(int index, string text, bool disabled)
     {
-        Box(x, 91, 64, 44, disabled ? Panel : Surface, disabled ? Border : ActionEdge, 9);
-        Text(x + (64 - Measure(text, 20)) / 2, 119, text, 20, disabled ? Muted : Ink);
+        Rect2 r = ClockTarget(index);
+        float x = r.Position.X, y = r.Position.Y, w = r.Size.X, h = r.Size.Y;
+        Box(x, y + 2, w, h, Well, Well, 9);
+        Box(x, y, w, h, disabled ? Panel : Surface, disabled ? Border : ActionEdge, 9);
+        if (!disabled)
+            DrawLine(new Vector2(x + 8, y + 2), new Vector2(x + w - 8, y + 2), EdgeLight, 1, true);
+        int size = index == 1 ? RealTimeFontSize : 20;
+        Text(x + (w - Measure(text, size)) / 2, y + (index == 1 ? 27 : 29),
+            text, size, disabled ? Muted : index == 1 ? Accent : Ink);
     }
 
     private void Text(float x, float baseline, string text, int size, Color ink)

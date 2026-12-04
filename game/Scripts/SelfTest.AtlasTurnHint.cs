@@ -686,9 +686,21 @@ public partial class Main
             await Capture("atlas-jugable");
             GD.Print(FormattableString.Invariant(
                 $"ATLASLIVE CLOCK {h}p {lang} simulatedSeconds={shot.Time - clockStarted:0.000} elapsed={shot.Time:0.000} applied={shot.Warp.Speed:0.###} firstUseHintGone=True"));
+            string realLabel = es ? "Tiempo real" : "Real time";
+            var realRect = deck.ClockRealTime.GetGlobalRect();
+            float labelWidth = ThemeDB.FallbackFont.GetStringSize(realLabel, HorizontalAlignment.Left, -1,
+                FlightAtlasDeck.RealTimeFontSize).X;
+            NeedMapUi(deck.ClockRealTime.Text == realLabel && realRect.Size.Y >= 44
+                && labelWidth <= FlightAtlasDeck.ClockTarget(1).Size.X - 8
+                && !realRect.Intersects(deck.ClockDown.GetGlobalRect())
+                && !realRect.Intersects(deck.ClockUp.GetGlobalRect()),
+                "el botón Tiempo real no cabe o se mezcla con +/−");
+            double missionClockBeforeReset = shot.Time;
             await Tap(deck.ClockRealTime);
-            NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained,
-                "el botón ×1 no devolvió tiempo real sin tocar el empuje");
+            NeedMapUi(shot.Warp.Speed == 1 && deck.ClockRealTime.Disabled && shot.Throttle == retained
+                && shot.Time >= missionClockBeforeReset,
+                "el botón Tiempo real reinició el cronómetro o tocó el empuje");
+            GD.Print($"ATLASCOMPACT OK {h}p {lang} height=134 realTimeLabel=True targetsClear=True clockKept=True");
 
             // Mapa abierto y cerrado antes de liberar: no hay reanudación ni
             // entrega de la liberación al mapa o al control que queda debajo.
