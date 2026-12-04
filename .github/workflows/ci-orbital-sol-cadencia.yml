@@ -1,7 +1,7 @@
-name: ORBITAL · Fotosfera con recorte conservador y cadencia · Windows
+name: ORBITAL · Fotosfera y limbo sin relleno oculto · Windows
 on:
   push:
-    branches: [candidate/orbital-sol-cadencia-20261204]
+    branches: [candidate/orbital-sol-cadencia-20261204, qa/orbital-sol-limbo-20261204]
 permissions:
   contents: read
 concurrency:

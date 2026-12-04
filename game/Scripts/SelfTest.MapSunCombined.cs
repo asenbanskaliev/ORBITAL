@@ -162,7 +162,8 @@ public static partial class SelfTest
             int slowA = stock.Count(x => x > 33.3), slowB = atlas.Count(x => x > 33.3);
             if (cropProbe)
             {
-                Need(map.MapSunCropBuilds == 1, "No se reutilizó la única geometría del atlas.");
+                Need(map.MapSunCropBuilds == 1 && map.MapSunLimbBuilds is >= 2 and <= 6,
+                    "No se reutilizaron las geometrías del atlas y el borde.");
                 double[] stockCrop = new double[2 * count], trimmedCrop = new double[2 * count];
                 var seriesLog = new System.Collections.Generic.List<string> { "slot;rectangle;time_ms" };
                 int si = 0, ti = 0, slot = 0;

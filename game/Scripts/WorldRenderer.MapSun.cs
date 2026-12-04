@@ -70,7 +70,9 @@ public partial class WorldRenderer
         float p = (float)(MapSunPhase * Mathf.Tau / 113d);
         float limit = MapSunEffectLimit(radius);
         DrawMapSunCorona(center, radius, limit);
-        DrawCircle(center, radius, new Color(.92f, .39f, .09f), true, -1, true);
+        if (!ReferenceEquals(surface, _sunPhotosphereAtlas) || MapSunUseUncroppedPhotosphere
+            || !DrawMapSunLimbRing(center, radius))
+            DrawCircle(center, radius, MapSunLimbColor, true, -1, true);
         float e = radius * 2f;
         if (!ReferenceEquals(surface, _sunPhotosphereAtlas) || MapSunUseUncroppedPhotosphere
             || !DrawCroppedMapSunPhotosphere(surface, center, radius))
