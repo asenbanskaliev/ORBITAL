@@ -357,10 +357,14 @@ public partial class Editor
                     CheckCornerTest(_mountedContext.IsVisibleInTree() && context.Size.X >= 204 &&
                         GetViewportRect().Encloses(context) &&
                         context.Position.X >= Origin.X + GridHalfWidth * PixelsPerUnit &&
-                        !context.Intersects(_stageDraftPanel.GetGlobalRect()) &&
-                        !context.Intersects(_stagePreviewPanel.GetGlobalRect()) &&
-                        !context.Intersects(_constructionUndoButton.GetGlobalRect()),
+                        !context.Intersects(_buildDeck.GetGlobalRect()) &&
+                        !TouchesVisible(_stageDraftPanel) && !TouchesVisible(_stagePreviewPanel) &&
+                        !TouchesVisible(_buildPopover) && !TouchesVisible(_constructionUndoButton),
                         $"Ficha fuera del lateral libre: {context}.");
+
+                    // Los paneles plegados conservan su rectángulo, pero no ocupan la pantalla.
+                    bool TouchesVisible(Control panel) =>
+                        panel.IsVisibleInTree() && context.Intersects(panel.GetGlobalRect());
                 }
             }
 
