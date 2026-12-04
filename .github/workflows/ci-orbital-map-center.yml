@@ -76,6 +76,9 @@ jobs:
               if ($process.ExitCode -ne 0 -or $output -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|CATALOGUETST FAIL)') { throw "Falló catálogo (opción $setting)" }
               foreach ($size in @('720p','1080p')) {
                 if ($output -notmatch "(?m)^MAPCENTERTST OK $size orbit=True ship=True earth=True moon=True restored=True preserved=True") { throw "Falta comprobar el encuadre $size" }
+                foreach ($center in @("ship","moon","earth")) {
+                  if (!(Test-Path -LiteralPath (Join-Path $out "$size-center-$center.png") -PathType Leaf)) { throw "Falta captura $size $center" }
+                }
                 if ($output -notmatch "(?m)^CATALOGUETST OK $size optIn=True realScroll=True readOnly=True preserved=True solarEligible=True noTravel=True") { throw "Falta catálogo $size" }
                 if ($setting -ne '0' -and $output -notmatch "(?m)^CATALOGPORTRAIT OK $size requests=2 completed=2 cached=True hiddenIdle=True fallback=True preserved=True") { throw "Falta retrato $size" }
               }
@@ -99,6 +102,4 @@ jobs:
           name: orbital-map-center-evidence
           path: orbital-portrait-evidence/
           if-no-files-found: error
-          retention-days: 7
-          if-no-files-found: warn
           retention-days: 7
