@@ -38,7 +38,10 @@ public partial class WorldRenderer
             // La esfera ocupa 2/2.37 del cuadro fuente. El lienzo se escala
             // para que el diámetro de la esfera, no el del cuadro, siga al
             // disco. El borde físico conserva unos píxeles de margen.
-            float extent = (radius - Mathf.Max(2f, radius * .024f)) * PlanetPortraitSource.CameraExtent;
+            // Luna no tiene atmósfera: limita su transición al contorno al
+            // mínimo margen, para que el relleno anterior no parezca un halo.
+            float extent = (radius - Mathf.Max(2f, radius * (slot == 1 ? .008f : .024f)))
+                * PlanetPortraitSource.CameraExtent;
             var square = Vector2.One * extent;
             DrawTextureRect(texture, new Rect2(center - square * .5f, square), false);
             return;
@@ -90,6 +93,9 @@ public partial class WorldRenderer
             float half = image.GetWidth() * .5f;
             float bodyRadius = image.GetWidth() / PlanetPortraitSource.CameraExtent;
             var bytes = image.GetData();
+            bool lunar = slot == 1;
+            float fadeStart = lunar ? .975f : .935f;
+            float opacity = lunar ? .997f : .93f;
             // El fundido termina dentro del relleno existente. Mantiene el
             // contorno, el anillo atmosférico y las trayectorias por encima.
             for (int y = 0; y < image.GetHeight(); y++)
@@ -97,9 +103,9 @@ public partial class WorldRenderer
             {
                 float dx = (x + .5f - half) / bodyRadius;
                 float dy = (y + .5f - half) / bodyRadius;
-                float fade = 1f - Mathf.SmoothStep(.935f, .997f, Mathf.Sqrt(dx * dx + dy * dy));
+                float fade = 1f - Mathf.SmoothStep(fadeStart, .997f, Mathf.Sqrt(dx * dx + dy * dy));
                 int alpha = (y * image.GetWidth() + x) * 4 + 3;
-                bytes[alpha] = (byte)(bytes[alpha] * fade * .93f);
+                bytes[alpha] = (byte)(bytes[alpha] * fade * opacity);
             }
             if (bytes[(image.GetWidth() * (int)half + (int)half) * 4 + 3] < 180)
             {
