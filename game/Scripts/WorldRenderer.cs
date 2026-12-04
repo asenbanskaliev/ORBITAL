@@ -186,7 +186,8 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         Vector2 size = GetViewportRect().Size;
-        DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
+        if (!TryDrawNearVenus(size))
+            DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
         {
@@ -1258,7 +1259,8 @@ public partial class WorldRenderer : Node2D
         // órbitas: su plano lejano queda debajo y el cercano sobre el disco.
         var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
         DrawSaturnRingFar(saturnRing, center, disc.Radius);
-        DrawMapBodyDisc(body, center, disc.Radius, size);
+        if (!VenusNearVisible)
+            DrawMapBodyDisc(body, center, disc.Radius, size);
         DrawMapSun(body, center, disc.Radius, size);
         DrawSaturnRingNear(saturnRing, center, disc.Radius);
 
