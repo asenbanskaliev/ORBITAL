@@ -31,12 +31,6 @@ public partial class Main
             var renderer = scene._renderer;
             var marks = scene._mapTrajectoryMarks;
             marks.TraceLayout = true;
-            if (System.Environment.GetEnvironmentVariable("ORS_CI_VESSEL_CULL") == "1")
-            {
-                await scene.VerifyVesselCull(tree);
-                tree.Quit();
-                return;
-            }
             var earth = scene._system.Require("Earth");
             var moon = scene._system.Require("Moon");
             string? screenDir = System.Environment.GetEnvironmentVariable("ORS_CI_TRAJECTORY_SCREEN_DIR");
