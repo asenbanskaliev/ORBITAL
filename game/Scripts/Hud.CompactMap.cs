@@ -289,6 +289,7 @@ public partial class Hud
         {
             ReserveMapWindowControls(destination);
             Add(_mapManeuver);
+            Add(_mapNodeAccess);
         }
         Add(_strip);
         if (_telemetry.Visible) destination.Add(new Rect2(_telemetry.Position, _telemetry.GetMinimumSize()));

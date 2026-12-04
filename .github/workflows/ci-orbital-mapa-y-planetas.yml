@@ -105,6 +105,7 @@ jobs:
         run: |
           Remove-Item Env:ORS_DIAG_MAP_PLANET_LEGACY_LOOK,Env:ORS_DIAG_MAP_PLANET_VOLUME_OFF -ErrorAction SilentlyContinue
           $null = New-Item -ItemType Directory -Path 'orbital-map-release-evidence'
+          $nearbyNodeAccess = $false
           foreach ($sky in @('nuevo','primera-propuesta')) {
             Remove-Item Env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK -ErrorAction SilentlyContinue
             if ($sky -eq 'primera-propuesta') { $env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK='1' }
@@ -128,6 +129,7 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
+            if ($trace -match 'MAINMAPNODE OK [^\r\n]* nearbyAccess=True') { $nearbyNodeAccess = $true }
             $expectedPictures = if ($body -eq 'Earth') { 15 } else { 9 }
             if ($body -eq 'Earth' -and ($trace -notmatch 'MAINMAPWINDOW OK body=Earth marker=True realEncounter=True noBurn=True timeReal=True canceled=True interrupted=True noFalseEncounter=True origin=True atmosphericRetryBlocked=True atWindowCardPinned=True' -or
                 $trace -notmatch 'MAINMAPSTAGEJOIN OK pending=True motorBlocked=True assistBlocked=True keyboardBlocked=True timeOnlyAvailable=True reservations=True')) {
@@ -143,6 +145,7 @@ jobs:
           }
           }
           }
+          if (!$nearbyNodeAccess) { throw 'No se probó el acceso a un nodo situado detrás de Pilotar.' }
           Remove-Item Env:ORS_DIAG_MAP_BACKDROP_FIRST_LOOK,Env:ORS_MAIN_MAP_BACKDROP_ZOOM -ErrorAction SilentlyContinue
           foreach ($case in @('720p','1080p')) {
             foreach ($body in @('Earth','Moon')) {

@@ -20,8 +20,8 @@ public partial class Hud
     private Label _mapManeuverTransfer = null!;
 
     private ManoeuvreNode? _pickedMapNode;
-    private Control _mapNodeLayer = null!;
-    private Button _mapNodeHit = null!, _mapNodeDetail = null!;
+    private Control _mapNodeLayer = null!, _mapNodeAccessLayer = null!;
+    private Button _mapNodeHit = null!, _mapNodeAccess = null!, _mapNodeDetail = null!;
     private bool _mapNodeExpanded;
     private Func<Vector2, Vec2d, Vector2>? _projectMapNode;
     private Func<bool>? _mapWindowTraceVisible;
@@ -34,11 +34,16 @@ public partial class Hud
     {
         _mapNodeLayer = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _compactMapControls.AddChild(_mapNodeLayer);
-        _mapNodeHit = MapButton((Container)_mapNodeLayer, "MapNodeHit", () =>
+        void ChooseNode()
         {
             _pickedMapNode = _pickedMapNode is null ? Node : null;
             _mapNodeExpanded = false;
-        });
+        }
+        _mapNodeHit = MapButton((Container)_mapNodeLayer, "MapNodeHit", ChooseNode);
+        _mapNodeAccessLayer = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _compactMapControls.AddChild(_mapNodeAccessLayer);
+        _mapNodeAccess = MapStepButton((Container)_mapNodeAccessLayer, "MapNodeAccess", "", ChooseNode);
+        _mapNodeAccess.AddThemeColorOverride("font_color", WorldRenderer.MapManeuverTraceInk);
         _mapNodeHit.CustomMinimumSize = new Vector2(26, 26);
         foreach (string key in new[] { "normal", "hover", "pressed" })
         {
@@ -91,6 +96,7 @@ public partial class Hud
         {
             _mapManeuver.Hide();
             _mapNodeLayer.Hide();
+            _mapNodeAccessLayer.Hide();
             _pickedMapNode = null;
             return;
         }
@@ -100,10 +106,36 @@ public partial class Hud
         ReserveMapWindowControls(_mapNodeSpace);
         Rect2 bounds = new(new Vector2(8, 8), viewport - new Vector2(16, 16));
         bool Fits(Rect2 rect) => bounds.Encloses(rect) && !_mapNodeSpace.Exists(item => rect.Intersects(item.Grow(3)));
-        var hit = new Rect2(_projectMapNode(viewport, node.NodeState.Position) - new Vector2(13, 13), new Vector2(26, 26));
+        Vector2 nodePoint = _projectMapNode(viewport, node.NodeState.Position);
+        var hit = new Rect2(nodePoint - new Vector2(13, 13), new Vector2(26, 26));
         _mapNodeLayer.Visible = Fits(hit);
         _mapNodeLayer.Position = hit.Position;
         _mapNodeHit.TooltipText = es ? "Ver maniobra planificada" : "Show planned maneuver";
+        _mapNodeAccess.TooltipText = _mapNodeHit.TooltipText;
+        bool alternate = false;
+        if (_mapNodeLayer.Visible) _mapNodeSpace.Add(hit);
+        else if (bounds.HasPoint(nodePoint))
+        {
+            // Si el rombo cae detrás de Pilotar u otro mando, el punto físico
+            // queda en su sitio. Acercamos una pastilla y la flecha señala el nodo.
+            string name = es ? "Maniobra" : "Maneuver";
+            foreach (var (arrow, direction) in new[] {
+                ("↓", new Vector2(0, -1)), ("↑", new Vector2(0, 1)),
+                ("←", new Vector2(1, 0)), ("→", new Vector2(-1, 0)) })
+            {
+                _mapNodeAccess.Text = $"{name} {arrow}";
+                Vector2 chip = _mapNodeAccess.GetCombinedMinimumSize();
+                Vector2 gap = new((chip.X / 2 + 19) * direction.X, (chip.Y / 2 + 19) * direction.Y);
+                var rect = new Rect2(nodePoint + gap - chip / 2, chip);
+                if (!Fits(rect)) continue;
+                _mapNodeAccessLayer.Position = rect.Position;
+                _mapNodeAccessLayer.Size = rect.Size;
+                _mapNodeSpace.Add(rect);
+                alternate = true;
+                break;
+            }
+        }
+        _mapNodeAccessLayer.Visible = alternate;
         if (_pickedMapNode is null)
         {
             _mapManeuver.Hide();
@@ -111,7 +143,6 @@ public partial class Hud
         }
 
         _pickedMapNode = node;
-        if (_mapNodeLayer.Visible) _mapNodeSpace.Add(hit);
         Vector2 ship = _projectMapNode(viewport, Sim.RigidBody.Position);
         _mapNodeSpace.Add(new Rect2(ship - new Vector2(21, 21), new Vector2(148, 42)));
         _mapNodeDetail.Text = _mapNodeExpanded ? "−" : "+";

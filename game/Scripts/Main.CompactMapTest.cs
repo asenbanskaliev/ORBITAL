@@ -409,7 +409,17 @@ public partial class Main
                     && _burnPilot is null && _sim.Vessel.FuelMass == fuelBefore,
                     "el nodo no se preparó por la ruta real o la vista previa consumió combustible");
                 Need(!card.IsVisibleInTree(), "la ficha se abrió sin seleccionar su nodo");
-                await Click(Find<Button>("MapNodeHit"));
+                var nodeHit = Find<Button>("MapNodeHit");
+                var access = Find<Button>("MapNodeAccess");
+                bool alternate = access.IsVisibleInTree();
+                Need(nodeHit.IsVisibleInTree() != alternate, "el nodo perdió el acceso o presenta dos mandos equivalentes");
+                var actionable = alternate ? access : nodeHit;
+                var nodePoint = _renderer.MapPointFor(viewport.Size, _node!.NodeState.Position);
+                var actionRect = actionable.GetGlobalRect();
+                Need(viewport.Encloses(actionRect) && actionRect.GetCenter().DistanceTo(nodePoint) < (alternate ? 115 : 3)
+                    && (MapPilotReservedSpace is not { } pilotSpace || !actionRect.Intersects(pilotSpace)),
+                    $"el acceso a la maniobra tapa Pilotar o no corresponde a su nodo: {actionRect} / {nodePoint}");
+                await Click(actionable);
                 Need(card.IsVisibleInTree() && !Find<Label>("MapPlannedTraceLegend").IsVisibleInTree(),
                     "la ficha no parte con el resumen plegado");
                 await Click(Find<Button>("MapNodeDetail"));
@@ -447,7 +457,7 @@ public partial class Main
                 Need(_node is null && !card.IsVisibleInTree() && _burnPilot is null,
                     "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");
                 _hud.ShowMessage(string.Empty);
-                GD.Print($"MAINMAPNODE OK body={_sim.CurrentBody.CodeName} actual=True preview=True independentFuture={future} noBurn=True closedResult={resulting.IsClosed}");
+                GD.Print($"MAINMAPNODE OK body={_sim.CurrentBody.CodeName} actual=True preview=True independentFuture={future} noBurn=True closedResult={resulting.IsClosed} nearbyAccess={alternate}");
             }
 
             async Task VerifyTransferWindow()
