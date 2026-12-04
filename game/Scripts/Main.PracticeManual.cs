@@ -22,9 +22,14 @@ public partial class Main
             _throttle = System.Math.Max(0.0, _throttle - delta * 0.8);
 
         _turn = 0;
-        if (Input.IsKeyPressed(Key.A) || pointer == PracticeManualCommand.Left)
+        double strength = _mapBrowser?.ManualControls.PointerTurnStrength ?? 1;
+        if (Input.IsKeyPressed(Key.A))
             _turn += 1;
-        if (Input.IsKeyPressed(Key.D) || pointer == PracticeManualCommand.Right)
+        else if (pointer == PracticeManualCommand.Left)
+            _turn += strength;
+        if (Input.IsKeyPressed(Key.D))
             _turn -= 1;
+        else if (pointer == PracticeManualCommand.Right)
+            _turn -= strength;
     }
 }

@@ -104,6 +104,7 @@ public partial class MapBrowser : CanvasLayer
         {
             Visible = false,
             Allowed = CanPracticeManual,
+            ReadOwner = () => ReadState().Sim,
             ReadThrust = () => ReadState().Sim.Throttle,
             ReadTurn = () =>
             {
