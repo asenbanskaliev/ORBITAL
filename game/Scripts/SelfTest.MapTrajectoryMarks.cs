@@ -2434,8 +2434,17 @@ public partial class Main
                         await Capture(prefix + "-stock-departure-aligned");
 
                         stop = "reach-visible-node-time";
-                        for (int frames = 0; frames < 2160 && Countdown() > 1; frames += 6)
+                        int? startCountdown = Countdown();
+                        var timer = System.Diagnostics.Stopwatch.StartNew();
+                        int waitFrames = 0;
+                        // The visible count started in the mid-40s at ×1. Allow one 60-second
+                        // game-frame window plus independent wall-clock reporting, no later retry.
+                        while (waitFrames < 3600 && Countdown() > 1)
+                        {
                             await MapUiFrames(tree, 6);
+                            waitFrames += 6;
+                        }
+                        GD.Print($"LUNARSTOCKDEPARTURE REALTIME {prefix} from={startCountdown} to={Countdown()} frames={waitFrames} wallS={timer.Elapsed.TotalSeconds:F2}");
                         NeedMapUi(Countdown() is >= 0 and <= 1 && Aligned(),
                             "no coincidieron la referencia vigente, la estabilidad y el contador visible");
 
