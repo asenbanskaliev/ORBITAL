@@ -201,6 +201,26 @@ public partial class Main
                     + "bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" + (lunar ? "False" : "True"));
             }
 
+            if (readability && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BACKDROP_ZOOM") == "1")
+            {
+                double oldZoom = _renderer.Zoom;
+                float oldRadius = _renderer.MapDiscFor(viewport.Size).Radius;
+                var cached = _renderer.MapBackdropTextureForTest;
+                Need(cached is not null, "el fondo estelar no generó textura");
+                byte[] originalSky = SampleSky();
+                await Press(KeyMap.KeyFor(KeyAction.ZoomOut));
+                Need(_renderer.Zoom < oldZoom && _renderer.MapDiscFor(viewport.Size).Radius < oldRadius,
+                    "el zoom del jugador no cambió la proyección");
+                Need(ReferenceEquals(cached, _renderer.MapBackdropTextureForTest)
+                    && originalSky.AsSpan().SequenceEqual(SampleSky()),
+                    "el zoom movió el cielo o recreó la textura");
+                await Capture("zoom");
+                await Press(KeyMap.KeyFor(KeyAction.ZoomIn));
+                Need(_renderer.Zoom == oldZoom && ReferenceEquals(cached, _renderer.MapBackdropTextureForTest),
+                    "el zoom no se restauró o cambió la textura");
+                GD.Print($"MAINMAPBACKDROPZOOM OK body={_sim.CurrentBody.CodeName} key=True cache=True skyPixels=4096");
+            }
+
             GD.Print($"MAINCOMPACTMAP OK {viewport.Size.X:0}x{viewport.Size.Y:0} lang={(english ? "en" : "es")} "
                 + "folded=True alert=True clock=True target=True system=True flightRestored=True");
             tree.Quit(0);
@@ -211,6 +231,14 @@ public partial class Main
             static void Need(bool condition, string error)
             {
                 if (!condition) throw new InvalidOperationException(error);
+            }
+
+            byte[] SampleSky()
+            {
+                using var capture = GetViewport().GetTexture().GetImage();
+                var rect = new Rect2I(32, expectedSize.Y * 3 / 4, 64, 64);
+                using var patch = capture.GetRegion(rect);
+                return patch.GetData();
             }
 
             async Task Frames()

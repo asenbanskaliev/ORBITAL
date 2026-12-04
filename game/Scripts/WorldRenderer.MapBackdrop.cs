@@ -8,18 +8,22 @@ public partial class WorldRenderer
     private static readonly bool MapBackdropDisabled =
         OS.GetEnvironment("ORS_DIAG_MAP_BACKDROP_OFF") == "1";
 
+    private static readonly bool MapBackdropFirstLook =
+        OS.GetEnvironment("ORS_DIAG_MAP_BACKDROP_FIRST_LOOK") == "1";
+
     private ImageTexture? _mapBackdrop;
+    internal ImageTexture? MapBackdropTextureForTest => _mapBackdrop;
 
     private void DrawMapBackdrop(Vector2 size)
     {
         if (MapBackdropDisabled || size.X <= 0f || size.Y <= 0f)
             return;
 
-        _mapBackdrop ??= CreateMapBackdrop();
+        _mapBackdrop ??= MapBackdropFirstLook ? CreateFirstMapBackdrop() : CreateMapBackdrop();
         DrawTextureRect(_mapBackdrop, new Rect2(Vector2.Zero, size), false);
     }
 
-    private static ImageTexture CreateMapBackdrop()
+    private static ImageTexture CreateFirstMapBackdrop()
     {
         const int width = 1280;
         const int height = 720;
@@ -77,6 +81,102 @@ public partial class WorldRenderer
 
         using var image = Image.CreateFromData(width, height, false, Image.Format.Rgb8, pixels);
         return ImageTexture.CreateFromImage(image);
+    }
+
+    private static ImageTexture CreateMapBackdrop()
+    {
+        const int width = 1280;
+        const int height = 720;
+        var pixels = new byte[width * height * 3];
+
+        // La trama se suaviza antes de dibujar: el polvo resta luz localmente,
+        // mientras la banda lejana y los huecos no forman una cenefa repetida.
+        for (int y = 0; y < height; y++)
+        {
+            float v = (y + .5f) / height;
+            for (int x = 0; x < width; x++)
+            {
+                float u = (x + .5f) / width;
+                float band = GalaxyBand(u, v);
+                float drift = .48f * Field(u * 5.2f + 2.4f, v * 6.7f + .2f)
+                    + .52f * Field(u * 12.5f + .3f, v * 15.1f + 1.7f);
+                float cloud = band * (.7f + .3f * drift);
+                float dust = 1f - .64f * RiftWeight(u, v);
+                float cool = cloud * dust;
+                float warm = cloud * (.38f + .62f * drift);
+                int grain = (int)(Hash((uint)(y * width + x)) >> 31);
+                int p = (y * width + x) * 3;
+                pixels[p] = (byte)(4 + Mathf.RoundToInt(cool * 6f + warm * 6f) + grain);
+                pixels[p + 1] = (byte)(7 + Mathf.RoundToInt(cool * 10f + warm * 3f) + grain);
+                pixels[p + 2] = (byte)(15 + Mathf.RoundToInt(cool * 16f) + grain);
+            }
+        }
+
+        for (uint i = 0; i < 1670; i++)
+        {
+            uint a = Hash(i * 4 + 0x7CAC61u);
+            uint b = Hash(i * 4 + 0x7CAC62u);
+            uint c = Hash(i * 4 + 0x7CAC63u);
+            float x = 2f + ((a >> 8) / 16777216f) * (width - 4f);
+            float y = 2f + ((b >> 8) / 16777216f) * (height - 4f);
+            float u = x / width;
+            float v = y / height;
+            float density = .22f + .73f * GalaxyBand(u, v) - .18f * RiftWeight(u, v);
+            if ((c & 255u) / 256f > density)
+                continue;
+
+            // Muchas estrellas discretas, pocas algo mayores; sin cruz, halo ni destello.
+            float magnitude = (c >> 8) / 16777216f;
+            float flux = 11f + 65f * magnitude * magnitude * magnitude;
+            float extent = .72f + .35f * magnitude;
+            bool warm = (a & 3u) == 0u;
+            int ix = (int)x;
+            int iy = (int)y;
+            for (int dy = -1; dy <= 2; dy++)
+            for (int dx = -1; dx <= 2; dx++)
+            {
+                float coverage = Mathf.Max(0f, 1f - Mathf.Abs(x - (ix + dx)) / extent)
+                    * Mathf.Max(0f, 1f - Mathf.Abs(y - (iy + dy)) / extent);
+                if (coverage == 0f)
+                    continue;
+                float value = flux * coverage;
+                int p = ((iy + dy) * width + ix + dx) * 3;
+                pixels[p] = (byte)System.Math.Min(80, pixels[p] + Mathf.RoundToInt(value * (warm ? 1f : .82f)));
+                pixels[p + 1] = (byte)System.Math.Min(88, pixels[p + 1] + Mathf.RoundToInt(value * .91f));
+                pixels[p + 2] = (byte)System.Math.Min(96, pixels[p + 2] + Mathf.RoundToInt(value * (warm ? .78f : 1f)));
+            }
+        }
+
+        using var image = Image.CreateFromData(width, height, false, Image.Format.Rgb8, pixels);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    private static float GalaxyBand(float u, float v)
+    {
+        float lane = .74f - .53f * u + .08f * Mathf.Sin(u * 5.5f);
+        float offset = .07f * (Field(u * 6.3f + 1f, 1.8f) - .5f);
+        return 1f - Mathf.SmoothStep(.016f, .32f, Mathf.Abs(v - lane - offset));
+    }
+
+    private static float RiftWeight(float u, float v)
+    {
+        float meander = .70f - .49f * u + .052f * Mathf.Sin(u * 8.6f - 1.1f);
+        float stripe = 1f - Mathf.SmoothStep(.012f, .10f, Mathf.Abs(v - meander));
+        return stripe * (.22f + .78f * Field(u * 8.7f, v * 6.1f));
+    }
+
+    private static float Field(float x, float y)
+    {
+        int ix = (int)x;
+        int iy = (int)y;
+        float a = x - ix;
+        float b = y - iy;
+        a *= a * (3f - 2f * a);
+        b *= b * (3f - 2f * b);
+        return Mathf.Lerp(Mathf.Lerp(Cell(ix, iy), Cell(ix + 1, iy), a),
+            Mathf.Lerp(Cell(ix, iy + 1), Cell(ix + 1, iy + 1), a), b);
+
+        static float Cell(int i, int j) => (Hash((uint)(i + 109 * j + 19817)) >> 8) / 16777216f;
     }
 
     private static uint Hash(uint x)
