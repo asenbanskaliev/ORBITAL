@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ors.Core.Crew;
@@ -28,14 +27,7 @@ public partial class Main
             },
         };
         _hud.AddChild(_mapPilot);
-        _renderer.MapLabelReservations = CopyMapAndPilotReservations;
-    }
-
-    private void CopyMapAndPilotReservations(List<Rect2> destination)
-    {
-        _hud.CopyMapLabelReservations(destination);
-        if (MapPilotReservedSpace is { } reserved)
-            destination.Add(reserved);
+        _hud.ReadMapPilotReservation = () => MapPilotReservedSpace;
     }
 
     private MapFlightControls.Presentation ReadMapPilot()

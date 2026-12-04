@@ -14,6 +14,7 @@ public partial class Hud
     internal readonly record struct MapWarpChoice(bool Available, string Reason);
     private Func<(MapHudView View, double Clock, bool Physics)>? _mapPresentation;
     private Func<int, MapWarpChoice>? _readMapWarpStep;
+    internal Func<Rect2?>? ReadMapPilotReservation { get; set; }
     private Button _compactWarpDecrease = null!;
     private Button _compactWarpIncrease = null!;
     private Control _compactMapControls = null!;
@@ -280,6 +281,9 @@ public partial class Hud
         Add(_compactMapOptions);
         Add(_compactMapMenu);
         Add(_compactMapStatus);
+        // Las fichas y los accesos usan la misma reserva que las etiquetas.
+        if (ReadMapPilotReservation?.Invoke() is { } pilotSpace)
+            destination.Add(pilotSpace);
         if (includeCards)
         {
             ReserveMapWindowControls(destination);

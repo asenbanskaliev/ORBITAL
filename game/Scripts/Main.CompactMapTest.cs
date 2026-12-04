@@ -510,15 +510,39 @@ public partial class Main
                 Need(!card.IsVisibleInTree(), "la ficha se abrió sin seleccionar su nodo");
                 var nodeHit = Find<Button>("MapNodeHit");
                 var access = Find<Button>("MapNodeAccess");
-                bool alternate = access.IsVisibleInTree();
-                Need(nodeHit.IsVisibleInTree() != alternate, "el nodo perdió el acceso o presenta dos mandos equivalentes");
-                var actionable = alternate ? access : nodeHit;
-                var nodePoint = _renderer.MapPointFor(viewport.Size, _node!.NodeState.Position);
-                var actionRect = actionable.GetGlobalRect();
-                Need(viewport.Encloses(actionRect) && actionRect.GetCenter().DistanceTo(nodePoint) < (alternate ? 115 : 3)
-                    && (MapPilotReservedSpace is not { } pilotSpace || !actionRect.Intersects(pilotSpace)),
-                    $"el acceso a la maniobra tapa Pilotar o no corresponde a su nodo: {actionRect} / {nodePoint}");
-                await Click(actionable);
+                var pilotFold = Find<Button>("MapPilotFold");
+                var turnLeft = Find<Button>("MapPilotLeft");
+                (Button Button, bool Alternate) ActionForNode(string layout)
+                {
+                    bool useAlternate = access.IsVisibleInTree();
+                    Need(nodeHit.IsVisibleInTree() != useAlternate,
+                        $"el nodo perdió el acceso o presenta dos mandos equivalentes ({layout})");
+                    var action = useAlternate ? access : nodeHit;
+                    var point = _renderer.MapPointFor(viewport.Size, _node!.NodeState.Position);
+                    var rect = action.GetGlobalRect();
+                    Need(MapPilotReservedSpace is { } pilotSpace
+                        && pilotSpace.Encloses(pilotFold.GetGlobalRect())
+                        && viewport.Encloses(rect) && rect.GetCenter().DistanceTo(point) < (useAlternate ? 115 : 3)
+                        && !rect.Intersects(pilotSpace),
+                        $"el acceso a la maniobra tapa Pilotar o no corresponde a su nodo ({layout}): "
+                        + $"{rect} / {point}; tira={MapPilotReservedSpace}");
+                    return (action, useAlternate);
+                }
+
+                Need(!turnLeft.IsVisibleInTree(), "Pilotar no parte plegado");
+                ActionForNode("plegado");
+                await Click(pilotFold);
+                Need(turnLeft.IsVisibleInTree(), "el acceso al nodo impidió abrir Pilotar");
+                var expanded = ActionForNode("desplegado");
+                await Click(expanded.Button);
+                Need(card.IsVisibleInTree() && MapPilotReservedSpace is { } expandedSpace
+                    && !card.GetGlobalRect().Intersects(expandedSpace), "la ficha tapa los mandos de Pilotar");
+                await Click(Find<Button>("MapNodeClose"));
+                await Click(pilotFold);
+                Need(!turnLeft.IsVisibleInTree(), "la ficha impidió volver a plegar Pilotar");
+                var folded = ActionForNode("plegado de nuevo");
+                bool alternate = expanded.Alternate || folded.Alternate;
+                await Click(folded.Button);
                 Need(card.IsVisibleInTree() && !Find<Label>("MapPlannedTraceLegend").IsVisibleInTree(),
                     "la ficha no parte con el resumen plegado");
                 await Click(Find<Button>("MapNodeDetail"));
