@@ -345,7 +345,7 @@ public partial class WorldRenderer : Node2D
         // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
         // Ese orden evita recortar poligonos a mano; si se invierte, el agua tapa
         // el suelo. Lo fija la prueba `--mar-test`.
-        bool shadeLocalSurface = !orbitalEarth && span <= .10;
+        bool shadeLocalSurface = !orbitalEarth && span <= .14;
         foreach (SurfaceLayer layer in SurfaceOrder)
         {
             switch (layer)

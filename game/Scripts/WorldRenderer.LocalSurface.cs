@@ -60,7 +60,7 @@ public partial class WorldRenderer
             }
         }
 
-        bool HasMaterial(int index) => Clearance(index) * (onWater ? 1 : -1) >= 3 * unit;
+        bool HasMaterial(int index) => Clearance(index) * (onWater ? 1 : -1) >= (onWater ? 3f : .35f) * unit;
         float Clearance(int index) => surface[index].Y - water![index].Y;
 
         void DrawRibbon(int first, int last, int step, float depth)
@@ -105,7 +105,7 @@ public partial class WorldRenderer
                     float light = Mathf.Clamp(.52f + slope * 8f, .20f, .87f);
                     Color lit = moon ? MoonSlopeLight : EarthLit;
                     Color dark = moon ? MoonSlopeShadow : EarthDark;
-                    float fade = moon || water is null ? 1 : Mathf.Clamp(Math.Abs(Clearance(i)) / (18 * unit), 0, 1);
+                    float fade = moon || water is null ? 1 : Mathf.Clamp(Math.Abs(Clearance(i)) / (12 * unit), .45f, 1);
                     color[v] = new Color(dark.Lerp(lit, light), .59f * fade);
                     color[innerIndex] = new Color(dark.Lerp(lit, light * .38f), .10f * fade);
                 }

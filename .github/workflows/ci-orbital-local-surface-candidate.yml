@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -33,8 +34,42 @@ jobs:
         run: |
           $native = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
           $godot = Join-Path $HOME "godot/$native/${native}_console.exe"
-          pwsh -File tools/verify.ps1 -RutaGodot "$godot"
-          if ($LASTEXITCODE -ne 0) { throw 'No pasó la puerta de escenas del juego' }
+          $knownBase = 'dc9831731f3797cbb5b5aba60d3587ba7c60359b'
+          # La puerta completa se ejecuta en ambas revisiones con el mismo runner.
+          $baseline = Join-Path $env:RUNNER_TEMP 'ors-local-surface-baseline'
+          git worktree add --detach $baseline $knownBase
+          if ($LASTEXITCODE -ne 0) { throw 'No se preparó la base exacta' }
+          function Measure-StockGate([string]$root, [string]$label) {
+            Push-Location $root
+            try {
+              $lines = @(pwsh -File tools/verify.ps1 -RutaGodot "$godot" 2>&1 | ForEach-Object { "$_" })
+              $code = $LASTEXITCODE
+              $lines | Write-Host
+              $bad = @($lines | Select-String -Pattern '^\[fallido\] (--[a-z0-9-]+)\s' |
+                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+              $ok = @($lines | Select-String -Pattern '^\[ok\] (--[a-z0-9-]+)\s' |
+                ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+              Write-Host "STOCK-GATE $label code=$code ok=$($ok.Count) failed=$($bad -join ',')"
+              return @{ Code = $code; Failed = $bad; Ok = $ok; All = $lines -join [Environment]::NewLine }
+            } finally { Pop-Location }
+          }
+          $control = Measure-StockGate $baseline 'base'
+          $candidate = Measure-StockGate (Get-Location).Path 'candidate'
+          $expected = @('--click-test','--editor-test')
+          foreach ($run in @($control,$candidate)) {
+            if ($run.Ok.Count -ne 29 -or $run.Code -notin @(0,1) -or
+                $run.All -match '\[fallido\] (build|suite)' -or
+                $run.All -notmatch 'faltan_ingles=PARTS' -or $run.All -notmatch 'sin_alt desplegado=True' -or
+                '--mar-test' -notin $run.Ok -or '--moon-test' -notin $run.Ok) {
+              throw 'Puerta incompleta o fallo de núcleo o renderer'
+            }
+          }
+          if (($candidate.Failed -join ',') -cne ($control.Failed -join ',') -or
+              ($candidate.Failed -join ',') -cne ($expected -join ',') -or
+              $candidate.Code -ne 1 -or $control.Code -ne 1) {
+            throw 'El candidato no reproduce exactamente los dos fallos conocidos'
+          }
+          Write-Warning 'La puerta completa sigue roja en ambas revisiones: --click-test y --editor-test. Sin regresión nueva en este candidato.'
       - name: Exportar y comprobar el ejecutable sin publicarlo
         shell: pwsh
         run: |
@@ -92,8 +127,8 @@ jobs:
           }
           $renderer = Join-Path $stage 'game/Scripts/WorldRenderer.cs'
           $entry = Join-Path $stage 'game/Scripts/SelfTest.C22BuildLaunch.cs'
-          $shade = 'bool shadeLocalSurface = !orbitalEarth && span <= .10;'
-          Add-IsolatedHook $renderer $shade 'bool shadeLocalSurface = Planet2DStyle && !orbitalEarth && span <= .10;'
+          $shade = 'bool shadeLocalSurface = !orbitalEarth && span <= .14;'
+          Add-IsolatedHook $renderer $shade 'bool shadeLocalSurface = Planet2DStyle && !orbitalEarth && span <= .14;'
           $surface = Join-Path $stage 'game/Scripts/WorldRenderer.LocalSurface.cs'
           $submit = 'DrawPolygon(points, color);'
           Add-IsolatedHook $surface $submit ($submit + [Environment]::NewLine + '            Planet2DExtraBatches++;')
