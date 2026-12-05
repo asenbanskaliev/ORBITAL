@@ -80,7 +80,7 @@ public class BaseSaveTests
 
         // El archivo declara la versión del formato que esta compilación escribe;
         // el campo sólo aparece cuando la nave está anclada.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains($"\"Version\": {SaveGameService.CurrentVersion}", json, System.StringComparison.Ordinal);
         Assert.Contains("\"IsAnchored\": true", json, System.StringComparison.Ordinal);
 
         FlightSimulator loaded = SaveGameService.Load(json, world);
