@@ -1,0 +1,93 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    private async Task RunMountedTankVolumeAudit(string output)
+    {
+        bool detail = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        Vector2I logical = new(1280, 720), native = detail ? new(1920, 1080) : logical;
+        GetWindow().ContentScaleSize = logical;
+        GetWindow().Size = native;
+        Localization.SetLanguage(detail ? Language.English : Language.Spanish);
+        _vessel = new Vessel(DeckText("Muestra · tanque 2×4", "Sample · 2×4 tank"));
+        var capsule = _vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
+        var tank = _vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
+        var hawk = _vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
+        UpdateStatus();
+        for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        _geometryPreview.Refresh(_vessel);
+        Need(GetWindow().Size == native && GetViewportRect().Size == (Vector2)logical
+            && !_geometryPreview.IsDisconnected(tank.Id) && TankAssemblyContacts(tank) == 3,
+            "No se preparó la nave, la resolución o el contacto de los dos extremos.");
+
+        // Las dos capturas usan el mismo botón del catálogo, el mismo plano y
+        // las mismas zonas seleccionables. Sólo cambia el dibujo en montaje.
+        var button = _editorPartLabels.Single(p => p.Value.Id == tank.Definition.Id).Key;
+        _paletteScroll.EnsureControlVisible(button);
+        MoveMouse(new Vector2(logical.X - 12, logical.Y - 12));
+        for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        var design = VesselDesignStore.ToJson(_vessel);
+        double funds = _career.Funds, mass = _vessel.TotalMass;
+        var icon = button.Icon;
+        Need(icon is not null && _paletteScroll.GetGlobalRect().Intersects(button.GetGlobalRect()), "No se ve la miniatura.");
+
+        _tankVolumeClassicForAudit = true;
+        using var a = await CaptureEditorPieceArt("montaje-anterior");
+        _tankVolumeClassicForAudit = false;
+        using var b = await CaptureEditorPieceArt("montaje-volumen");
+        Need(a.GetSize() == native && b.GetSize() == native, "El raster no coincide con la ventana.");
+        float scale = (float)native.X / logical.X;
+        Rect2 At(Rect2 r) => new(r.Position * scale, r.Size * scale);
+        Rect2 tankArea = At(Area(tank)), footprint = At(Area(tank).Grow(2));
+        Need(Changed(a, b, tankArea) > 950 && Changed(a, b, At(Area(capsule))) == 0
+            && Changed(a, b, At(Area(hawk))) == 0 && Changed(a, b, At(button.GetGlobalRect())) == 0
+            && ReferenceEquals(icon, button.Icon), "El piloto no se limita al tanque montado.");
+        var padded = footprint.Grow(3);
+        byte[] left = a.GetData(), right = b.GetData();
+        int channels = left.Length / (native.X * native.Y);
+        for (int y = 0; y < native.Y; y++)
+        for (int x = 0; x < native.X; x++)
+        {
+            if (padded.HasPoint(new Vector2(x, y))) continue;
+            int pixel = channels * (y * native.X + x);
+            for (int c = 0; c < channels; c++)
+                Need(left[pixel + c] == right[pixel + c], "Alteró píxeles fuera de la huella del tanque.");
+        }
+
+        Color Sample(float x, float y)
+        {
+            Vector2 point = footprint.Position + footprint.Size * new Vector2(x, y);
+            return b.GetPixel((int)point.X, (int)point.Y);
+        }
+        static float Tone(Color c) => .21f * c.R + .72f * c.G + .07f * c.B;
+        float center = Tone(Sample(.41f, .52f)), shadow = Tone(Sample(.91f, .52f));
+        float nearTop = Tone(Sample(.42f, .048f)), nearBottom = Tone(Sample(.42f, .953f));
+        Need(center - shadow > .10f && center - nearTop > .07f && center - nearBottom > .07f
+            && center < .94f, "El volumen no tiene curvatura o las uniones no proyectan sombra mate.");
+        Need(design == VesselDesignStore.ToJson(_vessel) && funds == _career.Funds && mass == _vessel.TotalMass,
+            "La mejora alteró edición, masa o plano.");
+
+        SaveCrop(a, "detalle-anterior");
+        SaveCrop(b, "detalle-volumen");
+        GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={center - shadow:F3} extremos={center - nearTop:F3}/{center - nearBottom:F3} capsula=True hawk=True icono=True plano=True"));
+
+        void SaveCrop(Image source, string name)
+        {
+            var r = footprint.Grow(16 * scale);
+            var pixel = new Rect2I((int)r.Position.X, (int)r.Position.Y, (int)r.Size.X, (int)r.Size.Y);
+            using var crop = source.GetRegion(pixel);
+            Need(!crop.IsEmpty() && crop.SavePng(Path.Combine(output, name + ".png")) == Error.Ok,
+                "No se guardó detalle nativo.");
+        }
+        static void Need(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    }
+}
