@@ -100,7 +100,12 @@ jobs:
             Set-Item -Path "Env:$($case.Variable)" -Value $folder
             Remove-Item Env:ORS_DIAG_SATURN_RING_OFF -ErrorAction SilentlyContinue
             # Los gigantes comprueban exclusivamente el disco; Saturno mide la corona en su propio banco.
-            if ($case.Name -eq 'gigantes') { $env:ORS_DIAG_SATURN_RING_OFF='1' }
+            if ($case.Name -eq 'gigantes') {
+              $env:ORS_DIAG_SATURN_RING_OFF='1'
+              $env:ORS_GIANT_LIVE_OFF='1'
+            }
+            # El catálogo estático mide reutilización del acabado fijo, no los cuadros de animación.
+            if ($case.Name -eq 'catalogo') { $env:ORS_DIAG_MAP_PLANET_MOTION_OFF='1' }
             $log = Join-Path $folder 'renderer.log'
             $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
               -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--',$case.Flag)
@@ -118,6 +123,7 @@ jobs:
               if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
               $p.Dispose()
               Remove-Item -Path "Env:$($case.Variable)" -ErrorAction SilentlyContinue
+              Remove-Item Env:ORS_DIAG_MAP_PLANET_MOTION_OFF,Env:ORS_GIANT_LIVE_OFF -ErrorAction SilentlyContinue
             }
           }
           Remove-Item Env:ORS_DIAG_SATURN_RING_OFF -ErrorAction SilentlyContinue
