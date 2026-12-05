@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "registros": [
+    {
+      "id": "tierra-luna-marte",
+      "es": "Tierra, Luna y Marte",
+      "en": "Earth, Moon and Mars",
+      "aviso": "Assets/PlanetMaps/SOURCES.md",
+      "recursos": [
+        "Assets/PlanetMaps/earth-surface.jpg",
+        "Assets/PlanetMaps/earth-detail.jpg",
+        "Assets/PlanetMaps/moon-surface.jpg",
+        "Assets/PlanetMaps/moon-detail.jpg",
+        "Assets/PlanetMaps/mars-surface.jpg"
+      ]
+    },
+    {
+      "id": "interiores",
+      "es": "Mercurio y Venus",
+      "en": "Mercury and Venus",
+      "aviso": "Assets/PlanetMaps/INNER-PLANETS.md",
+      "recursos": [
+        "Assets/PlanetMaps/mercury-map.jpg",
+        "Assets/PlanetMaps/mercury-dem.jpg",
+        "Assets/PlanetMaps/venus-clouds-map.jpg"
+      ]
+    },
+    {
+      "id": "enanos",
+      "es": "Ceres y Plutón",
+      "en": "Ceres and Pluto",
+      "aviso": "Assets/PlanetMaps/DWARF-PLANETS.md",
+      "recursos": [
+        "Assets/PlanetMaps/ceres-dawn-clear.webp",
+        "Assets/PlanetMaps/pluto-encounter.webp"
+      ]
+    },
+    {
+      "id": "lunas-marte",
+      "es": "Fobos y Deimos",
+      "en": "Phobos and Deimos",
+      "aviso": "Assets/PlanetMaps/MARS-MOONS.md",
+      "recursos": [
+        "Assets/PlanetMaps/phobos-portrait.png",
+        "Assets/PlanetMaps/deimos-portrait.png"
+      ]
+    },
+    {
+      "id": "galileanas",
+      "es": "Ío y Europa",
+      "en": "Io and Europa",
+      "aviso": "Assets/PlanetMaps/GALILEAN-MOONS.md",
+      "recursos": [
+        "Assets/PlanetMaps/io-usgs-color.webp",
+        "Assets/PlanetMaps/europa-usgs-clear.webp"
+      ]
+    },
+    {
+      "id": "galileanas-exteriores",
+      "es": "Ganímedes y Calisto",
+      "en": "Ganymede and Callisto",
+      "aviso": "Assets/PlanetMaps/OUTER-GALILEAN-MOONS.md",
+      "recursos": [
+        "Assets/PlanetMaps/ganymede-usgs-clear.webp",
+        "Assets/PlanetMaps/callisto-usgs-clear.webp"
+      ]
+    },
+    {
+      "id": "gigantes",
+      "es": "Bandas de los gigantes",
+      "en": "Giant-planet bands",
+      "aviso": "Assets/PlanetMaps/Giants/FUENTES.md",
+      "recursos": [
+        "Assets/PlanetMaps/Giants/jupiter-nubes.webp",
+        "Assets/PlanetMaps/Giants/saturn-nubes.webp",
+        "Assets/PlanetMaps/Giants/uranus-nubes.webp",
+        "Assets/PlanetMaps/Giants/neptune-nubes.webp"
+      ]
+    },
+    {
+      "id": "anillos-saturno",
+      "es": "Anillos de Saturno",
+      "en": "Saturn's rings",
+      "aviso": "Assets/PlanetMaps/Giants/Saturn/FUENTES-Y-ALCANCE.md",
+      "recursos": [
+        "Assets/PlanetMaps/Giants/Saturn/anillo-cercano.webp",
+        "Assets/PlanetMaps/Giants/Saturn/anillo-lejano.webp",
+        "Assets/PlanetMaps/Giants/Saturn/sombra-en-disco.webp"
+      ]
+    },
+    {
+      "id": "lunas-saturno",
+      "es": "Encélado y Dione",
+      "en": "Enceladus and Dione",
+      "aviso": "Assets/PlanetMaps/SaturnMoons/FUENTES.md",
+      "recursos": [
+        "Assets/PlanetMaps/SaturnMoons/dione-iss.webp",
+        "Assets/PlanetMaps/SaturnMoons/enceladus-iss.webp"
+      ]
+    },
+    {
+      "id": "sol",
+      "es": "Fotosfera y corona",
+      "en": "Photosphere and corona",
+      "resumenEs": "Arte original generado para ORBITAL. La fotosfera y la corona se inspiran en observaciones de NASA/SDO y Hinode, sin reutilizar píxeles de esas imágenes.",
+      "resumenEn": "Original artwork generated for ORBITAL. The photosphere and corona draw on NASA/SDO and Hinode observations without reusing their image pixels.",
+      "referencia": "https://github.com/asenbanskaliev/ORBITAL/blob/4dc8c7aa327c305336ff1c778bc4c3f966896a7f/docs/fotosfera-solar-mapa.md",
+      "recursos": [
+        "Assets/PlanetMaps/sun_photosphere.png"
+      ]
+    }
+  ]
+}
