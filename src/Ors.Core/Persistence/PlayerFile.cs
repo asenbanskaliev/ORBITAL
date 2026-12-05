@@ -431,6 +431,14 @@ public static class PlayerFile
                 // `live` sigue abierto: lo que el reemplazo mueve al respaldo es
                 // exactamente el contenido que se valido, no el que haya en la
                 // ruta en este instante (item 724).
+                // El respaldo ordinario puede rotar, pero una versión futura
+                // no puede desaparecer ni siquiera en el segundo guardado.
+                if (SchemaVersion(content) is int version)
+                {
+                    PreserveFutureVersion(target, target, version);
+                    PreserveFutureVersion(target + BackupSuffix, target, version);
+                }
+
                 Swap(temp, target, apartarDanado);
 
                 // Item 710: el guardado solo puede devolver exito si el archivo
@@ -740,6 +748,92 @@ public static class PlayerFile
         writer.Write(content);
         writer.Flush();
         stream.Flush(flushToDisk: true);
+    }
+
+    // La versión de una flota vive en sus naves, no en la raíz histórica
+    // del sobre. Se toma la mayor para no perder una nave de versión futura.
+    private static int? SchemaVersion(string text)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            var root = document.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            if (root.TryGetProperty("Vessels", out var vessels)
+                && vessels.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                int? version = null;
+                foreach (var vessel in vessels.EnumerateArray())
+                {
+                    if (ReadVersion(vessel) is int number)
+                        version = version is int previous ? Math.Max(previous, number) : number;
+                }
+                return version;
+            }
+            return ReadVersion(root);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int? ReadVersion(System.Text.Json.JsonElement element)
+        => element.ValueKind == System.Text.Json.JsonValueKind.Object
+            && element.TryGetProperty("Version", out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.Number
+            && value.TryGetInt32(out int version) && version > 0 ? version : null;
+
+    // Copia inmutable identificada por SHA-256. No reserializa el archivo:
+    // conserva campos desconocidos, codificación y cualquier espacio original.
+    // Si la copia no se puede acreditar, se cancela la rotación.
+    private static void PreserveFutureVersion(string source, string target, int currentVersion)
+    {
+        if (!File.Exists(source)) return;
+        byte[] bytes;
+        string text;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete))
+        {
+            if (input.Length > MaxFileBytes)
+                throw new PlayerFileTooLargeException(source, input.Length, MaxFileBytes);
+            bytes = new byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true);
+            text = reader.ReadToEnd();
+        }
+
+        if (SchemaVersion(text) is not int version || version <= currentVersion) return;
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        string archive = target + ".future-" + hash;
+        if (Directory.Exists(archive))
+            throw new IOException("No se puede conservar la versión futura: el destino es una carpeta.");
+        if (File.Exists(archive))
+        {
+            if (new FileInfo(archive).Length != bytes.Length
+                || !File.ReadAllBytes(archive).AsSpan().SequenceEqual(bytes))
+                throw new IOException("La copia de versión futura no coincide; no se sobrescribe.");
+            return;
+        }
+
+        string temp = archive + "." + Guid.NewGuid().ToString("N") + TempSuffix;
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                output.Write(bytes);
+                output.Flush(flushToDisk: true);
+            }
+            if (!File.ReadAllBytes(temp).AsSpan().SequenceEqual(bytes))
+                throw new IOException("La copia de versión futura quedó incompleta.");
+            File.Move(temp, archive);
+        }
+        finally
+        {
+            Discard(temp);
+        }
     }
 
     /// <summary>
