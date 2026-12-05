@@ -105,4 +105,26 @@ public sealed class FlightArchiveTests : IDisposable
         Assert.Equal("Manual", FleetSaveService.FromJson(
             FlightArchiveStore.Open(Library, manual.Id).FlightJson).Vessels[0].Vessel.Name);
     }
+
+    [Fact]
+    public void Autoguardado_RespetaTiempoRealConfiguracionYNoAcumulaRafagas()
+    {
+        var clock = new AutoSaveClock();
+        Assert.False(clock.Advance(1000, 0));
+        Assert.False(clock.Advance(59, 60));
+        Assert.True(clock.Advance(1, 60));
+        Assert.False(clock.Advance(0.1, 60));
+        Assert.True(clock.Advance(600, 60));
+        Assert.False(clock.Advance(1, 60));
+        Assert.False(clock.Advance(double.PositiveInfinity, 60));
+        Assert.False(clock.Advance(59, 180));
+        Assert.False(clock.Advance(120, 180));
+        Assert.True(clock.Advance(1, 180));
+        var settings = new Ors.Core.Settings.GameSettings { AutoSaveIntervalSeconds = 180 };
+        Assert.Equal(180, Ors.Core.Settings.GameSettingsStore.FromJson(
+            Ors.Core.Settings.GameSettingsStore.ToJson(settings)).AutoSaveIntervalSeconds);
+        settings.AutoSaveIntervalSeconds = 12;
+        Assert.Equal(0, settings.Clamped().AutoSaveIntervalSeconds);
+        Assert.Equal(0, Ors.Core.Settings.GameSettingsStore.FromJson("{\"Muted\":true}").AutoSaveIntervalSeconds);
+    }
 }
