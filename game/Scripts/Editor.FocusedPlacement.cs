@@ -30,32 +30,79 @@ public partial class Editor
         DrawFootprint(primary, hint, primaryMark: true);
         if (paired)
             DrawFootprint(mirror, hint, primaryMark: false);
+        if (hint == PlacementHint.Fits)
+        {
+            DrawPlacementContacts(primary, paired ? mirror : null);
+            if (paired) DrawPlacementContacts(mirror, null);
+        }
+        else DrawPlacementReason(primary);
     }
+
+    private string _drawnPlacementReason = string.Empty;
 
     private PlacementHint PredictPlacement(GridRect primary, GridRect? mirror)
     {
-        // La carrera sí impide colocar. Un borrador solapado o sin unión puede
-        // construirse como antes, pero la guía avisa de que aún se debe revisar.
+        _drawnPlacementReason = string.Empty;
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
-            return PlacementHint.Locked;
-        if (_selected.Id == CentralRecoveryModule.Id)
-            return CentralRecoveryPlacement(primary.MinX, primary.MinY, _rotation, _symmetry)
-                ? PlacementHint.Fits : PlacementHint.Locked;
-        var occupied = _vessel.Parts.Where(part => part.Attached).Select(GridRect.Of).ToArray();
-        if (occupied.Any(rect => rect.Overlaps(primary) || mirror is GridRect m && rect.Overlaps(m))
-            || mirror is GridRect overlaps && primary.Overlaps(overlaps))
-            return PlacementHint.Review;
-        bool primaryTouches = occupied.Any(rect => rect.Touches(primary));
-        if (mirror is GridRect other)
         {
-            bool mirrorTouches = occupied.Any(rect => rect.Touches(other));
-            bool joined = primary.Touches(other);
-            return occupied.Length == 0
-                ? joined ? PlacementHint.Fits : PlacementHint.Review
-                : ((primaryTouches && mirrorTouches) || (joined && (primaryTouches || mirrorTouches)))
-                    ? PlacementHint.Fits : PlacementHint.Review;
+            _drawnPlacementReason = DeckText("Pieza bloqueada", "Part locked");
+            return PlacementHint.Locked;
         }
-        return occupied.Length == 0 || primaryTouches ? PlacementHint.Fits : PlacementHint.Review;
+        if (_selected.Id == CentralRecoveryModule.Id)
+        {
+            if (CentralRecoveryPlacement(primary.MinX, primary.MinY, _rotation, _symmetry))
+                return PlacementHint.Fits;
+            _drawnPlacementReason = DeckText("Requiere morro libre", "Requires clear nose");
+            return PlacementHint.Locked;
+        }
+        var result = DesignPlacement.Assess(_geometryPreview.Occupied, primary, mirror);
+        _drawnPlacementReason = result switch
+        {
+            DesignPlacementReason.OverlapExisting => DeckText("Pieza superpuesta", "Part overlap"),
+            DesignPlacementReason.OverlapMirror => DeckText("Espejo superpuesto", "Mirror overlap"),
+            DesignPlacementReason.Unjoined => DeckText("Sin unión", "No connection"),
+            _ => string.Empty,
+        };
+        return result == DesignPlacementReason.Fits ? PlacementHint.Fits : PlacementHint.Review;
+    }
+
+    private void DrawPlacementContacts(GridRect footprint, GridRect? mirror)
+    {
+        int count = 0;
+        foreach (GridRect rect in _geometryPreview.Occupied)
+        {
+            if (count == 8) break;
+            if (DesignPlacement.Contact(footprint, rect) is not { } point) continue;
+            DrawAnchor(ToScreen(point.X, point.Y));
+            count++;
+        }
+        if (mirror is GridRect other && DesignPlacement.Contact(footprint, other) is { } join)
+            DrawAnchor(ToScreen(join.X, join.Y));
+        void DrawAnchor(Vector2 point)
+        {
+            DrawCircle(point, 4, GuideShadow);
+            DrawCircle(point, 2.2f, GuideInk);
+        }
+    }
+
+    private void DrawPlacementReason(GridRect footprint)
+    {
+        if (_drawnPlacementReason.Length == 0) return;
+        var font = ThemeDB.FallbackFont;
+        const int fontSize = 12;
+        float width = font.GetStringSize(_drawnPlacementReason, fontSize: fontSize).X + 12;
+        float left = ToScreen(-GridHalfWidth, 0).X + 3;
+        float right = ToScreen(GridHalfWidth, 0).X - 3;
+        float top = ToScreen(0, GridTop).Y + 3;
+        float bottom = ToScreen(0, GridBottom).Y - 3;
+        if (right - left < width || bottom - top < 22) return;
+        float x = Mathf.Clamp(ToScreen((footprint.MinX + footprint.MaxX) * .5, 0).X - width * .5f,
+            left, right - width);
+        float y = ToScreen(0, footprint.MinY).Y + 5;
+        if (y + 22 > bottom) y = ToScreen(0, footprint.MaxY).Y - 24;
+        y = Mathf.Clamp(y, top, bottom - 22);
+        DrawRect(new Rect2(x, y, width, 22), GuideShadow);
+        DrawString(font, new Vector2(x + 6, y + 15), _drawnPlacementReason, fontSize: fontSize, modulate: GuideWarning);
     }
 
     private void DrawFootprint(GridRect footprint, PlacementHint hint, bool primaryMark)

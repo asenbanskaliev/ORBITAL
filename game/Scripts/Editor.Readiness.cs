@@ -132,7 +132,8 @@ public partial class Editor
         UpdateStatus();
         var overlap = ToScreen(.5, .5);
         await PointAt(overlap);
-        bool warned = _drawnPlacementHint == PlacementHint.Review;
+        bool warned = _drawnPlacementHint == PlacementHint.Review
+            && _drawnPlacementReason == DeckText("Pieza superpuesta", "Part overlap");
         await PointAt(target);
         bool ghostImage = await CaptureEditorDeck("colocar");
         bool validBefore = _drawnPlacementHint == PlacementHint.Fits && MarkerHasContrast();
