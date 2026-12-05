@@ -86,13 +86,17 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          $paquete = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$paquete/${paquete}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) { throw "No se encontró Godot Mono: $consola" }
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           & $consola --version
+
+      - name: Importar los recursos de las escenas
+        shell: pwsh
+        run: |
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación de recursos para las pruebas de escena' }
 
       - name: Verificacion completa (build, suite y escenas)
         run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
@@ -120,11 +124,9 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          $paquete = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$paquete/${paquete}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) { throw "No se encontró Godot Mono: $consola" }
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Compilar la solucion
@@ -133,8 +135,12 @@ jobs:
       - name: Exportar el ejecutable
         shell: pwsh
         run: |
-          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" export/OrbitalRocketSimulator.exe
-          if (-not (Test-Path -LiteralPath "export/OrbitalRocketSimulator.exe")) {
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación de Godot' }
+          $salida = (New-Item -ItemType Directory -Force -Path 'export').FullName
+          $exe = Join-Path $salida 'OrbitalRocketSimulator.exe'
+          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
           }
 
@@ -174,11 +180,9 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
+          $paquete = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$paquete/${paquete}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) { throw "No se encontró Godot Mono: $consola" }
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Compilar la solucion
@@ -193,7 +197,7 @@ jobs:
           "codigo_de_salida=$LASTEXITCODE" | Tee-Object -FilePath campana-instrumentacion.txt -Append
 
       - name: Publicar el informe
-        if: always
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: campana-instrumentacion
