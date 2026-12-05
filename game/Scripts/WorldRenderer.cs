@@ -474,6 +474,9 @@ public partial class WorldRenderer : Node2D
             _vesselDots.Clear();
         }
 
+        if (active)
+            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
+
         foreach (PartInstance part in simulator.Vessel.Parts)
         {
             if (!part.Attached)

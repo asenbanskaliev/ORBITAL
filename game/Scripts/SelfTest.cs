@@ -49,6 +49,12 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--efectos-propulsion-test"))
+        {
+            StartFlightExhaustAudit();
+            return true;
+        }
+
         if (HasFlag("--flight-sky-test"))
             return StartFlightSky();
         if (HasFlag("--catalogo-planetas-estaticos-test"))

@@ -61,9 +61,9 @@ public static partial class SelfTest
                 map.MapPlanetMotionPaused = false;
                 tree.Paused = false;
                 Need(day.GetData().AsSpan().SequenceEqual(paused.GetData()), "El cielo se mueve en pausa.");
-                var skyBefore = WorldRenderer.ResolveFlightSky(earth, map.Sim.RigidBody.Position, 1600, map.Sim.Time);
+                var skyBefore = WorldRenderer.ResolveFlightSky(earth, map.Sim.RigidBody.Position, map.Sim.AltitudeAboveSeaLevel, map.Sim.Time);
                 var later = Flight(earth, 0, time: map.Sim.Time + 450);
-                var skyLater = WorldRenderer.ResolveFlightSky(earth, later.RigidBody.Position, 1600, later.Time);
+                var skyLater = WorldRenderer.ResolveFlightSky(earth, later.RigidBody.Position, later.AltitudeAboveSeaLevel, later.Time);
                 Need(Math.Abs(WorldRenderer.FlightSkyAt(skyBefore, .42f, .85f).B
                     - WorldRenderer.FlightSkyAt(skyLater, .42f, .85f).B) > .001f, "Las capas no siguen el reloj.");
                 map.Sim = Flight(earth, Math.PI / 2);
@@ -129,12 +129,17 @@ public static partial class SelfTest
             }
 
             tree.Quit(0); return;
-            FlightSimulator Flight(CelestialBody body, double relative, double altitude = 1600, double time = 2700)
+            FlightSimulator Flight(CelestialBody body, double relative, double altitude = 0, double time = 2700)
             {
                 var sunlight = bodies.Root.SolarSystemPosition(time) - body.SolarSystemPosition(time);
                 double angle = sunlight.AngleRadians + relative;
-                var p = Vec2d.FromAngle(angle, body.Radius + altitude);
-                return new(bodies, DemoRocket.Build(), body, new OrbitalState(time, p, Vec2d.FromAngle(angle + Math.PI / 2, 20)));
+                // El radio nominal no es el suelo. Preparamos una cámara que de verdad mira sobre la superficie.
+                double radius = Math.Max(body.Radius + altitude, bodies.SurfaceRadiusAt(body, angle) + 580);
+                var p = Vec2d.FromAngle(angle, radius);
+                var sim = new FlightSimulator(bodies, DemoRocket.Build(), body, new OrbitalState(time, p, Vec2d.FromAngle(angle, -20)));
+                sim.RigidBody.Angle = angle - Math.PI / 2;
+                Need(sim.Altitude >= 579.9, "El observador del cielo está debajo de la superficie.");
+                return sim;
             }
             object Snapshot() => (map.Sim.Time, map.Sim.RigidBody.Position, map.Sim.RigidBody.Velocity, map.Sim.RigidBody.Angle);
             async Task Frames(int n)
