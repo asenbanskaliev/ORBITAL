@@ -1,14 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64">
  <defs>
-  <linearGradient id="tapa" x2="0.15" y2="1"><stop stop-color="#b9bbae"/><stop offset=".48" stop-color="#858b80"/><stop offset="1" stop-color="#454d43"/></linearGradient>
-  <linearGradient id="metal" x2=".95" y2="0"><stop stop-color="#555e54"/><stop offset=".38" stop-color="#a8ad9e"/><stop offset="1" stop-color="#6c7468"/></linearGradient>
+  <linearGradient id="tapa" x2=".10" y2="1"><stop stop-color="#b9bbaf"/><stop offset=".54" stop-color="#8f958a"/><stop offset="1" stop-color="#545d51"/></linearGradient>
+  <linearGradient id="aro" x2=".91" y2=".04"><stop stop-color="#545d52"/><stop offset=".41" stop-color="#a7ad9f"/><stop offset="1" stop-color="#666e62"/></linearGradient>
  </defs>
- <path d="M37 50q-1-8 3-17l6-11q2-6 7-7h22q5 1 7 7l6 11q4 9 3 17Z" fill="url(#tapa)" stroke="#737c6e"/>
- <path d="M38 43q26 3 52 0l1 7-5 5H42l-5-5Z" fill="url(#metal)" stroke="#5d655b"/>
- <path d="M42 54h44l-4 5-6 4H52l-6-4Z" fill="url(#metal)" stroke="#555f56" stroke-width=".8"/>
- <path d="M49 58h30" fill="none" stroke="#cbcbb9" stroke-opacity=".52"/>
- <path d="M52 24q12-4 24 0l-2 7H54Z" fill="#545e53"/>
- <path d="M55 24q9-2 18 0v3H55Z" fill="#bdad89"/>
- <path d="M45 39q19 1 38 0m-32 10h26" fill="none" stroke="#dedaca" stroke-opacity=".50"/>
- <circle cx="48" cy="47" r="1.2" fill="#424a44"/><circle cx="80" cy="47" r="1.2" fill="#424a44"/>
+ <!-- Corona baja dentro de la huella ya existente, no otra caja encima. -->
+ <path d="M37 57l5-8q3-5 11-7l7-1 4-2 4 2 7 1q8 2 11 7l5 8-4 5H41Z" fill="url(#tapa)" stroke="#758075" stroke-width=".8"/>
+ <path d="M38 57q26 2 52 0l-3 5-9 2H50l-9-2Z" fill="url(#aro)" stroke="#636c60" stroke-width=".72"/>
+ <path d="M53 51q11-3 22 0m-30 4q19 1 38 0" fill="none" stroke="#dedaca" stroke-opacity=".46" stroke-width=".8"/>
+ <path d="M59 43q2-3 5-3t5 3l-2 3h-6Z" fill="#6d7565"/>
+ <path d="M61 43q3-2 6 0" fill="none" stroke="#c7bd98" stroke-width="1.15"/>
+ <circle cx="49" cy="56" r=".78" fill="#5b655b"/><circle cx="79" cy="56" r=".78" fill="#5b655b"/>
 </svg>

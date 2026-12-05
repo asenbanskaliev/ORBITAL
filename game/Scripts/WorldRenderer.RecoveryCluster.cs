@@ -9,10 +9,11 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     internal readonly record struct RecoveryClusterMark(Vector2 Anchor, Vector2 Skirt, float Height,
-        float Width, float Angle, float Slack, float Alpha);
+        float Width, float Angle, float Slack, float Alpha, float FoldDepth, bool HemReversed);
 
     internal readonly record struct RecoverySunLight(Vector2 Direction, float Day);
     internal RecoverySunLight RecoveryClusterSun { get; private set; }
+    internal bool UsePriorClusterForAudit { get; set; }
 
     private readonly List<RecoveryClusterMark> _clusterMarks = new();
     private readonly Dictionary<int, Vector2> _clusterAirAxes = new();
@@ -74,7 +75,8 @@ public partial class WorldRenderer
         var (packCenter, packSize, packAngle) = RecoveryFlightFrame(pack.Rotation, corners);
         // El ojete está dentro de la propia tapa del paquete. Los tres haces
         // nacen en esta misma coordenada, no en hombros ni montajes laterales.
-        Vector2 root = packCenter + new Vector2(0f, -packSize.Y * .17f).Rotated(packAngle);
+        Vector2 root = packCenter + new Vector2(0f,
+            packSize.Y * (UsePriorClusterForAudit ? -.17f : .155f)).Rotated(packAngle);
         bool full = inWater || ParachuteRules.PhaseOf(sim) == ParachutePhase.Full;
         float cap = AvailableRecoveryRoom(root, axis, GetViewportRect().Size);
         float baseWidth = Mathf.Max(11f, Mathf.Min(
@@ -100,26 +102,49 @@ public partial class WorldRenderer
             float length = baseCord * (1f + .08f * Mathf.Sin(phase * .9f)) * (i == 1 ? 1.13f : 1f);
             Vector2 skirt = root + cordAxis * length;
             float slack = 0f, alpha = 1f, tension = 1f;
+            float curlAmount = 0f;
+            float foldSide = i == 1 ? -1f : 1f;
             if (inWater)
             {
-                float elapsed = (float)(sim.Time - _clusterWaterStart) - i * .24f;
-                float fall = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / 1.9f, 0f, 1f));
-                float curl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / 1.23f, 0f, 1f));
-                Vector2 side = new(-axis.Y, axis.X);
-                Vector2 waterTarget = root + side * (.62f + rank * 1.31f) * baseWidth - axis * baseWidth * .28f;
-                skirt = skirt.Lerp(waterTarget, fall);
-                sailUp = sailUp.Rotated((i == 0 ? 1.49f : i == 1 ? -.97f : -1.26f) * curl
-                    + Mathf.Sin(phase * 1.2f) * curl * .18f);
-                // No se aplasta el paño: se reduce un poco, se ladea y cae.
-                width *= 1f - .22f * fall;
-                height *= 1f - .28f * curl;
-                slack = baseWidth * .38f * curl * (1f - .32f * fall);
-                tension = 1f - Mathf.SmoothStep(.72f, 1.86f, elapsed);
-                alpha = 1f - Mathf.SmoothStep(1.48f, 2.58f, elapsed);
+                if (UsePriorClusterForAudit)
+                {
+                    float elapsed = (float)(sim.Time - _clusterWaterStart) - i * .24f;
+                    float fall = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / 1.9f, 0f, 1f));
+                    float curl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / 1.23f, 0f, 1f));
+                    Vector2 side = new(-axis.Y, axis.X);
+                    skirt = skirt.Lerp(root + side * (.62f + rank * 1.31f) * baseWidth - axis * baseWidth * .28f, fall);
+                    sailUp = sailUp.Rotated((i == 0 ? 1.49f : i == 1 ? -.97f : -1.26f) * curl
+                        + Mathf.Sin(phase * 1.2f) * curl * .18f);
+                    width *= 1f - .22f * fall;
+                    height *= 1f - .28f * curl;
+                    slack = baseWidth * .38f * curl * (1f - .32f * fall);
+                    tension = 1f - Mathf.SmoothStep(.72f, 1.86f, elapsed);
+                    alpha = 1f - Mathf.SmoothStep(1.48f, 2.58f, elapsed);
+                }
+                else
+                {
+                    float elapsed = (float)(sim.Time - _clusterWaterStart) - i * .34f;
+                    float fall = Mathf.SmoothStep(0f, 1f, Mathf.Clamp(elapsed / 2.02f, 0f, 1f));
+                    float curl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp((elapsed - .06f) / 1.09f, 0f, 1f));
+                    curlAmount = curl;
+                    Vector2 side = new(-axis.Y, axis.X);
+                    // La deriva tarda más que la pérdida de presión: una falda
+                    // ya forma pliegues mientras otra aún cae casi redonda.
+                    Vector2 water = root + side * (.44f + rank * 1.36f) * baseWidth - axis * baseWidth * .66f;
+                    skirt = skirt.Lerp(water, fall);
+                    sailUp = sailUp.Rotated((i == 0 ? .98f : i == 1 ? -.72f : -1.04f) * curl
+                        + Mathf.Sin(phase * 1.2f) * curl * .19f);
+                    // No se reduce toda la textura: la malla abajo recoge
+                    // gajos distintos y da la vuelta al borde de cada falda.
+                    slack = baseWidth * .48f * curl * (1f - .14f * fall);
+                    tension = 1f - Mathf.SmoothStep(.56f, 2.07f, elapsed);
+                    alpha = 1f - Mathf.SmoothStep(1.57f, 2.47f, elapsed);
+                }
                 if (alpha <= .005f) continue;
             }
 
             Vector2 across = new(-sailUp.Y, sailUp.X);
+            float crease = .51f + .072f * Mathf.Sin(phase * .45f + i);
             for (int cord = 0; cord < 7; cord++)
             {
                 float u = (cord - 3f) / 3f;
@@ -133,12 +158,29 @@ public partial class WorldRenderer
                     DrawLine(root, end, line, 1f, true);
                 else if (tension > .005f)
                 {
-                    Vector2 kink = -axis * slack;
-                    Vector2 early = root.Lerp(end, .31f) + kink * .72f;
-                    Vector2 late = root.Lerp(end, .68f) + kink;
-                    DrawLine(root, early, line, 1f, true);
-                    DrawLine(early, late, line, 1f, true);
-                    DrawLine(late, end, line, 1f, true);
+                    Vector2 pull = -axis * slack;
+                    if (UsePriorClusterForAudit)
+                    {
+                        Vector2 early = root.Lerp(end, .31f) + pull * .72f;
+                        Vector2 late = root.Lerp(end, .68f) + pull;
+                        DrawLine(root, early, line, 1f, true);
+                        DrawLine(early, late, line, 1f, true);
+                        DrawLine(late, end, line, 1f, true);
+                    }
+                    else
+                    {
+                        // La holgura redistribuye los ramales mediante una
+                        // curva, pero no mueve ninguno de sus extremos.
+                        Vector2 hinge = root.Lerp(end, .53f) + pull * 1.67f + across * (u * slack * .14f);
+                        Vector2 prev = root;
+                        for (int step = 1; step <= 7; step++)
+                        {
+                            float t = step / 7f;
+                            Vector2 dot = root.Lerp(hinge, t).Lerp(hinge.Lerp(end, t), t);
+                            DrawLine(prev, dot, line, 1f, true);
+                            prev = dot;
+                        }
+                    }
                 }
             }
 
@@ -150,23 +192,60 @@ public partial class WorldRenderer
                 _clothPoints[vertex] = Point(uv.X, uv.Y);
                 Vector2 normal = (across * (uv.X * 2f - 1f)
                     + sailUp * (1f - uv.Y) * .79f).Normalized();
+                // Oscurece el revés junto al pliegue sin picar ni iluminar
+                // toda la vela. La luz principal sigue la dirección orbital.
                 float ripple = .96f + .04f * Mathf.Sin(phase * 1.1f + uv.X * 5.4f - uv.Y * 1.9f);
+                float reverse = FoldAngle(uv.X, uv.Y);
+                if (reverse > .15f)
+                    ripple *= 1f - .24f * Mathf.SmoothStep(.55f, 2.1f, reverse);
                 _clothColors[vertex] = SolarTint(sun, normal, alpha)
                     * new Color(ripple, ripple, ripple);
             }
             RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), ClusterMesh.Indices,
                 _clothPoints, _clothColors, ClusterMesh.Uvs, texture: cloth.GetRid());
-            _clusterMarks.Add(new RecoveryClusterMark(root, skirt, height, width, sailUp.Angle(), slack, alpha));
+            float probeInside = foldSide > 0 ? .73f : .27f;
+            float probeEdge = foldSide > 0 ? .96f : .04f;
+            float depth = Point(probeEdge, .93f).DistanceTo(Unfolded(probeEdge, .93f)) / width;
+            bool reversed = (Point(probeEdge, .93f) - Point(probeInside, .93f)).Dot(across) * foldSide < 0f;
+            _clusterMarks.Add(new RecoveryClusterMark(root, skirt, height, width, sailUp.Angle(), slack, alpha, depth, reversed));
 
-            Vector2 Point(float u, float v)
+            float FoldAngle(float u, float v)
+            {
+                // Inversión local del faldón: al superar 90°, sus gajos se
+                // proyectan de regreso sobre los contiguos. El centro no se
+                // comprime con ellos ni cambia el área física del paquete.
+                float local = Mathf.Max(0f, (u - (.51f + .072f * Mathf.Sin(phase * .45f + i))) * foldSide);
+                float rib = Mathf.SmoothStep(.022f, .34f, local);
+                float along = .66f + .34f * v;
+                return 3.04f * curlAmount * rib * along;
+            }
+
+            Vector2 Unfolded(float u, float v)
             {
                 float edge = Mathf.Abs(2f * u - 1f);
                 float response = .55f + slack / Mathf.Max(1f, baseWidth) * 1.36f;
                 float ripple = Mathf.Sin(phase * 1.3f + u * 11f + v * 3f) * response;
                 float fold = Mathf.Sin(phase * .9f - u * 7.6f - v * 2f);
-                float x = width * (u - .5f + .014f * ripple * v + .019f * fold * edge * v);
-                float y = height * (1f - v + .034f * ripple * (.45f + edge * .45f) * v + .022f * fold * (1f - v));
+                // Viento desigual por gajo, limitado y reversible antes
+                // del contacto. No equivale al trazo de un despliegue físico.
+                float gust = UsePriorClusterForAudit ? 0f : Mathf.Sin(phase * 1.8f - u * 13f + v * 3f)
+                    * (.48f + .52f * Mathf.Sin(phase * .7f)) * (1f - curlAmount * .55f);
+                float x = width * (u - .5f + .014f * ripple * v + .019f * fold * edge * v + .021f * gust * edge * v);
+                float y = height * (1f - v + .034f * ripple * (.45f + edge * .45f) * v
+                    + .022f * fold * (1f - v) + .072f * gust * v * v);
                 return skirt + across * x + sailUp * y;
+            }
+
+            Vector2 Point(float u, float v)
+            {
+                Vector2 flat = Unfolded(u, v);
+                float swing = FoldAngle(u, v);
+                if (swing < .002f) return flat;
+                float distance = Mathf.Max(0f, (u - crease) * foldSide);
+                float rollX = width * distance * foldSide * (Mathf.Cos(swing) - 1f) * (.83f + v * .15f);
+                float irregular = Mathf.Sin(phase * 1.5f + v * 9f + u * 8f) * curlAmount * height * .077f;
+                float rollY = -height * distance * (.75f + v * .57f) * Mathf.Sin(swing) + irregular;
+                return flat + across * rollX + sailUp * rollY;
             }
         }
     }

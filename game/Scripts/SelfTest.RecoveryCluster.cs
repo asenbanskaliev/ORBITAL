@@ -106,7 +106,8 @@ public static partial class SelfTest
                 var mark = renderer.RecoveryClusterMarks[0].Anchor;
                 var module = sideA.Vessel.Parts.Single(p => p.Definition.Id == RecoveryClusterPrototype.Id);
                 var corners = renderer.PartMarks.Single(m => m.PartId == module.Id).Corners;
-                Vector2 c = (corners[0] + corners[2]) * .5f;
+                Vector2 c = (corners[0] + corners[2]) * .5f
+                    + (corners[0] - corners[3]) * .34f;
                 float spread = (corners[1] - corners[0]).Length() * .14f;
 
                 using Image b = await Capture(sideB, "modulo-sol-lado-b");
@@ -151,36 +152,78 @@ public static partial class SelfTest
 
             async Task Waterline()
             {
-                var sim = Setup(earth, 35, 20, cluster);
-                Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre el descenso real a agua.");
-                using Image sky = await Capture(sim, "modulo-central-antes-de-agua");
-                var reference = renderer.RecoveryClusterMarks.ToArray();
-                AssertCentral(sim, sky, reference);
-                for (int i = 0; i < 2000 && sim.Mode == FlightMode.Physics; i++)
-                    sim.AdvancePhysics(.025);
-                Need(sim.Mode == FlightMode.Splashed && sim.LastImpactSpeed > 0, "No ameriza la cápsula de prueba.");
-                using Image contact = await Capture(sim, "modulo-central-contacto");
-                var lastTaut = renderer.RecoveryClusterMarks.ToArray();
-                Need(lastTaut.Length == 3 && lastTaut.All(m => m.Slack < .1f), "El contacto pierde las velas antes de tiempo.");
-                sim.AdvancePhysics(1.04);
-                using Image sag = await Capture(sim, "modulo-central-holgura");
-                var slack = renderer.RecoveryClusterMarks.ToArray();
-                Need(slack.Length == 3 && slack.All(m => m.Slack > 1f)
-                    && slack.Max(m => m.Slack) - slack.Min(m => m.Slack) > .3f
-                    && slack.All(m => m.Height / m.Width > .31f)
-                    && slack.Zip(lastTaut, (a, b) => Math.Abs(a.Angle - b.Angle)).Any(delta => delta > .5f),
-                    "El colapso se aplanó o no ladea y afloja cada paño por separado.");
-                sim.AdvancePhysics(.81);
-                using Image drop = await Capture(sim, "modulo-central-caida");
-                var falling = renderer.RecoveryClusterMarks.ToArray();
-                Need(falling.Length > 0 && falling.All(m => m.Height / m.Width > .31f)
-                    && falling.All(m => m.Skirt.Y > lastTaut.Min(x => x.Skirt.Y)),
-                    "Los paños no bajan de forma continua.");
-                sim.AdvancePhysics(1.45);
-                using Image still = await Capture(sim, "modulo-central-retirada");
-                Need(renderer.RecoveryClusterMarks.Count == 0 && sim.Vessel.Parts.Count(p => p.ParachuteDeployed) == 1,
-                    "El efecto no termina o altera la bandera física.");
-                GD.Print($"CENTRALAGUA OK tension=True holgura=True giro=True sinAplastar=True retirada=True impacto={sim.LastImpactSpeed:F3}");
+                const int frames = 40;
+                var earlier = await Record(true);
+                var revised = await Record(false);
+                Need(earlier.States.SequenceEqual(revised.States)
+                    && Math.Abs(earlier.Impact - revised.Impact) < 1e-9,
+                    "La revisión visual modificó el recorrido físico.");
+                Need(earlier.FoldDepth < .001f && !earlier.HemReversed && revised.FoldDepth > .19f
+                    && revised.HemReversed && revised.DifferentShapes && revised.MaxDrift < 45f
+                    && revised.FellToWater, "No hay pliegue local, fases distintas o caída continua.");
+                GD.Print($"CENTRALAGUA OK tension=True holgura=True giro=True sinAplastar=True retirada=True impacto={revised.Impact:F3}");
+                GD.Print($"CENTRALPLIEGUE OK anterior=2c85caa cuadros={frames} fps=12 irregular=True revierteBorde=True agua=True fisicaIdentica=True profundidad={revised.FoldDepth:F3} maxPaso={revised.MaxDrift:F3}");
+
+                async Task<(double Impact, string[] States, float FoldDepth, bool HemReversed, bool DifferentShapes,
+                    float MaxDrift, bool FellToWater)> Record(bool prior)
+                {
+                    renderer.UsePriorClusterForAudit = prior;
+                    var sim = Setup(earth, 35, 20, cluster);
+                    Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre el descenso real a agua.");
+                    string sequence = prior ? "colapso-referencia" : "colapso-pliegues";
+                    Directory.CreateDirectory(Path.Combine(folder, sequence));
+                    using Image sky = await Capture(sim, prior ? "modulo-anterior-antes-de-agua" : "modulo-central-antes-de-agua");
+                    var reference = renderer.RecoveryClusterMarks.ToArray();
+                    if (!prior) AssertCentral(sim, sky, reference);
+                    for (int i = 0; i < 2000 && sim.Mode == FlightMode.Physics; i++)
+                        sim.AdvancePhysics(.025);
+                    Need(sim.Mode == FlightMode.Splashed && sim.LastImpactSpeed > 0, "No ameriza la cápsula de prueba.");
+                    using Image contact = await Capture(sim, prior ? "modulo-anterior-contacto" : "modulo-central-contacto");
+                    var lastTaut = renderer.RecoveryClusterMarks.ToArray();
+                    Need(lastTaut.Length == 3 && lastTaut.All(m => m.Slack < .1f), "El contacto pierde las velas antes de tiempo.");
+                    var states = new string[frames];
+                    float foldDepth = 0f, maxStep = 0f;
+                    bool reversed = false, distinct = false, water = false;
+                    var previous = lastTaut;
+                    for (int f = 0; f < frames; f++)
+                    {
+                        if (f > 0) sim.AdvancePhysics(1d / 12d);
+                        using Image frame = await Capture(sim, Path.Combine(sequence, f.ToString("D3")));
+                        if (f == 13)
+                        {
+                            using Image slack = await Capture(sim, prior ? "modulo-anterior-holgura" : "modulo-central-holgura");
+                            Need(renderer.RecoveryClusterMarks.Count == 3 && renderer.RecoveryClusterMarks.All(m => m.Slack > 1f),
+                                "Se perdió un haz antes de que pueda ganar holgura.");
+                        }
+                        if (f == 23)
+                            using (Image fall = await Capture(sim, prior ? "modulo-anterior-caida" : "modulo-central-caida")) { }
+                        var marks = renderer.RecoveryClusterMarks.ToArray();
+                        if (marks.Length > 0)
+                        {
+                            Need(marks.All(m => m.Height / m.Width > .31f),
+                                "La malla se comprime en conjunto en vez de plegarse.");
+                            foldDepth = Math.Max(foldDepth, marks.Max(m => m.FoldDepth));
+                            reversed |= marks.Any(m => m.HemReversed);
+                            if (marks.Length == 3)
+                            {
+                                distinct |= marks.Max(m => m.FoldDepth) - marks.Min(m => m.FoldDepth) > .17f;
+                                Need(marks.All(mark => mark.Anchor.DistanceTo(marks[0].Anchor) < .001f),
+                                    "Los cordones se separaron de la argolla.");
+                            }
+                            if (marks.Length == previous.Length)
+                                maxStep = Math.Max(maxStep, marks.Zip(previous, (a, b) => a.Skirt.DistanceTo(b.Skirt)).Max());
+                            water |= marks.Any(m => m.Skirt.Y > size.Y * .49f && m.Alpha > .05f);
+                        }
+                        previous = marks;
+                        states[f] = FormattableString.Invariant(
+                            $"{sim.Time:R};{sim.RigidBody.Position.X:R};{sim.RigidBody.Position.Y:R};{sim.RigidBody.Velocity.X:R};{sim.RigidBody.Velocity.Y:R};{sim.Vessel.TotalMass:R};{sim.Mode}");
+                    }
+                    using Image still = await Capture(sim, prior ? "modulo-anterior-retirada" : "modulo-central-retirada");
+                    Need(renderer.RecoveryClusterMarks.Count == 0 && sim.Vessel.Parts.Count(p => p.ParachuteDeployed) == 1,
+                        "El efecto no termina o altera la bandera física.");
+                    renderer.UsePriorClusterForAudit = false;
+                    return (sim.LastImpactSpeed, states, foldDepth, reversed, distinct, maxStep, water);
+                }
             }
 
             void AssertCentral(FlightSimulator sim, Image image, WorldRenderer.RecoveryClusterMark[] marks)

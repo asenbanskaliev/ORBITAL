@@ -26,7 +26,7 @@ public partial class WorldRenderer
             "capsule_small" => "capsule-small",
             "heat_shield_2x1" => "heat-shield-2x1",
             "parachute_2x1" => "parachute-2x1",
-            RecoveryClusterPrototype.Id => "cluster-central",
+            RecoveryClusterPrototype.Id => UsePriorClusterForAudit ? "cluster-central-anterior" : "cluster-central",
             _ => null
         };
         if (profile is null) return false;

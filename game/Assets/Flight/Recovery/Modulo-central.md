@@ -18,3 +18,17 @@ la misma malla. Se consultaron dos ejemplos públicos de métodos
 ([tela de puntos ligados](https://github.com/coffe789/Godot-2D-Cloth-and-Verlet-Physics-Simulator)
 y [cuerda flexible](https://github.com/mphe/GDNative-Ropesim)); no se instala
 ni se incorpora su código. La solución usa dibujo de Godot integrado.
+
+Iteración de tapa baja: se tomó como inspiración visual el [compartimento
+delantero de Orion](https://www.nasa.gov/missions/meet-nasas-orion-spacecraft/),
+sin dimensiones ni formas copiadas. El vídeo de referencia se observó antes
+del contacto y durante el colapso por separado. El banco conserva el render
+de referencia del SHA 2c85caa como control A/B y enfrenta dos trayectorias
+idénticas, sin tocar las fuerzas, la huella ni el área. La deformación invierte
+localmente el borde de la falda y los ramales calculan una curva con holgura.
+
+Se consideraron [Waving Cloth 3D](https://github.com/profesorshader/shader-waving-cloth),
+[Waving Flag](https://godotshaders.com/shader/waving-flag/), [AeroBody3D](https://godotengine.org/asset-library/asset/2580)
+y [GPU Cloth Simulation](https://godotengine.org/asset-library/asset/4853).
+Se toma solo el principio de ondular vértices con fase y amplitud locales
+y de fijar puntos; no se incorporan shaders 3D, compute, imágenes ni binarios.
