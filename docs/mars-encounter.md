@@ -1,0 +1,3 @@
+# Encuentro marciano continuo
+
+Primer banco del viaje a Marte: parte de una salida heliocéntrica preparada fuera de la esfera terrestre. Ajusta la geometría al radio y fase reales de Marte (órbita excéntrica), no a un círculo inventado. Avanza por la API de aceleración temporal hasta el cambio de esfera y contrasta posición absoluta, velocidad, identidad de nave y combustible con la órbita de partida. En otra prueba exige que el mapa prediga ese encuentro. No modifica la nave después de sembrar el estado inicial. No acredita despegue, quema de escape terrestre, frenado, descenso ni regreso. Los resultados se obtienen del CI; cualquier fallo se mantiene visible.
