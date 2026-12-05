@@ -1,5 +1,16 @@
 name: ORBITAL · Tiempo extremo en ventana Windows
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/Scripts/**'
+      - 'src/Ors.Core/Physics/**'
+      - 'src/Ors.Core/World/CelestialBody.cs'
+      - 'tests/Ors.Core.Tests/*Warp*.cs'
+      - 'tests/Ors.Core.Tests/*Rails*.cs'
+      - 'tests/Ors.Core.Tests/FleetAlarmTests.cs'
+      - 'tools/auditar-mutaciones-tiempo.ps1'
+      - '.github/workflows/ci-orbital-tiempo-extremo.yml'
   pull_request:
     branches: [main]
     paths:
@@ -8,6 +19,14 @@ on:
       - 'game/Scripts/Main.CompactMapTest.cs'
       - 'game/Scripts/WorldRenderer.MapReadability.cs'
       - 'src/Ors.Core/Physics/VesselFleet.cs'
+      - 'src/Ors.Core/Physics/Rails*.cs'
+      - 'src/Ors.Core/Physics/FlightSimulator.cs'
+      - 'src/Ors.Core/Physics/TimeWarpController.cs'
+      - 'src/Ors.Core/World/CelestialBody.cs'
+      - 'tests/Ors.Core.Tests/*Warp*.cs'
+      - 'tests/Ors.Core.Tests/*Rails*.cs'
+      - 'tests/Ors.Core.Tests/FleetAlarmTests.cs'
+      - 'tools/auditar-mutaciones-tiempo.ps1'
       - '.github/workflows/ci-orbital-tiempo-extremo.yml'
   workflow_dispatch:
 permissions:
@@ -104,5 +123,26 @@ jobs:
         with:
           name: orbital-tiempo-extremo
           path: evidencia-tiempo/
+          if-no-files-found: warn
+          retention-days: 7
+
+  mutaciones:
+    name: Auditoría negativa del tiempo acelerado
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Exigir fallos reales y restaurar el código
+        shell: pwsh
+        run: pwsh -File tools/auditar-mutaciones-tiempo.ps1
+      - name: Conservar pruebas base, mutaciones y restauración
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mutaciones-tiempo
+          path: evidencia-mutaciones-tiempo/
           if-no-files-found: warn
           retention-days: 7
