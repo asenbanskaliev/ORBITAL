@@ -1,0 +1,3 @@
+# Reutilización de grupos en el editor
+
+Ctrl + clic selecciona o deselecciona piezas; un clic vacío con Ctrl borra la selección. Ctrl+C copia el grupo (o la pieza bajo el cursor) y Ctrl+V lo coloca con su esquina inferior izquierda en la celda del cursor. Se preservan posiciones relativas, giro, color y definiciones, con identificadores nuevos. No se repite por simetría y las reservas se crean llenas como un diseño nuevo. El pegado se rechaza completo si hay piezas bloqueadas, solapamiento, geometría no representable, salida de la zona de trabajo o un módulo central sin morro válido. No exige que todo el borrador sea lanzable. El historial conserva el pegado como una única operación. El portapapeles es de sesión, no un archivo de bloques.
