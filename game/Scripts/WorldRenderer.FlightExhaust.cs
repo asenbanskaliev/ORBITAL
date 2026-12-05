@@ -31,26 +31,50 @@ public partial class WorldRenderer
 
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
         float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
-        if (inAir && ShowGroundExhaustVapor && sim.Altitude is >= 0 and < 34 && sim.VerticalSpeed > -3)
+        if (inAir && ShowGroundExhaustVapor)
         {
-            Vec2d radial = body.Position.Normalized;
-            // Solo una capa localizada cerca de la superficie y cuando la
-            // nave apunta hacia arriba. No reproduce penachos del mundo real.
-            if (Vec2d.Dot(radial, Vec2d.FromAngle(body.Angle + System.Math.PI / 2)) > .82)
+            if (_groundVaporFlight != sim || _groundVaporBody != sim.CurrentBody || sim.Time < _groundVaporTime)
             {
-                float vaporStrength = 0;
+                _groundVaporFlight = sim;
+                _groundVaporBody = sim.CurrentBody;
+                _groundVaporStrength = 0;
+            }
+
+            Vec2d radial = body.Position.Normalized;
+            // Solo emisión estética: mantiene el anclaje en suelo cuando
+            // cesa el motor; no cambia estado de vuelo ni se guarda.
+            if (sim.Altitude is >= 0 and < 34 && sim.VerticalSpeed > -3
+                && Vec2d.Dot(radial, Vec2d.FromAngle(body.Angle + System.Math.PI / 2)) > .82)
+            {
+                float emission = 0;
                 foreach (PartInstance part in sim.Vessel.Parts)
                 {
                     if (part.Definition.Thrust <= 0) continue;
                     float candidate = (float)System.Math.Clamp(
                         VisiblePower(sim, part, hasReachableFuel) / part.Definition.Thrust, 0, 1);
-                    vaporStrength = Mathf.Max(vaporStrength, candidate);
+                    emission = Mathf.Max(emission, candidate);
                 }
-                if (vaporStrength > 0)
-                    DrawGroundExhaustVapor(sim, radial, reference, center, scale,
-                        referenceAngle, vaporStrength, viewportScale);
+                float strength = emission * (1 - Mathf.SmoothStep(12, 34, (float)sim.Altitude));
+                if (strength > .01f)
+                {
+                    _groundVaporTime = sim.Time;
+                    _groundVaporStrength = strength;
+                    _groundVaporRadial = radial;
+                }
             }
+
+            // Usa tiempo simulado: pausar mantiene la nube, acelerar el reloj
+            // la consume; nunca hereda el vapor una nave o un cuerpo distinto.
+            float life = (float)(sim.Time - _groundVaporTime);
+            if (_groundVaporStrength > 0 && life is >= 0 and < GroundVaporLifetime)
+                DrawGroundExhaustVapor(sim, _groundVaporRadial, reference, center, scale,
+                    referenceAngle, _groundVaporStrength, viewportScale, life);
         }
+
+        int activeJets = 0;
+        if (!UseLegacyFlightExhaust)
+            foreach (PartInstance part in sim.Vessel.Parts)
+                if (VisiblePower(sim, part, hasReachableFuel) > 0) activeJets++;
 
         foreach (PartInstance part in sim.Vessel.Parts)
         {
@@ -87,7 +111,11 @@ public partial class WorldRenderer
                 float tempo = (float)(sim.Time % 1024) * 21f + (part.Id % 37) * .73f;
                 float pulse = 1 + .033f * Mathf.Sin(tempo) + .022f * Mathf.Sin(tempo * 1.91f + .4f);
                 float nozzle = (float)(width * scale);
-                float span = Mathf.Clamp(nozzle * (inAir ? 1.12f : 1.50f), 5, 76 * viewportScale);
+                // En racimo se reserva espacio entre penachos; no modifica
+                // la longitud (lectura del mando) ni el ancho de las piezas.
+                float spacing = activeJets > 1 ? .82f : 1f;
+                float span = Mathf.Clamp(nozzle * (inAir ? 1.12f : 1.50f) * spacing,
+                    5, 76 * viewportScale * spacing);
                 float length = Mathf.Clamp(nozzle * (1.50f + 3.3f * strength) * pulse, 8, 184 * viewportScale);
                 Texture2D texture = inAir
                     ? _flightExhaustAir ??= CreateReadableExhaustTexture(true)
@@ -142,9 +170,15 @@ public partial class WorldRenderer
 
     internal bool ShowGroundExhaustVapor { get; set; } = true;
     private Texture2D? _groundExhaustVapor;
+    private FlightSimulator? _groundVaporFlight;
+    private Ors.Core.World.CelestialBody? _groundVaporBody;
+    private double _groundVaporTime;
+    private float _groundVaporStrength;
+    private Vec2d _groundVaporRadial;
+    internal const float GroundVaporLifetime = 1.75f;
 
     private void DrawGroundExhaustVapor(FlightSimulator sim, Vec2d radial, Vec2d reference, Vector2 center,
-        double scale, double referenceAngle, float strength, float viewportScale)
+        double scale, double referenceAngle, float strength, float viewportScale, float life)
     {
         double surfaceRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
         Vector2 anchor = ToScreen(radial * (surfaceRadius + .08), reference, center, scale, referenceAngle);
@@ -152,7 +186,9 @@ public partial class WorldRenderer
             - anchor).Normalized();
         if (up == Vector2.Zero) return;
         float range = Mathf.Clamp((float)scale * (3.4f + strength * 2.4f), 12, 118 * viewportScale);
-        float visible = 1 - Mathf.SmoothStep(12, 34, (float)sim.Altitude);
+        float fade = 1 - Mathf.SmoothStep(0, GroundVaporLifetime, life);
+        float visible = fade * strength;
+        range *= 1 + .26f * life;
         if (visible < .01f) return;
         Texture2D mask = _groundExhaustVapor ??= CreateGroundExhaustVapor();
         float t = (float)(sim.Time % 1024) * 2.5f;

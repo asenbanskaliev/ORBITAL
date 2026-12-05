@@ -78,7 +78,8 @@ public static partial class SelfTest
                 Need(Count(sim) == active, "No se ven todos los motores encendidos.");
                 using Image on = await Capture(label + "-encendido");
                 int changed = Difference(off, on);
-                Need(changed > 100 && changed < 60000, "El penacho no apareció o cambió demasiados píxeles.");
+                Need(changed > 100 && changed < 60000,
+                    $"El penacho no apareció o se salió del presupuesto: {label}, canales={changed}, límite=60000.");
                 var pausedPixels = (await Capture(label + "-pausa"));
                 using (pausedPixels)
                     Need(Difference(on, pausedPixels) == 0, "El dibujo cambia sin avance de reloj.");
@@ -99,6 +100,11 @@ public static partial class SelfTest
                 GD.Print($"ESCAPELEGIBLE {label} filas35={lowReach} filas100={highReach} pausa=True");
                 if (compact)
                 {
+                    int splitLow = ThreeDistinctJetsRows(off, on);
+                    int splitHigh = ThreeDistinctJetsRows(off, high);
+                    Need(splitLow >= 8 && splitHigh >= 8,
+                        $"No se distinguen tres chorros: filas al 35%={splitLow}, al 100%={splitHigh}.");
+                    GD.Print($"ESCAPELEGIBLE tresChorros=True filas35={splitLow} filas100={splitHigh}");
                     sim.RigidBody.Angle = -.86;
                     using Image turning = await Capture(label + "-girado");
                     sim.Throttle = 0;
@@ -144,7 +150,16 @@ public static partial class SelfTest
                     using Image padCut = await Capture(label + "-superficie-tras-corte");
                     renderer.ShowGroundExhaustVapor = false;
                     using Image padCutControl = await Capture(label + "-superficie-tras-corte-control");
-                    Need(Difference(padCut, padCutControl) == 0, "Quedó vapor de plataforma sin empuje.");
+                    int residual = Difference(padCut, padCutControl);
+                    Need(Count(padLater) == 0 && residual > 350,
+                        "Al cortar debe desaparecer la llama, pero no todo el vapor de golpe.");
+                    renderer.ShowGroundExhaustVapor = true;
+                    for (int step = 0; step < 8; step++) padLater.AdvancePhysics(.25);
+                    using Image padCleared = await Capture(label + "-superficie-disipada");
+                    renderer.ShowGroundExhaustVapor = false;
+                    using Image padClearedControl = await Capture(label + "-superficie-disipada-control");
+                    Need(Difference(padCleared, padClearedControl) == 0,
+                        "Quedó vapor pasado su tiempo de disipación.");
 
                     var moon = CreateNearSurface(system.Require("Moon"), 2.0);
                     Need(moon.AirDensity == 0 && Count(moon) == active, "Falta el caso lunar en vacío con motor.");
@@ -152,7 +167,7 @@ public static partial class SelfTest
                     renderer.ShowGroundExhaustVapor = true;
                     using Image moonWet = await Capture(label + "-luna-sin-vapor");
                     Need(Difference(moonDry, moonWet) == 0, "El vapor de plataforma apareció en vacío.");
-                    GD.Print($"ESCAPELEGIBLE vapor={groundDiff} lunaSinVapor=True pausa=True");
+                    GD.Print($"ESCAPELEGIBLE vapor={groundDiff} residual={residual} lunaSinVapor=True pausa=True disipacion=True");
 
                     renderer.Zoom = zoom;
                     renderer.Sim = sim;
@@ -387,6 +402,26 @@ public static partial class SelfTest
                     }
                 }
                 return covered;
+            }
+            static int ThreeDistinctJetsRows(Image off, Image on)
+            {
+                byte[] left = off.GetData(), right = on.GetData();
+                int width = off.GetWidth(), height = off.GetHeight();
+                int channels = left.Length / (width * height), rows = 0;
+                for (int y = height / 3; y < height; y++)
+                {
+                    int run = 0, brightBands = 0;
+                    for (int x = width / 4; x < width * 3 / 4; x++)
+                    {
+                        int p = (y * width + x) * channels;
+                        bool bright = right[p] + right[p + 1] + right[p + 2]
+                            - left[p] - left[p + 1] - left[p + 2] >= 75;
+                        if (bright && ++run == 3) brightBands++;
+                        if (!bright) run = 0;
+                    }
+                    if (brightBands == 3) rows++;
+                }
+                return rows;
             }
             static int Difference(Image a, Image b)
             {

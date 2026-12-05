@@ -1,7 +1,7 @@
 name: ORBITAL · Escape y vapor localizado cerca de la superficie
 on:
   push:
-    branches: [candidate/orbital-vapor-superficie-20261205]
+    branches: [candidate/orbital-vapor-residual-auditoria-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -115,7 +115,7 @@ jobs:
               'EFECTOSVUELO motor-unico OK motores=1'
               'EFECTOSVUELO compacto OK motores=3',
               'ESCAPELEGIBLE motor-unico filas35=', 'ESCAPELEGIBLE compacto filas35=',
-              'ESCAPELEGIBLE tierra=True orbita=True giro=True', 'lunaSinVapor=True pausa=True'
+              'ESCAPELEGIBLE tierra=True orbita=True giro=True', 'ESCAPELEGIBLE tresChorros=True', 'lunaSinVapor=True pausa=True disipacion=True'
             )
             $effectCaptures = @(
               'motor-unico-bloques-anteriores','compacto-bloques-anteriores',
@@ -129,6 +129,7 @@ jobs:
               'compacto-tierra-anterior-100','compacto-tierra-100','compacto-tierra-sin-empuje',
               'compacto-superficie-sin-vapor','compacto-superficie-con-vapor','compacto-superficie-en-pausa',
               'compacto-superficie-movimiento','compacto-superficie-tras-corte','compacto-superficie-tras-corte-control',
+              'compacto-superficie-disipada','compacto-superficie-disipada-control',
               'compacto-luna-control','compacto-luna-sin-vapor'
             )
             foreach ($id in @('capsule_small','tank_2x4','tank_1x2','decoupler_2x1','engine_hawk','engine_kolibri')) {
