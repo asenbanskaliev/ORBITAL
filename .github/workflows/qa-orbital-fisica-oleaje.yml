@@ -1,0 +1,39 @@
+name: ORBITAL · Física de oleaje terrestre
+on:
+  push:
+    branches: [candidate/orbital-fisica-oleaje-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa-orbital-fisica-oleaje-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  oceano-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Ejecutar pruebas específicas de física de agua y después toda la suite
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path evidencia-oleaje-nucleo | Out-Null
+          $out = (Resolve-Path evidencia-oleaje-nucleo).Path
+          "HEAD=$env:GITHUB_SHA" | Set-Content (Join-Path $out 'manifiesto.txt')
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --results-directory $out --logger "trx;LogFileName=agua-focal.trx" --filter "FullyQualifiedName~WaveWaterTests|FullyQualifiedName~BuoyancyTests|FullyQualifiedName~RelativeImpactTests|FullyQualifiedName~WaterTests|FullyQualifiedName~CapsuleRecoveryPhysicsTests"
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron los controles específicos de agua.' }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --no-build --nologo --results-directory $out --logger "trx;LogFileName=nucleo-completo.trx"
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la suite completa en Windows.' }
+      - name: Conservar resultados del SHA exacto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-fisica-oleaje-windows
+          path: evidencia-oleaje-nucleo/
+          retention-days: 7

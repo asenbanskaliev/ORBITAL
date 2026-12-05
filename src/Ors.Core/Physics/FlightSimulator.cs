@@ -219,6 +219,22 @@ public sealed class FlightSimulator
     /// </summary>
     public double LastImpactSpeed { get; private set; }
 
+    private double? _oceanContactTime;
+    private double _oceanContactLongitude;
+    private OceanImmersionSample? _oceanImmersion;
+    private CelestialBody? _oceanContactBody;
+
+    /// <summary>Instante de la entrada real en el océano de esta sesión; cargar no recrea un golpe.</summary>
+    public double? OceanContactTime => Mode == FlightMode.Splashed && _oceanContactBody == CurrentBody
+        ? _oceanContactTime : null;
+
+    /// <summary>Longitud local del impacto, en radianes y solidaria a la rotación de Tierra.</summary>
+    public double? OceanContactLongitude => OceanContactTime.HasValue ? _oceanContactLongitude : null;
+
+    /// <summary>Muestra del último subpaso de agua, sin alterar las fuerzas ni el guardado.</summary>
+    public OceanImmersionSample? OceanImmersion => Mode == FlightMode.Splashed && _oceanContactBody == CurrentBody
+        ? _oceanImmersion : null;
+
     /// <summary>
     /// Motivo de la ultima destruccion, o nulo si la nave nunca se destruyo.
     ///
@@ -485,6 +501,15 @@ public sealed class FlightSimulator
         if (realDeltaSeconds <= 0)
         {
             return new StepResult(false, false, false, 0);
+        }
+
+        // Bajo oleaje no se abandona un amerizaje por pedir rieles:
+        // sería volver a medir impacto al cruzar el nivel medio.
+        if (Mode == FlightMode.Splashed && OceanSurface.HasWaves(CurrentBody) && !Warp.IsPhysicsMode)
+        {
+            Warp.Reset();
+            RailsOrbit = null;
+            return AdvancePhysics(realDeltaSeconds);
         }
 
         double simulated = realDeltaSeconds * Warp.Speed;
@@ -887,6 +912,10 @@ public sealed class FlightSimulator
                 // El mar no la congela; a partir de aca el empuje de
                 // Arquimedes y el peso deciden si flota o se hunde.
                 Mode = FlightMode.Splashed;
+                _oceanContactBody = CurrentBody;
+                _oceanContactTime = OceanSurface.HasWaves(CurrentBody) ? Time : null;
+                _oceanContactLongitude = MathUtil.NormalizeAngle(angle - CurrentBody.RotationAt(Time));
+                _oceanImmersion = null;
                 Warp.Reset();
                 return new StepResult(false, false, false, impactSpeed, splashed: true);
             }
@@ -930,6 +959,9 @@ public sealed class FlightSimulator
             Mode = FlightMode.Physics;
             return new StepResult(false, false, false, 0);
         }
+
+        if (OceanSurface.HasWaves(CurrentBody))
+            return StepWaveWater(dt, surfaceRadius);
 
         Vec2d up = _rigidBody.Position.Normalized;
         bool floats = Buoyancy.CanFloat(_vessel, Buoyancy.SeaWaterDensity);
@@ -995,6 +1027,48 @@ public sealed class FlightSimulator
         }
 
         return new StepResult(false, false, false, 0, splashed: true);
+    }
+
+    private StepResult StepWaveWater(double dt, double seaRadius)
+    {
+        if (_oceanContactBody != CurrentBody)
+        {
+            _oceanContactBody = CurrentBody;
+            _oceanContactTime = null;
+            _oceanImmersion = null;
+        }
+        Vec2d gravity = GravityAt(_rigidBody.Position);
+        var water = OceanHydrodynamics.Apply(_system, CurrentBody, _vessel, _rigidBody,
+            seaRadius, gravity.Magnitude, Time);
+        double rate = _oceanImmersion is { } last && Time > last.Time
+            ? (water.SubmergedVolume - last.SubmergedVolume) / (Time - last.Time)
+            : _oceanContactTime == Time ? water.SubmergedVolume / dt : 0;
+        _oceanImmersion = new(Time, water.SubmergedVolume, rate);
+
+        _rigidBody.Step(dt, gravity);
+        Time += dt;
+        double radius = _rigidBody.Position.Magnitude;
+        double angle = _rigidBody.Position.AngleRadians;
+        double floorRadius = CurrentBody.Radius + _system.TerrainHeightAt(CurrentBody, angle);
+        // El límite del fondo ya existía. No fijar artificialmente el casco
+        // a la cota del mar ni borrar su rotación sobre las olas.
+        if (radius <= floorRadius)
+        {
+            Vec2d up = _rigidBody.Position.Normalized;
+            _rigidBody.Position = up * floorRadius;
+            CancelRadialVelocity(up);
+            _rigidBody.AngularVelocity = 0;
+        }
+        else if (water.SubmergedVolume == 0 && radius > seaRadius + OceanSurface.MaxHeight + water.HullReach + .15)
+        {
+            // Una cresta y su valle no son dos impactos: sólo sale de modo
+            // agua cuando el casco completo queda por encima del oleaje.
+            Mode = FlightMode.Physics;
+            _oceanContactTime = null;
+            _oceanImmersion = null;
+        }
+        // El resultado de entrada se emitió en StepOnce, no en cada ola.
+        return new StepResult(false, false, false, 0);
     }
 
     /// <summary>Apoya la nave sobre el nivel del agua y le quita el movimiento vertical.</summary>
@@ -1146,6 +1220,9 @@ public sealed class FlightSimulator
         if (_system.IsWaterAt(CurrentBody, angle))
         {
             Mode = FlightMode.Splashed;
+            _oceanContactBody = null;
+            _oceanContactTime = null;
+            _oceanImmersion = null;
             Warp.Reset();
             return new StepResult(false, false, false, 0, splashed: true);
         }
@@ -1693,6 +1770,9 @@ public sealed class FlightSimulator
         _rigidBody.Angle = angle;
         _rigidBody.AngularVelocity = 0;
         Mode = mode;
+        _oceanContactBody = null;
+        _oceanContactTime = null;
+        _oceanImmersion = null;
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
         SyncRigidBodyMass();
