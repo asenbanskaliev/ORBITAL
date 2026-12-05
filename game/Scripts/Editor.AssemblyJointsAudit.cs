@@ -98,7 +98,10 @@ public partial class Editor
             bool Painted(int x, int y)
             {
                 Color a = shot.GetPixel(x, y), b = back.GetPixel(x, y);
-                return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) > .154f;
+                // La rejilla oscurecida por el borde no cuenta como material
+                // visible. La diferencia firmada conserva el mismo umbral
+                // de luz y evita falsos ceros al cambiar el raster.
+                return a.R + a.G + a.B - (b.R + b.G + b.B) > .154f;
             }
         }
 
