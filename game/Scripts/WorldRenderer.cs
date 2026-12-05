@@ -483,6 +483,7 @@ public partial class WorldRenderer : Node2D
 
         if (active)
         {
+            BeginRecoveryClusterPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
         }
@@ -534,11 +535,22 @@ public partial class WorldRenderer : Node2D
             }
 
             if (active && ShowRecoveryArt && part.ParachuteDeployed)
-                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
-            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
+            {
+                if (part.Definition.Id == RecoveryClusterPrototype.Id)
+                    DrawRecoveryCluster(simulator, part, corners, reference, center, scale, referenceAngle);
+                else
+                    DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
+            }
+            RecoverySunLight? moduleSun = active && ShowRecoveryArt && part.Definition.Id == RecoveryClusterPrototype.Id
+                ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
+            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun))
                 DrawColoredPolygon(corners, color);
             else
-                DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            {
+                Color flange = moduleSun is RecoverySunLight sun
+                    ? SolarTint(sun, Vector2.Up) * (tint ?? Colors.White) : tint ?? Colors.White;
+                DrawRecoveryMount(simulator.Vessel, part, corners, flange);
+            }
 
             if (active)
             {

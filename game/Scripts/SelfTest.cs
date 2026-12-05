@@ -43,6 +43,12 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--recuperacion-tres-central-test"))
+        {
+            StartRecoveryClusterAudit();
+            return true;
+        }
+
         if (HasFlag("--piel-recuperacion-test"))
         {
             StartRecoveryArtAudit();

@@ -16,7 +16,7 @@ public partial class WorldRenderer
     // Reusa exclusivamente perfiles originales de ORBITAL que ya son
     // ortográficos. No cambia la huella, la selección, la forma física ni
     // la marca, y deja los colores elegidos por el jugador intactos.
-    private bool DrawRecoveryProfile(PartInstance part, Vector2[] corners, Color tint)
+    private bool DrawRecoveryProfile(PartInstance part, Vector2[] corners, Color tint, RecoverySunLight? moduleSun = null)
     {
         if (!ShowRecoveryArt || part.CustomColor is not null || ShortSideOf(corners) < 9)
             return false;
@@ -26,10 +26,11 @@ public partial class WorldRenderer
             "capsule_small" => "capsule-small",
             "heat_shield_2x1" => "heat-shield-2x1",
             "parachute_2x1" => "parachute-2x1",
+            RecoveryClusterPrototype.Id => "cluster-central",
             _ => null
         };
         if (profile is null) return false;
-        if (ShowRecoveryExterior) profile += "-v2";
+        if (ShowRecoveryExterior && part.Definition.Id != RecoveryClusterPrototype.Id) profile += "-v2";
         if (!_recoveryFlightProfiles.TryGetValue(profile, out Texture2D? art))
         {
             art = GD.Load<Texture2D>($"res://Assets/Flight/Recovery/{profile}.svg");
@@ -41,9 +42,28 @@ public partial class WorldRenderer
         if (art is null) return false;
 
         (Vector2 center, Vector2 size, float angle) = RecoveryFlightFrame(part.Rotation, corners);
-        DrawSetTransform(center, angle);
-        DrawTextureRect(art, new Rect2(-size * .5f, size), false, tint);
-        DrawSetTransform(Vector2.Zero);
+        if (moduleSun is RecoverySunLight sun)
+        {
+            Vector2 across = Vector2.Right.Rotated(angle);
+            Vector2 localUp = Vector2.Up.Rotated(angle);
+            Vector2[] points =
+            [
+                center + (-size * .5f).Rotated(angle),
+                center + (new Vector2(size.X, -size.Y) * .5f).Rotated(angle),
+                center + (size * .5f).Rotated(angle),
+                center + (new Vector2(-size.X, size.Y) * .5f).Rotated(angle),
+            ];
+            Color left = SolarTint(sun, (-across + localUp * .27f).Normalized()) * tint;
+            Color right = SolarTint(sun, (across + localUp * .27f).Normalized()) * tint;
+            DrawPolygon(points, new Color[] { left, right, right, left },
+                new Vector2[] { Vector2.Zero, Vector2.Right, Vector2.One, Vector2.Down }, art);
+        }
+        else
+        {
+            DrawSetTransform(center, angle);
+            DrawTextureRect(art, new Rect2(-size * .5f, size), false, tint);
+            DrawSetTransform(Vector2.Zero);
+        }
         return true;
     }
 

@@ -18,7 +18,7 @@ public partial class WorldRenderer
     // cara completa desde el centro. Nunca salva huecos reales ni parejas
     // que el dibujo ortográfico no representa.
     internal static bool RecoveryMountFits(PartInstance chute, PartInstance capsule) =>
-        chute.Definition.Id == "parachute_2x1" && capsule.Definition.Id == "capsule_small"
+        (chute.Definition.Id is "parachute_2x1" or RecoveryClusterPrototype.Id) && capsule.Definition.Id == "capsule_small"
         && chute.Attached && capsule.Attached && chute.Rotation == 0 && capsule.Rotation == 0
         && chute.CustomColor is null && capsule.CustomColor is null
         && System.Math.Abs(chute.GridX - capsule.GridX) < 1e-8
@@ -26,7 +26,7 @@ public partial class WorldRenderer
 
     private void DrawRecoveryMount(Vessel vessel, PartInstance part, Vector2[] corners, Color tint)
     {
-        if (part.Definition.Id != "parachute_2x1" || part.Rotation != 0 || part.CustomColor is not null)
+        if (part.Definition.Id is not ("parachute_2x1" or RecoveryClusterPrototype.Id) || part.Rotation != 0 || part.CustomColor is not null)
             return;
 
         foreach (var support in vessel.Parts)
