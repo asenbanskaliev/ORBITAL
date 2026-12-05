@@ -124,6 +124,17 @@ public partial class Editor
                     using var outlineOnly = Crop(legacyPanel, Area(mounted));
                     using var painted = Crop(assembled, Area(mounted));
                     Check(Digest(outlineOnly) != Digest(painted), "El panel montado no muestra su arte.");
+                    int xmin = painted.GetWidth() / 8, xmax = painted.GetWidth() * 7 / 8;
+                    int ymin = painted.GetHeight() / 4, ymax = painted.GetHeight() * 3 / 4;
+                    int photovoltaicPixels = 0;
+                    for (int y = ymin; y < ymax; y++)
+                    for (int x = xmin; x < xmax; x++)
+                    {
+                        Color pixel = painted.GetPixel(x, y);
+                        if (pixel.B > .20f && pixel.B - pixel.R > .075f) photovoltaicPixels++;
+                    }
+                    Check(photovoltaicPixels > (xmax - xmin) * (ymax - ymin) / 2,
+                        "Las celdas del panel no aparecen en el raster nativo.");
                 }
                 finally
                 {

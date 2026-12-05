@@ -1,13 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="80" viewBox="0 0 160 80">
   <defs>
     <linearGradient id="frame" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#b5b1a3"/><stop offset=".23" stop-color="#66685f"/><stop offset=".76" stop-color="#373d3b"/><stop offset="1" stop-color="#77796f"/></linearGradient>
-    <linearGradient id="cell" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#344b64"/><stop offset=".43" stop-color="#20334a"/><stop offset="1" stop-color="#111d2c"/></linearGradient>
-    <pattern id="grid" width="19" height="19" patternUnits="userSpaceOnUse"><rect x=".6" y=".7" width="17.8" height="17.6" rx="1.1" fill="url(#cell)"/><path d="M1 4h16M1 15h16" stroke="#7996ab" opacity=".27" stroke-width=".55"/><path d="M6 2v15M12 2v15" stroke="#bfd0d4" opacity=".21" stroke-width=".38"/></pattern>
+    <linearGradient id="cell" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#476987"/><stop offset=".43" stop-color="#304963"/><stop offset="1" stop-color="#1d334a"/></linearGradient>
   </defs>
   <path d="M71 0h18v10H71zm0 69h18v11H71z" fill="#77776e" stroke="#333936"/>
   <rect x="3" y="7" width="154" height="66" rx="4" fill="url(#frame)" stroke="#242927" stroke-width="2"/>
   <rect x="8" y="12" width="144" height="54" rx="2" fill="#101819"/>
-  <path d="M11 13h68v52H11zm71 0h67v52H82z" fill="url(#grid)"/>
+    <rect x="12" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="28.75" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="45.5" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="62.25" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="83" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="99.4" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="115.8" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="132.2" y="13" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="12" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="28.75" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="45.5" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="62.25" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="83" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="99.4" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="115.8" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="132.2" y="30.3" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="12" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="28.75" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="45.5" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="62.25" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="83" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="99.4" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="115.8" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+    <rect x="132.2" y="47.6" width="15.7" height="16.15" rx=".8" fill="url(#cell)"/>
+  <path d="M13 18h64m7 0h63M13 26h64m7 0h63M13 35h64m7 0h63M13 43h64m7 0h63M13 52h64m7 0h63M13 60h64m7 0h63" stroke="#90a5bb" opacity=".34" stroke-width=".58"/>
+  <path d="M16.2 15v48M23 15v48M32.95 15v48M39.75 15v48M49.7 15v48M56.5 15v48M66.45 15v48M73.25 15v48M87.2 15v48M94 15v48M103.60000000000001 15v48M110.4 15v48M120 15v48M126.8 15v48M136.39999999999998 15v48M143.2 15v48" stroke="#c1ccda" opacity=".25" stroke-width=".45"/>
   <path d="M8 9h144M6 68h148M80.5 12v54" stroke="#c7c0a6" opacity=".62"/>
   <path d="M8 71h144" stroke="#101716"/>
   <path d="M8 10h2m140 0h2M8 69h2m140 0h2" stroke="#e1dbc6" stroke-linecap="round"/>
