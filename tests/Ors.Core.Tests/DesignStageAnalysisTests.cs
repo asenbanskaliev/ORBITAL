@@ -64,6 +64,24 @@ public sealed class DesignStageAnalysisTests
         Assert.Equal(0d, row.DeltaV);
         Assert.Equal(0d, row.ThrustToWeightAtOneG);
         Assert.Null(row.ThrustOffset);
+        Assert.Null(row.ThrustCenterAtIgnition);
+    }
+
+    [Fact]
+    public void Centros_ConservanElMomentoPonderadoYDesalineacion()
+    {
+        var vessel = new Vessel("Asimétrica");
+        var first = vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
+        var second = vessel.AddPart(PartCatalog.Require("engine_kolibri"), 3, 0);
+        vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, first.Definition.Height);
+        vessel.AddPart(PartCatalog.Require("capsule_small"), 0, first.Definition.Height + 4);
+        var row = Assert.Single(DesignStageAnalysis.Evaluate(vessel));
+        var center = Assert.IsType<Vec2d>(row.ThrustCenterAtIgnition);
+        var expected = (first.LocalCenter * first.Definition.Thrust + second.LocalCenter * second.Definition.Thrust)
+            / (first.Definition.Thrust + second.Definition.Thrust);
+        Assert.InRange((center - expected).Magnitude, 0, 1e-9);
+        Assert.InRange((row.CenterOfMassAtIgnition - vessel.CenterOfMass).Magnitude, 0, 1e-9);
+        Assert.Equal(center.X - row.CenterOfMassAtIgnition.X, row.ThrustOffset!.Value, 9);
     }
 
     [Fact]
