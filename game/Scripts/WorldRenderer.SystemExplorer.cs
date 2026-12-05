@@ -54,7 +54,7 @@ public partial class WorldRenderer
         if (old == next) return;
         // La coordenada que queda bajo el puntero corresponde al mismo punto
         // mientras no intervengan los límites del borde de la carta.
-        Vector2 fromCenter = pointer - SystemCenter(size) - SystemChartCameraPan;
+        Vector2 fromCenter = pointer - SystemCenter(size);
         SystemChartCameraPan = ClampSystemChartPan(SystemChartCameraPan + fromCenter * (1f - next / old), size);
         SystemChartCameraZoom = next;
         QueueRedraw();
