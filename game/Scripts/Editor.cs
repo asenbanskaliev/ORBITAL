@@ -419,7 +419,12 @@ public partial class Editor : Node2D
             _vessel = new Vessel("Catalogo");
 
             double top = 0.0;
-            foreach (PartDefinition part in PartCatalog.All)
+            // El módulo de tres velas requiere el morro de la cápsula.
+            // Se monta primero esa pareja y luego todas las piezas restantes;
+            // no se omite ninguna ni se evita la validación real de Place.
+            var catalogueOrder = PartCatalog.All.OrderBy(p => p.Id == "capsule_small" ? 0
+                : p.Id == CentralRecoveryModule.Id ? 1 : 2);
+            foreach (PartDefinition part in catalogueOrder)
             {
                 _selected = part;
                 Place(new Vec2d(-part.Width * 0.5, top));

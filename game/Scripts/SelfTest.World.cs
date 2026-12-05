@@ -270,7 +270,9 @@ public static partial class SelfTest
     /// No depende de la maquina, asi que decide siempre: con o sin
     /// <c>--perfil</c>, un digest distinto pone el codigo de salida en 1.
     /// </summary>
-    private const string ExpectedSummaryDigest = "1713c240";
+    // Sólo cambia el contador de catálogo de 30 a 31; FNV-1a comprobado
+    // por separado sobre el mismo resumen, con 5200 pasos y altura 1049,864.
+    private const string ExpectedSummaryDigest = "fb0cf6aa";
 
     /// <summary>
     /// FNV-1a de 32 bits sobre el texto del resumen, en ocho digitos
@@ -620,6 +622,7 @@ public static partial class SelfTest
         // igual que el digest, asi que tambien deciden siempre.
         bool measuredOk = catalogDone == descentSteps
                           && catalogAttached == PartCatalog.All.Count
+                          && catalogVessel.Validate().IsValid
                           && simpleDone == descentSteps
                           && mechanicsDone == mechanicsSteps
                           && rollingLanded && rollingDone == rollingSteps
@@ -657,7 +660,12 @@ public static partial class SelfTest
         var vessel = new Vessel("Catalogo");
         double top = 0.0;
 
-        foreach (PartDefinition part in PartCatalog.All)
+        // La nueva pieza opcional sólo es válida sobre la cápsula.
+        // Mantener una instancia de cada pieza, incluida la nueva, sin
+        // construir un montaje físicamente inválido para medir rendimiento.
+        var catalogueOrder = PartCatalog.All.OrderBy(p => p.Id == "capsule_small" ? 0
+            : p.Id == CentralRecoveryModule.Id ? 1 : 2);
+        foreach (PartDefinition part in catalogueOrder)
         {
             vessel.AddPart(part, System.Math.Floor(-part.Width * 0.5), System.Math.Floor(top));
             top += part.Height;
@@ -1055,6 +1063,9 @@ public static partial class SelfTest
             // literal a proposito.
             CareerState fresh = CareerRules.NewCareer();
             double[] missingPrices = PartCatalog.All
+                // El módulo opcional se compra, pero no cambia los premios
+                // de las misiones existentes (ancla independiente de 198).
+                .Where(part => part.Id != CentralRecoveryModule.Id)
                 .Where(part => !CareerRules.IsUnlocked(fresh, part.Id))
                 .Select(part => (double)CareerRules.PriceOf(part.Id))
                 .ToArray();
