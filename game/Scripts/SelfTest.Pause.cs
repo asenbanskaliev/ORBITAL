@@ -24,6 +24,7 @@ public static partial class SelfTest
         "pause.save",
         "pause.load",
         "pause.archives",
+        "pause.repeat_tutorial",
         "pause.sandbox",
         "pause.editor",
         "pause.menu",
