@@ -31,3 +31,13 @@ Con `--write` se regeneran. Node solo se usa en producción de arte y CI.
 - Referencia de proceso: [CadQuery, perfiles y revolución](https://github.com/CadQuery/cadquery/blob/master/doc/examples.rst) y [demo 3D en 2D de Godot](https://godotengine.org/asset-library/asset/2804). Se usa el perfil plano equivalente exportado, no se incorpora un motor CAD ni un segundo renderer.
 
 El tanque monta el perfil de 128×256; su icono del catálogo usa el mismo perfil con márgenes transparentes y encuadre 128×128, para mantener el alto de la fila.
+
+## Montaje lateral
+
+La variante añade piezas existentes: tanque 1×2 y Kolibri mantienen su tamaño,
+y dos puntales 1×1 por lado conectan los módulos de huella más estrecha a la
+pila central. Los puntales no son separadores. Las placas de apoyo solo se
+ven cuando un puntal horizontal unido toca una cara lateral positiva del
+depósito, dentro del rectángulo de la propia pieza. No tapan el hueco entre
+los cuerpos ni dibujan uniones por vértice. No se ha añadido un adaptador
+cónico de una celda, un separador lateral dedicado ni una vista en corte.

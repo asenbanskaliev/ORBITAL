@@ -88,4 +88,19 @@ if (process.argv.includes('--write'))
   writeFileSync(iconPath, tankIcon);
 else if (readFileSync(iconPath, 'utf8').replaceAll('\r\n', '\n') !== tankIcon)
   throw new Error('El encuadre de catálogo no corresponde al perfil de depósito.');
-console.log('GEOMETRIA SVG OK piezas=4 eje=64 plano=108');
+const tank = templates['tank-2x4'].replace('__PROFILE__', lathe(profiles['tank-2x4']));
+const narrowTank = tank.replace('width="128" height="256"', 'width="64" height="128"');
+const narrowIcon = narrowTank.replace('width="64" height="128" viewBox="0 0 128 256"',
+  'width="128" height="128" viewBox="-64 0 256 256"');
+for (const [file, svg] of Object.entries({
+  'tank-1x2.svg': narrowTank,
+  'tank-1x2-icon.svg': narrowIcon,
+  'engine-kolibri.svg': "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\" viewBox=\"0 0 64 64\"><defs>\n<linearGradient id=\"frame\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#b3bcb8\"/><stop offset=\".34\" stop-color=\"#677982\"/><stop offset=\"1\" stop-color=\"#303e49\"/></linearGradient>\n<linearGradient id=\"bell\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\"><stop stop-color=\"#35434c\"/><stop offset=\".30\" stop-color=\"#a1a39a\"/><stop offset=\".55\" stop-color=\"#848983\"/><stop offset=\"1\" stop-color=\"#303d44\"/></linearGradient></defs>\n<path d=\"M5 0H59V5H5Z\" fill=\"url(#bell)\"/>\n<path d=\"M5 6H59V12L55 15H9L5 12Z\" fill=\"url(#frame)\"/>\n<path d=\"M20 14H44V31H20Z\" fill=\"url(#bell)\"/>\n<path d=\"M13 11V21L20 26m24 0 7-5v-6\" fill=\"none\" stroke=\"#958571\" stroke-width=\"1.5\"/>\n<path d=\"M23 27L21 34L18.6 43L15.6 50L12 56L12 60L52 60L52 56L48.4 50L45.4 43L43 34L41 27Z\" fill=\"url(#bell)\"/>\n<path d=\"M21 34H43M18 45H46M16 50H48M12 57H52\" fill=\"none\" stroke=\"#afa79b\" stroke-opacity=\".68\" stroke-width=\".7\"/>\n<path d=\"M12 59H52L50 62H14Z\" fill=\"#222e37\"/>\n</svg>\n",
+  'strut-1x1.svg': "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"64\" height=\"64\" viewBox=\"0 0 64 64\"><defs>\n<linearGradient id=\"frame\" x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"><stop stop-color=\"#b3bcb8\"/><stop offset=\".34\" stop-color=\"#677982\"/><stop offset=\"1\" stop-color=\"#303e49\"/></linearGradient>\n<linearGradient id=\"bell\" x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"0%\"><stop stop-color=\"#35434c\"/><stop offset=\".30\" stop-color=\"#a1a39a\"/><stop offset=\".55\" stop-color=\"#848983\"/><stop offset=\"1\" stop-color=\"#303d44\"/></linearGradient></defs>\n<path d=\"M0 21H8L12 24H52L56 21H64V43H56L52 40H12L8 43H0Z\" fill=\"url(#frame)\"/>\n<path d=\"M9 29H55V35H9Z\" fill=\"#273743\"/>\n<path d=\"M10 26H54M10 38H54\" fill=\"none\" stroke=\"#a1ada9\" stroke-opacity=\".65\" stroke-width=\".7\"/>\n<path d=\"M4 23V41M60 23V41\" fill=\"none\" stroke=\"#b3b9ab\" stroke-width=\"1.1\"/>\n<path d=\"M3 27h3m-3 10h3m52-10h3m-3 10h3\" stroke=\"#3b4950\" stroke-width=\"1\"/>\n<path d=\"M19 30L23 34L27 30M35 30L39 34L43 30\" fill=\"none\" stroke=\"#869398\" stroke-width=\"1\"/>\n</svg>\n",
+})) {
+  const path = new URL(file, import.meta.url);
+  if (process.argv.includes('--write')) writeFileSync(path, svg);
+  else if (readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== svg)
+    throw new Error(`El perfil de ${file} no corresponde al generador.`);
+}
+console.log('GEOMETRIA SVG OK piezas=7 montaje=axial,lateral');

@@ -1,7 +1,7 @@
 name: ORBITAL · Geometría de ensamblaje en Windows
 on:
   push:
-    branches: [candidate/orbital-geometria-ensamblaje-20261205]
+    branches: [candidate/orbital-geometria-laterales-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
           version: '4.7.2'
           use-dotnet: true
           include-templates: true
-      - name: Comprobar la generación reproducible de los cuatro perfiles
+      - name: Comprobar los perfiles axiales y laterales reproducibles
         run: node game/Assets/Editor/Parts/Assembly/generate.mjs --check
       - name: Probar el núcleo y exportar el SHA una sola vez
         shell: pwsh
@@ -57,7 +57,7 @@ jobs:
       - name: Capturar antes y después en dos tamaños con el mismo ejecutable
         shell: pwsh
         run: |
-          $checks = @(@{ Label='ensamblaje' })
+          $checks = @(@{ Label='ensamblaje'; Lateral=$false }, @{ Label='laterales'; Lateral=$true })
           foreach ($check in $checks) {
             foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
               $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
@@ -71,6 +71,12 @@ jobs:
               $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
               $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
               $info.Environment['ORS_EDITOR_ART_ASSEMBLY'] = '1'
+              $info.Environment['ORS_EDITOR_ART_ASSEMBLY_LATERAL'] = if ($check.Lateral) { '1' } else { '0' }
+              $marker = if ($check.Lateral) {
+                "EDITORGEOMETRIA LATERAL OK size=$($case.Size) huecos=2 apoyos=8 retirada=True plano=True"
+              } else {
+                "EDITORGEOMETRIA OK size=$($case.Size) piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True"
+              }
               foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
                 $info.ArgumentList.Add($arg)
               }
@@ -79,12 +85,16 @@ jobs:
                 if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
                 $trace = Get-Content -LiteralPath $log -Raw
                 Write-Host $trace
-                if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORGEOMETRIA OK size=$($case.Size) piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch $marker -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                   throw "Falló el escenario $($case.Label)"
                 }
-                $files = @('deposito-girado.png')
-                foreach ($id in @('capsule_small','tank_2x4','decoupler_2x1','engine_hawk')) {
-                  $files += @("antes-$id.png", "despues-$id.png")
+                if ($check.Lateral) {
+                  $files = @('laterales-antes.png','laterales-despues.png','lateral-sin-puntal.png')
+                } else {
+                  $files = @('deposito-girado.png')
+                  foreach ($id in @('capsule_small','tank_2x4','decoupler_2x1','engine_hawk')) {
+                    $files += @("antes-$id.png", "despues-$id.png")
+                  }
                 }
                 foreach ($file in $files) {
                   if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
@@ -104,7 +114,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-geometria-ensamblaje-windows
+          name: orbital-geometria-laterales-windows
           path: orbital-geometria-ensamblaje-evidence/
           if-no-files-found: warn
           retention-days: 7

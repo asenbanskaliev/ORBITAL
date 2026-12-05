@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="128" viewBox="0 0 128 256">
+<defs>
+ <linearGradient id="shell" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#656f73"/><stop offset=".14" stop-color="#a7afb1"/><stop offset=".31" stop-color="#d8d9d3"/><stop offset=".49" stop-color="#c1c5c2"/><stop offset=".73" stop-color="#9ca5a8"/><stop offset=".90" stop-color="#78878e"/><stop offset="1" stop-color="#55646c"/></linearGradient>
+ <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323d45"/><stop offset=".23" stop-color="#818c90"/><stop offset=".41" stop-color="#adb5b5"/><stop offset=".72" stop-color="#647077"/><stop offset="1" stop-color="#333f48"/></linearGradient>
+ <linearGradient id="graphite" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#202d37"/><stop offset=".25" stop-color="#4f5c64"/><stop offset=".43" stop-color="#66737b"/><stop offset=".76" stop-color="#485862"/><stop offset="1" stop-color="#21303b"/></linearGradient>
+ 
+</defs>
+<path fill="url(#shell)" d="M10 0L10 256L118 256L118 0Z"/>
+<path fill="#f3f1de" opacity=".16" d="M32 16H57V240H32Z"/>
+<path fill="#243d48" opacity=".13" d="M91 16H112V240H91Z"/>
+<path fill="none" stroke="#5d6871" stroke-width="1.15" opacity=".58" d="M13 21H115m-102 60h102m-102 104h102m-102 51h102M95 22V235"/>
+<path fill="none" stroke="#ecebe0" stroke-width=".9" opacity=".51" d="M14 23H114M14 83H114M14 187H114M14 238H114"/>
+<path fill="#5a676c" opacity=".7" d="M31 98H48V100H31Z M31 102H41V103H31Z M31 106H46V107H31Z"/>
+<path fill="#647a83" d="M14 154H114V160H14Z" opacity=".46"/>
+<path fill="#bc845f" d="M21 151H29V160H21Z" opacity=".82"/>
+<path fill="#738489" stroke="#58676c" stroke-width=".7" d="M89 123H102V145H89Z"/>
+<path fill="none" stroke="#aeb4ac" stroke-width=".85" d="M91 126H99m-8 3h6m-6 12h8"/>
+<path fill="url(#rim)" d="M10 0H118V8H10ZM10 248H118V256H10Z"/>
+<path stroke="#c1c6bf" stroke-opacity=".53" stroke-width="1" d="M12 2.5H116M12 249.5H116"/>
+<path fill="none" stroke="#4e5e67" opacity=".8" stroke-width=".8" d="M13 10H115M13 246H115"/>
+<path fill="none" stroke="#cbd1c9" opacity=".44" stroke-width="1.2" stroke-linecap="round" d="M19 5h.2m13 0h.2m13 0h.2m16 0h.2m16 0h.2m13 0h.2m13 0h.2 M19 252h.2m13 0h.2m13 0h.2m16 0h.2m16 0h.2m13 0h.2m13 0h.2"/>
+</svg>

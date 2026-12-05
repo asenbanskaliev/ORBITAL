@@ -18,13 +18,19 @@ public partial class Editor
         ["tank_2x4"] = "tank-2x4",
         ["decoupler_2x1"] = "decoupler-2x1",
         ["engine_hawk"] = "engine-hawk",
+        ["tank_1x2"] = "tank-1x2",
+        ["engine_kolibri"] = "engine-kolibri",
+        ["strut_1x1"] = "strut-1x1",
     };
 
     private static readonly Dictionary<string, Texture2D> AssemblyArtCache = new();
     private static Texture2D? _assemblyTankIcon;
+    private static Texture2D? _assemblySmallTankIcon;
 
-    private static Texture2D? AssemblyTankCatalogArt()
-        => _assemblyTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-2x4-icon.svg");
+    private static Texture2D? AssemblyTankCatalogArt(string id)
+        => id == "tank_1x2"
+            ? (_assemblySmallTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-1x2-icon.svg"))
+            : (_assemblyTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-2x4-icon.svg"));
     // Cambia solo en la prueba para comparar las dos versiones en el mismo ejecutable.
     private bool _showPreviousAssemblyArt;
 
@@ -69,8 +75,8 @@ public partial class Editor
         Require(GetWindow().Size == size && GetViewportRect().Size == (Vector2)size && _vessel.Validate().IsValid,
             "No se pudo preparar la pila o el tamaño exacto.");
 
-        var buttons = AssemblyProfiles.Keys.ToDictionary(id => id,
-            id => _editorPartLabels.Single(x => x.Value.Id == id).Key);
+        var buttons = new[] { "capsule_small", "tank_2x4", "decoupler_2x1", "engine_hawk" }
+            .ToDictionary(id => id, id => _editorPartLabels.Single(x => x.Value.Id == id).Key);
         foreach (var (id, button) in buttons)
         {
             var definition = PartCatalog.Require(id);
@@ -163,16 +169,7 @@ public partial class Editor
             && placed[0].GridX == 1 && placed[0].GridY == 3 && _vessel.Validate().IsValid,
             "Falló el clic de colocación del depósito girado.");
         using Image rotated = await CaptureEditorPieceArt("deposito-girado");
-        Vector2 cursor = GetViewport().GetFinalTransform() * cell;
-        Input.ParseInputEvent(new InputEventMouseButton
-        {
-            Position = cursor, GlobalPosition = cursor, ButtonIndex = MouseButton.Right, Pressed = true,
-        });
-        Input.ParseInputEvent(new InputEventMouseButton
-        {
-            Position = cursor, GlobalPosition = cursor, ButtonIndex = MouseButton.Right, Pressed = false,
-        });
-        Input.FlushBufferedEvents();
+        AssemblyRemoveClick(cell);
         Require(_vessel.Parts.Count == stack.Length && VesselDesignStore.ToJson(_vessel) == design,
             "Quitar la pieza no restituyó el montaje.");
         GD.Print($"EDITORGEOMETRIA OK size={size.X}x{size.Y} piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True");
@@ -183,6 +180,154 @@ public partial class Editor
             foreach (var (id, button) in buttons)
                 ApplyEditorPieceIcon(button, id);
         }
+        static void Require(bool ok, string detail)
+        {
+            if (!ok) throw new InvalidOperationException(detail);
+        }
+    }
+
+    // Placa alojada en el margen visible del depósito, sin alterar su caja de
+    // colisión. Solo aparece en caras donde el diseño ya tiene un puntal real.
+    private System.Collections.Generic.IEnumerable<Rect2> AssemblySaddles(PartInstance part)
+    {
+        if (part.Definition.Id is not ("tank_1x2" or "tank_2x4") || (part.Rotation & 1) != 0)
+            yield break;
+        GridRect tank = GridRect.Of(part);
+        const double faceTolerance = 1e-6;
+        foreach (var connector in _vessel.Parts)
+        {
+            if (!connector.Attached || connector.Definition.Id != "strut_1x1" || (connector.Rotation & 1) != 0)
+                continue;
+            GridRect strut = GridRect.Of(connector);
+            bool onLeft = System.Math.Abs(strut.MaxX - tank.MinX) <= faceTolerance;
+            bool onRight = System.Math.Abs(strut.MinX - tank.MaxX) <= faceTolerance;
+            if (!(onLeft || onRight))
+                continue;
+            double low = System.Math.Max(strut.MinY, tank.MinY);
+            double high = System.Math.Min(strut.MaxY, tank.MaxY);
+            if (high - low <= faceTolerance || System.Math.Abs(
+                AdaptationRules.AdaptedWidth(_vessel, connector) - (strut.MaxX - strut.MinX)) > faceTolerance)
+                continue;
+            double middle = (strut.MinY + strut.MaxY) * .5;
+            // Coincide con los extremos y=21…43 del dibujo del puntal.
+            low = System.Math.Max(middle - 11.0 / 64.0, low);
+            high = System.Math.Min(middle + 11.0 / 64.0, high);
+            if (high - low <= faceTolerance)
+                continue;
+            double saddleWidth = (tank.MaxX - tank.MinX) * (11.0 / 128.0);
+            double start = onLeft ? tank.MinX : tank.MaxX - saddleWidth;
+            Vector2 a = ToScreen(start, high);
+            yield return new Rect2(a, ToScreen(start + saddleWidth, low) - a);
+        }
+    }
+
+    private void DrawAssemblySaddles(PartInstance part)
+    {
+        foreach (Rect2 saddle in AssemblySaddles(part))
+        {
+            DrawRect(saddle, new Color(.30f, .37f, .42f));
+            DrawLine(saddle.Position, saddle.Position + new Vector2(saddle.Size.X, 0), new Color(.57f, .65f, .65f), .8f);
+        }
+    }
+
+    private void AssemblyRemoveClick(Vector2 location)
+    {
+        Vector2 cursor = GetViewport().GetFinalTransform() * location;
+        Input.ParseInputEvent(new InputEventMouseButton
+        {
+            Position = cursor, GlobalPosition = cursor, ButtonIndex = MouseButton.Right, Pressed = true,
+        });
+        Input.ParseInputEvent(new InputEventMouseButton
+        {
+            Position = cursor, GlobalPosition = cursor, ButtonIndex = MouseButton.Right, Pressed = false,
+        });
+        Input.FlushBufferedEvents();
+    }
+
+    private async Task RunLateralAssemblyGeometryAudit()
+    {
+        if (DisplayServer.GetName() == "headless")
+            throw new InvalidOperationException("Hace falta una ventana real para la comparación.");
+        bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        var size = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+        GetWindow().ContentScaleSize = size;
+        GetWindow().Size = size;
+        Localization.SetLanguage(english ? Language.English : Language.Spanish);
+        RefreshEditorPaletteLanguage();
+
+        _vessel = new Vessel(DeckText("Pila con módulos laterales", "Stack with side pods"));
+        Add("engine_hawk", -1, 0);
+        Add("tank_2x4", -1, 2);
+        Add("decoupler_2x1", -1, 6);
+        Add("tank_2x4", -1, 7);
+        Add("capsule_small", -1, 11);
+        foreach (int side in new[] { -3, 2 })
+        {
+            Add("engine_kolibri", side, 1);
+            Add("tank_1x2", side, 2);
+            Add("tank_1x2", side, 4);
+        }
+        foreach (int side in new[] { -2, 1 })
+        {
+            Add("strut_1x1", side, 3);
+            Add("strut_1x1", side, 5);
+        }
+        UpdateStatus();
+        for (int i = 0; i < 10; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Require(GetWindow().Size == size && GetViewportRect().Size == (Vector2)size
+            && _vessel.Validate().IsValid && _vessel.Parts.Count == 15, "Montaje lateral incompleto.");
+
+        var art = AssemblyProfiles.Keys.ToDictionary(id => id, id => _editorPartLabels.Single(x => x.Value.Id == id).Key);
+        foreach (string id in new[] { "tank_1x2", "engine_kolibri", "strut_1x1" })
+        {
+            var def = PartCatalog.Require(id);
+            Require(AssemblyPieceArt(id) is Texture2D pic
+                && pic.GetWidth() == def.Width * 64 && pic.GetHeight() == def.Height * 64,
+                "La pieza lateral no respeta su huella: " + id);
+        }
+
+        string design = VesselDesignStore.ToJson(_vessel);
+        double funds = _career.Funds, mass = _vessel.TotalMass;
+        int stages = _vessel.Stages.Count;
+        var pads = _vessel.Parts.SelectMany(AssemblySaddles).ToArray();
+        Require(pads.Length == 8, "Deben existir ocho apoyos de cara positiva para los cuatro puntales.");
+        Button focused = art["strut_1x1"];
+        _paletteScroll.EnsureControlVisible(focused);
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        MoveMouse(new Vector2(size.X - 12, size.Y - 12));
+        SetArtPreview(true);
+        using Image before = await CaptureEditorPieceArt("laterales-antes");
+        SetArtPreview(false);
+        using Image after = await CaptureEditorPieceArt("laterales-despues");
+        foreach (Rect2 saddle in pads)
+            Require(Changed(before, after, saddle) >= 5, "Un apoyo lateral no se ve en la captura.");
+
+        // Entre ambos puntales se conserva el hueco; no se añadió una piel
+        // que fusione visualmente los cuerpos o invente un separador lateral.
+        foreach (int airX in new[] { -2, 1 })
+        {
+            Vector2 a = ToScreen(airX + .2, 4.8);
+            Rect2 air = new(a, ToScreen(airX + .8, 4.2) - a);
+            Require(Changed(before, after, air) == 0, "Se cerró el aire entre los módulos.");
+        }
+        Require(design == VesselDesignStore.ToJson(_vessel) && funds == _career.Funds
+            && mass == _vessel.TotalMass && stages == _vessel.Stages.Count, "Cambió la lógica por dibujar los apoyos.");
+
+        AssemblyRemoveClick(ToScreen(1.5, 5.5));
+        Require(_vessel.Parts.Count == 14 && _vessel.Validate().IsValid
+            && _vessel.Parts.SelectMany(AssemblySaddles).Count() == 6,
+            "Retirar un puntal no quitó exactamente sus dos apoyos.");
+        using Image removed = await CaptureEditorPieceArt("lateral-sin-puntal");
+        GD.Print($"EDITORGEOMETRIA LATERAL OK size={size.X}x{size.Y} huecos=2 apoyos=8 retirada=True plano=True");
+
+        void SetArtPreview(bool previous)
+        {
+            _showPreviousAssemblyArt = previous;
+            foreach (var (id, button) in art)
+                ApplyEditorPieceIcon(button, id);
+        }
+        PartInstance Add(string id, int x, int y) => _vessel.AddPart(PartCatalog.Require(id), x, y);
         static void Require(bool ok, string detail)
         {
             if (!ok) throw new InvalidOperationException(detail);
