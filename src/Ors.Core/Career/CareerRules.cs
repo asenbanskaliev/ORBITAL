@@ -179,7 +179,8 @@ public static class CareerRules
     ///
     /// La cifra sale del catálogo y no de una constante elegida aparte: es el
     /// precio promedio de las piezas que una carrera nueva todavía no tiene, así
-    /// que un vuelo paga, en promedio, una pieza de las que faltan. Con los
+    /// que un vuelo paga, en promedio, una pieza de las que faltan en la
+    /// progresión base (el módulo central opcional no recalibra este promedio). Con los
     /// precios vigentes son 198 créditos (01/12/2026, ítem 627), y si un precio
     /// cambia, el premio se recalcula solo y no deja piezas inalcanzables.
     ///
@@ -203,7 +204,9 @@ public static class CareerRules
         {
             CareerState starter = NewCareer();
             PartDefinition[] payable = PartCatalog.All
-                .Where(part => !starter.IsUnlocked(part.Id))
+                // El módulo triple es una pieza opcional de recuperación. Su precio no
+                // recalibra el premio de todas las misiones del juego existente.
+                .Where(part => part.Id != CentralRecoveryModule.Id && !starter.IsUnlocked(part.Id))
                 .ToArray();
 
             if (payable.Length == 0)

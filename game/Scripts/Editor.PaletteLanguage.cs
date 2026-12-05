@@ -19,7 +19,7 @@ public partial class Editor
         ["strut_1x1"] = "Strut 1×1", ["strut_1x4"] = "Strut 1×4", ["gravity_ring_4x2"] = "Gravity ring 4×2",
         ["fuel_pipe_1x1"] = "Fuel pipe 1×1", ["wheel_1x1"] = "Wheel 1×1", ["escape_tower_1x2"] = "Escape tower 1×2",
         ["decoupler_2x1"] = "Decoupler 2×1", ["fairing_2x2"] = "Fairing 2×2", ["nose_cone_2x2"] = "Nose cone 2×2", ["fin_small"] = "Small fin",
-        ["parachute_2x1"] = "Parachute 2×1", ["balloon_2x2"] = "Balloon 2×2", ["heat_shield_2x1"] = "Heat shield 2×1",
+        ["parachute_2x1"] = "Parachute 2×1", [CentralRecoveryModule.Id] = "Central module · 3 canopies", ["balloon_2x2"] = "Balloon 2×2", ["heat_shield_2x1"] = "Heat shield 2×1",
         ["landing_leg"] = "Landing leg", ["battery_1x1"] = "Battery 1×1", ["base_core_2x2"] = "Base module 2×2",
         ["docking_port_1x1"] = "Docking port 1×1",
     };
@@ -35,7 +35,10 @@ public partial class Editor
         foreach ((PartCategory category, Label label) in _editorCategoryLabels)
             label.Text = EditorCategory(category);
         foreach ((Button label, PartDefinition part) in _editorPartLabels)
+        {
             label.Text = EditorPartName(part);
+            if (part.Id == CentralRecoveryModule.Id) UpdateCentralRecoveryLabel(label);
+        }
         foreach (var family in _editorFamilies)
             family.Label.Text = Localization.Current == Language.English ? EditorFamilyName(family.Parts) : family.Original;
     }

@@ -488,6 +488,7 @@ public partial class WorldRenderer : Node2D
 
         if (active)
         {
+            BeginRecoveryClusterPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
         }
@@ -542,11 +543,30 @@ public partial class WorldRenderer : Node2D
             }
 
             if (active && ShowRecoveryArt && part.ParachuteDeployed)
-                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
-            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
-                DrawColoredPolygon(corners, color);
-            else
-                DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            {
+                if (part.Definition.Id == CentralRecoveryModule.Id)
+                    DrawRecoveryCluster(simulator, part, corners, reference, center, scale, referenceAngle);
+                else
+                    DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
+            }
+            RecoverySunLight? moduleSun = active && ShowRecoveryArt && IsCentralRecoveryAssembly(simulator.Vessel, part)
+                ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
+            // El paquete integrado se representa en la silueta de la
+            // cápsula, pero conserva aquí su marca de pieza seleccionable.
+            if (!(ShowRecoveryArt && DrawFlushCentralPackage(simulator.Vessel, part)))
+            {
+                PartInstance? flushPack = FlushCentralPackForCabin(simulator.Vessel, part);
+                Color? capPaint = flushPack?.CustomColor is not null ? PartColorOf(flushPack) : null;
+                if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun,
+                    flushPack is not null, capPaint))
+                    DrawColoredPolygon(corners, color);
+                else
+                {
+                    Color flange = moduleSun is RecoverySunLight sun
+                        ? SolarTint(sun, Vector2.Up) * (tint ?? Colors.White) : tint ?? Colors.White;
+                    DrawRecoveryMount(simulator.Vessel, part, corners, flange);
+                }
+            }
             DrawRecoveryFloatBags(simulator, part, corners, active, tint ?? Colors.White);
 
             if (active)

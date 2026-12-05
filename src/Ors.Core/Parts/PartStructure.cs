@@ -110,6 +110,12 @@ public static class PartStructure
             report.Errors.Add(Localization.Get("editor.structure.noCommand"));
         }
 
+        if (list.Any(module => module.Definition.Id == CentralRecoveryModule.Id
+            && !list.Any(capsule => CentralRecoveryModule.Fits(module, capsule))))
+        {
+            report.Errors.Add(Localization.Get("editor.structure.centralRecovery"));
+        }
+
         var bounds = list.Select(ToPair).ToList();
 
         // Solapamientos.
