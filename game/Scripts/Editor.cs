@@ -2879,6 +2879,7 @@ public partial class Editor : Node2D
         DrawGrid();
         DrawVessel();
         DrawGroupSelection();
+        DrawStageBalance();
 
         // Vista previa de la pieza en el cursor.
         if (GetViewport().GetMousePosition().IsFinite())

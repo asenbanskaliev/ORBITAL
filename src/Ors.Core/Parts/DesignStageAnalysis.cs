@@ -5,11 +5,15 @@ namespace Ors.Core.Parts;
 /// <summary>Estimación ideal por etapa, reservando su combustible a su propio motor.</summary>
 public readonly record struct DesignStageEstimate(int Index, int Parts, double MassAtIgnition,
     double DeltaV, double ThrustToWeightAtOneG, double BurnSeconds, double? ThrustOffset,
-    bool NeedsUpperLiquid, int CoveredEngines);
+    bool NeedsUpperLiquid, int CoveredEngines)
+{
+    public Vec2d CenterOfMassAtIgnition { get; init; }
+    public Vec2d? ThrustCenterAtIgnition { get; init; }
+}
 
 public static class DesignStageAnalysis
 {
-    private readonly record struct Burn(double Thrust, double Flow, double Seconds, double X);
+    private readonly record struct Burn(double Thrust, double Flow, double Seconds, Vec2d Center);
 
     /// <summary>
     /// Calcula una secuencia ideal a plena potencia, sin consumir el plano.
@@ -42,17 +46,18 @@ public static class DesignStageAnalysis
             var burns = new List<Burn>();
             if (localFuel > 0 && liquidFlow > 0 && liquidThrust > 0)
                 burns.Add(new(liquidThrust, liquidFlow, localFuel / liquidFlow,
-                    liquid.Sum(p => p.Definition.Thrust * p.LocalCenter.X) / liquidThrust));
+                    liquid.Aggregate(Vec2d.Zero, (sum, p) => sum + p.LocalCenter * p.Definition.Thrust) / liquidThrust));
             foreach (var solid in free.Where(p => p.Definition.SolidFuel && p.Fuel > 0))
             {
                 double flow = solid.Definition.BurnSeconds > 0
                     ? solid.Definition.FuelCapacity / solid.Definition.BurnSeconds : 0;
                 if (flow > 0)
-                    burns.Add(new(solid.Definition.Thrust, flow, solid.Fuel / flow, solid.LocalCenter.X));
+                    burns.Add(new(solid.Definition.Thrust, flow, solid.Fuel / flow, solid.LocalCenter));
             }
             double thrust = burns.Sum(b => b.Thrust);
-            double? offset = thrust > 0
-                ? burns.Sum(b => b.Thrust * b.X) / thrust - copy.CenterOfMass.X : null;
+            Vec2d? thrustCenter = thrust > 0
+                ? burns.Aggregate(Vec2d.Zero, (sum, b) => sum + b.Center * b.Thrust) / thrust : null;
+            double? offset = thrustCenter is Vec2d center ? center.X - copy.CenterOfMass.X : null;
 
             // Tramos de empuje y caudal constantes entre agotamientos.
             // Se usa la masa de toda la nave que aún permanece unida.
@@ -69,7 +74,11 @@ public static class DesignStageAnalysis
                 previous = end;
             }
             result.Add(new(stage.Index, parts.Length, mass, dv, mass > 0 ? thrust / mass : 0,
-                previous, offset, needsUpper, engines.Length - free.Length));
+                previous, offset, needsUpper, engines.Length - free.Length)
+            {
+                CenterOfMassAtIgnition = copy.CenterOfMass,
+                ThrustCenterAtIgnition = thrustCenter,
+            });
 
             // Sólo cambia la copia. La reserva de las etapas superiores
             // sigue intacta para evitar contarla dos veces.
