@@ -1103,6 +1103,12 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (!_paused && HandleSystemChartCameraInput(@event))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (!_paused && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
             && TrySelectSystemBody(systemClick.Position))
         {
@@ -3789,6 +3795,7 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (_renderer.SystemView != systemAfter) ResetSystemChartCamera();
         if (_renderer.MapMode != mapAfter || _renderer.SystemView != systemAfter)
             StudyInterface(mapAfter ? Ors.Core.Telemetry.InterfaceAction.OrbitalMapOpened
                 : systemAfter ? Ors.Core.Telemetry.InterfaceAction.SystemMapOpened

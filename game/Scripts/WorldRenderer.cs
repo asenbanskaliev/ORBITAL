@@ -716,6 +716,12 @@ public partial class WorldRenderer : Node2D
         // haya armado al reves. Entre hermanos la consulta conserva el orden de
         // declaracion (ver SolarSystem.BodiesByDepth), asi que el dibujo queda
         // igual que antes.
+        Vector2[]? highlighted = null;
+        CelestialBody? highlightedBody = null;
+        var markers = UseSystemChartOrbitStyle ? GetSystemMarkers(size) : null;
+        Rect2[] orbitLabels = markers is null ? System.Array.Empty<Rect2>() : new Rect2[markers.Count];
+        if (markers is not null)
+            for (int i = 0; i < markers.Count; i++) orbitLabels[i] = markers[i].Label.Grow(3f);
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
             if (!IsChildInSystemChart(body, frame.Focus) || body.Orbit is null || body.Orbit.Period <= 0)
@@ -731,10 +737,35 @@ public partial class WorldRenderer : Node2D
 
             points[samples] = points[0];
             bool highlight = SystemExplorerEnabled && body == SystemGuideSelection;
-            DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
-                : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
+            if (UseSystemChartOrbitStyle)
+            {
+                if (highlight)
+                {
+                    highlighted = points;
+                    highlightedBody = body;
+                }
+                else PaintSystemChartOrbit(points, body, selected: false, orbitLabels);
+            }
+            else if (SystemExplorerEnabled && SystemChartDepthEnabled)
+            {
+                if (highlight) highlighted = points;
+                else DrawPolyline(points, new Color(.31f, .41f, .56f, .44f), 1f, true);
+            }
+            else
+            {
+                DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
+                    : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
+            }
             _lastDrawnSystemOrbits.Add(body.CodeName);
             _lastSystemOrbitStart[body.CodeName] = points[0];
+        }
+
+        // La traza activa se dibuja encima del resto, pero debajo de cuerpos y rótulos.
+        if (highlighted is not null)
+        {
+            if (highlightedBody is not null)
+                PaintSystemChartOrbit(highlighted, highlightedBody, selected: true, orbitLabels);
+            else DrawPolyline(highlighted, new Color(.51f, .75f, .95f, .92f), 1.7f, true);
         }
 
         PaintSystemFlightRoute(size, center, frame, overview);
@@ -768,9 +799,25 @@ public partial class WorldRenderer : Node2D
                     {
                         inner = (float)SystemRadiusOnChart(ring.InnerRadius, chartScale);
                         outer = (float)SystemRadiusOnChart(ring.OuterRadius, chartScale);
+                        if (SystemChartCameraActive)
+                        {
+                            inner *= SystemChartCameraZoom;
+                            outer *= SystemChartCameraZoom;
+                        }
                     }
                     var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity * (SystemExplorerEnabled ? .64f : 1f));
-                    DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor, System.Math.Max(1.0f, outer - inner), true);
+                    if (SystemChartCameraActive)
+                    {
+                        DrawSetTransform(point, 0, new Vector2(1f, SystemChartInclinationY));
+                        DrawArc(Vector2.Zero, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor,
+                            System.Math.Max(1f, outer - inner), true);
+                        DrawSetTransform(Vector2.Zero);
+                    }
+                    else
+                    {
+                        DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor,
+                            System.Math.Max(1f, outer - inner), true);
+                    }
                 }
             }
 
@@ -840,7 +887,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        if (SystemExplorerEnabled) PaintSystemGuides(GetSystemMarkers(size));
+        if (SystemExplorerEnabled) PaintSystemGuides(markers ?? GetSystemMarkers(size));
         if (SystemReferenceChartActive) return; // Las naves no comparten las órbitas de referencia.
 
         // Naves: la flota entera, no solo la activa. El item 440 encontro que la

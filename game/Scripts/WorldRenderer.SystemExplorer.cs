@@ -18,6 +18,49 @@ public partial class WorldRenderer
         && SolarChartEphemeris.TryPosition("Sun", Sim.Time, out _);
     internal bool SystemReferenceChartActive => SystemExplorerEnabled && SystemReferenceChart && HasSystemReferenceChart;
 
+    // La oblicua pertenece a la carta de referencia, no al mapa de vuelo.
+    // Una proyección ortográfica conserva el centro y la elipse; no inclina,
+    // recoloca ni interpola los vectores heliocéntricos almacenados.
+    internal const float SystemChartInclinationY = .82f;
+    internal bool SystemChartInclinationEnabled { get; set; } = true;
+    internal bool SystemChartCameraActive => SystemView && SystemReferenceChartActive && SystemChartInclinationEnabled;
+    internal float SystemChartCameraZoom { get; private set; } = 1;
+    internal Vector2 SystemChartCameraPan { get; private set; }
+    private float SystemChartYScale => SystemChartCameraActive ? SystemChartInclinationY : 1f;
+
+    internal void ResetSystemChartCamera()
+    {
+        SystemChartCameraZoom = 1;
+        SystemChartCameraPan = Vector2.Zero;
+    }
+
+    private Vector2 ClampSystemChartPan(Vector2 pan, Vector2 size)
+        => pan.Clamp(-size * .20f, size * .20f);
+
+    internal void MoveSystemChartCamera(Vector2 delta, Vector2 size)
+    {
+        if (!SystemChartCameraActive || !delta.IsFinite()) return;
+        SystemChartCameraPan = ClampSystemChartPan(SystemChartCameraPan + delta, size);
+        QueueRedraw();
+    }
+
+    internal void ZoomSystemChartCamera(bool inward, Vector2 pointer, Vector2 size)
+    {
+        if (!SystemChartCameraActive || !pointer.IsFinite()) return;
+        float old = SystemChartCameraZoom;
+        float next = SteppedChartZoom(old, inward);
+        if (old == next) return;
+        // La coordenada que queda bajo el puntero corresponde al mismo punto
+        // mientras no intervengan los límites del borde de la carta.
+        Vector2 fromCenter = pointer - SystemCenter(size);
+        SystemChartCameraPan = ClampSystemChartPan(SystemChartCameraPan + fromCenter * (1f - next / old), size);
+        SystemChartCameraZoom = next;
+        QueueRedraw();
+    }
+
+    private static float SteppedChartZoom(float current, bool inward)
+        => Mathf.Clamp(inward ? current * 1.12f : current / 1.12f, .8f, 1.60f);
+
     // Conversión de una UA a las distancias comprimidas del mundo de fábrica.
     private double ChartAu => Sim.World.Scaling.ApplyLength(7_480_000_000.0);
     private Vec2d SystemChartAbsolute(CelestialBody body)
@@ -41,7 +84,7 @@ public partial class WorldRenderer
     internal double SystemChartLightAngle(CelestialBody body)
     {
         var light = SystemChartAbsolute(Sim.World.Root) - SystemChartAbsolute(body);
-        return Math.Atan2(-light.Y, light.X);
+        return Math.Atan2(-light.Y * SystemChartYScale, light.X);
     }
 
     internal double SystemChartSpinAngle(CelestialBody body)
@@ -104,7 +147,10 @@ public partial class WorldRenderer
     }
 
     private Vector2 SystemCenter(Vector2 size)
-        => SystemExplorerEnabled ? new Vector2(size.X * .5f, (size.Y - 32) * .5f) : size * .5f;
+    {
+        var fitted = SystemExplorerEnabled ? new Vector2(size.X * .5f, (size.Y - 32) * .5f) : size * .5f;
+        return SystemChartCameraActive ? fitted + ClampSystemChartPan(SystemChartCameraPan, size) : fitted;
+    }
 
     private SystemMapFrame GetSystemFrame(Vector2 size)
         => new(Sim.World, Sim.Time, size.X, SystemExplorerEnabled ? Math.Max(1f, size.Y - 205) : size.Y,
@@ -138,10 +184,17 @@ public partial class WorldRenderer
     private Vector2 ProjectSystem(Vec2d relative, Vector2 center, SystemMapFrame frame,
         (double Edge, double Knee, float Radius)? overview)
     {
-        if (overview is not { } scale) return Project(relative, center, frame.Scale);
-        double radius = relative.Magnitude;
-        if (!(radius > 0) || !double.IsFinite(radius)) return center;
-        return Project(relative, center, SystemRadiusOnChart(radius, scale) / radius);
+        double pixelScale = frame.Scale;
+        if (overview is { } scale)
+        {
+            double radius = relative.Magnitude;
+            if (!(radius > 0) || !double.IsFinite(radius)) return center;
+            pixelScale = SystemRadiusOnChart(radius, scale) / radius;
+        }
+        if (!SystemChartCameraActive) return Project(relative, center, pixelScale);
+        pixelScale *= SystemChartCameraZoom;
+        return new Vector2(center.X + (float)(relative.X * pixelScale),
+            center.Y - (float)(relative.Y * pixelScale * SystemChartInclinationY));
     }
 
     private float SystemDiscRadius(CelestialBody body, SystemMapFrame frame, Vector2 size,
@@ -222,6 +275,10 @@ public partial class WorldRenderer
         for (int i = 0; i < bodies.Length; i++)
         {
             Vector2 point = centers[i];
+            // Al salir del encuadre, un punto no deja un botón flotante en un
+            // borde sin cuerpo. Volver a centrar recupera todos los rótulos.
+            if (SystemChartCameraActive && (SystemChartCameraZoom != 1 || SystemChartCameraPan != Vector2.Zero)
+                && !new Rect2(Vector2.Zero, size).Grow(radii[i]).HasPoint(point)) continue;
             float lead = radii[i] + (bodies[i] == frame.Focus ? 12 : 8);
             Vector2 prefer = point + new Vector2(point.X < center.X ? -width - lead : lead, -height * .5f);
             // Las etiquetas se desplazan, nunca los cuerpos ni sus órbitas.
