@@ -86,7 +86,18 @@ public partial class WorldRenderer
         DrawSetTransform(Vector2.Zero);
     }
 
-    private void DeckPolygon(Vector2[] vertices, Color color) => DrawColoredPolygon(vertices, color);
+    private void DeckPolygon(Vector2[] vertices, Color color)
+    {
+        // Los planos del decorado son abanicos convexos pequeños. Triángulos
+        // explícitos evitan que puntos colineales del horizonte provoquen
+        // errores del triangulador de CanvasItem al cambiar la cámara.
+        for (int i = 1; i < vertices.Length - 1; i++)
+        {
+            Vector2 a = vertices[0], b = vertices[i], c = vertices[i + 1];
+            if (Mathf.Abs((b - a).Cross(c - a)) < .1f) continue;
+            DrawPrimitive(new[] { a, b, c }, new[] { color, color, color }, Array.Empty<Vector2>());
+        }
+    }
 
     private void DrawLaunchGroundArtwork(Vec2d reference, Vector2 center, double scale, Vec2d site, Vector2 screen)
     {
@@ -114,24 +125,26 @@ public partial class WorldRenderer
             while (first <= strips && dry[first]) first++;
             int count = first - start;
             if (count < 2) continue;
-            var polygon = new Vector2[count + 2];
-            var uv = new Vector2[count + 2];
-            var colors = new Color[count + 2];
             float groundDepth = screen.Y * .54f;
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < count - 1; i++)
             {
-                float u = (float)i / (count - 1);
-                polygon[i] = points[start + i];
-                uv[i] = new Vector2(u, 0);
-                float blend = Mathf.SmoothStep(0, .13f, u) * (1 - Mathf.SmoothStep(.87f, 1, u));
-                colors[i] = new Color(1, 1, 1, .84f * blend);
+                Vector2 a = points[start + i], b = points[start + i + 1];
+                if (b.X - a.X <= .08f) continue;
+                float u = (float)i / (count - 1), v = (float)(i + 1) / (count - 1);
+                var aEnd = a + new Vector2(0, groundDepth);
+                var bEnd = b + new Vector2(0, groundDepth);
+                Color colorA = Fade(u), colorB = Fade(v);
+                var zero = new Color(1, 1, 1, 0);
+                DrawPrimitive(new[] { a, b, bEnd }, new[] { colorA, colorB, zero },
+                    new[] { new Vector2(u, 0), new Vector2(v, 0), new Vector2(v, 1) }, soil);
+                DrawPrimitive(new[] { a, bEnd, aEnd }, new[] { colorA, zero, zero },
+                    new[] { new Vector2(u, 0), new Vector2(v, 1), new Vector2(u, 1) }, soil);
             }
-            polygon[count] = polygon[count - 1] + new Vector2(0, groundDepth);
-            polygon[count + 1] = polygon[0] + new Vector2(0, groundDepth);
-            uv[count] = new Vector2(1, 1);
-            uv[count + 1] = new Vector2(0, 1);
-            colors[count] = colors[count + 1] = new Color(1, 1, 1, 0);
-            DrawPolygon(polygon, colors, uv, soil);
+        }
+        static Color Fade(float u)
+        {
+            float alpha = .84f * Mathf.SmoothStep(0, .13f, u) * (1 - Mathf.SmoothStep(.87f, 1, u));
+            return new Color(1, 1, 1, alpha);
         }
         // Vegetación de horizonte, no una textura que cubra la plataforma.
         for (int i = 3; i < strips; i += 3)

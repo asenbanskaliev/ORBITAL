@@ -148,9 +148,9 @@ public partial class Main
             // Los tiempos del HUD no avanzan sin el simulador ni deben variar
             // entre estas dos capturas en el mismo estado.
             Need(Difference(clear, clearControl) == 0, "El humo no acabó de disiparse.");
-            _sim.SeparateStage();
+            var separated = _sim.SeparateStage();
             await DrawFrame();
-            Need(_renderer.LaunchDeckFootprint == launchFootprint,
+            Need(separated.Separated && _renderer.LaunchDeckFootprint == launchFootprint,
                 "El basamento cambió su huella al separar una etapa.");
             GD.Print("PLATAFORMAESTABLE OK ascenso=True separacion=True");
             _sim.SetOrbit(200_000);
