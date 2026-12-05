@@ -240,6 +240,7 @@ public static class Localization
         ["hud.telemetry.mission"] = "Mision: altura max {0}   velocidad max {1:0} m/s   " +
                                     "calor max {2:0}°   combustible {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propelente {1:0}/{2:0}   rumbo {3:+0;-0;0}°",
+        ["hud.telemetry.motorFuelRate"] = "Consumo motores {0:0.0} kg/s",
         ["hud.telemetry.fuel"] = "Combustible {0:0.00} t   masa {1:0.00} t   delta-v {2:0} m/s",
         ["hud.telemetry.stage"] = "Etapa {0}/{1}   empuje max {2:0.0} tf   empuje/peso {3:0.00}",
         ["hud.telemetry.mode"] = "Modo {0}   tiempo x{1:0.###}",
@@ -249,7 +250,7 @@ public static class Localization
         ["hud.telemetry.mode.splashed"] = "amerizada",
         ["hud.telemetry.mode.destroyed"] = "destruida",
         ["hud.telemetry.mode.unknown"] = "?",
-        ["hud.telemetry.thermal"] = "Temperatura {0:0}° / tolerancia {1:0}°",
+        ["hud.telemetry.thermal"] = "Carga térmica {0:0} (modelo)",
         ["hud.telemetry.thermal.alarm"] = "   SOBRECALENTANDO",
         ["hud.telemetry.overheat"] = "SOBRECALENTAMIENTO: {0} supero su tolerancia",
         ["hud.telemetry.impact"] = "IMPACTO A {0:0} m/s: la nave se destruyo",
@@ -710,6 +711,7 @@ public static class Localization
         ["hud.telemetry.mission"] = "Mission: peak altitude {0}   peak speed {1:0} m/s   " +
                                     "peak heat {2:0}°   fuel {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propellant {1:0}/{2:0}   heading {3:+0;-0;0}°",
+        ["hud.telemetry.motorFuelRate"] = "Motor fuel use {0:0.0} kg/s",
         ["hud.telemetry.fuel"] = "Fuel {0:0.00} t   mass {1:0.00} t   delta-v {2:0} m/s",
         ["hud.telemetry.stage"] = "Stage {0}/{1}   max thrust {2:0.0} tf   thrust/weight {3:0.00}",
         ["hud.telemetry.mode"] = "Mode {0}   time x{1:0.###}",
@@ -719,7 +721,7 @@ public static class Localization
         ["hud.telemetry.mode.splashed"] = "splashed",
         ["hud.telemetry.mode.destroyed"] = "destroyed",
         ["hud.telemetry.mode.unknown"] = "?",
-        ["hud.telemetry.thermal"] = "Temperature {0:0}° / tolerance {1:0}°",
+        ["hud.telemetry.thermal"] = "Heat load {0:0} (model)",
         ["hud.telemetry.thermal.alarm"] = "   OVERHEATING",
         ["hud.telemetry.overheat"] = "OVERHEAT: {0} exceeded its tolerance",
         ["hud.telemetry.impact"] = "IMPACT AT {0:0} m/s: the ship was destroyed",

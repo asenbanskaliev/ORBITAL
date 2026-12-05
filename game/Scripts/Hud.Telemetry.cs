@@ -50,7 +50,7 @@ public partial class Hud : CanvasLayer
                     Sim.OverheatedPart.Definition.DisplayName)
                 : "\n" + TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed);
 
-        // Aviso termico: solo aparece cuando hay calor, para no ensuciar el HUD.
+        // La carga térmica siempre es visible; el aviso sólo aparece cerca del límite.
         string thermal = string.Empty;
         double peak = Sim.PeakTemperature;
         if (peak > 1.0)
@@ -61,8 +61,7 @@ public partial class Hud : CanvasLayer
                 .DefaultIfEmpty(400)
                 .Min();
 
-            thermal = "\n" + TelemetryLine("hud.telemetry.thermal", peak, tolerance)
-                      + (peak > tolerance * 0.7 ? Localized("hud.telemetry.thermal.alarm") : string.Empty);
+            thermal = peak > tolerance * 0.7 ? Localized("hud.telemetry.thermal.alarm") : string.Empty;
         }
 
         // Piezas con mecanica propia: carga electrica, booster solido, globo,
@@ -163,6 +162,8 @@ public partial class Hud : CanvasLayer
             descent +
             $"{orbit}\n" +
             TelemetryLine("hud.telemetry.fuel", Vessel.FuelMass, Vessel.TotalMass, Vessel.DeltaV) + "\n" +
+            TelemetryLine("hud.telemetry.motorFuelRate", Sim.MotorFuelRate * 1000.0) + "\n" +
+            TelemetryLine("hud.telemetry.thermal", peak) + thermal + "\n" +
             // El empuje va en toneladas-fuerza (tf) y no en toneladas (t), que en
             // el resto de la linea y del HUD es masa. Los dos numeros hablan del
             // mismo empuje: el maximo de la etapa activa, que es el que usa la
@@ -180,7 +181,6 @@ public partial class Hud : CanvasLayer
             // usa otro vocabulario y lleva acento. El HUD la arma con el
             // multiplicador y deja que el modo lo diga la primera palabra.
             TelemetryLine("hud.telemetry.mode", mode, Sim.Warp.Speed) + guidance + anchor + damage +
-            thermal +
             systems +
             docking +
             node +

@@ -183,7 +183,8 @@ public static partial class SelfTest
         "Modo",
         "Combustible",
         "Velocidad",
-        "Temperatura",
+        "Carga térmica",
+        "Consumo motores",
         "Altura",
         "apoyada",
         "vuelo",
@@ -252,6 +253,7 @@ public static partial class SelfTest
             "hud.telemetry.mode.flight",
             "hud.telemetry.mode.landed",
             "hud.telemetry.fuel",
+            "hud.telemetry.motorFuelRate",
             "hud.telemetry.stage",
             "hud.telemetry.thermal",
             "hud.telemetry.eva",
@@ -2102,6 +2104,22 @@ public static partial class SelfTest
                           && fuelLine == expectedFuelLine
                           && fuelTelemetry.Fits;
 
+        double fuelBeforeBurn = fuelVessel.FuelMass;
+        fuelSim.Throttle = 0.35;
+        fuelSim.AdvancePhysics(frame);
+        var poweredHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
+        double fuelRateKg = fuelSim.MotorFuelRate * 1000;
+        var poweredLine = TaggedLine(poweredHud.Text, "Consumo motores ");
+        fuelSim.Throttle = 0;
+        fuelSim.AdvancePhysics(frame);
+        var cutHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
+        var cutLine = TaggedLine(cutHud.Text, "Consumo motores ");
+        bool poweredConsumption = fuelRateKg > 0 && fuelVessel.FuelMass < fuelBeforeBurn
+            && poweredHud.Fits && cutHud.Fits
+            && poweredLine == $"Consumo motores {fuelRateKg:0.0} kg/s"
+            && cutLine == $"Consumo motores {0.0:0.0} kg/s";
+        GD.Print($"HUDTEST consumo_descenso potencia={fuelRateKg:F1} corte={fuelSim.MotorFuelRate:F1} ok={poweredConsumption}");
+
         // Velocidad: la linea del segundo renglon, con la vertical y la
         // horizontal en el parentesis. Tampoco tenia asercion. Se mide sobre el
         // descenso real en la atmosfera, que trae los tres numeros no nulos.
@@ -2112,7 +2130,7 @@ public static partial class SelfTest
         bool speedLineOk = bare.Sim.Speed > 0
                            && speedLine == expectedSpeedLine;
 
-        // Aviso termico: la linea aparece solo con calor y el sufijo de alarma
+        // Carga térmica: la línea es permanente y el sufijo de alarma aparece
         // solo por encima del 70 % de la tolerancia. Se mide una capsula sola
         // con la temperatura puesta a mano por debajo y por encima de ese
         // umbral, y despues fria, para que el sufijo condicional quede medido en
@@ -2141,28 +2159,29 @@ public static partial class SelfTest
 
         heatPart.Temperature = coolPeak;
         var coolTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        string coolLine = TaggedLine(coolTelemetry.Text, "Temperatura ") ?? string.Empty;
-        bool coolNamed = coolLine == $"Temperatura {coolPeak:0}° / tolerancia {heatTolerance:0}°"
+        string coolLine = TaggedLine(coolTelemetry.Text, "Carga térmica ") ?? string.Empty;
+        bool coolNamed = coolLine == $"Carga térmica {coolPeak:0} (modelo)"
                          && !coolLine.Contains("SOBRECALENTANDO", System.StringComparison.Ordinal);
 
         heatPart.Temperature = hotPeak;
         var hotTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        string hotLine = TaggedLine(hotTelemetry.Text, "Temperatura ") ?? string.Empty;
+        string hotLine = TaggedLine(hotTelemetry.Text, "Carga térmica ") ?? string.Empty;
         bool hotNamed = hotLine
-                        == $"Temperatura {hotPeak:0}° / tolerancia {heatTolerance:0}°   SOBRECALENTANDO";
+                        == $"Carga térmica {hotPeak:0} (modelo)   SOBRECALENTANDO";
 
         heatPart.Temperature = 0.0;
         var coldTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        bool thermalHidden = !coldTelemetry.Text.Contains("Temperatura ", System.StringComparison.Ordinal);
+        bool coldVisible = TaggedLine(coldTelemetry.Text, "Carga térmica ") == string.Format(Localization.Get("hud.telemetry.thermal"), 0);
+        bool consumptionVisible = TaggedLine(coldTelemetry.Text, "Consumo motores ") == string.Format(Localization.Get("hud.telemetry.motorFuelRate"), 0);
 
-        bool thermalOk = coolNamed && hotNamed && thermalHidden
+        bool thermalOk = coolNamed && hotNamed && coldVisible && consumptionVisible
                          && coolTelemetry.Fits
                          && hotTelemetry.Fits
                          && coldTelemetry.Fits;
 
         // La marca de dano se afirma entera en el bloque que la mide
         // (`damageExact`); aca solo se suma a la corrida.
-        bool textOk = modeWordsShown && fuelLineOk && speedLineOk && thermalOk;
+        bool textOk = modeWordsShown && fuelLineOk && poweredConsumption && speedLineOk && thermalOk;
 
         GD.Print($"HUDTEST texto modo_apoyada=\"{landedModeCells.ElementAtOrDefault(0)}\" " +
                  $"modo_vuelo=\"{flyingModeCells.ElementAtOrDefault(0)}\" " +
