@@ -29,11 +29,11 @@ public partial class Main
 
         Key? turn = null;
         Key? throttle = null;
-        static void SetKey(ref Key? held, Key? next)
+        void SetKey(ref Key? held, Key? next)
         {
             if (held == next) return;
-            if (held is Key released) C22Press(released, false);
-            if (next is Key pressed) C22Press(pressed, true);
+            if (held is Key released) C22MissionPress(released, false);
+            if (next is Key pressed) C22MissionPress(pressed, true);
             held = next;
         }
         double Steer(Vec2d vector)
@@ -57,16 +57,16 @@ public partial class Main
 
         try
         {
-            C22TapFlightKey(Key.R);
-            await C22Wait(tree, 2);
-            if (_renderer.MapMode)
+            await C22MissionTap(tree, Key.R);
+            await C22MissionWait(tree, 2);
+            if (_missionMouse is null && _renderer.MapMode)
             {
                 // Seleccionar la Luna abre su mapa compacto. Cerrarlo por la tecla
                 // normal permite atestiguar el modo de contacto en la cabina real.
-                C22TapFlightKey(Key.M);
-                await C22Wait(tree, 2);
+                await C22MissionTap(tree, Key.M);
+                await C22MissionWait(tree, 2);
             }
-            C22RequireFlight(!_renderer.MapMode && Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.Throttle == 0,
+            C22RequireFlight((_missionMouse is not null || !_renderer.MapMode) && Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.Throttle == 0,
                 "R no dejo la nave en vuelo manual a tiempo real");
             // A/D orientan contra la velocidad y W/S dan un pulso corto.
             for (int frames = 0; frames < 3600 && !(flight.CurrentOrbit is { IsClosed: true } orbit
@@ -75,25 +75,25 @@ public partial class Main
                 Guard();
                 double tilt = Steer(-flight.RigidBody.Velocity);
                 Request(Math.Abs(tilt) < 0.13 ? 0.38 : 0);
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
             SetKey(ref turn, null);
             SetKey(ref throttle, null);
-            await C22Hold(this, tree, Key.S, 80);
+            await C22MissionHold(tree, Key.S, 80);
             C22RequireFlight(flight.CurrentOrbit is { IsClosed: true } descent
                 && descent.Periapsis <= moon.Radius - 5_000 && flight.Throttle == 0,
                 "El pulso real no dejo una trayectoria de descenso");
             GD.Print(FormattableString.Invariant($"MOONLANDTST DEORBIT OK height={flight.Altitude:F3} fuel={flight.Vessel.FuelMass:F3}"));
 
             // Acelera unicamente la costa sin motor por T. Regresa por R antes de frenar.
-            for (int i = 0; i < 6; i++) C22TapFlightKey(Key.T);
+            for (int i = 0; i < 6; i++) await C22MissionTap(tree, Key.T);
             for (int frames = 0; frames < 18000 && flight.Altitude > 18_000; frames++)
             {
                 Guard();
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
-            C22TapFlightKey(Key.R);
-            await C22Wait(tree, 2);
+            await C22MissionTap(tree, Key.R);
+            await C22MissionWait(tree, 2);
             C22RequireFlight(flight.Mode == FlightMode.Physics && Warp.Index == 0
                 && flight.Altitude is > 12_000 and <= 18_000 && flight.VerticalSpeed < 0,
                 $"No hubo aproximacion a tiempo real desde la costa: {C22RepeatState(flight)}");
@@ -131,7 +131,7 @@ public partial class Main
                 if (frames % 600 == 0 || height < 30 && frames % 60 == 0)
                     GD.Print(FormattableString.Invariant(
                         $"MOONLANDTST APPROACH h={height:F3} vr={vertical:F3} vt={horizontal:F3} fuel={flight.Vessel.FuelMass:F3} tilt={tilt:F3} throttle={flight.Throttle:F3}"));
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
 
             SetKey(ref turn, null);
@@ -162,9 +162,11 @@ public partial class Main
                 GD.Print($"MOONLANDTST CHECK {label}={passed}");
             C22RequireFlight(contactChecks.All(check => check.Passed),
                 $"No hubo contacto lunar intacto y seguro: {string.Join(", ", contactChecks.Where(check => !check.Passed).Select(check => check.Label))}; {C22RepeatState(flight)}");
+            if (_missionMouse is not null)
+                await _missionMouse.View(false);
             GD.Print(FormattableString.Invariant(
                 $"MOONLANDTST PHYSICAL CONTACT body=Moon mode={flight.Mode} impact={impact:F3} intact={expectedAttached} map={_renderer.MapMode}"));
-            await C22Wait(tree, 2);
+            await C22MissionWait(tree, 2);
             string landed = Localization.Get("hud.telemetry.mode.landed");
             bool sameHudSim = _hud.Sim == flight;
             bool landedVisible = _hud.FindChildren("*", "Label", true, false).OfType<Label>()
@@ -173,6 +175,9 @@ public partial class Main
             GD.Print($"MOONLANDTST CHECK HUD_LANDED_VISIBLE={landedVisible}");
             C22RequireFlight(sameHudSim && landedVisible,
                 "La etiqueta visible del HUD no mostro el modo aterrizado para la misma nave");
+
+            if (_missionMouse is not null)
+                await _missionMouse.Capture("06-alunizaje");
 
             if (reserveAtTouchdown > 0)
             {

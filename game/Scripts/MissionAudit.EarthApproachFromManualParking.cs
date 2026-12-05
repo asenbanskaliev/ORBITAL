@@ -42,24 +42,24 @@ public partial class Main
         C22ReturnWindow plan = window!;
         GD.Print(FormattableString.Invariant(
             $"MOONRETURNTST PLAN delay={plan.Time - flight.Time:F3} dv={plan.Burn.Magnitude:F3} earthPeri={plan.EarthPeriapsis:F3}"));
-        for (int i = 0; i < 6; i++) C22TapFlightKey(Key.T);
+        for (int i = 0; i < 6; i++) await C22MissionTap(tree, Key.T);
         for (int frames = 0; frames < 16000 && flight.Time < plan.Time - 24; frames++)
         {
             RequireSameStack();
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         }
-        C22TapFlightKey(Key.R);
-        await C22Wait(tree, 2);
+        await C22MissionTap(tree, Key.R);
+        await C22MissionWait(tree, 2);
         C22RequireFlight(flight.CurrentBody == moon && Warp.Index == 0 && flight.Mode == FlightMode.Physics
             && Math.Abs(flight.Time - plan.Time) < 30, "No se alcanzó la fase de salida por el reloj normal");
 
         await C22BurnReturnByInput(tree, flight, plan.Burn, plan.Time, RequireSameStack);
         double fuelAfterDeparture = flight.Vessel.FuelMass;
         double departureTime = flight.Time;
-        if (!_renderer.MapMode) C22TapFlightKey(Key.M);
+        if (!_renderer.MapMode) await C22MissionTap(tree, Key.M);
         for (int i = 0; i < 240 && !(_prediction?.Any(segment =>
             segment.Body == moon && segment.NextBody == earth) ?? false); i++)
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         var mapEarth = _prediction?.FirstOrDefault(segment => segment.Body == earth);
         C22RequireFlight(_renderer.MapMode && flight.CurrentBody == moon && flight.CurrentOrbit is { IsEscaping: true }
             && (_prediction?.Any(segment => segment.Body == moon && segment.NextBody == earth) ?? false)
@@ -70,15 +70,15 @@ public partial class Main
             $"MOONRETURNTST MAP DEPARTURE OK next=Earth predictedPeri={mapEarth!.Orbit.Periapsis - earth.Radius:F3} fuel={fuelAfterDeparture:F3}"));
         // Ya se comprobo el trazo visible: se cierra durante la costa para no
         // lanzar miles de pronosticos redundantes de la misma trayectoria.
-        C22TapFlightKey(Key.M);
-        for (int i = 0; i < 9; i++) C22TapFlightKey(Key.T);
+        await C22MissionTap(tree, Key.M);
+        for (int i = 0; i < 9; i++) await C22MissionTap(tree, Key.T);
         for (int frames = 0; frames < 20000 && flight.CurrentBody == moon; frames++)
         {
             RequireSameStack();
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         }
-        C22TapFlightKey(Key.R);
-        await C22Wait(tree, 2);
+        await C22MissionTap(tree, Key.R);
+        await C22MissionWait(tree, 2);
         RequireSameStack();
         C22RequireFlight(flight.CurrentBody == earth && flight.Time > departureTime
             && flight.RigidBody.Position.Magnitude < earth.SphereOfInfluence
@@ -115,7 +115,7 @@ public partial class Main
             GD.Print(FormattableString.Invariant($"MOONRETURNTST TRIM before={PeriAltitude():F3} dv={trim.Magnitude:F3}"));
             await C22BurnReturnByInput(tree, flight, trim, flight.Time, RequireSameStack);
         }
-        await C22Wait(tree, 60);
+        await C22MissionWait(tree, 60);
         RequireSameStack();
         double actualPeri = PeriAltitude();
         C22RequireFlight(flight.CurrentBody == earth && flight.CurrentOrbit is { IsClosed: true }
@@ -164,11 +164,11 @@ public partial class Main
         double earliestTime, Action requireSameStack)
     {
         Key? turn = null, throttle = null;
-        static void Set(ref Key? held, Key? next)
+        void Set(ref Key? held, Key? next)
         {
             if (held == next) return;
-            if (held is Key released) C22Press(released, false);
-            if (next is Key pressed) C22Press(pressed, true);
+            if (held is Key released) C22MissionPress(released, false);
+            if (next is Key pressed) C22MissionPress(pressed, true);
             held = next;
         }
         Vec2d direction = impulse.Normalized;
@@ -186,7 +186,7 @@ public partial class Main
             {
                 requireSameStack();
                 Turn();
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
             C22RequireFlight(Math.Abs(Turn()) < 0.06 && flight.Time >= earliestTime
                 && flight.Mode == FlightMode.Physics && flight.Throttle == 0,
@@ -204,7 +204,7 @@ public partial class Main
                 if (remaining <= 0.45 && flight.Throttle == 0) break;
                 double time = flight.Time;
                 double gravity = Vec2d.Dot(flight.EffectiveGravityAt(flight.RigidBody.Position), direction);
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
                 gravityAlong += gravity * (flight.Time - time);
                 delivered = Vec2d.Dot(flight.RigidBody.Velocity - velocityBefore, direction) - gravityAlong;
             }

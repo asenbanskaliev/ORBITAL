@@ -17,12 +17,17 @@ public partial class Main
     internal async Task C22FlyStagedMoonCheckpoint(SceneTree tree)
     {
         FlightSimulator flight = _sim;
-        for (int frames = 0; frames < 180 && flight.Mode == FlightMode.Physics; frames++) await C22Wait(tree, 1);
+        for (int frames = 0; frames < 180 && flight.Mode == FlightMode.Physics; frames++) await C22MissionWait(tree, 1);
         C22RequireFlight(flight.Mode == FlightMode.Landed && flight.CurrentBody.CodeName == "Earth"
             && flight.Vessel.ActiveStageIndex == 0 && !flight.Sandbox.Any
             && C22Near(flight.Vessel.FuelMass, 225), "Salida en plataforma invalida");
-        await C22Hold(this, tree, Key.W, 53);
-        C22TapFlightKey(Key.Enter);
+        if (_missionMouse is null)
+            await C22MissionHold(tree, Key.W, 53);
+        await C22MissionTap(tree, Key.Enter);
+        // Despegar por ratón arranca al 100 %. La corrección usa los
+        // botones reales del acelerador en vuelo, no escribe la potencia.
+        if (_missionMouse is not null)
+            await _missionMouse.MatchPower(.70);
         C22RequireFlight(flight.Mode == FlightMode.Physics && flight.Vessel.Parts.Count(part =>
             part.Attached && part.EngineOn && part.StageIndex == 0 && part.Definition.Id == "engine_frontier") == 6,
             "Enter no encendio los seis motores de salida");
@@ -33,19 +38,19 @@ public partial class Main
                 && flight.Altitude < 10_000; frames++)
             {
                 C22SteerForAscent(flight, ref turn);
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
         }
         finally
         {
-            if (turn is Key pressed) C22Press(pressed, false);
+            if (turn is Key pressed) C22MissionPress(pressed, false);
         }
         C22RequireFlight(_sim == flight && flight.Mode == FlightMode.Physics && flight.Altitude >= 10_000,
             $"No se alcanzo la altura para el piloto: {C22RepeatState(flight)}");
-        await C22Hold(this, tree, Key.S, 80);
-        C22TapFlightKey(Key.P);
+        await C22MissionHold(tree, Key.S, 80);
+        await C22MissionTap(tree, Key.P);
         for (int frames = 0; frames < 40000 && flight.Mode == FlightMode.Physics && _guidance is not null; frames++)
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         double upperFuel = flight.Vessel.Parts.Where(p => p.Attached && p.StageIndex == 1).Sum(p => p.Fuel);
         C22RequireFlight(_sim == flight && !Piloting && flight.Vessel.ActiveStageIndex == 0
             && flight.CurrentBody.CodeName == "Earth" && flight.CurrentOrbit is { IsClosed: true } orbit
@@ -67,12 +72,12 @@ public partial class Main
             && retained.Length == expectedAttached && booster.Length == 10 && C22Near(retained.Sum(p => p.Fuel), 9),
             "La etapa superior no llego intacta y aislada a la orbita lunar");
 
-        C22TapFlightKey(Key.R);
-        await C22Wait(tree, 2);
+        await C22MissionTap(tree, Key.R);
+        await C22MissionWait(tree, 2);
         C22RequireFlight(flight.Mode == FlightMode.Physics && Warp.Index == 0 && flight.Throttle == 0,
             "No se permite separar fuera de vuelo fisico a tiempo real");
-        C22TapFlightKey(Key.Space);
-        await C22Wait(tree, 2);
+        await C22MissionTap(tree, Key.Space);
+        await C22MissionWait(tree, 2);
         C22RequireFlight(_sim == flight && ReferenceEquals(flight.Vessel, ship) && flight.CurrentBody.CodeName == "Moon"
             && flight.CurrentOrbit is { IsClosed: true } orbit && orbit.Periapsis > flight.CurrentBody.Radius
             && ship.ActiveStageIndex == 1 && booster.All(p => !p.Attached) && retained.All(p => p.Attached && p.Integrity > 0)

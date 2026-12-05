@@ -42,29 +42,29 @@ public partial class Main
             Key? next = predict > 0.007 ? Key.A : predict < -0.007 ? Key.D : null;
             if (next != turn)
             {
-                if (turn is Key released) C22Press(released, false);
-                if (next is Key pressed) C22Press(pressed, true);
+                if (turn is Key released) C22MissionPress(released, false);
+                if (next is Key pressed) C22MissionPress(pressed, true);
                 turn = next;
             }
             return error;
         }
         void ReleaseTurn()
         {
-            if (turn is Key held) C22Press(held, false);
+            if (turn is Key held) C22MissionPress(held, false);
             turn = null;
         }
         async Task CoastHigh()
         {
             ReleaseTurn();
-            for (int i = 0; i < 7; i++) C22TapFlightKey(Key.T);
+            for (int i = 0; i < 7; i++) await C22MissionTap(tree, Key.T);
             for (int frames = 0; frames < 60000; frames++)
             {
                 Guard(2, capsule);
                 if (flight.VerticalSpeed < 0 && flight.AltitudeAboveSeaLevel <= 120_000) break;
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
-            C22TapFlightKey(Key.R);
-            await C22Wait(tree, 2);
+            await C22MissionTap(tree, Key.R);
+            await C22MissionWait(tree, 2);
             C22RequireFlight(Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.AltitudeAboveSeaLevel
                 is > 60_000 and <= 120_000 && flight.VerticalSpeed < 0,
                 $"La costa no termino en vuelo fisico por encima de la atmosfera: {C22RepeatState(flight)}");
@@ -84,13 +84,13 @@ public partial class Main
             for (int frames = 0; frames < 3000 && Math.Abs(error) > 0.015; frames++)
             {
                 Guard(1, crewStack);
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
                 error = Steer(flight.RigidBody.Position.Normalized);
             }
             C22RequireFlight(Math.Abs(error) <= 0.015, "A/D no alineo la separacion radial lejos de la atmosfera");
             ReleaseTurn();
-            C22TapFlightKey(Key.Space);
-            await C22Wait(tree, 2);
+            await C22MissionTap(tree, Key.Space);
+            await C22MissionWait(tree, 2);
             Guard(2, capsule);
             double peri = (flight.CurrentOrbit?.Periapsis ?? double.NaN) - earth.Radius;
             var shadow = ThermalModel.ExposureFractions(ship, -Vec2d.Up);
@@ -142,7 +142,7 @@ public partial class Main
                 {
                     C22RequireFlight(entries > 0 && shieldSeen, "No se vio reentrada con el escudo al frente antes de F");
 
-                    C22TapFlightKey(Key.F);
+                    await C22MissionTap(tree, Key.F);
                     opened = chutes.All(part => part.ParachuteDeployed);
                     C22RequireFlight(opened && C22Near(ship.DeployedParachuteArea, expectedArea),
                         "F no abrio las todas las campanas reales");
@@ -165,7 +165,7 @@ public partial class Main
                     && projected.Apoapsis > earth.Radius + 145_000)
                     await CoastHigh();
                 else
-                    await C22Wait(tree, 1);
+                    await C22MissionWait(tree, 1);
             }
             ReleaseTurn();
             Guard(2, capsule);
@@ -183,13 +183,17 @@ public partial class Main
                 && flight.Mode == (water ? FlightMode.Splashed : FlightMode.Landed)
                 && surfaceError < 0.15 && impact is > 0 and <= 5.2,
                 $"No hubo contacto terrestre seguro con todas las campanas: {C22RepeatState(flight)}");
-            await C22Wait(tree, 2);
+            if (_missionMouse is not null)
+                await _missionMouse.View(false);
+            await C22MissionWait(tree, 2);
             string modeText = Localization.Get(water ? "hud.telemetry.mode.splashed" : "hud.telemetry.mode.landed");
             Guard(2, capsule);
             C22RequireFlight(flight.Mode == (water ? FlightMode.Splashed : FlightMode.Landed)
                 && _hud.FindChildren("*", "Label", true, false).OfType<Label>().Any(label =>
                     label.IsVisibleInTree() && label.Text.Contains(modeText, StringComparison.Ordinal)),
                 "El HUD no identificó el contacto terrestre real");
+            if (_missionMouse is not null)
+                await _missionMouse.Capture("09-amerizaje");
 
             GD.Print(FormattableString.Invariant(
                 $"MOONROUNDTRIPTST EARTH CONTACT OK body=Earth contact={(water ? "water" : "dry")} mode={flight.Mode} impact={impact:F3} parts={expectedCapsule} passes={entries} hud={modeText}"));

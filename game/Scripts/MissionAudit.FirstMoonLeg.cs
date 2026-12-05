@@ -13,14 +13,14 @@ public partial class Main
     private async Task C22ProbeFirstMoonLeg(SceneTree tree, FlightSimulator flight)
     {
         for (int frames = 0; frames < 4800 && _guidance is not null && flight.Mode == FlightMode.Physics; frames++)
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         C22RequireFlight(_sim == flight && flight.CurrentBody.CodeName == "Earth" && !Piloting
             && flight.CurrentOrbit is { IsClosed: true }, "La primera pierna lunar no empezó en órbita terrestre auténtica.");
 
         for (int i = 0; i <= _system.Bodies.Count && _target?.CodeName != "Moon"; i++)
         {
-            C22TapFlightKey(Key.Tab);
-            await C22Wait(tree, 1);
+            await C22MissionTap(tree, Key.Tab);
+            await C22MissionWait(tree, 1);
         }
         C22RequireFlight(_target?.CodeName == "Moon" && _plan is { HasWindow: true },
             "Tab no eligió la Luna con una ventana transferible desde esta órbita.");
@@ -41,7 +41,7 @@ public partial class Main
         // ventana y la costa avanzan con su aceleración normal, de la misma
         // nave que salió de la plataforma, sin reposicionarla ni repostarla.
 
-        C22TapFlightKey(Key.G);
+        await C22MissionTap(tree, Key.G);
         TransferAutopilot? activePilot = _transferPilot;
         C22RequireFlight(activePilot is not null && activePilot.Target == moon, "G no puso al piloto lunar al mando.");
         TransferAutopilot pilot = activePilot!;
@@ -70,7 +70,7 @@ public partial class Main
 
             if (pilot.IsFinished)
                 break;
-            await C22Wait(tree, 1);
+            await C22MissionWait(tree, 1);
         }
 
         bool captured = false;
@@ -79,7 +79,7 @@ public partial class Main
             && closed.Apoapsis < moon.SphereOfInfluence)
         {
             double before = flight.Time;
-            await C22Wait(tree, 60);
+            await C22MissionWait(tree, 60);
             captured = _sim == flight && flight.CurrentBody == moon && flight.Time > before
                 && flight.Mode != FlightMode.Destroyed && flight.CurrentOrbit is { IsClosed: true } current
                 && current.Periapsis > moon.Radius + 1_000 && current.Apoapsis < moon.SphereOfInfluence;

@@ -114,11 +114,14 @@ public partial class Main
             && flight.LastImpactSpeed is > 0 and <= 5.2 && capsule.Attached && survivors.Length == 5
             && survivors.All(p => p.Integrity > 0 && originals.Any(o => ReferenceEquals(o, p))),
             "No se recuperó la misma cápsula y sus cinco piezas originales en un solo vuelo.");
+        if (_missionMouse is not null)
+            _missionMouse.AssertRoute();
+        string input = _missionMouse is null ? "teclado" : "raton";
         GD.Print(FormattableString.Invariant(
-            $"MISSIONAUDIT OK PID={sceneId} mismaEscena=True mismoSim=True mismoCohete=True piezasOriginales=5 recarga=False entrada=teclado telemetria=lectura contacto=agua impacto={flight.LastImpactSpeed:F3}"));
+            $"MISSIONAUDIT OK PID={sceneId} mismaEscena=True mismoSim=True mismoCohete=True piezasOriginales=5 recarga=False entrada={input} telemetria=lectura contacto=agua impacto={flight.LastImpactSpeed:F3}"));
     }
 
-    private static void C22SteerForAscent(FlightSimulator flight, ref Key? held)
+    private void C22SteerForAscent(FlightSimulator flight, ref Key? held)
     {
         var body = flight.RigidBody;
         double vertical = body.Position.AngleRadians - System.Math.PI / 2.0;
@@ -129,9 +132,9 @@ public partial class Main
             return;
 
         if (held is Key previous)
-            C22Press(previous, false);
+            C22MissionPress(previous, false);
         if (next is Key correction)
-            C22Press(correction, true);
+            C22MissionPress(correction, true);
         held = next;
     }
 

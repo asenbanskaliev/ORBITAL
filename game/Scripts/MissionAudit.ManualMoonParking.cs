@@ -20,11 +20,11 @@ public partial class Main
         double launchFuel = flight.Vessel.FuelMass;
         Key? turn = null, throttle = null;
 
-        static void SetKey(ref Key? held, Key? next)
+        void SetKey(ref Key? held, Key? next)
         {
             if (held == next) return;
-            if (held is Key released) C22Press(released, false);
-            if (next is Key pressed) C22Press(pressed, true);
+            if (held is Key released) C22MissionPress(released, false);
+            if (next is Key pressed) C22MissionPress(pressed, true);
             held = next;
         }
         void CheckShip()
@@ -62,12 +62,17 @@ public partial class Main
             "No se parte del alunizaje real y en tiempo normal");
         try
         {
-            await C22Hold(this, tree, Key.S, 80);
-            await C22Hold(this, tree, Key.W, 45);
-            C22RequireFlight(flight.Mode == FlightMode.Landed && flight.Throttle is >= 0.50 and <= 0.72,
+            if (_missionMouse is null)
+            {
+                await C22MissionHold(tree, Key.S, 80);
+                await C22MissionHold(tree, Key.W, 45);
+            }
+            C22RequireFlight(flight.Mode == FlightMode.Landed && (_missionMouse is not null || flight.Throttle is >= 0.50 and <= 0.72),
                 "W no preparo el empuje del despegue lunar");
             double launchTime = flight.Time;
-            C22TapFlightKey(Key.Enter);
+            await C22MissionTap(tree, Key.Enter);
+            if (_missionMouse is not null)
+                await _missionMouse.MatchPower(.60);
             CheckShip();
             C22RequireFlight(flight.Mode == FlightMode.Physics && crewStack.Count(part => part.EngineOn
                 && part.StageIndex == 1 && part.Definition.Id == "engine_kolibri") == 2,
@@ -89,7 +94,7 @@ public partial class Main
                 double tilt = Steer(rigid.Position.Normalized);
                 Request(!cut && Math.Abs(tilt) < 0.22 ? 0.64 : 0);
                 if (cut && flight.Throttle == 0) break;
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
             SetKey(ref throttle, null);
             C22RequireFlight(flight.Mode == FlightMode.Physics && cut && flight.Throttle == 0
@@ -103,7 +108,7 @@ public partial class Main
             {
                 CheckShip();
                 Steer(flight.RigidBody.Position.Normalized.Perpendicular);
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
             C22RequireFlight(flight.Mode == FlightMode.Physics && flight.AltitudeAboveSeaLevel is >= 13_000 and <= 18_000
                 && flight.VerticalSpeed is >= -6 and <= 6 && flight.Throttle == 0,
@@ -130,7 +135,7 @@ public partial class Main
                     GD.Print(FormattableString.Invariant(
                         $"MOONMANUALTST BURN h={flight.AltitudeAboveSeaLevel:F3} vr={flight.VerticalSpeed:F3} vt={cross:F3} vc={circular:F3} tilt={tilt:F3} fuel={flight.Vessel.FuelMass:F3}"));
                 if (orbitAcquired && flight.Throttle == 0) break;
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
             }
             SetKey(ref turn, null);
             SetKey(ref throttle, null);
@@ -139,7 +144,7 @@ public partial class Main
             double priorTime = flight.Time;
             for (int frame = 0; frame < 60; frame++)
             {
-                await C22Wait(tree, 1);
+                await C22MissionWait(tree, 1);
                 CheckShip();
                 C22RequireFlight(flight.Mode == FlightMode.Physics && GoodOrbit() && flight.Throttle == 0,
                     "La órbita manual no se sostuvo sin más empuje");
