@@ -708,6 +708,7 @@ public partial class WorldRenderer : Node2D
         // haya armado al reves. Entre hermanos la consulta conserva el orden de
         // declaracion (ver SolarSystem.BodiesByDepth), asi que el dibujo queda
         // igual que antes.
+        Vector2[]? highlighted = null;
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
             if (!IsChildInSystemChart(body, frame.Focus) || body.Orbit is null || body.Orbit.Period <= 0)
@@ -723,11 +724,23 @@ public partial class WorldRenderer : Node2D
 
             points[samples] = points[0];
             bool highlight = SystemExplorerEnabled && body == SystemGuideSelection;
-            DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
-                : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
+            if (SystemExplorerEnabled && SystemChartDepthEnabled)
+            {
+                if (highlight) highlighted = points;
+                else DrawPolyline(points, new Color(.31f, .41f, .56f, .44f), 1f, true);
+            }
+            else
+            {
+                DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
+                    : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
+            }
             _lastDrawnSystemOrbits.Add(body.CodeName);
             _lastSystemOrbitStart[body.CodeName] = points[0];
         }
+
+        // La traza activa se dibuja encima del resto, pero debajo de cuerpos y rótulos.
+        if (highlighted is not null)
+            DrawPolyline(highlighted, new Color(.51f, .75f, .95f, .92f), 1.7f, true);
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
         // antes que al hijo y deja a los hermanos en el orden en que se declararon.

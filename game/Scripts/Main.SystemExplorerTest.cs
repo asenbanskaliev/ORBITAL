@@ -40,6 +40,8 @@ public partial class Main
         await Click(FindButton("FlightOpenMap"));
 
         bool skyAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_SKY_AB") == "1";
+        bool depthAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_DEPTH_AB") == "1";
+        if (skyAB || depthAB) _renderer.SystemChartDepthEnabled = false;
         if (skyAB)
         {
             _renderer.SystemBackdropEnabled = false;
@@ -170,6 +172,7 @@ public partial class Main
                 "El cielo cambió con el foco Saturno.");
         }
         Need(_renderer.LastDrawnSystemGuideSelection == "Titan", "No se dibujó la guía de Titán al seleccionarlo.");
+        if (depthAB) await AuditSystemDepth();
         foreach (var moon in new[] { "Titan", "Enceladus", "Tethys", "Rhea", "Iapetus" })
         {
             await Click(FindButton("Explore" + moon));
@@ -317,12 +320,84 @@ public partial class Main
             return GetViewport().GetTexture().GetImage();
         }
 
-        double OrbitCueContrast(Image frame)
+        async Task AuditSystemDepth()
+        {
+            var markersA = _renderer.GetSystemMarkers(size).ToArray();
+            var orbitA = _renderer.LastSystemOrbitStart.ToArray();
+            double light = _renderer.SystemChartLightAngle(markersA.Single(m => m.Body.CodeName == "Titan").Body);
+            await Capture("saturno-profundidad-antes");
+            using var before = await ReadFrame();
+            double onA = OrbitCueContrast(before, "Titan");
+            double offA = OrbitCueContrast(before, "Iapetus");
+            double timeA = await MedianDrawFrame();
+            _renderer.SystemChartDepthEnabled = true;
+            using (await ReadFrame()) { }
+            await Frames();
+            var moving = _renderer.SystemBackdropCamera;
+            Need(moving.Z is > 0 and < 8, "No arrancó una transición acotada.");
+            _renderer.MapPlanetMotionPaused = true;
+            await Frames();
+            Need(_renderer.SystemBackdropCamera == moving, "El cielo se desplazó en pausa.");
+            _renderer.MapPlanetMotionPaused = false;
+            for (int i = 0; i < 6; i++) await Frames();
+            var settled = _renderer.SystemBackdropCamera;
+            Need(settled.Z == 8f && new Vector2(settled.X, settled.Y).Length() <= 5.01f
+                && settled.Z > Math.Max(Math.Abs(settled.X), Math.Abs(settled.Y)),
+                "El paralaje excede el margen que asegura cubrir la ventana.");
+            using var after = await ReadFrame();
+            double onB = OrbitCueContrast(after, "Titan");
+            double offB = OrbitCueContrast(after, "Iapetus");
+            Need(onB >= .035 && onB >= onA * .92 && onB >= offB * 1.65
+                && offB >= .009 && offB <= offA * .98,
+                $"Contraste insuficiente (Titán {onA:F3}→{onB:F3}; Jápeto {offA:F3}→{offB:F3}).");
+            Need(markersA.SequenceEqual(_renderer.GetSystemMarkers(size)) && orbitA.SequenceEqual(_renderer.LastSystemOrbitStart)
+                && light == _renderer.SystemChartLightAngle(markersA.Single(m => m.Body.CodeName == "Titan").Body),
+                "El tratamiento alteró marcadores, órbitas o luz.");
+            Need(!SkyCorner(before).SequenceEqual(SkyCorner(after)), "El plano de fondo no cambió.");
+            await Capture("saturno-profundidad-despues");
+            double timeB = await MedianDrawFrame();
+            double timeB2 = await MedianDrawFrame();
+            await Frames();
+            Need(settled == _renderer.SystemBackdropCamera && _renderer.SystemBackdropBuilds == 1,
+                "El cielo no se estabilizó o regeneró la textura.");
+
+            _renderer.SystemBackdropMotionReduced = true;
+            using var still = await ReadFrame();
+            Need(_renderer.SystemBackdropCamera == Vector3.Zero
+                && SkyCorner(still).SequenceEqual(SkyCorner(before)),
+                "Movimiento reducido no recuperó el cielo estático.");
+            _renderer.SystemChartDepthEnabled = false;
+            using (await ReadFrame()) { }
+            double timeA2 = await MedianDrawFrame();
+            double baseline = (timeA + timeA2) * .5, variant = (timeB + timeB2) * .5;
+            Need(variant <= Math.Max(baseline * 1.40, baseline + 7),
+                $"Cadencia A/B fuera de límite: {baseline:F2}→{variant:F2}ms.");
+            _renderer.SystemBackdropMotionReduced = false;
+            GD.Print(FormattableString.Invariant(
+                $"SYSTEMDEPTH AB titan={onA:F3}/{onB:F3} japeto={offA:F3}/{offB:F3} tiempoMedioMs={baseline:F2}/{variant:F2} movimientoPx={new Vector2(settled.X, settled.Y).Length():F2} textura=1 geometriaIgual=True pausa=True reducido=True"));
+        }
+
+        async Task<double> MedianDrawFrame()
+        {
+            double[] samples = new double[12];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                _renderer.QueueRedraw();
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+            Array.Sort(samples);
+            return (samples[5] + samples[6]) * .5;
+        }
+
+        double OrbitCueContrast(Image frame, string code = "Jupiter")
         {
             var samples = new List<double>();
             for (int step = 4; step < 128; step += 8)
             {
-                Vector2 trace = _renderer.ChartOrbitSampleForTest("Jupiter", step, size);
+                Vector2 trace = _renderer.ChartOrbitSampleForTest(code, step, size);
+                if (trace.X < 6 || trace.Y < 6 || trace.X > size.X - 7 || trace.Y > size.Y - 7) continue;
                 Vector2 normal = (trace - new Vector2(size.X * .5f, (size.Y - 32) * .5f)).Normalized();
                 var point = (Vector2I)trace.Round();
                 double peak = 0;
@@ -333,6 +408,7 @@ public partial class Main
                 samples.Add(peak - (inside + outside) * .5);
             }
             samples.Sort();
+            Need(samples.Count >= 8, "No hay muestras de contraste suficientes: " + code);
             return samples[samples.Count / 2];
         }
 
