@@ -7,6 +7,7 @@ using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
+using Ors.Core.Text;
 using Ors.Core.World;
 
 namespace Ors.Game;
@@ -21,7 +22,9 @@ public static partial class SelfTest
             if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("Hace falta una ventana real.");
             string folder = System.Environment.GetEnvironmentVariable("ORS_FX_EVIDENCE")
                 ?? throw new InvalidOperationException("Falta la carpeta de evidencias.");
+            bool showHud = System.Environment.GetEnvironmentVariable("ORS_FX_RECOVERY_HUD") == "1";
             bool large = System.Environment.GetEnvironmentVariable("ORS_FX_LARGE") == "1";
+            if (showHud) Localization.SetLanguage(large ? Language.English : Language.Spanish);
             var size = large ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
             tree.Root.ContentScaleSize = tree.Root.Size = size;
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
@@ -95,8 +98,11 @@ public static partial class SelfTest
             if (!large)
             {
                 await RecordDescent();
-                await RecordContinuousRecovery();
             }
+            if (!large || showHud)
+                await RecordContinuousRecovery(powered: false);
+            if (showHud)
+                await RecordContinuousRecovery(powered: true);
             GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True exteriorV2=True cordones=True");
             tree.Quit(0);
 
@@ -238,50 +244,149 @@ public static partial class SelfTest
             }
 
             // Una sola trayectoria nativa: no se reubica la cápsula al cambiar de fase.
-            async Task RecordContinuousRecovery()
+            async Task RecordContinuousRecovery(bool powered)
             {
                 double agua = Enumerable.Range(0, 720).Select(i => i * Math.Tau / 720)
                     .First(a => system.IsWaterAt(earth, a));
                 Vec2d posicion = Vec2d.FromAngle(agua, system.SurfaceRadiusAt(earth, agua) + 12_000);
-                Vec2d descenso = Vec2d.FromAngle(agua, -825);
-                var sim = new FlightSimulator(system, Build("montaje"), earth,
+                // Son dos entradas atmosféricas preparadas, no salidas desde órbita.
+                // La versión motorizada monta tres unidades de catálogo estándar; no es el
+                // módulo experimental central. No se reposiciona ni recompone ninguna nave.
+                Vec2d descenso = Vec2d.FromAngle(agua, powered ? -400 : -825);
+                Vessel vessel = Build("montaje");
+                if (powered)
+                {
+                    vessel.AddPart(PartCatalog.Require("tank_1x2"), -2, 0).Fuel = .25;
+                    vessel.AddPart(PartCatalog.Require("tank_1x2"), 1, 0).Fuel = .25;
+                    vessel.AddPart(PartCatalog.Require("engine_kolibri"), -2, -1);
+                    vessel.AddPart(PartCatalog.Require("engine_kolibri"), 1, -1);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), -3, 2);
+                    vessel.AddPart(PartCatalog.Require("parachute_2x1"), 1, 2);
+                    Need(vessel.Validate().IsValid, "El montaje motorizado no es válido.");
+                }
+
+                var sim = new FlightSimulator(system, vessel, earth,
                     new OrbitalState(0, posicion, CoRotation.VelocityAt(earth, posicion) + descenso));
                 sim.RigidBody.Angle = agua - Math.PI / 2;
                 renderer.Sim = sim;
-                var chute = sim.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
-                bool abierto = false, caliente = false, parcial = false, completo = false;
-                for (int i = 0; i < 10_000 && sim.Mode == FlightMode.Physics; i++)
+                var chutes = vessel.Parts.Where(p => p.Definition.Id == "parachute_2x1").ToArray();
+                var instances = vessel.Parts.ToArray();
+                string variant = powered ? "motorizada" : "base";
+                Hud? hud = showHud ? new Hud { Sim = sim, Vessel = vessel } : null;
+                if (hud is not null) tree.Root.AddChild(hud);
+                var timeline = new System.Collections.Generic.List<string>
                 {
-                    if (!abierto)
-                        abierto = sim.Vessel.TryDeployParachutes(sim, out _);
-                    if (!caliente && sim.PeakTemperature > 100)
+                    "captura;tiempo_s;altura_m;vertical_ms;reserva_t;consumo_kg_s;indice_termico;masa_t;fase;modo"
+                };
+                double lastCapture = -1;
+                double stockBeforeBurn = vessel.FuelMass;
+
+                try
+                {
+                    if (powered)
                     {
-                        caliente = true;
-                        using Image frame = await Capturar("reentrada-continua");
+                        vessel.SetEngines(true);
+                        sim.Throttle = .35;
+                        for (int step = 0; step < 6; step++) sim.AdvancePhysics(.05);
+                        double fuelWhileFiring = vessel.FuelMass;
+                        Need(sim.MotorFuelRate > 0 && fuelWhileFiring < stockBeforeBurn && sim.PeakTemperature > 1,
+                            "El pulso no tuvo consumo efectivo y calentamiento reales.");
+                        using Image fired = await Capturar("motor-activo");
+                        sim.Throttle = 0;
+                        vessel.SetEngines(false);
+                        sim.AdvancePhysics(.05);
+                        Need(sim.MotorFuelRate == 0 && vessel.FuelMass == fuelWhileFiring,
+                            "El corte no detuvo el consumo, o cambió la reserva.");
+                        using Image cut = await Capturar("motor-cortado");
                     }
-                    if (abierto && !parcial && ParachuteRules.PhaseOf(sim) == ParachutePhase.Partial)
+
+                    bool abierto = false, caliente = false, parcial = false, completo = false;
+                    for (int i = 0; i < 10_000 && sim.Mode == FlightMode.Physics; i++)
                     {
-                        parcial = true;
-                        using Image frame = await Capturar("apertura-continua-parcial");
+                        Need(ReferenceEquals(sim.Vessel, vessel) && instances.All(p => p.Attached),
+                            "La trayectoria cambió de nave o perdió piezas del montaje.");
+                        if (!abierto)
+                            abierto = vessel.TryDeployParachutes(sim, out _);
+                        if (!caliente && sim.PeakTemperature > 100)
+                        {
+                            Need(!abierto, "La prueba llegó al calor después de desplegar.");
+                            caliente = true;
+                            using Image frame = await Capturar("reentrada-continua");
+                        }
+                        if (abierto && !parcial && ParachuteRules.PhaseOf(sim) == ParachutePhase.Partial)
+                        {
+                            Need(caliente && chutes.All(p => p.ParachuteDeployed), "Falta la fase anterior o una vela parcial.");
+                            parcial = true;
+                            using Image frame = await Capturar("apertura-continua-parcial");
+                        }
+                        if (abierto && !completo && ParachuteRules.PhaseOf(sim) == ParachutePhase.Full)
+                        {
+                            Need(parcial && chutes.All(p => WorldRenderer.RecoveryCanopyVisible(sim, p)),
+                                "Falta una vela de catálogo durante la apertura completa.");
+                            completo = true;
+                            using Image frame = await Capturar("apertura-continua-completa");
+                        }
+                        sim.AdvancePhysics(.05);
                     }
-                    if (abierto && !completo && ParachuteRules.PhaseOf(sim) == ParachutePhase.Full)
+                    Need(caliente && parcial && completo && sim.Mode == FlightMode.Splashed
+                        && instances.All(p => p.Attached)
+                        && sim.LastImpactSpeed > (powered ? 5.8 : 7.8)
+                        && sim.LastImpactSpeed < (powered ? 6.0 : 8.0),
+                        "No se completó el amerizaje de la misma cápsula de prueba sin perder piezas.");
+                    using Image contacto = await Capturar("amerizaje-continuo");
+                    if (!powered)
+                        GD.Print($"RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True impacto={sim.LastImpactSpeed:F3} tiempo={sim.Time:F2}");
+                    if (hud is not null)
                     {
-                        Need(WorldRenderer.RecoveryCanopyVisible(sim, chute), "La lona continua no se dibuja.");
-                        completo = true;
-                        using Image frame = await Capturar("apertura-continua-completa");
+                        File.WriteAllLines(Path.Combine(folder, $"telemetria-{variant}.csv"), timeline);
+                        GD.Print($"RECUPERACIONHUD OK variante={variant} velas={chutes.Length} piezas={instances.Length} hitos={timeline.Count - 1} impacto={sim.LastImpactSpeed:F3} tiempo={sim.Time:F2} sinReposicionar=True");
                     }
-                    sim.AdvancePhysics(.05);
                 }
-                Need(caliente && parcial && completo && sim.Mode == FlightMode.Splashed
-                    && sim.LastImpactSpeed is > 7.8 and < 8.0,
-                    "No se completó el amerizaje de la misma cápsula de prueba.");
-                using Image contacto = await Capturar("amerizaje-continuo");
-                GD.Print($"RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True impacto={sim.LastImpactSpeed:F3} tiempo={sim.Time:F2}");
+                finally
+                {
+                    if (hud is not null)
+                    {
+                        tree.Root.RemoveChild(hud);
+                        hud.QueueFree();
+                    }
+                }
 
                 async Task<Image> Capturar(string nombre)
                 {
                     renderer.Zoom = (Math.Max(0, sim.Altitude) + 14) / 14 * 1.65;
-                    return await Take(nombre);
+                    if (hud is null)
+                        return await Take(nombre);
+
+                    Need(hud.Visible && ReferenceEquals(hud.Sim, sim) && ReferenceEquals(hud.Vessel, vessel),
+                        "El HUD no muestra la nave de esta trayectoria.");
+                    Need(sim.Time > lastCapture, "Dos capturas comparten tiempo o se ha recargado la trayectoria.");
+                    lastCapture = sim.Time;
+                    for (int frame = 0; frame < 3; frame++)
+                    {
+                        renderer.QueueRedraw();
+                        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                    }
+                    var (text, bounds) = hud.MeasureTelemetry();
+                    var view = new Vector2(size.X, size.Y);
+                    string stock = string.Format(Localization.Get("hud.telemetry.fuel"), vessel.FuelMass, vessel.TotalMass, vessel.DeltaV);
+                    string motor = string.Format(Localization.Get("hud.telemetry.motorFuelRate"), sim.MotorFuelRate * 1000);
+                    string heat = string.Format(Localization.Get("hud.telemetry.thermal"), sim.PeakTemperature);
+                    Need(text.Contains(stock, StringComparison.Ordinal) &&
+                        text.Contains(motor, StringComparison.Ordinal) == powered &&
+                        text.Contains(heat, StringComparison.Ordinal) == (powered || sim.PeakTemperature > 1) &&
+                        InsideScreen(bounds, view),
+                        $"Lectura ausente o recortada para {variant}/{nombre}: {Flatten(text)}");
+                    (Rect2 strip, _) = hud.MeasureTelemetryStrip();
+                    Need(InsideScreen(strip, view) && !strip.HasPoint(view * .5f),
+                        "La telemetría invade el centro de la nave.");
+                    if (nombre == "amerizaje-continuo")
+                        Need(text.Contains(Localization.Get("hud.telemetry.mode.splashed"), StringComparison.Ordinal),
+                            "El HUD no confirma amerizaje.");
+                    string stamp = variant + "-" + nombre;
+                    timeline.Add(FormattableString.Invariant(
+                        $"{stamp};{sim.Time:F6};{sim.Altitude:F3};{sim.VerticalSpeed:F3};{vessel.FuelMass:F6};{sim.MotorFuelRate * 1000:F6};{sim.PeakTemperature:F6};{vessel.TotalMass:F6};{ParachuteRules.PhaseOf(sim)};{sim.Mode}"));
+                    File.WriteAllText(Path.Combine(folder, stamp + ".txt"), text);
+                    return await Take(stamp);
                 }
             }
 
