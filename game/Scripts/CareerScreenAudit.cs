@@ -138,6 +138,42 @@ public partial class CareerScreenAudit : Node
                 .Any(label => label.Text.Contains("250", StringComparison.Ordinal)),
                 $"la vista plegada vuelve a mostrar texto de detalle: {rows} líneas, {chars} caracteres");
             GD.Print($"CAREERCARDS visibleLabelLines={rows} visibleChars={chars} targets={details.Length} minTarget={details.Min(b => b.Size.X):0}x{details.Min(b => b.Size.Y):0}");
+            bool materialCheck = System.Environment.GetEnvironmentVariable("ORS_CAREER_MATERIAL_CHECK") == "1";
+            if (materialCheck)
+            {
+                var careerHeading = FindNamed<Label>("CareerHeading");
+                var flightHeading = FindNamed<Label>("CareerChallengeHeading");
+                var shopHeading = FindNamed<Label>("CareerUpgradeHeading");
+                var header = FindNamed<PanelContainer>("Header");
+                var editorAction = FindNamed<Button>("CareerEditorLink");
+                var flightSkin = (StyleBoxFlat)challengeCard.GetThemeStylebox("panel");
+                var shopSkin = (StyleBoxFlat)upgradesCard.GetThemeStylebox("panel");
+                var headerSkin = (StyleBoxFlat)header.GetThemeStylebox("panel");
+                var editorSkin = (StyleBoxFlat)editorAction.GetThemeStylebox("normal");
+                double minimum = new[]
+                {
+                    Contrast(careerHeading.GetThemeColor("font_color"), headerSkin.BgColor),
+                    Contrast(flightHeading.GetThemeColor("font_color"), flightSkin.BgColor),
+                    Contrast(shopHeading.GetThemeColor("font_color"), shopSkin.BgColor),
+                    Contrast(editorAction.GetThemeColor("font_color"), editorSkin.BgColor),
+                }.Min();
+                Need(careerHeading.GetThemeFontSize("font_size") > flightHeading.GetThemeFontSize("font_size")
+                    && careerHeading.GetThemeFontSize("font_size") > shopHeading.GetThemeFontSize("font_size")
+                    && flightHeading.Text == (_english ? "Challenges" : "Desafíos")
+                    && shopHeading.Text == (_english ? "Upgrades" : "Mejoras")
+                    && flightSkin.BgColor.G > flightSkin.BgColor.R && shopSkin.BgColor.R > shopSkin.BgColor.G
+                    && minimum >= 4.5,
+                    $"No se preservó jerarquía, color o contraste de secciones ({minimum:F2}:1).");
+                Need(details.All(b => !string.IsNullOrWhiteSpace(b.AccessibilityName)
+                        && !string.IsNullOrWhiteSpace(b.AccessibilityDescription)
+                        && b.GetThemeStylebox("focus") is StyleBoxFlat { BorderWidthLeft: >= 2 })
+                    && editorAction.Icon is not null
+                    && ((StyleBoxFlat)editorAction.GetThemeStylebox("pressed")).BgColor != editorSkin.BgColor
+                    && labels.Any(label => label.Text == (_english ? "Locked" : "Bloqueada")),
+                    "Las tarjetas perdieron los estados textuales, el foco visible o la acción del editor.");
+                GD.Print($"CAREERMATERIAL contrasteMin={minimum:F2} jerarquia=True estados=True foco=True editor=True");
+            }
+
             if (backdropCheck)
             {
                 var fields = Controls<Control>(hub)
@@ -204,6 +240,14 @@ public partial class CareerScreenAudit : Node
     private T FindNamed<T>(string name) where T : Control => Controls<T>(Current).Single(c => c.Name == name);
 
     private Node Current => GetTree().CurrentScene ?? throw new InvalidOperationException("No hay escena actual.");
+    private static double Contrast(Color a, Color b)
+    {
+        static double Linear(double channel) => channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+        static double Luma(Color colour) => .2126 * Linear(colour.R) + .7152 * Linear(colour.G) + .0722 * Linear(colour.B);
+        double x = Luma(a), y = Luma(b);
+        return (Math.Max(x, y) + .05) / (Math.Min(x, y) + .05);
+    }
+
     private static void Need(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
