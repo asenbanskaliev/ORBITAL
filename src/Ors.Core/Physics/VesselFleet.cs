@@ -20,6 +20,9 @@ namespace Ors.Core.Physics;
 public sealed class VesselFleet
 {
     private readonly List<FlightSimulator> _simulators = new();
+    // Memoria reutilizada sólo durante la planificación en rieles.
+    private readonly List<FlightSimulator> _railsLive = new();
+    private readonly List<double> _railsCuts = new();
     private readonly SolarSystem _system;
     private FlightDifficulty _difficulty = FlightDifficulty.Default;
     private SandboxOptions _sandbox = SandboxOptions.None;
@@ -120,6 +123,8 @@ public sealed class VesselFleet
     public void Clear()
     {
         _simulators.Clear();
+        _railsLive.Clear();
+        _railsCuts.Clear();
         Active = null;
     }
 
@@ -181,49 +186,57 @@ public sealed class VesselFleet
             simulator.Warp.SetIndex(Warp.Index);
         }
 
-        var live = _simulators.Where(s => s.Mode != FlightMode.Destroyed).ToArray();
-        // Sólo se recorta un horizonte común cuando los relojes ya coinciden.
-        // No se oculta una desincronización previa moviendo una nave en el tiempo.
-        if (!Warp.IsPhysicsMode && live.Length > 1
-            && live.All(s => System.Math.Abs(s.Time - live[0].Time) < 1e-6))
-        {
-            double target = live[0].Time + realDeltaSeconds * Warp.Speed;
-            var cuts = live.Select(s => s.PreviewRailsBlockingTime(target)).ToArray();
-            double first = target;
-            bool blocked = false;
-            foreach (double cut in cuts)
-            {
-                if (double.IsFinite(cut) && cut <= first)
-                {
-                    first = cut;
-                    blocked = true;
-                }
-            }
-
-            for (int i = 0; i < live.Length; i++)
-            {
-                double cut = cuts[i];
-                live[i].AdvanceFleetRailsTo(first,
-                    double.IsFinite(cut) && cut <= first ? cut : double.NaN);
-            }
-
-            // Incluso un cambio de esfera de influencia es una pausa común:
-            // el siguiente paso vuelve a evaluar el cuerpo y la altura.
-            if (blocked || live.Any(s => s.Warp.IsPhysicsMode))
-            {
-                Warp.Reset();
-                foreach (var simulator in live) simulator.StopFleetRails();
-            }
-        }
-        else
+        if (Warp.IsPhysicsMode || !TryAdvanceSharedRails(realDeltaSeconds))
         {
             foreach (var simulator in _simulators)
-            {
                 simulator.Advance(realDeltaSeconds);
-            }
         }
 
         ResolveCollisions();
+    }
+
+    private bool TryAdvanceSharedRails(double realDeltaSeconds)
+    {
+        _railsLive.Clear();
+        _railsCuts.Clear();
+        foreach (var simulator in _simulators)
+            if (simulator.Mode != FlightMode.Destroyed) _railsLive.Add(simulator);
+
+        // No se oculta una desincronización previa moviendo una nave en el tiempo.
+        if (_railsLive.Count <= 1) return false;
+        double now = _railsLive[0].Time;
+        foreach (var simulator in _railsLive)
+            if (System.Math.Abs(simulator.Time - now) >= 1e-6) return false;
+
+        double target = now + realDeltaSeconds * Warp.Speed;
+        double first = target;
+        bool blocked = false;
+        foreach (var simulator in _railsLive)
+        {
+            double cut = simulator.PreviewRailsBlockingTime(target);
+            _railsCuts.Add(cut);
+            if (double.IsFinite(cut) && cut <= first)
+            {
+                first = cut;
+                blocked = true;
+            }
+        }
+
+        for (int i = 0; i < _railsLive.Count; i++)
+        {
+            double cut = _railsCuts[i];
+            _railsLive[i].AdvanceFleetRailsTo(first,
+                double.IsFinite(cut) && cut <= first ? cut : double.NaN);
+            blocked |= _railsLive[i].Warp.IsPhysicsMode;
+        }
+
+        if (blocked)
+        {
+            Warp.Reset();
+            foreach (var simulator in _railsLive) simulator.StopFleetRails();
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -236,19 +249,20 @@ public sealed class VesselFleet
     ///
     /// Se resuelve una sola vez por paso: <see cref="VesselCollision.Resolve"/>
     /// ya corrige la posicion la penetracion medida, asi que el contacto no se
-    /// repite en el paso siguiente. No hace falta filtrar el modo aqui: el
-    /// propio <see cref="VesselCollision.Resolve"/> solo actua sobre naves en
-    /// fisica y sobre el mismo cuerpo central.
+    /// repite en el paso siguiente. Se filtra antes de consultar el atraque:
+    /// el contacto sólo puede actuar entre naves en física del mismo cuerpo.
     /// </summary>
     private void ResolveCollisions()
     {
         for (int i = 0; i < _simulators.Count; i++)
         {
             FlightSimulator first = _simulators[i];
+            if (first.Mode != FlightMode.Physics) continue;
 
             for (int j = i + 1; j < _simulators.Count; j++)
             {
                 FlightSimulator second = _simulators[j];
+                if (second.Mode != FlightMode.Physics || first.CurrentBody != second.CurrentBody) continue;
 
                 if (DockingRules.CanDock(
                         first.Vessel,
