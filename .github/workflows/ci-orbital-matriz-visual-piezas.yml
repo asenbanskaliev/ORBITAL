@@ -25,6 +25,9 @@ jobs:
           version: '4.7.2'
           use-dotnet: true
           include-templates: true
+      - name: Verificar el núcleo y la compatibilidad del catálogo
+        shell: pwsh
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
       - name: Compilar y exportar el SHA una sola vez
         shell: pwsh
         run: |
