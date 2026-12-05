@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - candidate/orbital-mis-planos-editor-aislado-20261205
+      - candidate/orbital-mis-planos-diseno-20261205
   workflow_dispatch:
 
 permissions:
@@ -50,14 +51,20 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path export/MisPlanos.exe).Path
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          New-Item -ItemType Directory -Force evidencia | Out-Null
+          "commit=$env:GITHUB_SHA`nexe.sha256=$hash" | Set-Content evidencia/manifiesto.txt
+          foreach ($legacy in @('1', '0')) {
+          $variant = if ($legacy -eq '1') { 'antes' } else { 'despues' }
           foreach ($case in @(@{Id='720p-es'; Size='1280x720'; English='0'; Copy='Guardar como'}, @{Id='1080p-en'; Size='1920x1080'; English='1'; Copy='Save as'}, @{Id='540p-es'; Size='960x540'; English='0'; Copy='Guardar como'})) {
-            $out = (New-Item -ItemType Directory -Force "evidencia/$($case.Id)").FullName
+            $out = (New-Item -ItemType Directory -Force "evidencia/$variant/$($case.Id)").FullName
             $profile = (New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
             $info = [Diagnostics.ProcessStartInfo]::new($exe)
             $info.UseShellExecute = $false
             $info.WorkingDirectory = Split-Path -Parent $exe
             $info.Environment['APPDATA'] = $profile
             $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_PLANOS_ESTILO_ANTERIOR'] = $legacy
             $info.Environment['ORS_PLANOS_INGLES'] = $case.English
             $info.Environment['ORS_PLANOS_RESOLUCION'] = $case.Size
             $info.Environment['ORS_CAPTURA_PLANOS'] = Join-Path $out 'mis-planos.png'
@@ -81,6 +88,8 @@ jobs:
               $proc.Dispose()
             }
           }
+          }
+          if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $hash) { throw "Cambió el ejecutable durante la prueba A/B" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

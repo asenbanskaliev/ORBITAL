@@ -102,13 +102,23 @@ public partial class Editor
             string copyLabel = DeckText("Copia", "Copy");
             string singular = $"1 {DeckText("pieza", "part")}";
             string plural = $"6 {DeckText("piezas", "parts")}";
+            var details = new[] { _namedPlanItems.GetItemTooltip(0), _namedPlanItems.GetItemTooltip(1), _namedPlanItems.GetItemTooltip(2) };
             CheckNamedPlans(Array.Exists(rows, row => row.Contains($"{copyLabel} 1/2"))
                 && Array.Exists(rows, row => row.Contains($"{copyLabel} 2/2"))
-                && Array.Exists(rows, row => row.EndsWith(singular, StringComparison.Ordinal))
-                && Array.Exists(rows, row => row.EndsWith(plural, StringComparison.Ordinal))
+                && Array.Exists(details, row => row.EndsWith(singular, StringComparison.Ordinal))
+                && Array.Exists(details, row => row.EndsWith(plural, StringComparison.Ordinal))
                 && Array.TrueForAll(rows, row => !row.Contains('[')), "rótulos de las copias ilegibles");
             CheckNamedPlans(!_namedPlanOpen.Disabled && _namedPlanOpen.Text == DeckText("Abrir copia", "Open copy"),
                 "la acción de apertura no es clara");
+            if (!UseLegacyNamedPlans)
+            {
+                CheckNamedPlans(_namedPlanPartsTag is { Visible: true } && _namedPlanPartsTag.Text
+                    == $"7 {DeckText("piezas", "parts")}", "no se lee el número de piezas del plano seleccionado");
+                CheckNamedPlans(_namedPlanClose.Position.X < _namedPlanOpen.Position.X
+                    && _namedPlanOpen.Size.Y >= 38, "la acción primaria no destaca");
+                CheckNamedPlans(_namedPlanPreview.GetGlobalRect().Encloses(_namedPlanPartsTag!.GetGlobalRect()),
+                    "se recorta la etiqueta de piezas");
+            }
             Rect2 panel = _namedPlansPanel.GetGlobalRect();
             foreach (Control control in new Control[] { _namedPlanItems, _namedPlanPreview, _namedPlansNotice,
                 _namedPlanName, _namedPlanSave, _namedPlanOpen, _namedPlanClose })

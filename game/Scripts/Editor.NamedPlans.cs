@@ -17,6 +17,11 @@ public partial class Editor
     private LineEdit _namedPlanName = null!;
     private ItemList _namedPlanItems = null!;
     private Button _namedPlanSave = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
+    private Label? _namedPlanPartsTag;
+    private StyleBoxFlat? _namedPlanPrimaryStyle;
+    private StyleBoxFlat? _namedPlanConfirmStyle;
+    private bool UseLegacyNamedPlans => OS.GetCmdlineUserArgs().Contains("--named-plans")
+        && System.Environment.GetEnvironmentVariable("ORS_PLANOS_ESTILO_ANTERIOR") == "1";
     private Panel _namedPlanPreview = null!;
     private readonly Dictionary<Guid, PlanPreviewPiece[]> _planPreviewCache = new();
     private PlanPreviewPiece[] _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
@@ -100,6 +105,8 @@ public partial class Editor
         stack.AddChild(actionRow);
         _namedPlanOpen = UtilityAction(actionRow, "PlansOpen", OpenNamedPlan);
         _namedPlanClose = UtilityAction(actionRow, "PlansClose", CancelNamedPlan);
+        if (!UseLegacyNamedPlans)
+            StyleNamedPlans(stack, title, hint, body, saveRow, actionRow);
         GetViewport().SizeChanged += LayoutNamedPlans;
         LayoutNamedPlans();
     }
@@ -108,7 +115,7 @@ public partial class Editor
     {
         Vector2 view = GetViewportRect().Size;
         _namedPlansOverlay.Size = view;
-        _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, 530), Mathf.Min(view.Y - 30, 390));
+        _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, UseLegacyNamedPlans ? 530 : 610), Mathf.Min(view.Y - 30, UseLegacyNamedPlans ? 390 : 424));
         _namedPlansPanel.Position = (view - _namedPlansPanel.Size) * .5f;
         _namedPlanPreview.QueueRedraw();
     }
@@ -166,7 +173,9 @@ public partial class Editor
                 string extra = repeated[plan.Name] > 1
                     ? $" · {DeckText("Copia", "Copy")} {count}/{repeated[plan.Name]}" : "";
                 string parts = plan.PartCount == 1 ? DeckText("pieza", "part") : DeckText("piezas", "parts");
-                int item = _namedPlanItems.AddItem($"{plan.Name}{extra}  ·  {plan.PartCount} {parts}");
+                string countLabel = $"{plan.PartCount} {parts}";
+                int item = _namedPlanItems.AddItem(UseLegacyNamedPlans
+                    ? $"{plan.Name}{extra}  ·  {countLabel}" : $"{plan.Name}{extra}");
                 _namedPlanItems.SetItemTooltip(item, $"{plan.Name}{extra}\n{plan.PartCount} {parts}");
             }
             if (_namedPlanEntries.Count > 0)
@@ -213,6 +222,13 @@ public partial class Editor
             || !NamedVesselDesignStore.IsValidName(_namedPlanName.Text);
         _namedPlanOpen.Disabled = SelectedNamedPlan() is null;
         _namedPlanOpen.Text = confirming ? DeckText("Descartar y abrir", "Discard and open") : DeckText("Abrir copia", "Open copy");
+        if (_namedPlanPrimaryStyle is not null && _namedPlanConfirmStyle is not null)
+        {
+            var style = confirming ? _namedPlanConfirmStyle : _namedPlanPrimaryStyle;
+            _namedPlanOpen.AddThemeStyleboxOverride("normal", style);
+            _namedPlanOpen.AddThemeStyleboxOverride("hover", NamedPlanHighlight(style, .08f));
+            _namedPlanOpen.AddThemeStyleboxOverride("pressed", NamedPlanHighlight(style, -.08f));
+        }
         _namedPlanClose.Text = confirming ? DeckText("Cancelar", "Cancel") : DeckText("Cerrar", "Close");
     }
 
@@ -280,6 +296,14 @@ public partial class Editor
     private void LoadNamedPlanPreview()
     {
         _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
+        if (_namedPlanPartsTag is not null)
+        {
+            var selectedPlan = SelectedNamedPlan();
+            ((PanelContainer)_namedPlanPartsTag.GetParent()).Visible = selectedPlan is not null;
+            _namedPlanPartsTag.Text = selectedPlan is null ? string.Empty
+                : $"{selectedPlan.PartCount} " + (selectedPlan.PartCount == 1
+                    ? DeckText("pieza", "part") : DeckText("piezas", "parts"));
+        }
         if (SelectedNamedPlan() is NamedVesselDesign plan)
         {
             if (!_planPreviewCache.TryGetValue(plan.Id, out PlanPreviewPiece[]? preview))
@@ -316,7 +340,8 @@ public partial class Editor
     private void DrawNamedPlanPreview()
     {
         var canvas = _namedPlanPreview;
-        Vector2 space = canvas.Size;
+        float labelBand = UseLegacyNamedPlans ? 0f : 34f;
+        Vector2 space = canvas.Size - new Vector2(0, labelBand);
         var gridInk = new Color(.26f, .42f, .50f, .24f);
         var outline = new Color(.03f, .06f, .09f, .96f);
         for (float x = space.X / 2 % 16; x < space.X; x += 16)
