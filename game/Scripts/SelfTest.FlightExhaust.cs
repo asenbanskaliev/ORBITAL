@@ -31,7 +31,7 @@ public static partial class SelfTest
             var system = DefaultSolarSystem.Create();
             var earth = system.Require("Earth");
             var orbit = ConicOrbit.Circular(earth.Radius + 200_000, earth.Mass, 0).Origin;
-            var renderer = new WorldRenderer { Zoom = 15_000 };
+            var renderer = new WorldRenderer { Zoom = 15_000, UseLaunchPlume = false };
             tree.Root.AddChild(renderer);
 
             foreach (bool compact in new[] { false, true })

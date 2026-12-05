@@ -49,12 +49,22 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--plataforma-nativa-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.PrepareLaunchPlatformAudit();
+            return false;
+        }
+
         if (HasFlag("--efectos-propulsion-test"))
         {
             StartFlightExhaustAudit();
             return true;
         }
 
+        if (HasFlag("--flight-sky-test"))
+            return StartFlightSky();
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-tres-luz-test"))
@@ -176,7 +186,7 @@ public static partial class SelfTest
             return true;
         }
 
-        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test"))
+        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test") || HasFlag("--flight-cockpit-test"))
         {
             return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }

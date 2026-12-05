@@ -209,7 +209,11 @@ public partial class WorldRenderer : Node2D
             return;
         }
 
-        DrawStars(size);
+        ObserveLaunchSite(Sim);
+        // El cielo por bandas queda sólo como alternativa de diagnóstico.
+        // La atmósfera nueva dibuja un único fondo antes de suelo, rampa y nave.
+        if (!(FlightSkyOff || FlightSkyUsePreviousForTest) || !DrawLaunchSky(size))
+            DrawStars(size);
         DrawFlight(size);
     }
 
@@ -227,7 +231,7 @@ public partial class WorldRenderer : Node2D
         // y con la nave en orbita se ve el planeta entero, .
         double altitude = System.Math.Max(Sim.Altitude, 0.0);
         double scale = size.Y * 0.45 / System.Math.Max(altitude + 14.0, 14.0) * Zoom;
-        scale = System.Math.Clamp(scale, 0.00002, 400.0);
+        scale = System.Math.Clamp(FitInitialLaunchView(Sim, size, scale), 0.00002, 400.0);
 
         // Se recuerda el marco exacto del dibujo: la inversa de pantalla a mundo
         // tiene que usar estos mismos numeros, no una copia de la formula.
@@ -236,8 +240,9 @@ public partial class WorldRenderer : Node2D
         _flightReference = ship;
         _hasFlightFrame = true;
 
-        DrawAtmosphereTint(body, scale, size);
+        DrawFlightSky(body, ship, size);
         DrawTerrain(body, ship, center, scale);
+        DrawLaunchPlatform(ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
@@ -273,19 +278,6 @@ public partial class WorldRenderer : Node2D
         }
     }
 
-    private void DrawAtmosphereTint(CelestialBody body, double scale, Vector2 size)
-    {
-        double density = body.AtmosphericDensity(System.Math.Max(Sim.AltitudeAboveSeaLevel, 0.0));
-        double surface = body.Atmosphere?.SurfaceDensity ?? 0.0;
-        if (density <= 0 || surface <= 0)
-        {
-            return;
-        }
-
-        float alpha = (float)System.Math.Clamp(density / surface * 0.35, 0.0, 0.35);
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.20f, 0.45f, 0.90f, alpha));
-    }
-
     private void DrawTerrain(CelestialBody body, Vec2d ship, Vector2 center, double scale)
     {
         // Si la superficie no entra en pantalla, no hay nada que dibujar.
@@ -303,7 +295,7 @@ public partial class WorldRenderer : Node2D
 
         // La geometria sale de SampleSurface: la misma cuenta que prueba
         // `--mar-test`, sin pasar por pantalla.
-        SurfaceProfile profile = SampleSurface(Sim.World, body, shipAngle, span, samples);
+        SurfaceProfile profile = SampleRenderedFlightSurface(Sim.World, body, shipAngle, span, samples);
 
         var surface = new Vector2[samples];
         for (int i = 0; i < samples; i++)
@@ -434,6 +426,27 @@ public partial class WorldRenderer : Node2D
     /// No dibuja nada: por eso `--mar-test` puede comprobar el orden del mar y la
     /// cota del agua sin una ventana ni un solo pixel.
     /// </summary>
+    // Contacto y altímetro usan [0, 2π). El ruido procedural no es
+    // periódico: consultar -159,5° no equivale a consultar 200,5°.
+    // Reutiliza el tramo cacheado salvo en la costura, donde cada muestra
+    // debe escoger explícitamente el mismo lado que el contacto físico.
+    internal static SurfaceProfile SampleRenderedFlightSurface(
+        SolarSystem system, CelestialBody body, double angle, double span, int samples)
+    {
+        double center = MathUtil.PositiveAngle(angle);
+        if (center - span >= 0 && center + span < System.Math.Tau)
+            return SampleSurface(system, body, center, span, samples);
+        var angles = new double[samples];
+        var ground = new double[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            double sample = center - span + 2 * span * i / (samples - 1);
+            angles[i] = sample;
+            ground[i] = body.Radius + system.TerrainHeightAt(body, MathUtil.PositiveAngle(sample));
+        }
+        return new SurfaceProfile(angles, ground, WaterRadius(body));
+    }
+
     internal static SurfaceProfile SampleSurface(
         SolarSystem system,
         CelestialBody body,
@@ -487,8 +500,10 @@ public partial class WorldRenderer : Node2D
             _vesselDots.Clear();
         }
 
+        Vec2d visualLift = active ? DisplayLaunchDeckLift(simulator) : Vec2d.Zero;
+        Vec2d visualPosition = body.Position + visualLift;
         if (active)
-            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
+            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle, visualPosition);
 
         foreach (PartInstance part in simulator.Vessel.Parts)
         {
@@ -522,7 +537,7 @@ public partial class WorldRenderer : Node2D
                     fromCom.X * cos - fromCom.Y * sin,
                     fromCom.X * sin + fromCom.Y * cos);
 
-                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+                corners[i] = ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
             }
 
             Color color = PartColorOf(part);
@@ -550,7 +565,7 @@ public partial class WorldRenderer : Node2D
         }
 
         // Marcador del centro de masa: ayuda a entender por que la nave gira.
-        Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        Vector2 comScreen = ToScreen(visualPosition, reference, center, scale, referenceAngle);
         DrawCircle(comScreen, 2.0f, ShipColor);
 
         if (shrunk)

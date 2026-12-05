@@ -302,6 +302,7 @@ public partial class Main : Node2D, IFixedKeySink
         InstallCompactMapHud();
         InstallSystemExplorer();
         InstallMapPilot();
+        InstallFlightCockpit();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -356,8 +357,12 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--flight-cockpit-test"))
+            CallDeferred(nameof(RunFlightCockpitTest));
         if (SelfTest.HasFlag("--map-flight-controls-test"))
             CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--plataforma-nativa-test"))
+            CallDeferred(nameof(RunLaunchPlatformAudit));
     }
 
     /// <summary>
@@ -890,6 +895,8 @@ public partial class Main : Node2D, IFixedKeySink
     private OrbitalState SpawnState(Vessel vessel)
     {
         var earth = _system.Require("Earth");
+        if (SelfTest.HasFlag("--flight-cockpit-test") && OS.GetEnvironment("ORS_LAUNCH_DAY_FIXTURE") == "1")
+            return SunlitLaunchAuditState(earth);
         double angle = 0.0;
 
         for (int i = 0; i < 720; i++)
@@ -961,6 +968,7 @@ public partial class Main : Node2D, IFixedKeySink
             }
 
             ApplyMapPilotInput(delta);
+            ApplyFlightPilotInput(delta);
 
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
@@ -1472,6 +1480,7 @@ public partial class Main : Node2D, IFixedKeySink
     private void PauseGame()
     {
         _mapPilot?.CancelInteraction();
+        _flightPilot?.CancelInteraction();
         _paused = true;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
@@ -2912,14 +2921,18 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        LaunchConfiguredVessel(sim, vessel, revert);
+        return true;
+    }
+
+    private static void LaunchConfiguredVessel(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
         }
-
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
     }
 
     /// <summary>
@@ -3751,6 +3764,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.MapMode = mapAfter;
         if (!mapAfter)
             _mapPilot?.CancelInteraction();
+        _flightPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
         _renderer.QueueRedraw();
 
