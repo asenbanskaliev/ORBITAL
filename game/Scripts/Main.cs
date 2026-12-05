@@ -358,6 +358,8 @@ public partial class Main : Node2D, IFixedKeySink
             CallDeferred(nameof(RunMainCompactMapTest));
         if (SelfTest.HasFlag("--map-flight-controls-test"))
             CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--pausa-contexto-test"))
+            CallDeferred(nameof(RunPauseContextAudit));
     }
 
     /// <summary>
@@ -1085,7 +1087,7 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
+        if (!_paused && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
             && TrySelectSystemBody(systemClick.Position))
         {
             GetViewport().SetInputAsHandled();
@@ -1117,6 +1119,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (_sandboxPanel.IsOpen && key.Keycode == Key.Escape)
         {
             _sandboxPanel.Close();
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1130,7 +1133,7 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 ResumeGame();
             }
-
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1472,6 +1475,8 @@ public partial class Main : Node2D, IFixedKeySink
     private void PauseGame()
     {
         _mapPilot?.CancelInteraction();
+        if (!_paused)
+            _pause.UseContextFrame(SnapshotPauseContext());
         _paused = true;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
@@ -1483,6 +1488,17 @@ public partial class Main : Node2D, IFixedKeySink
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = false;
         _pause.Close();
         _sandboxPanel.Close();
+        _pause.UseContextFrame(null);
+        _sandboxPanel.UseContextFrame(null);
+    }
+
+    private Texture2D? SnapshotPauseContext()
+    {
+        // El último fotograma del viewport es exactamente el vuelo, mapa o
+        // vista de sistema previa al modal. No se crea una escena de fondo.
+        if (_renderer is null || DisplayServer.GetName() == "headless") return null;
+        using Image? frame = GetViewport().GetTexture().GetImage();
+        return frame is not null && !frame.IsEmpty() ? ImageTexture.CreateFromImage(frame) : null;
     }
 
     /// <summary>
@@ -1525,6 +1541,7 @@ public partial class Main : Node2D, IFixedKeySink
     private void OpenSandbox()
     {
         _pause.Close();
+        _sandboxPanel.UseContextFrame(_pause.ContextFrame);
         _sandboxPanel.Open(_world.Sandbox);
     }
 

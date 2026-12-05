@@ -1,0 +1,106 @@
+name: ORBITAL · Ventanas de juego en Windows
+on:
+  push:
+    branches: [candidate/orbital-pausa-dificultad-integradas-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ventanas:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 8.0.x
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar candidato y control anterior, sin mezclar estilos
+        shell: pwsh
+        run: |
+          $base = '6d25a202003c0bfe953877d571fce1e6d843db29'
+          if ((git rev-parse HEAD).Trim() -ne $env:GITHUB_SHA) { throw 'SHA inesperado' }
+          $original = Join-Path $env:RUNNER_TEMP 'ors-ventanas-anterior'
+          git worktree add --detach $original $base
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar main como control' }
+          # Solo se copia el banco. Los tres archivos de UI y el tema anterior quedan intactos.
+          Copy-Item game/Scripts/SelfTest.MenuWindows.cs (Join-Path $original 'game/Scripts/')
+          Copy-Item game/Scripts/SelfTest.cs (Join-Path $original 'game/Scripts/')
+          (git -C $original diff --exit-code -- game/Scripts/DifficultySelector.cs game/Scripts/PauseMenu.cs game/Scripts/SandboxPanel.cs) | Write-Host
+          if ($LASTEXITCODE -ne 0) { throw 'Se alteró el estilo anterior' }
+          $dir = (New-Item -ItemType Directory evidencia).FullName
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          foreach ($case in @(@{Id='nuevo'; Source=(Get-Location).Path; Sha=$env:GITHUB_SHA},@{Id='anterior'; Source=$original; Sha=$base})) {
+            $game = Join-Path $case.Source 'game'
+            $output = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP "ventanas-$($case.Id)")).FullName
+            $exe = Join-Path $output 'Orbital.exe'
+            dotnet build (Join-Path $game 'Ors.Game.csproj') -c Release
+            if ($LASTEXITCODE -ne 0) { throw 'Falló compilación' }
+            & $godot --headless --path $game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+            & $godot --headless --path $game --export-release "Windows Desktop" $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Falló exportación' }
+            "ORS_VENTANAS_$($case.Id.ToUpper())=$exe" >> $env:GITHUB_ENV
+            "$($case.Id)=$($case.Sha)" | Add-Content (Join-Path $dir 'manifiesto.txt')
+            Get-ChildItem $output -Recurse -File | Sort-Object Name | ForEach-Object {
+              "$($case.Id): $($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash)"
+            } | Add-Content (Join-Path $dir 'manifiesto.txt')
+          }
+      - name: Medir encuadre, mantener selección y verificar teclado
+        shell: pwsh
+        run: |
+          function Invoke-Audit($case, $exe, [string[]]$flags, $marker) {
+            $out = (New-Item -ItemType Directory -Force "evidencia/$($case.Id)").FullName
+            $profile = (New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $out 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.WorkingDirectory = Split-Path -Parent $exe
+            $info.UseShellExecute = $false
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_QA_WINDOW_MODE'] = $case.Mode
+            $info.Environment['ORS_QA_WINDOW_OUT'] = $out
+            $info.Environment['ORS_QA_WINDOW_BASELINE'] = $case.Base
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--') + $flags) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(90000)) { throw 'Tiempo agotado' }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or !$trace.Contains($marker) -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Id)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          $old = @{ Id='anterior-960es'; Mode='960es'; Size='960x540'; Base='1' }
+          Invoke-Audit $old $env:ORS_VENTANAS_ANTERIOR @('--ventanas-menu-test') 'VENTANASBASE OK 960es visibleRecorte=True'
+          foreach ($case in @(@{Id='720es'; Mode='720es'; Size='1280x720'; Base='0'},@{Id='960es'; Mode='960es'; Size='960x540'; Base='0'},@{Id='1080en'; Mode='1080en'; Size='1920x1080'; Base='0'})) {
+            Invoke-Audit $case $env:ORS_VENTANAS_NUEVO @('--ventanas-menu-test') "VENTANASMENU OK $($case.Mode)"
+            if (@(Get-ChildItem "evidencia/$($case.Id)" -Filter '*.png').Count -ne 3) { throw 'Faltan capturas nuevas' }
+          }
+          foreach ($case in @(@{Id='pausa-real-720es'; Mode='720es'; Size='1280x720'; Base='0'},@{Id='pausa-real-960es'; Mode='960es'; Size='960x540'; Base='0'})) {
+            Invoke-Audit $case $env:ORS_VENTANAS_NUEVO @('--pausa-contexto-test') "PAUSACONTEXTO OK $($case.Mode)"
+            if (@(Get-ChildItem "evidencia/$($case.Id)" -Filter '*.png').Count -ne 2) { throw 'Faltan capturas de vuelo o mapa' }
+          }
+          $logic = @{Id='regresion-pausa'; Mode='720es'; Size='1280x720'; Base='0'}
+          Invoke-Audit $logic $env:ORS_VENTANAS_NUEVO @('--pause-test') 'PAUSATEST OK'
+          $logic = @{Id='regresion-menu'; Mode='720es'; Size='1280x720'; Base='0'}
+          Invoke-Audit $logic $env:ORS_VENTANAS_NUEVO @('--menu-test') 'MENUTEST OK'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ventanas-orbital-windows
+          path: evidencia/

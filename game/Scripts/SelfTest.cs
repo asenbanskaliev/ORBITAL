@@ -293,6 +293,15 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--ventanas-menu-test"))
+        {
+            StartMenuWindowAudit();
+            return true;
+        }
+
+        if (HasFlag("--pausa-contexto-test"))
+            return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
+
         if (HasFlag("--pause-test"))
         {
             Quit(RunPauseTest());

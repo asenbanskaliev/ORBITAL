@@ -38,6 +38,8 @@ public partial class DifficultySelector : CanvasLayer
     };
 
     private readonly Dictionary<Difficulty, Button> _buttons = new();
+    private readonly Dictionary<Difficulty, PanelContainer> _cards = new();
+    private Label _details = null!;
 
     private LineEdit _seed = null!;
     private Label _seedNotice = null!;
@@ -46,102 +48,143 @@ public partial class DifficultySelector : CanvasLayer
 
     public override void _Ready()
     {
-        Vector2 size = GetViewport().GetVisibleRect().Size;
-
-        var dim = new ColorRect
-        {
-            Color = new Color(0.03f, 0.05f, 0.09f, 0.96f),
-            Size = size,
-        };
+        var dim = new ColorRect { Color = MenuTheme.Dim };
         AddChild(dim);
+        dim.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
-        var column = new VBoxContainer
-        {
-            Position = new Vector2(size.X * 0.5f - 280, size.Y * 0.14f),
-            CustomMinimumSize = new Vector2(560, 0),
-        };
+        var plate = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
+        plate.AddThemeStyleboxOverride("panel", MenuTheme.Surface(modal: true));
+        AddChild(plate);
+        var column = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0) };
+        column.AddThemeConstantOverride("separation", MenuTheme.Gap);
         AddChild(column);
 
-        var title = new Label
-        {
-            Text = Localization.Get("difficulty.title"),
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        title.AddThemeFontSizeOverride("font_size", 30);
+        var title = new Label { Text = Localization.Get("difficulty.title") };
+        MenuTheme.Heading(title, 24);
         column.AddChild(title);
-
         var help = new Label
         {
             Text = Localization.Get("difficulty.help"),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(560, 0),
+            Size = new Vector2(600, 20),
+            CustomMinimumSize = new Vector2(440, 0),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
-        help.AddThemeFontSizeOverride("font_size", 13);
-        help.Modulate = new Color(1, 1, 1, 0.6f);
+        MenuTheme.Text(help, 14, subdued: true);
         column.AddChild(help);
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
 
+        var choices = new GridContainer { Columns = 2 };
+        choices.AddThemeConstantOverride("h_separation", MenuTheme.Gap);
+        choices.AddThemeConstantOverride("v_separation", MenuTheme.Gap);
+        column.AddChild(choices);
         foreach (Difficulty level in Levels)
+            AddLevel(choices, level);
+
+        var details = new Button
         {
-            AddLevel(column, level);
-        }
+            Name = "DifficultyDetails",
+            Text = Localization.Get("difficulty.details"),
+            ToggleMode = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            CustomMinimumSize = new Vector2(115, 32),
+        };
+        MenuTheme.ApplyButton(details);
+        column.AddChild(details);
+        _details = new Label
+        {
+            Name = "DifficultyDetailsText",
+            Size = new Vector2(600, 22),
+            CustomMinimumSize = new Vector2(440, 0),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Visible = false,
+        };
+        MenuTheme.Text(_details, 13, subdued: true);
+        column.AddChild(_details);
+        details.Toggled += opened =>
+        {
+            _details.Visible = opened;
+            Refresh();
+        };
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 8) });
         AddSeedRow(column);
-
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 22) });
 
         var back = new Button
         {
             Text = Localization.Get("settings.back"),
-            CustomMinimumSize = new Vector2(560, 40),
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd,
+            CustomMinimumSize = new Vector2(112, MenuTheme.TargetHeight),
         };
-        back.AddThemeFontSizeOverride("font_size", 17);
+        MenuTheme.ApplyButton(back);
         back.Pressed += Close;
         column.AddChild(back);
-
         _status = new Label
         {
-            // El nombre lo usa el autotest para leer la linea de estado, igual que
-            // el campo Seed: el aviso del sistema propio se mide sobre lo que ve
-            // el jugador (item 467).
             Name = "Status",
-            HorizontalAlignment = HorizontalAlignment.Center,
             Text = Localization.Get(OwnSystem ? "difficulty.statusOwn" : "difficulty.status"),
-            CustomMinimumSize = new Vector2(560, 24),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Size = new Vector2(600, 22),
+            CustomMinimumSize = new Vector2(440, 22),
         };
-        _status.AddThemeFontSizeOverride("font_size", 13);
-        _status.Modulate = new Color(1, 1, 1, 0.5f);
+        MenuTheme.Text(_status, 13, subdued: true);
         column.AddChild(_status);
 
+        void Reframe()
+        {
+            Vector2 size = GetViewport().GetVisibleRect().Size;
+            float width = Mathf.Clamp(size.X - 68, 440, 620);
+            column.CustomMinimumSize = new Vector2(width, 0);
+            Vector2 actual = column.GetCombinedMinimumSize();
+            column.Size = actual;
+            column.Position = new((size.X - actual.X) * .5f, Mathf.Max(24, (size.Y - actual.Y) * .5f));
+            plate.Position = column.Position - new Vector2(16, 16);
+            plate.Size = actual + new Vector2(32, 32);
+        }
+
+        GetViewport().SizeChanged += Reframe;
+        TreeExiting += () => GetViewport().SizeChanged -= Reframe;
+        column.MinimumSizeChanged += Reframe;
+        Reframe();
         Refresh();
     }
 
     /// <summary>Agrega el boton de un nivel y la linea que explica que cambia.</summary>
     private void AddLevel(Container parent, Difficulty level)
     {
+        var card = new PanelContainer
+        {
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(156, 0),
+        };
+        _cards[level] = card;
+        parent.AddChild(card);
+        var body = new VBoxContainer();
+        body.AddThemeConstantOverride("separation", 3);
+        card.AddChild(body);
         var button = new Button
         {
             Text = DisplayName(level),
-            CustomMinimumSize = new Vector2(560, 40),
+            Icon = DifficultyIcon(level.ToString()),
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(0, MenuTheme.TargetHeight),
         };
-        button.AddThemeFontSizeOverride("font_size", 17);
         button.Pressed += () => Choose(level);
-        parent.AddChild(button);
+        body.AddChild(button);
         _buttons[level] = button;
 
         var detail = new Label
         {
-            Text = Describe(level),
+            Text = Localization.Get(level switch
+            {
+                Difficulty.Easy => "difficulty.summary.easy",
+                Difficulty.Normal => "difficulty.summary.normal",
+                Difficulty.Hard => "difficulty.summary.hard",
+                _ => "difficulty.summary.realistic",
+            }),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(560, 0),
+            Size = new Vector2(254, 38),
+            CustomMinimumSize = new Vector2(200, 38),
         };
-        detail.AddThemeFontSizeOverride("font_size", 12);
-        detail.Modulate = new Color(1, 1, 1, 0.6f);
-        parent.AddChild(detail);
-
-        parent.AddChild(new Control { CustomMinimumSize = new Vector2(0, 8) });
+        MenuTheme.Text(detail, 13, subdued: true);
+        body.AddChild(detail);
     }
 
     /// <summary>
@@ -154,11 +197,39 @@ public partial class DifficultySelector : CanvasLayer
 
         foreach (Difficulty level in Levels)
         {
+            MenuTheme.ApplyButton(_buttons[level], level == current ? MenuButtonRole.Primary : MenuButtonRole.Selector);
             _buttons[level].Text = level == current
                 ? $"{DisplayName(level)}{Localization.Get("difficulty.marked")}"
                 : DisplayName(level);
+            _buttons[level].AccessibilityName = _buttons[level].Text;
+            var edge = MenuTheme.Surface();
+            edge.ContentMarginTop = edge.ContentMarginBottom = 6;
+            edge.BorderWidthLeft = level == current ? 3 : 1;
+            if (level == current) edge.BorderColor = MenuTheme.Ink;
+            _cards[level].AddThemeStyleboxOverride("panel", edge);
         }
+        _details.Text = Describe(current);
     }
+
+    private static Texture2D? DifficultyIcon(string id)
+    {
+        if (DisplayServer.GetName() == "headless") return null;
+        string geometry = id switch
+        {
+            "Easy" => "<path d='M4 13c4-5 8-5 12 0'/><circle cx='10' cy='7' r='2'/>",
+            "Normal" => "<circle cx='10' cy='10' r='5'/><circle cx='10' cy='10' r='1'/>",
+            "Hard" => "<path d='M3 16 8 6l3 5 2-3 4 8Z'/><path d='m6 11 2 1 1-2'/>",
+            "Realistic" => "<circle cx='10' cy='10' r='3'/><ellipse cx='10' cy='10' rx='8' ry='4' transform='rotate(-28 10 10)'/>",
+            _ => "<path d='M4 15h12M6 13l2-2 2 2m0-4 2-2 2 2'/>",
+        };
+        using var img = new Image();
+        return img.LoadSvgFromString($"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 20 20">
+                <g fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{geometry}</g>
+            </svg>
+            """) == Error.Ok ? ImageTexture.CreateFromImage(img) : null;
+    }
+
 
     /// <summary>
     /// Fila de la semilla del terreno: el campo donde el jugador la escribe y el
@@ -181,24 +252,38 @@ public partial class DifficultySelector : CanvasLayer
     /// </summary>
     private void AddSeedRow(Container parent)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(560, 34) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, MenuTheme.TargetHeight) };
+        row.AddThemeConstantOverride("separation", MenuTheme.Gap);
 
+        Texture2D? seedArt = DifficultyIcon("Seed");
+        if (seedArt is not null)
+        {
+            var seedIcon = new TextureRect { Texture = seedArt, MouseFilter = Control.MouseFilterEnum.Ignore,
+                StretchMode = TextureRect.StretchModeEnum.KeepCentered, CustomMinimumSize = new Vector2(19, 0) };
+            row.AddChild(seedIcon);
+        }
         var label = new Label
         {
             Text = Localization.Get("difficulty.seed"),
             CustomMinimumSize = new Vector2(200, 0),
         };
-        label.AddThemeFontSizeOverride("font_size", 15);
+        MenuTheme.Text(label, 14);
         row.AddChild(label);
+        label.TooltipText = Localization.Get("difficulty.seedHelp");
 
         _seed = new LineEdit
         {
             Name = "Seed",
+            TooltipText = Localization.Get("difficulty.seedHelp"),
+            AccessibilityName = Localization.Get("difficulty.seed"),
             Text = TerrainSeeds.Format(GameFlow.PendingTerrainSeed ?? WorldSettings.Default.TerrainSeed),
-            CustomMinimumSize = new Vector2(160, 0),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(124, 0),
             MaxLength = TerrainSeeds.MaximumDigits,
         };
         _seed.AddThemeFontSizeOverride("font_size", 15);
+        _seed.AddThemeStyleboxOverride("normal", MenuTheme.Plate(MenuTheme.Backdrop, MenuTheme.QuietInk));
+        MenuTheme.ApplyControlFocus(_seed);
         _seed.TextSubmitted += _ => ApplySeed();
         _seed.FocusExited += ApplySeed;
         row.AddChild(_seed);
@@ -206,9 +291,9 @@ public partial class DifficultySelector : CanvasLayer
         var random = new Button
         {
             Text = Localization.Get("difficulty.seedRandom"),
-            CustomMinimumSize = new Vector2(240, 0),
+            CustomMinimumSize = new Vector2(140, 0),
         };
-        random.AddThemeFontSizeOverride("font_size", 15);
+        MenuTheme.ApplyButton(random);
         random.Pressed += () =>
         {
             _seed.Text = TerrainSeeds.Format(RandomSeed());
@@ -220,11 +305,10 @@ public partial class DifficultySelector : CanvasLayer
 
         _seedNotice = new Label
         {
-            Text = Localization.Get("difficulty.status"),
-            CustomMinimumSize = new Vector2(560, 20),
+            Text = string.Empty,
+            CustomMinimumSize = new Vector2(0, 20),
         };
-        _seedNotice.AddThemeFontSizeOverride("font_size", 12);
-        _seedNotice.Modulate = new Color(1, 1, 1, 0.6f);
+        MenuTheme.Text(_seedNotice, 13, subdued: true);
         parent.AddChild(_seedNotice);
     }
 
@@ -278,6 +362,14 @@ public partial class DifficultySelector : CanvasLayer
     /// pantalla prometía escalar un mundo que no se toca.
     /// </summary>
     private static bool OwnSystem => System.IO.File.Exists(GameFlow.SystemPath);
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (!Visible || @event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+            return;
+        GetViewport().SetInputAsHandled();
+        Close();
+    }
 
     private void Close()
     {
