@@ -147,7 +147,8 @@ jobs:
               'lunaBloqueada=True'
             ) @(
               'escudo-bloques','escudo-perfil','paracaidas-bloques','paracaidas-perfil',
-              'montaje-bloques','montaje-perfil','apertura-parcial','apertura-completa','luna-sin-lona'
+              'montaje-bloques','montaje-perfil','apertura-parcial-cerrada-control','apertura-parcial',
+              'apertura-completa-cerrada-control','apertura-completa','luna-sin-lona'
             )
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE
