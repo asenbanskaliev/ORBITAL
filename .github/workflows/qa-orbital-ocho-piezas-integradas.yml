@@ -1,7 +1,7 @@
 name: ORBITAL · Ocho piezas, efectos y recuperación
 on:
   push:
-    branches: [candidate/orbital-ocho-piezas-integradas-20261205]
+    branches: [candidate/orbital-union-recuperacion-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -144,7 +144,7 @@ jobs:
               ORS_FX_LARGE=$case.English
             } @(
               "RECUPERACIONARTE OK size=$($case.Size) escudo=True montaje=True fases="
-              'lunaBloqueada=True'
+              'lunaBloqueada=True unionVisual=True'
             ) @(
               'escudo-bloques','escudo-perfil','paracaidas-bloques','paracaidas-perfil',
               'montaje-bloques','montaje-perfil','apertura-parcial-cerrada-control','apertura-parcial',

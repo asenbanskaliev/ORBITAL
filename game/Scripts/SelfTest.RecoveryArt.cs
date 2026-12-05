@@ -42,6 +42,23 @@ public static partial class SelfTest
                 Need(Different(flat, art) > 200 && renderer.PartMarks.Count == original.Count &&
                     renderer.PartMarks.All(mark => original[mark.PartId].SequenceEqual(mark.Corners)),
                     "Los perfiles no conservan la huella o no se dibujan: " + label);
+                if (label != "escudo")
+                {
+                    var pack = sim.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
+                    var cabin = sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
+                    CheckMount(pack, cabin, art);
+                    pack.GridY += 1;
+                    Need(!WorldRenderer.RecoveryMountFits(pack, cabin), "Dibujaría una unión sobre una celda vacía.");
+                    pack.GridY -= 1;
+                    pack.GridX += 1;
+                    Need(!WorldRenderer.RecoveryMountFits(pack, cabin), "Dibujaría una unión lateral descentrada.");
+                    pack.GridX -= 1;
+                    pack.Rotation = 1;
+                    Need(!WorldRenderer.RecoveryMountFits(pack, cabin), "Dibujaría una unión con el paquete girado.");
+                    pack.Rotation = 0;
+                    pack.Attached = false;
+                    Need(!WorldRenderer.RecoveryMountFits(pack, cabin), "Dibujaría una unión a un paquete desprendido.");
+                }
             }
 
             var thermal = Build("escudo");
@@ -59,7 +76,7 @@ public static partial class SelfTest
             Need(!empty.Vessel.TryDeployParachutes(empty, out _) && !empty.Vessel.Parts.Any(p => p.ParachuteDeployed)
                 && ParachuteRules.EffectiveDeployedArea(empty) == 0, "La Luna no debe desplegar ni frenar.");
             using Image lunar = await Take("luna-sin-lona");
-            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True");
+            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True");
             tree.Quit(0);
 
             static Vessel Build(string label)
@@ -103,6 +120,9 @@ public static partial class SelfTest
                     "No se alcanzó la fase visual real: " + name);
                 using Image open = await Take(name);
                 Need(Different(closed, open) > 200, "La lona no cambia los píxeles: " + name);
+                var cabin = sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
+                CheckMount(chute, cabin, closed);
+                CheckMount(chute, cabin, open);
                 int min = size.X, max = 0;
                 for (int y = size.Y / 10; y < size.Y * .46; y++)
                     for (int x = size.X / 4; x < size.X * 3 / 4; x++)
@@ -110,6 +130,24 @@ public static partial class SelfTest
                         { min = Math.Min(min, x); max = Math.Max(max, x); }
                 Need(max > min, "No hay lona en la franja sobre la cápsula.");
                 return max - min;
+            }
+
+            void CheckMount(PartInstance pack, PartInstance cabin, Image image)
+            {
+                Need(WorldRenderer.RecoveryMountFits(pack, cabin), "No se reconoce la unión real de recuperación.");
+                var corners = renderer.PartMarks.Single(m => m.PartId == pack.Id).Corners;
+                Vector2 lip = (corners[0] + corners[1]) * .5f;
+                Vector2 inboard = corners[0] - corners[3];
+                Vector2 across = corners[1] - corners[0];
+                // Leer varios píxeles en el centro de la cara común, por
+                // debajo del labio y antes de empezar el cuerpo de la cápsula.
+                for (int i = -1; i <= 1; i++)
+                {
+                    var sample = lip + inboard * .052f + across * (.049f * i);
+                    var pixel = image.GetPixel((int)sample.X, (int)sample.Y);
+                    Need(pixel.R > .28f && pixel.G > .28f && pixel.B > .24f && pixel.R >= pixel.B,
+                        "Se ve el fondo entre las dos piezas encajadas.");
+                }
             }
 
             async Task<Image> Take(string name)
