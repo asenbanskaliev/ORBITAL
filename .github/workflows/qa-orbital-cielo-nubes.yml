@@ -63,7 +63,7 @@ jobs:
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
             if ($p.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
-                @(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 36) { throw 'Banco nativo incompleto.' }
+                @(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 39) { throw 'Banco nativo incompleto.' }
             foreach ($size in @('720es','960es','1080en')) {
               if ($trace -notmatch "FLIGHTSKY OK $size day=True duskDirection=True night=True pause=True vacuum=True moon=True flightSame=True contrast=.* perf=True" -or
                   $trace -notmatch "FLIGHTCLOUDS OK $size dosPlanos=True bajaCota=True lunaIntacta=True" -or

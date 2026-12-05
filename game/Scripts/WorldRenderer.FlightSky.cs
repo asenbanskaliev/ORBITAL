@@ -56,7 +56,7 @@ public partial class WorldRenderer
     {
         float horizon = Mathf.SmoothStep(.12f, .94f, v);
         Color dark = new(.024f, .039f, .088f);
-        Color blue = new(.060f + .15f * horizon, .145f + .22f * horizon, .27f + .24f * horizon);
+        Color blue = new(.145f + .095f * horizon, .265f + .115f * horizon, .425f + .105f * horizon);
         Color result = dark.Lerp(blue, sky.Day);
         // El resplandor atmosférico nace cerca del horizonte del lado del Sol,
         // sin círculo de lente ni elementos que invadan el centro de la nave.
@@ -74,7 +74,10 @@ public partial class WorldRenderer
         result.R += soft;
         result.G += soft * 1.15f;
         result.B += soft * 1.3f;
-        result.A = sky.Thickness * (.24f + .73f * Mathf.Max(sky.Day, sky.Dusk * .85f));
+        // Con el Sol alto, la dispersión de la capa baja oculta el campo estelar.
+        // En altura vuelve a transparentar gradualmente, hasta el vacío original.
+        float baseAlpha = sky.Thickness * (.24f + .76f * Mathf.Max(sky.Day, sky.Dusk * .85f));
+        result.A = 1 - (1 - baseAlpha) * (1 - sky.Day * Mathf.SmoothStep(.70f, .94f, sky.Thickness));
         return result;
     }
 

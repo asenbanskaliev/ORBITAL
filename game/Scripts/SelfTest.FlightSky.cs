@@ -62,6 +62,7 @@ public static partial class SelfTest
                         "Las nubes alteraron agua o terreno.");
                 Need(Sample(day, .49, .72).B > Sample(day, .49, .14).B + .07f
                     && !baseline.GetData().AsSpan().SequenceEqual(day.GetData()), "No aparece el gradiente de día.");
+                Need(Sample(bare, .45, .05).B > .33f, "El cielo diurno sigue pareciendo un fondo nocturno.");
                 Need(Sample(baseline, .5, .99).IsEqualApprox(Sample(day, .5, .99)), "Cambió la capa de agua o tierra.");
                 Need(state.Equals(Snapshot()), "El fondo alteró el vuelo.");
                 tree.Paused = true;
@@ -90,9 +91,16 @@ public static partial class SelfTest
                 Need(parallaxNear > parallaxFar * 1.5 && parallaxFar > 0
                     && cloudNear.Top > cloudFar.Top && cloudNear.Opacity > cloudFar.Opacity,
                     "No se separaron los estratos por profundidad y movimiento.");
-                map.Sim = Flight(earth, 0, clearance: 18, surfaceAnchored: true);
+                // Mantener el fixture lejos de la costura angular del terreno sin tocar su perfil.
+                double lowTime = Enumerable.Range(0, 12).Select(i => 2700d + i * 365.25 / 12 * 86400)
+                    .First(t => (bodies.Root.SolarSystemPosition(t) - earth.SolarSystemPosition(t)).AngleRadians is > .20 and < 2.90);
+                map.Sim = Flight(earth, 0, time: lowTime, clearance: 18, surfaceAnchored: true);
+                map.FlightCloudsDisabledForTest = true;
+                using var lowBare = await Capture("nave-baja-cota-solo-gradiente");
+                map.FlightCloudsDisabledForTest = false;
                 using var low = await Capture("nave-baja-cota");
-                Need(map.Sim.Altitude < 25, "El observador no está en la cota baja.");
+                Need(map.Sim.Altitude < 25 && CloudDelta(lowBare, low) > size.X * size.Y * .012,
+                    "No se ven nubes desde los 18 m sobre la superficie.");
                 map.Sim = Flight(earth, Math.PI / 2);
                 using var duskLeft = await Capture("ocaso-izquierda");
                 map.Sim = Flight(earth, -Math.PI / 2);
