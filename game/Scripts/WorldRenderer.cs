@@ -536,7 +536,8 @@ public partial class WorldRenderer : Node2D
                 continue;
             }
 
-            DrawColoredPolygon(corners, color);
+            if (!DrawCivilFlightProfile(part, corners, tint ?? Colors.White))
+                DrawColoredPolygon(corners, color);
 
             if (active)
             {
@@ -633,7 +634,8 @@ public partial class WorldRenderer : Node2D
             }
 
             Color color = PartColorOf(part);
-            DrawColoredPolygon(corners!, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
+            if (!DrawCivilFlightProfile(part, corners!, new Color(.68f, .68f, .68f, .85f)))
+                DrawColoredPolygon(corners!, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
         }
     }
 

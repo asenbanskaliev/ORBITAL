@@ -36,7 +36,13 @@ public partial class WorldRenderer
             // El núcleo actual aplica empuje axial a piezas rotadas; no se
             // inventa aquí una salida visual que contradiga esa simulación.
             double width = part.Rotation % 2 == 0 ? part.Definition.Width : part.Definition.Height;
-            Vec2d mouth = new(part.GridX + width * .5, part.GridY);
+            // El labio pintado acaba justo dentro de la huella de estos SVG.
+            // Se mueve únicamente el origen luminoso, no se mueve el motor.
+            double inset = ShowCivilFlightArt && part.CustomColor is null && part.Rotation == 0
+                && part.Definition.Id is ("engine_hawk" or "engine_kolibri")
+                && System.Math.Min(width, part.Definition.Height) * scale >= 9
+                ? part.Definition.Height / 32.0 : 0;
+            Vec2d mouth = new(part.GridX + width * .5, part.GridY + inset);
             Vec2d tail = Vec2d.FromAngle(-System.Math.PI / 2 - part.GimbalAngle);
             Vector2 origin = Project(mouth);
             Vector2 axis = (Project(mouth + tail) - origin).Normalized();

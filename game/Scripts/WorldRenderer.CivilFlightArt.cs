@@ -1,0 +1,61 @@
+using System.Collections.Generic;
+using Godot;
+using Ors.Core.Parts;
+
+namespace Ors.Game;
+
+public partial class WorldRenderer
+{
+    internal bool ShowCivilFlightArt { get; set; } = true;
+
+    private readonly Dictionary<string, Texture2D?> _civilFlightProfiles = new();
+
+    // Reusa exclusivamente perfiles originales de ORBITAL que ya son
+    // ortográficos. No cambia la huella, la selección, la forma física ni
+    // la marca, y deja los colores elegidos por el jugador intactos.
+    private bool DrawCivilFlightProfile(PartInstance part, Vector2[] corners, Color tint)
+    {
+        if (!ShowCivilFlightArt || part.CustomColor is not null || ShortSideOf(corners) < 9
+            || (part.IsEngine && part.Rotation != 0))
+            return false;
+
+        // Un motor girado se deja con representación neutra mientras el
+        // simulador aún lo trata axialmente. No dibujar una tobera falsa.
+        string? profile = part.Definition.Id switch
+        {
+            "capsule_small" => "capsule-small",
+            "tank_2x4" => "tank-2x4",
+            "tank_1x2" => "tank-1x2",
+            "decoupler_2x1" => "decoupler-2x1",
+            "engine_hawk" => "engine-hawk",
+            "engine_kolibri" => "engine-kolibri",
+            _ => null
+        };
+        if (profile is null) return false;
+        if (!_civilFlightProfiles.TryGetValue(profile, out Texture2D? art))
+        {
+            art = GD.Load<Texture2D>($"res://Assets/Editor/Parts/Assembly/Civil/{profile}.svg");
+            if (art is not null && (art.GetWidth() != part.Definition.Width * 64
+                || art.GetHeight() != part.Definition.Height * 64))
+                art = null; // No estirar un activo distinto de la huella declarada.
+            _civilFlightProfiles[profile] = art;
+        }
+        if (art is null) return false;
+
+        (Vector2 center, Vector2 size, float angle) = CivilFlightFrame(part.Rotation, corners);
+        DrawSetTransform(center, angle);
+        DrawTextureRect(art, new Rect2(-size * .5f, size), false, tint);
+        DrawSetTransform(Vector2.Zero);
+        return true;
+    }
+
+    // corners: +X en 0→1, +Y en 0→3. El signo del giro local
+    // coincide con el editor porque Y de pantalla apunta hacia abajo.
+    internal static (Vector2 Center, Vector2 Size, float Angle) CivilFlightFrame(int rotation, Vector2[] corners)
+    {
+        Vector2 axis = corners[1] - corners[0];
+        Vector2 size = new(axis.Length(), (corners[3] - corners[0]).Length());
+        if ((rotation & 1) != 0) size = new(size.Y, size.X);
+        return ((corners[0] + corners[2]) * .5f, size, axis.Angle() - Mathf.Pi * .5f * rotation);
+    }
+}

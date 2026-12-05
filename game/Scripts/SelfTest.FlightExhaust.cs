@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
+using Ors.Core.Persistence;
 using Ors.Core.Physics;
 using Ors.Core.World;
 
@@ -55,7 +56,19 @@ public static partial class SelfTest
                 string label = compact ? "compacto" : "motor-unico";
                 vessel.SetEngines(false);
                 Need(Count(sim) == 0, "Motor activo antes de encender.");
+                string originalPlan = VesselDesignStore.ToJson(vessel);
+                double originalMass = vessel.TotalMass;
+                renderer.ShowCivilFlightArt = false;
+                using Image flat = await Capture(label + "-bloques-anteriores");
+                var originalMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+                renderer.ShowCivilFlightArt = true;
                 using Image off = await Capture(label + "-apagado");
+                Need(Difference(flat, off) > 500 && SameMarks(originalMarks), "La piel no cambió o cambió las huellas.");
+                foreach (PartInstance part in vessel.Parts)
+                    Need(PiecePixelsChanged(flat, off, originalMarks[part.Id]) > 25,
+                        $"No se ve la piel de {part.Definition.Id} en {label}.");
+                Need(vessel.TotalMass == originalMass && VesselDesignStore.ToJson(vessel) == originalPlan,
+                    "Aplicar el arte cambió los datos del plano.");
                 vessel.SetEngines(true);
                 int active = compact ? 3 : 1;
                 Need(Count(sim) == active, "No se ven todos los motores encendidos.");
@@ -95,6 +108,24 @@ public static partial class SelfTest
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
             }
 
+            var rotated = new Vessel("Banco de giro de piel");
+            var rotatedTank = rotated.AddPart(PartCatalog.Require("tank_2x4"), -2, 0, rotation: 1);
+            rotated.AddPart(PartCatalog.Require("capsule_small"), -1, 2);
+            Need(rotated.Validate().IsValid, "Acople del depósito girado inválido.");
+            renderer.Sim = new FlightSimulator(system, rotated, earth, orbit);
+            renderer.Sim.RigidBody.Angle = -.86;
+            renderer.ShowCivilFlightArt = false;
+            using Image turnedFlat = await Capture("deposito-girado-bloques");
+            var rotatedMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+            renderer.ShowCivilFlightArt = true;
+            using Image turnedCivil = await Capture("deposito-girado-piel");
+            var tankCorners = rotatedMarks[rotatedTank.Id];
+            var frame = WorldRenderer.CivilFlightFrame(rotatedTank.Rotation, tankCorners);
+            Need(Difference(turnedFlat, turnedCivil) > 500 && SameMarks(rotatedMarks)
+                && Mathf.IsEqualApprox(frame.Size.Y / frame.Size.X, 2),
+                "La piel estiró la pieza girada o alteró la huella.");
+
+            GD.Print($"PIELVUELO OK size={size.X}x{size.Y} arte=6 huellas=True planos=True giro=True");
             GD.Print($"EFECTOSVUELO OK size={size.X}x{size.Y}");
             tree.Quit(0);
 
@@ -107,6 +138,24 @@ public static partial class SelfTest
                 Need(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se pudo conservar la captura.");
                 return image;
             }
+
+            static int PiecePixelsChanged(Image a, Image b, Vector2[] corners)
+            {
+                int minX = Math.Max(0, (int)Math.Ceiling(corners.Min(p => p.X)) + 2);
+                int maxX = Math.Min(a.GetWidth(), (int)Math.Floor(corners.Max(p => p.X)) - 2);
+                int minY = Math.Max(0, (int)Math.Ceiling(corners.Min(p => p.Y)) + 2);
+                int maxY = Math.Min(a.GetHeight(), (int)Math.Floor(corners.Max(p => p.Y)) - 2);
+                int count = 0;
+                for (int y = minY; y < maxY; y++)
+                    for (int x = minX; x < maxX; x++)
+                        if (a.GetPixel(x, y) != b.GetPixel(x, y)) count++;
+                return count;
+            }
+
+            bool SameMarks(System.Collections.Generic.Dictionary<int, Vector2[]> before)
+                => before.Count == renderer.PartMarks.Count
+                    && renderer.PartMarks.All(mark => before.TryGetValue(mark.PartId, out Vector2[]? corners)
+                        && corners.SequenceEqual(mark.Corners));
 
             static int Count(FlightSimulator sim) => sim.Vessel.Parts.Count(p =>
                 WorldRenderer.VisiblePower(sim, p, sim.Vessel.HasReachableFuel) > 0);
