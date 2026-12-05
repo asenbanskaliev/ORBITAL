@@ -184,7 +184,117 @@ public static partial class SelfTest
                     && multiple.Parts.Count(p => WorldRenderer.RecoveryCanopyVisible(sim, p)) == 2,
                     "El banco no tiene dos unidades visibles y en uso.");
                 using Image dual = await Take("lona-doble");
+                var triple = Build("montaje");
+                // Una sola cápsula: dos soportes alojan los paquetes laterales.
+                // Todas son piezas existentes unidas, sin velas decorativas extra.
+                foreach (int side in new[] { -1, 1 })
+                {
+                    triple.AddPart(PartCatalog.Require("strut_1x1"), side < 0 ? -2 : 1, 1);
+                    triple.AddPart(PartCatalog.Require("parachute_2x1"), side < 0 ? -3 : 1, 2);
+                }
+                Need(triple.Validate().IsValid && triple.Parts.Count(p => p.Definition.Id == "capsule_small") == 1,
+                    "El montaje de una cápsula con tres paquetes no es válido.");
+                sim = Below(earth, 250, triple, .6);
+                Need(triple.TryDeployParachutes(sim, out _), "No abre el conjunto de tres.");
+                var packs = triple.Parts.Where(p => p.ParachuteDeployed).ToArray();
+                Need(packs.Length == 3, "El banco no tiene tres paquetes desplegados.");
+                packs[1].ParachuteDeployed = packs[2].ParachuteDeployed = false;
+                using Image solo = await Take("lona-una-de-tres");
+                Need(renderer.RecoveryCanopyMarks.Count == 1, "Aparecieron velas sin desplegar.");
+                packs[1].ParachuteDeployed = packs[2].ParachuteDeployed = true;
+                using Image full = await Take("lona-tres");
+                var capsule = triple.Parts.Single(p => p.Definition.Id == "capsule_small");
+                foreach (var support in triple.Parts.Where(p => p.Definition.Id == "strut_1x1"))
+                {
+                    var pack = packs.Single(p => WorldRenderer.RecoverySupportSide(support, capsule, p) != 0);
+                    var corners = renderer.PartMarks.Single(m => m.PartId == support.Id).Corners;
+                    int direction = WorldRenderer.RecoverySupportSide(support, capsule, pack);
+                    Vector2 sample = (corners[0] + corners[2]) * .5f
+                        + (corners[1] - corners[0]) * (.79f * direction);
+                    Color bridge = full.GetPixel((int)sample.X, (int)sample.Y);
+                    Need(bridge.R > .28f && bridge.G > .30f, "El soporte conserva un hueco visible.");
+                    pack.Attached = false;
+                    Need(WorldRenderer.RecoverySupportSide(support, capsule, pack) == 0, "Aparece una unión falsa.");
+                    pack.Attached = true;
+                }
+                var basis = renderer.RecoveryCanopyMarks.OrderBy(p => p.Anchor.X).ToArray();
+                Need(basis.Length == 3, "No aparecen tres velas diferentes.");
+                var lateral = basis.OrderBy(p => p.Skirt.X).ToArray();
+                Need(lateral.Zip(lateral.Skip(1), (a, b) => b.Skirt.X - a.Skirt.X)
+                    .All(distance => distance > lateral[0].Width * .66f), "El abanico superpone las velas.");
+                double deployedArea = ParachuteRules.EffectiveDeployedArea(sim);
+                using Image stable = await Take("lona-tres-pausa");
+                Need(Different(full, stable) == 0, "La foto de tres telas no se congela al pausar.");
+                if (!large)
+                {
+                    await TresEnMovimiento(triple, basis, deployedArea);
+                    await TresSobreElAgua(triple);
+                }
                 GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
+                GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True capsulas=1 soportes=True area={deployedArea:F3}");
+
+                async Task TresSobreElAgua(Vessel rig)
+                {
+                    // Simulación real de flotación/impacto, sin reposicionar al tocar.
+                    double water = Enumerable.Range(0, 720).Select(i => i * Math.Tau / 720)
+                        .First(a => system.IsWaterAt(earth, a));
+                    Vec2d position = Vec2d.FromAngle(water, system.SurfaceRadiusAt(earth, water) + 35);
+                    Vec2d fall = Vec2d.FromAngle(water, -20);
+                    foreach (var pack in rig.Parts) pack.ParachuteDeployed = false;
+                    var flight = new FlightSimulator(system, rig, earth,
+                        new OrbitalState(0, position, CoRotation.VelocityAt(earth, position) + fall));
+                    flight.RigidBody.Angle = water - Math.PI / 2;
+                    renderer.Sim = flight;
+                    Need(rig.TryDeployParachutes(flight, out _), "No abre el conjunto sobre el agua.");
+                    using Image aire = await Capture("velas-tres-antes-del-agua");
+                    Need(renderer.RecoveryCanopyMarks.Count == 3, "No hay tres velas antes del amerizaje.");
+                    for (int i = 0; i < 1600 && flight.Mode == FlightMode.Physics; i++)
+                        flight.AdvancePhysics(.025);
+                    Need(flight.Mode == FlightMode.Splashed, "El conjunto no amerizó en la prueba.");
+                    using Image contacto = await Capture("velas-tres-contacto");
+                    Need(renderer.RecoveryCanopyMarks.Count == 3, "Alguna tela desaparece en el contacto.");
+                    var contact = renderer.RecoveryCanopyMarks.OrderBy(m => m.Anchor.X).ToArray();
+                    flight.AdvancePhysics(1.23);
+                    using Image caida = await Capture("velas-tres-colapso");
+                    var collapsed = renderer.RecoveryCanopyMarks.OrderBy(m => m.Anchor.X).ToArray();
+                    Need(collapsed.Length == 3 && collapsed.Max(m => m.Alpha) - collapsed.Min(m => m.Alpha) > .10f
+                        && collapsed.Zip(contact, (a, b) => Math.Abs(a.Skirt.Y - a.Anchor.Y)
+                            / Math.Max(1f, Math.Abs(b.Skirt.Y - b.Anchor.Y))).All(ratio => ratio < .72f), "El colapso triple no es visible ni escalonado.");
+                    flight.AdvancePhysics(1.10);
+                    using Image retirada = await Capture("velas-tres-retirada");
+                    Need(renderer.RecoveryCanopyMarks.Count == 0, "Cuelga una tela después del efecto.");
+                    GD.Print($"VELASTRESAGUA OK contacto=3 colapso=3 retirada=0 impacto={flight.LastImpactSpeed:F3}");
+
+                    async Task<Image> Capture(string name)
+                    {
+                        renderer.Zoom = (Math.Max(0, flight.Altitude) + 14) / 14 * 1.65;
+                        return await Take(name);
+                    }
+                }
+
+                async Task TresEnMovimiento(Vessel rig, WorldRenderer.RecoveryCanopyPoseMark[] original, double area)
+                {
+                    const int count = 18;
+                    string path = "velas-secuencia";
+                    Directory.CreateDirectory(Path.Combine(folder, path));
+                    bool movimientoDistinto = false;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var frameSim = Below(earth, 250, rig, .6 + i / 12d);
+                        using Image frame = await Take(Path.Combine(path, i.ToString("D3")));
+                        var actual = renderer.RecoveryCanopyMarks.OrderBy(p => p.Anchor.X).ToArray();
+                        Need(actual.Length == 3 && actual.Zip(original, (a, b) => a.Anchor.DistanceTo(b.Anchor))
+                            .All(distance => distance < .001f), "Un anclaje se mueve respecto a su paquete.");
+                        Need(ParachuteRules.EffectiveDeployedArea(frameSim) == area, "Cambió el área física en la prueba de arte.");
+                        if (i > 0)
+                        {
+                            float[] offsets = actual.Zip(original, (a, b) => a.Skirt.X - b.Skirt.X).ToArray();
+                            movimientoDistinto |= offsets.Max() - offsets.Min() > 5f;
+                        }
+                    }
+                    Need(movimientoDistinto, "Las tres telas se mueven al mismo compás.");
+                    GD.Print($"SECUENCIAVELAS OK cuadros={count} fps=12 anclajes=True fases=True area=True");
+                }
             }
 
             // Verifica que la cuerda se ve pegada al paquete, no solo
@@ -275,8 +385,21 @@ public static partial class SelfTest
                 Need(caliente && parcial && completo && sim.Mode == FlightMode.Splashed
                     && sim.LastImpactSpeed is > 7.8 and < 8.0,
                     "No se completó el amerizaje de la misma cápsula de prueba.");
+                double tiempoContacto = sim.Time;
                 using Image contacto = await Capturar("amerizaje-continuo");
-                GD.Print($"RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True impacto={sim.LastImpactSpeed:F3} tiempo={sim.Time:F2}");
+                Need(renderer.RecoveryCanopyMarks.Count == 1, "La tela desaparece al tocar el agua.");
+                var llegada = renderer.RecoveryCanopyMarks[0];
+                sim.AdvancePhysics(.86);
+                using Image colapso = await Capturar("amerizaje-lona-caida");
+                Need(renderer.RecoveryCanopyMarks.Count == 1
+                    && renderer.RecoveryCanopyMarks[0].Skirt.DistanceTo(renderer.RecoveryCanopyMarks[0].Anchor)
+                        < llegada.Skirt.DistanceTo(llegada.Anchor) * .85f,
+                    "La lona no cae hacia el agua.");
+                sim.AdvancePhysics(1.6);
+                using Image aguaSinLona = await Capturar("amerizaje-lona-disipada");
+                Need(renderer.RecoveryCanopyMarks.Count == 0, "El efecto no se retira al terminar.");
+                GD.Print("VELASAMERIZAJE OK contacto=True colapso=True retirada=True");
+                GD.Print($"RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True impacto={sim.LastImpactSpeed:F3} tiempo={tiempoContacto:F2}");
 
                 async Task<Image> Capturar(string nombre)
                 {

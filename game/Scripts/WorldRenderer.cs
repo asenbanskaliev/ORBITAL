@@ -483,6 +483,7 @@ public partial class WorldRenderer : Node2D
 
         if (active)
         {
+            BeginRecoveryCanopyPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
         }
@@ -535,10 +536,10 @@ public partial class WorldRenderer : Node2D
 
             if (active && ShowRecoveryArt && part.ParachuteDeployed)
                 DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
-            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
-                DrawColoredPolygon(corners, color);
-            else
+            if (DrawRecoveryProfile(part, corners, tint ?? Colors.White))
                 DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            else if (!DrawRecoverySupport(simulator.Vessel, part, corners, tint ?? Colors.White))
+                DrawColoredPolygon(corners, color);
 
             if (active)
             {
