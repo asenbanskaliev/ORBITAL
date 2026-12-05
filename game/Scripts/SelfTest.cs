@@ -176,7 +176,7 @@ public static partial class SelfTest
             return true;
         }
 
-        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test"))
+        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test") || HasFlag("--flight-cockpit-test"))
         {
             return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }
