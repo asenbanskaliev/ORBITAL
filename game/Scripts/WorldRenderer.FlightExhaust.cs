@@ -125,7 +125,7 @@ public partial class WorldRenderer
                         Vec2d radial = body.Position.Normalized;
                         double groundRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
                         Vector2 ground = ToScreen(radial * groundRadius, reference, center, scale, referenceAngle);
-                        float gap = Vector2.Dot(ground - origin, axis);
+                        float gap = (ground - origin).Dot(axis);
                         // No se pinta la llama atravesando el hormigón: en su
                         // lugar queda la pequeña luz inicial mezclada con humo.
                         length = Mathf.Min(length, Mathf.Max(3 * viewportScale, gap + 3 * viewportScale));
