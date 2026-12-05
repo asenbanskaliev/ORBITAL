@@ -19,6 +19,18 @@ public partial class Main
     {
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_QA_MAP_OBJECTIVES") is not null)
+            {
+                await AuditMapObjectives();
+                return;
+            }
+
+            if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_RUN") is not null)
+            {
+                await TestNavigableSystem();
+                return;
+            }
+
             var tree = GetTree();
             string stem = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_CAPTURE_NAME") ?? "mapa";
             string? output = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_CAPTURE_DIR");

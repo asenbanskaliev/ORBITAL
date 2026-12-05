@@ -10,6 +10,9 @@ public partial class Main
     {
         _renderer.ReadableOrbitalMap = true;
         _renderer.MapLabelReservations = _hud.CopyMapLabelReservations;
+        _hud.CanPlaceObjectiveNotice = _renderer.MapObjectiveSlotClear;
+        _renderer.ObjectiveGeometryWanted = () => _hud.ObjectivePreviewPending;
+        _hud.MapObjectivesLayoutChanged = () => _renderer.QueueRedraw();
         _hud.ConnectCompactMap(
             () => (_paused ? Hud.MapHudView.Flight
                 : _renderer.MapMode ? Hud.MapHudView.Orbital
@@ -48,7 +51,10 @@ public partial class Main
             selectWarp: SelectCompactMapWarp,
             hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 },
             readWarpStep: ReadCompactMapWarpStep,
-            selectWarpStep: SelectCompactMapWarpStep);
+            selectWarpStep: SelectCompactMapWarpStep,
+            openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
+            canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
+                && !_renderer.MapMode && !_renderer.SystemView);
     }
 
     private Hud.MapWarpChoice ReadCompactMapWarp(int rate)

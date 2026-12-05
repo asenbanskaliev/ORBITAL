@@ -300,6 +300,8 @@ public partial class Main : Node2D, IFixedKeySink
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
         InstallCompactMapHud();
+        InstallSystemExplorer();
+        InstallMapPilot();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -354,6 +356,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--map-flight-controls-test"))
+            CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--pausa-contexto-test"))
+            CallDeferred(nameof(RunPauseContextAudit));
     }
 
     /// <summary>
@@ -956,6 +962,8 @@ public partial class Main : Node2D, IFixedKeySink
                 _turn -= 1;
             }
 
+            ApplyMapPilotInput(delta);
+
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
             // en la referencia comparte el mando con el giro; aca las flechas
@@ -1079,6 +1087,13 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (!_paused && @event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
+            && TrySelectSystemBody(systemClick.Position))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         // Alt + clic izquierdo activa la pieza que se toca en la vista de
         // vuelo. Alt lo separa de los controles que ya existen y deja el clic
         // simple libre para lo que se agregue despues.
@@ -1104,6 +1119,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (_sandboxPanel.IsOpen && key.Keycode == Key.Escape)
         {
             _sandboxPanel.Close();
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1117,7 +1133,7 @@ public partial class Main : Node2D, IFixedKeySink
             {
                 ResumeGame();
             }
-
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1458,6 +1474,9 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapPilot?.CancelInteraction();
+        if (!_paused)
+            _pause.UseContextFrame(SnapshotPauseContext());
         _paused = true;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
@@ -1469,6 +1488,17 @@ public partial class Main : Node2D, IFixedKeySink
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = false;
         _pause.Close();
         _sandboxPanel.Close();
+        _pause.UseContextFrame(null);
+        _sandboxPanel.UseContextFrame(null);
+    }
+
+    private Texture2D? SnapshotPauseContext()
+    {
+        // El último fotograma del viewport es exactamente el vuelo, mapa o
+        // vista de sistema previa al modal. No se crea una escena de fondo.
+        if (_renderer is null || DisplayServer.GetName() == "headless") return null;
+        using Image? frame = GetViewport().GetTexture().GetImage();
+        return frame is not null && !frame.IsEmpty() ? ImageTexture.CreateFromImage(frame) : null;
     }
 
     /// <summary>
@@ -1511,6 +1541,7 @@ public partial class Main : Node2D, IFixedKeySink
     private void OpenSandbox()
     {
         _pause.Close();
+        _sandboxPanel.UseContextFrame(_pause.ContextFrame);
         _sandboxPanel.Open(_world.Sandbox);
     }
 
@@ -1881,14 +1912,16 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void AdvanceChallenge()
     {
+        Challenge previous = _challenge;
         (Challenge challenge, string? notice) =
-            AdvanceChallengeState(_challenge, _challengeProgress, _sim);
+            AdvanceChallengeState(previous, _challengeProgress, _sim);
 
         _challenge = challenge;
 
         if (notice is not null)
         {
-            _hud.ShowMessage(notice);
+            _hud.ShowChallengeProgress(ChallengeLine(previous), ChallengeLine(challenge), notice,
+                _renderer.MapMode && !_renderer.SystemView);
         }
 
         _hud.ChallengeText = ChallengeLine(_challenge);
@@ -3735,7 +3768,10 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _renderer.MapMode = mapAfter;
+        if (!mapAfter)
+            _mapPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
+        _renderer.QueueRedraw();
 
         if (message.Length > 0)
         {
@@ -4290,7 +4326,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void UpdateTransferPlan()
     {
-        if (_target is null)
+        if (_target is null || _target.Parent != _sim.CurrentBody)
         {
             _plan = null;
             ApplyTarget();

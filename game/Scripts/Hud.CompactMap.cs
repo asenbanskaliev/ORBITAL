@@ -43,19 +43,29 @@ public partial class Hud
     private bool _mapMenuOpen;
     private bool _mapDetailsOpen;
     private bool _mapHudActive;
+    private HBoxContainer _flightMapEntry = null!;
+    private Button _flightMapButton = null!;
+    private Func<bool>? _canOpenFlightMap;
 
     internal void ConnectCompactMap(
         Func<(MapHudView View, double Clock, bool Physics)> readPresentation, Action close,
         Action realTime, Action switchView, Action nextTarget, Action clearTarget,
         Func<bool> apsidesVisible, Action toggleApsides, Func<int, MapWarpChoice> readWarpChoice,
         Action<int> selectWarp, Func<bool> hasProjectedTrace, Func<int, MapWarpChoice> readWarpStep,
-        Action<int> selectWarpStep)
+        Action<int> selectWarpStep, Action openMap, Func<bool> canOpenMap)
     {
         _hasProjectedTrace = hasProjectedTrace;
         _readMapWarpStep = readWarpStep;
         _mapPresentation = readPresentation;
         _apsidesVisible = apsidesVisible;
         _readMapWarpChoice = readWarpChoice;
+        _canOpenFlightMap = canOpenMap;
+        _flightMapEntry = new HBoxContainer { Name = "FlightMapEntry", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        AddChild(_flightMapEntry);
+        _flightMapButton = MapButton(_flightMapEntry, "FlightOpenMap", () =>
+        {
+            if (_canOpenFlightMap?.Invoke() == true) openMap();
+        });
         _compactMapControls = new Control
         {
             Name = "CompactMapHud",
@@ -99,7 +109,11 @@ public partial class Hud
         _compactMapOptions = MapButton(bar, "MapOptions", () =>
         {
             _mapMenuOpen = !_mapMenuOpen;
-            if (!_mapMenuOpen) _mapDetailsOpen = false;
+            if (!_mapMenuOpen)
+            {
+                _mapDetailsOpen = false;
+                CloseMapObjectives(keepMenu: false);
+            }
         });
         _compactMapOptions.ToggleMode = true;
 
@@ -139,6 +153,7 @@ public partial class Hud
         detail.AddChild(_compactApsidesPlain);
         _compactMapMore = MapButton(detail, "MapMore", () => _mapDetailsOpen = !_mapDetailsOpen);
         _compactMapMore.ToggleMode = true;
+        InstallMapObjectives(actions, detail);
 
         _compactMapStatus = MapLabel("MapAlert");
         _compactMapStatus.AddThemeColorOverride("font_color", new Color(1f, 0.80f, 0.43f));
@@ -162,20 +177,30 @@ public partial class Hud
     {
         if (_mapPresentation is null) return;
         var (view, clock, physics) = _mapPresentation();
+        RefreshSystemExplorer(viewport, view == MapHudView.System, Localization.Current != Language.English);
         _mapHudActive = view != MapHudView.Flight;
         _compactMapControls.Visible = _mapHudActive;
+        _flightMapEntry.Visible = !_mapHudActive && _canOpenFlightMap?.Invoke() == true;
+        if (_flightMapEntry.Visible)
+        {
+            bool spanish = Localization.Current != Language.English;
+            _flightMapButton.Text = spanish ? "Mapa" : "Map";
+            _flightMapButton.TooltipText = spanish ? "Abrir el mapa orbital" : "Open the orbital map";
+            _flightMapEntry.Position = new Vector2(viewport.X - _flightMapEntry.GetCombinedMinimumSize().X - 12, 12);
+        }
 
         if (!_mapHudActive)
         {
             _mapMenuOpen = false;
             _mapDetailsOpen = false;
+            CloseMapObjectives(keepMenu: false);
         }
 
         bool full = !_mapHudActive || _mapDetailsOpen;
         _telemetry.Visible = _strip.Visible = _controls.Visible = full;
         if (!_mapHudActive) return;
 
-        _compactMapMenu.Visible = _mapMenuOpen;
+        _compactMapMenu.Visible = _mapMenuOpen && !_objectivesOpen;
         PlaceCompactMapActions((Control)_compactMapClose.GetParent().GetParent());
         _compactMapOptions.SetPressedNoSignal(_mapMenuOpen);
         _compactMapMore.SetPressedNoSignal(_mapDetailsOpen);
@@ -222,6 +247,8 @@ public partial class Hud
             }
             _compactWarpReason.Text = reason;
             _compactWarpReason.Visible = reason.Length > 0;
+            bool reference = view == MapHudView.System && _systemRenderer?.SystemReferenceChartActive == true;
+            _compactMapTarget.Visible = !reference;
             _compactMapTarget.Text = Target is null ? (es ? "Sin destino" : "No destination")
                 : FitText(_compactMapTarget, (es ? "Destino: " : "Destination: ") + Target.DisplayName, 225);
             RefreshMapManeuverCard(view, es, culture);
@@ -229,9 +256,9 @@ public partial class Hud
                 ? (es ? "Vista del sistema" : "System view")
                 : (es ? "Mapa orbital" : "Orbital map");
             _compactMapNextTarget.Text = es ? "Siguiente destino" : "Next destination";
-            _compactMapNextTarget.Visible = Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody);
+            _compactMapNextTarget.Visible = view == MapHudView.Orbital && Sim.World.Bodies.Any(body => body.Parent == Sim.CurrentBody);
             _compactMapClearTarget.Text = es ? "Quitar destino" : "Clear destination";
-            _compactMapClearTarget.Visible = Target is not null;
+            _compactMapClearTarget.Visible = !reference && Target is not null;
             bool showApsides = _apsidesVisible?.Invoke() == true;
             _compactMapApsides.Visible = view == MapHudView.Orbital;
             _compactMapApsides.SetPressedNoSignal(showApsides);
@@ -268,6 +295,7 @@ public partial class Hud
         _compactMapStatus.Visible = alert.Length > 0;
         _compactMapStatus.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + 5);
         _telemetry.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + StripPadding + 5);
+        RefreshMapObjectives(view, viewport, es, full);
     }
 
     private static string PlainMapApsides(WorldRenderer.ApsisPair pair, bool es, CultureInfo culture)
@@ -316,6 +344,8 @@ public partial class Hud
         Add(_compactMapRealTime);
         Add(_compactMapOptions);
         Add(_compactMapMenu);
+        Add(_objectivesCard);
+        Add(_objectiveNotice);
         Add(_compactMapStatus);
         Add(_strip);
         if (_controls.Visible) destination.Add(new Rect2(_controls.Position, _controls.GetMinimumSize()));

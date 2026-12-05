@@ -260,9 +260,14 @@ public static partial class SelfTest
             Vector2 viewport = hub.GetViewport().GetVisibleRect().Size;
 
             Rect2 BlockRect(string name)
-                => hub.FindChild(name, true, false) is Control control
-                    ? OccupiedRect(control)
-                    : new Rect2(0, 0, float.MaxValue, float.MaxValue);
+            {
+                if (hub.FindChild(name, true, false) is not Control control)
+                    return new Rect2(0, 0, float.MaxValue, float.MaxValue);
+                // Las acciones viven en la cabecera. Mide el margen en el
+                // marco del viewport, no respecto a su contenedor inmediato.
+                Rect2 measured = OccupiedRect(control);
+                return new Rect2(control.GetGlobalRect().Position, measured.Size);
+            }
 
             Rect2 occupied = BlockRect("Header")
                 .Merge(BlockRect("Challenges"))
@@ -415,7 +420,7 @@ public static partial class SelfTest
     private static bool ReportHubTitles(Hub hub)
     {
         string[] keys = { "hub.title.career", "hub.title.challenges", "hub.title.upgrades" };
-        string[] spanish = { "CARRERA", "DESAFIOS", "MEJORAS" };
+        string[] spanish = { "Carrera", "Desafíos", "Mejoras" };
 
         Language previous = Localization.Current;
         var missingEnglish = new List<string>();
@@ -482,7 +487,7 @@ public static partial class SelfTest
     /// </summary>
     private static readonly (string Key, string Spanish)[] HubLanguagePhoto =
     {
-        ("hub.header.funds", "Saldo: {0:0} creditos"),
+        ("hub.header.funds", "Saldo: {0:0} créditos"),
         ("hub.header.missions", "Misiones completadas: {0}"),
         ("hub.noCareer", "Sin carrera iniciada"),
         ("hub.noCareer.body", "Desafios y mejoras se muestran sin progreso guardado."),
@@ -620,7 +625,7 @@ public static partial class SelfTest
             List<string> afterSettings = TextsOf(hub);
             settingsOk = ajustes is not null && panel is not null
                          && HubBodyLines(hub).All(afterSettings.Contains)
-                         && !afterSettings.Contains("Saldo: 4321 creditos");
+                         && !afterSettings.Contains("Saldo: 4321 créditos");
         }
         finally
         {
