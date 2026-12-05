@@ -34,6 +34,16 @@ public enum BurnPhase
 /// no contando segundos: asi el corte es correcto aunque la masa baje y la
 /// aceleracion suba mientras se quema.
 /// </summary>
+public enum BurnAbortReason
+{
+    Cancelled, NoControl, NoFuel, NoThrust, InvalidFlight, InvalidPlan, BodyChanged
+}
+
+public readonly record struct BurnExecutionReport(
+    double PlannedDeltaV, Vec2d DeliveredVector, double AlongTargetDeltaV,
+    double CrossTrackDeltaV, double? StartTime, double? EndTime,
+    BurnPhase Phase, BurnAbortReason? AbortReason);
+
 public sealed class BurnAutopilot
 {
     /// <summary>Error angular por debajo del cual se considera alineada, en radianes.</summary>
@@ -52,6 +62,18 @@ public sealed class BurnAutopilot
     private readonly double _targetAngle;
 
     private double _lastTime = double.NaN;
+    private FlightSimulator? _measuredSim;
+    private string? _bodyCode;
+    private long _generation;
+    private Vec2d _lastEngineDeltaV;
+    private Vec2d _delivered;
+    private double? _firstBurnTime;
+    private double? _lastBurnTime;
+
+    public BurnAbortReason? AbortReason { get; private set; }
+    public BurnExecutionReport Report => new(_node.TotalDeltaV, _delivered,
+        ExecutedDeltaV, (_delivered - _node.BurnDirection * Vec2d.Dot(_delivered, _node.BurnDirection)).Magnitude,
+        _firstBurnTime, _lastBurnTime, Phase, AbortReason);
 
     public BurnAutopilot(
         ManoeuvreNode node,
@@ -75,7 +97,7 @@ public sealed class BurnAutopilot
     public BurnPhase Phase { get; private set; } = BurnPhase.Waiting;
 
     /// <summary>Delta-v ya aplicado, en m/s.</summary>
-    public double ExecutedDeltaV { get; private set; }
+    public double ExecutedDeltaV => Math.Max(0, Vec2d.Dot(_delivered, _node.BurnDirection));
 
     /// <summary>Delta-v que falta aplicar, en m/s.</summary>
     public double RemainingDeltaV => System.Math.Max(0.0, _node.TotalDeltaV - ExecutedDeltaV);
@@ -96,17 +118,40 @@ public sealed class BurnAutopilot
     public void Update(FlightSimulator sim)
     {
         double deltaTime = double.IsNaN(_lastTime) ? 0.0 : sim.Time - _lastTime;
-
-        // Si el reloj retrocedio —cargar una partida, por ejemplo— el paso es
-        // negativo y cualquier calculo con el da resultados absurdos. Se
-        // resincroniza y se espera al proximo paso real.
-        if (deltaTime < 0)
+        if (_measuredSim is null)
         {
+            _measuredSim = sim;
+            _bodyCode = sim.CurrentBody.CodeName;
+            _generation = sim.EngineMeasurementGeneration;
+            _lastEngineDeltaV = sim.IntegratedEngineDeltaV;
+        }
+        if (!ReferenceEquals(_measuredSim, sim) || deltaTime < 0
+            || _generation != sim.EngineMeasurementGeneration)
+        {
+            // Una carga no entrega impulso: resincronizar sin contabilizar
+            // el salto de reloj ni reutilizar el impulso de otro simulador.
+            _measuredSim = sim;
+            _bodyCode = sim.CurrentBody.CodeName;
+            _generation = sim.EngineMeasurementGeneration;
+            _lastEngineDeltaV = sim.IntegratedEngineDeltaV;
             _lastTime = sim.Time;
+            _delivered = Vec2d.Zero;
+            _firstBurnTime = _lastBurnTime = null;
             sim.Throttle = 0;
             return;
         }
 
+        if (Phase == BurnPhase.Burn && deltaTime > 0)
+        {
+            Vec2d increment = sim.IntegratedEngineDeltaV - _lastEngineDeltaV;
+            if (MathUtil.IsFinite(increment) && increment.SqrMagnitude > 0)
+            {
+                _delivered += increment;
+                _firstBurnTime ??= _lastTime;
+                _lastBurnTime = sim.Time;
+            }
+        }
+        _lastEngineDeltaV = sim.IntegratedEngineDeltaV;
         _lastTime = sim.Time;
 
         if (IsFinished)
@@ -115,10 +160,40 @@ public sealed class BurnAutopilot
             return;
         }
 
-        if (!sim.Vessel.HasFuelInActiveStage || sim.Vessel.ActiveThrust <= 0)
+        if (_bodyCode != sim.CurrentBody.CodeName)
         {
-            Phase = BurnPhase.Aborted;
+            Abort(sim, BurnAbortReason.BodyChanged);
+            return;
+        }
+        if (sim.Mode is FlightMode.Destroyed or FlightMode.Landed or FlightMode.Splashed)
+        {
+            Abort(sim, BurnAbortReason.InvalidFlight);
+            return;
+        }
+        if (!double.IsFinite(_startTime) || !double.IsFinite(_node.TotalDeltaV))
+        {
+            Abort(sim, BurnAbortReason.InvalidPlan);
+            return;
+        }
+        if (RemainingDeltaV <= CutoffDeltaV)
+        {
+            Phase = BurnPhase.Done;
             sim.Throttle = 0;
+            return;
+        }
+        if (!sim.Vessel.HasControl)
+        {
+            Abort(sim, BurnAbortReason.NoControl);
+            return;
+        }
+        if (!sim.Vessel.HasFuelInActiveStage)
+        {
+            Abort(sim, BurnAbortReason.NoFuel);
+            return;
+        }
+        if (sim.Vessel.ActiveThrust <= 0)
+        {
+            Abort(sim, BurnAbortReason.NoThrust);
             return;
         }
 
@@ -130,9 +205,12 @@ public sealed class BurnAutopilot
             return;
         }
 
-        if (RemainingDeltaV <= CutoffDeltaV)
+        // No se acredita un salto sobre rieles como empuje y se pide
+        // integración física antes de volver a encender.
+        if (!sim.Warp.IsPhysicsMode || sim.Mode == FlightMode.OnRails)
         {
-            Phase = BurnPhase.Done;
+            sim.Warp.Reset();
+            Phase = BurnPhase.Align;
             sim.Throttle = 0;
             return;
         }
@@ -149,9 +227,14 @@ public sealed class BurnAutopilot
         Phase = BurnPhase.Burn;
         sim.Throttle = 1.0;
 
-        // Fuerza en kN sobre masa en toneladas da m/s^2 directamente.
-        double acceleration = sim.Vessel.CurrentThrust(sim.Throttle) * MathUtil.G0 / sim.RigidBody.Mass;
-        ExecutedDeltaV += acceleration * deltaTime;
+        // La próxima actualización leerá sólo el impulso integrado.
+    }
+
+    private void Abort(FlightSimulator sim, BurnAbortReason reason)
+    {
+        Phase = BurnPhase.Aborted;
+        AbortReason = reason;
+        sim.Throttle = 0;
     }
 
     /// <summary>
@@ -172,6 +255,7 @@ public sealed class BurnAutopilot
         if (!IsFinished)
         {
             Phase = BurnPhase.Aborted;
+            AbortReason = BurnAbortReason.Cancelled;
         }
     }
 
