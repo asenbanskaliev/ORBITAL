@@ -154,9 +154,10 @@ public partial class Hud
         _systemCenter.Disabled = chosen is null || chosen == focus;
         bool reference = _systemRenderer.SystemReferenceChartActive;
         _systemReference.Visible = _systemRenderer.HasSystemReferenceChart;
-        _systemReference.Text = reference ? (es ? "Mapa de vuelo" : "Flight map") : (es ? "Carta JPL" : "JPL chart");
+        _systemReference.Text = reference ? (es ? "Mapa de vuelo" : "Flight map") : (es ? "Vista de planetas" : "Planet view");
+        _systemReference.AccessibilityName = _systemReference.Text;
         _systemReference.TooltipText = es
-            ? "Comparar posiciones planetarias sin alterar la partida" : "Compare planetary positions without changing the flight";
+            ? "Ver las posiciones de los planetas sin cambiar tu vuelo" : "See where the planets are without changing your flight";
         _systemTarget.Visible = !reference;
         if (reference)
         {

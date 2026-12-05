@@ -732,6 +732,8 @@ public partial class WorldRenderer : Node2D
             _lastSystemOrbitStart[body.CodeName] = points[0];
         }
 
+        PaintSystemFlightRoute(size, center, frame, overview);
+
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
         // antes que al hijo y deja a los hermanos en el orden en que se declararon.
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
@@ -851,6 +853,11 @@ public partial class WorldRenderer : Node2D
                             + Sim.RigidBody.Velocity.Normalized * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.02, 1.0);
 
         if (double.IsFinite(chartLimit) && (shipAbsolute - frame.Center).Magnitude > chartLimit) return;
+        if (SystemExplorerEnabled)
+        {
+            PaintSystemFlightVectors(size, center, frame, overview, shipAbsolute - frame.Center, shipPoint);
+            return;
+        }
         DrawLine(
             shipPoint,
             ProjectSystem(velocityTip - frame.Center, center, frame, overview),
