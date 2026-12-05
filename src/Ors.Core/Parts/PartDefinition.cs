@@ -147,14 +147,9 @@ public sealed record PartDefinition
     /// la misma forma con la que <see cref="BalloonRules.IsBalloon"/> reconoce el
     /// globo.
     ///
-    /// Es el único reconocimiento del núcleo y lo leen las dos rutas que antes
-    /// tenían su propia copia: la zona que ofrece separarlo
-    /// (<see cref="ActivationZones"/>) y la línea de telemetría del HUD. Las dos
-    /// condiciones son necesarias: la categoría sola no alcanza porque el cono y
-    /// las aletas también son aerodinámicos y no se separan, y el prefijo solo
-    /// tampoco, porque <see cref="FairingSplit"/> únicamente separa una pieza
-    /// aerodinámica: sin la categoría la zona prometería una acción que la regla
-    /// rechaza.
+    /// Lo leen la zona de activación, la separación de fragmentos y el HUD.
+    /// La categoría sola también admitiría conos y aletas; el prefijo solo
+    /// admitiría piezas no aerodinámicas con un nombre parecido.
     /// </summary>
     public bool IsFairing => Category == PartCategory.Aerodynamic
                              && Id.StartsWith(FairingIdPrefix, StringComparison.OrdinalIgnoreCase);

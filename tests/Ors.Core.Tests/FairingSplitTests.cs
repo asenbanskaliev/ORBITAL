@@ -10,51 +10,25 @@ namespace Ors.Core.Tests;
 /// <summary>
 /// Verifica el despliegue del carenado por fragmentos.
 ///
-/// El carenado no es una sola pieza que desaparece: al desplegarse se parte en
-/// sus fragmentos aerodinámicos y cada uno se desprende de la nave. El resto
-/// del cohete, con la cápsula y los tanques, sigue volando.
+/// Las aletas y conos no se desprenden con el carenado, aunque lo toquen.
 /// </summary>
 public class FairingSplitTests
 {
-    /// <summary>
-    /// Nave de prueba con un carenado (cono aerodinámico) y una aleta que forma
-    /// parte de él, montados sobre un tanque con motor y cápsula.
-    /// </summary>
-    private static Vessel ConCarenado()
-    {
-        var vessel = new Vessel("Carenado");
-        vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
-        vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
-        vessel.AddPart(PartCatalog.Require("nose_cone_2x2"), 0, 6);
-        vessel.AddPart(PartCatalog.Require("fin_small"), 2, 6);
-        vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 8);
-        return vessel;
-    }
-
-    private static PartInstance Carenado(Vessel vessel)
-        => vessel.Parts.Single(p => p.Definition.Id == "nose_cone_2x2");
-
-    /// <summary>
-    /// Nave con el carenado del catálogo (<c>fairing_2x2</c>), que es la pieza
-    /// que ofrece la zona de activación, y una aleta que se desprende con él.
-    /// </summary>
     private static Vessel ConCarenadoDeZona()
     {
         var vessel = new Vessel("Carenado");
         vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
         vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
-        vessel.AddPart(PartCatalog.Require("fairing_2x2"), 0, 6);
-        vessel.AddPart(PartCatalog.Require("fin_small"), 2, 6);
-        vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 8);
+        vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
+        vessel.AddPart(PartCatalog.Require("fairing_2x2"), 2, 6);
+        vessel.AddPart(PartCatalog.Require("fin_small"), 2, 4);
+        vessel.AddPart(PartCatalog.Require("nose_cone_2x2"), 1, 8);
         return vessel;
     }
 
-    /// <summary>
-    /// Simulador de la nave en vuelo libre lejos de la atmósfera: el
-    /// desprendimiento se mira en el instante de la activación, sin arrastre ni
-    /// gravedad de por medio. La velocidad inicial es la del cuerpo, así que la
-    /// única diferencia entre nave y fragmento es la separación.
-    /// </summary>
+    private static PartInstance Carenado(Vessel vessel)
+        => vessel.Parts.Single(p => p.Definition.IsFairing);
+
     private static FlightSimulator EnVuelo(Vessel vessel)
     {
         var system = DefaultSolarSystem.Create();
@@ -64,50 +38,65 @@ public class FairingSplitTests
     }
 
     [Fact]
-    public void DesplegarUnCarenado_DesprendeSusPiezas()
+    public void ElCarenadoAislado_SeDesprendeSinPiezasVecinas()
     {
-        var vessel = ConCarenado();
-        PartInstance carenado = Carenado(vessel);
-        double masaAntes = vessel.TotalMass;
+        var vessel = new Vessel("Carenado aislado");
+        PartInstance fairing = vessel.AddPart(PartCatalog.Require("fairing_2x2"), 0, 0);
 
-        IReadOnlyList<PartInstance> desprendidas = FairingSplit.Split(vessel, carenado);
-
-        // El carenado se parte en sus fragmentos aerodinámicos: el cono y la aleta.
-        Assert.Equal(2, desprendidas.Count);
-        Assert.Contains(carenado, desprendidas);
-        Assert.Contains(desprendidas, p => p.Definition.Id == "fin_small");
-
-        // Ninguna pieza desprendida sigue unida y la nave pierde su masa.
-        Assert.All(desprendidas, p => Assert.False(p.Attached));
-        Assert.True(vessel.TotalMass < masaAntes);
-
-        // La cápsula y el tanque siguen unidos: el carenado se va solo.
-        Assert.Contains(vessel.Parts, p => p.Attached && p.Definition.Id == "capsule_small");
-        Assert.Contains(vessel.Parts, p => p.Attached && p.Definition.Id == "tank_2x4");
-
-        // La velocidad de separación crece con la fuerza aplicada.
-        Assert.True(FairingSplit.SeparationSpeed(1.5) > FairingSplit.SeparationSpeed(1.0));
+        Assert.Same(fairing, Assert.Single(FairingSplit.Split(vessel, fairing)));
+        Assert.False(fairing.Attached);
     }
 
     [Fact]
-    public void UnaPiezaQueNoEsCarenado_NoSeParte()
+    public void SoloSeDesprendenLosCarenadosConectados_YNoCruzaUnaAleta()
     {
-        var vessel = ConCarenado();
-        PartInstance tanque = vessel.Parts.Single(p => p.Definition.Id == "tank_2x4");
+        var vessel = ConCarenadoDeZona();
+        PartInstance fairing = Carenado(vessel);
+        PartInstance vecino = vessel.AddPart(fairing.Definition, 4, 6);
+        PartInstance otroGrupo = vessel.AddPart(fairing.Definition, 2, 2);
+        double masaAntes = vessel.TotalMass;
 
-        IReadOnlyList<PartInstance> desprendidas = FairingSplit.Split(vessel, tanque);
+        Assert.Equal(new[] { fairing, vecino }, FairingSplit.Split(vessel, fairing).ToArray());
+        Assert.False(fairing.Attached);
+        Assert.False(vecino.Attached);
+        Assert.True(otroGrupo.Attached);
+        Assert.All(vessel.Parts.Where(p => !p.Definition.IsFairing), p => Assert.True(p.Attached));
+        Assert.Equal(masaAntes - fairing.Definition.DryMass - vecino.Definition.DryMass, vessel.TotalMass, 9);
+        Assert.True(FairingSplit.SeparationSpeed(1.5) > FairingSplit.SeparationSpeed(1.0));
+    }
 
-        Assert.Empty(desprendidas);
-        Assert.True(tanque.Attached);
+    [Theory]
+    [InlineData("tank_2x4")]
+    [InlineData("nose_cone_2x2")]
+    [InlineData("fin_small")]
+    public void UnaPiezaQueNoEsCarenado_NoSeParte(string id)
+    {
+        var vessel = ConCarenadoDeZona();
+        PartInstance pieza = vessel.Parts.Single(p => p.Definition.Id == id);
+        var sim = EnVuelo(vessel);
 
-        // La nave queda intacta: no se recortó ninguna pieza.
+        Assert.Empty(FairingSplit.Split(vessel, pieza));
+        Assert.False(sim.SeparateFairing(pieza));
+        Assert.Empty(sim.Debris);
+        Assert.All(vessel.Parts, p => Assert.True(p.Attached));
+    }
+
+    [Fact]
+    public void UnaPiezaDeOtraNave_NoSeParteAunqueCoincidaSuId()
+    {
+        var vessel = ConCarenadoDeZona();
+        PartInstance ajena = Carenado(ConCarenadoDeZona());
+
+        Assert.Equal(Carenado(vessel).Id, ajena.Id);
+        Assert.Empty(FairingSplit.Split(vessel, ajena));
+        Assert.True(ajena.Attached);
         Assert.All(vessel.Parts, p => Assert.True(p.Attached));
     }
 
     [Fact]
     public void ElCarenadoDesplegado_NoSePuedeVolverADesplegar()
     {
-        var vessel = ConCarenado();
+        var vessel = ConCarenadoDeZona();
         PartInstance carenado = Carenado(vessel);
 
         Assert.NotEmpty(FairingSplit.Split(vessel, carenado));
@@ -132,9 +121,9 @@ public class FairingSplitTests
         Assert.True(separado, motivo);
         Assert.Empty(motivo);
 
-        // El carenado y la aleta no desaparecen: pasan a la lista de escombros
-        // con cuerpo propio, que es la misma lista que la vista dibuja.
-        Assert.Equal(2, sim.Debris.Count);
+        // La vista usa esta misma lista de escombros, donde no entra la aleta.
+        Assert.Same(carenado, Assert.Single(sim.Debris).Part);
+        Assert.All(vessel.Parts.Where(p => !p.Definition.IsFairing), p => Assert.True(p.Attached));
         Assert.All(sim.Debris, escombro => Assert.False(escombro.Part.Attached));
         Assert.All(sim.Debris, escombro => Assert.True(escombro.Body.Mass > 0));
 
@@ -158,7 +147,7 @@ public class FairingSplitTests
         double esperada = sim.FairingSeparationSpeed;
         Assert.Equal(2.0, esperada, 6);
 
-        Assert.Equal(2, sim.Debris.Count);
+        Assert.Single(sim.Debris);
         foreach (Debris escombro in sim.Debris)
         {
             Vec2d relativa = escombro.Body.Velocity - sim.RigidBody.Velocity;
@@ -189,7 +178,7 @@ public class FairingSplitTests
 
         Assert.True(ActivationZones.TryActivate(vesselDos, carenadoDos, simDos, out string motivoDos), motivoDos);
 
-        Assert.Equal(2, simDos.Debris.Count);
+        Assert.Single(simDos.Debris);
         foreach (Debris escombro in simDos.Debris)
         {
             Vec2d relativa = escombro.Body.Velocity - simDos.RigidBody.Velocity;

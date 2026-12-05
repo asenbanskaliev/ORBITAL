@@ -3,12 +3,9 @@ namespace Ors.Core.Parts;
 /// <summary>
 /// Despliegue de un carenado por fragmentos.
 ///
-/// La obra de referencia modela el carenado con un SplitModule: al accionarlo
-/// se separa en fragmentos y cada fragmento declara qué piezas se encienden o
-/// apagan y con qué fuerza sale. Acá el modelo es más simple: un carenado es una
-/// pieza <see cref="PartCategory.Aerodynamic"/> y sus fragmentos son las piezas
-/// de la misma categoría que toca. <see cref="Split"/> las desprende todas de
-/// una vez y deja intacto el resto de la nave.
+/// Los fragmentos son exclusivamente carenados conectados entre sí;
+/// el cono y las aletas conservan su propia función y no se expulsan.
+/// <see cref="Split"/> desprende ese grupo y deja intacto el resto.
 ///
 /// Esta clase es la regla pura de la nave: no conoce el cuerpo rígido ni los
 /// escombros. Quien convierte los fragmentos en cuerpos libres es el simulador
@@ -31,14 +28,10 @@ public static class FairingSplit
     /// <summary>
     /// Desprende los fragmentos del carenado indicado.
     ///
-    /// Solo actúa sobre una pieza <see cref="PartCategory.Aerodynamic"/> unida a
-    /// la nave. La categoría es la condición para partir, no la identidad del
-    /// carenado: la pieza que puede partirse es más ancha que
-    /// <see cref="PartDefinition.IsFairing"/>, que además exige el prefijo del
-    /// id. Devuelve los fragmentos desprendidos: el propio carenado y las
-    /// piezas aerodinámicas conectadas a él. Si la pieza no es un carenado, no
-    /// pertenece a la nave o ya fue desplegada, no toca nada y devuelve una
-    /// lista vacía.
+    /// Solo actúa sobre un <see cref="PartDefinition.IsFairing"/> unido a la
+    /// nave. Devuelve el carenado indicado y los carenados conectados que se
+    /// desprenden. Si no es un carenado de esta nave o ya fue desplegado, no
+    /// toca nada y devuelve una lista vacía.
     ///
     /// Recalcula la masa de la nave pero no la del cuerpo rígido ni crea
     /// escombros: el llamador tiene que convertirlos en cuerpos libres antes de
@@ -52,7 +45,7 @@ public static class FairingSplit
 
         if (fairing is null
             || !fairing.Attached
-            || fairing.Definition.Category != PartCategory.Aerodynamic
+            || !fairing.Definition.IsFairing
             || !ReferenceEquals(vessel.FindPart(fairing.Id), fairing))
         {
             return Array.Empty<PartInstance>();
@@ -92,9 +85,8 @@ public static class FairingSplit
         => forceMultiplier > 0.0 ? BaseSeparationSpeed * forceMultiplier : 0.0;
 
     /// <summary>
-    /// Fragmentos del carenado: la pieza indicada y las piezas aerodinámicas que
-    /// se tocan con ella, sin cruzar por piezas de otra categoría. Un carenado no
-    /// se lleva un tanque ni una cápsula que solo lo rozan.
+    /// Recorre solo carenados conectados; una pieza de otra clase no se
+    /// desprende ni sirve de puente entre dos grupos de carenados.
     /// </summary>
     private static List<PartInstance> CollectFragments(Vessel vessel, PartInstance fairing)
     {
@@ -113,7 +105,7 @@ public static class FairingSplit
             foreach (PartInstance candidate in attached)
             {
                 if (visited.Contains(candidate.Id)
-                    || candidate.Definition.Category != PartCategory.Aerodynamic)
+                    || !candidate.Definition.IsFairing)
                 {
                     continue;
                 }

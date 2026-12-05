@@ -1,0 +1,30 @@
+name: ORBITAL · Separación aislada del carenado
+on:
+  push:
+    branches: [candidate/orbital-carenado-aislado-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas-windows:
+    name: Identidad, desprendimiento y núcleo en Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Probar solos, conectados y con vecinos de otra clase
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --filter "FullyQualifiedName~FairingSplitTests|FullyQualifiedName~FairingIdentityTests" --logger "trx;LogFileName=carenado.trx"
+      - name: Probar el núcleo completo
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --no-build --nologo --logger "trx;LogFileName=nucleo.trx"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: pruebas-carenado-windows
+          path: tests/Ors.Core.Tests/TestResults/*.trx
+          retention-days: 7
