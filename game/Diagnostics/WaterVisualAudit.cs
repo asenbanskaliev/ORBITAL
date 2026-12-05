@@ -381,11 +381,13 @@ public partial class WaterVisualAudit : Node
             GD.Print("OLEAJE CLIP OK cuadros=36 fps=12 sinInterpolar=True");
         }
 
-        // Banco independiente de flotadores: no se altera la trayectoria
-        // durante las capturas del agua anteriores.
+        // Banco independiente de flotadores. El último tramo ABBA deja
+        // desactivado el agua detallada; restaurarla también en 1080p.
+        renderer.DetailedWaterEnabled = true;
         renderer.Sim = Seed(day, true, 1.2, 2.8);
         await Capture("flotadores-aire");
-        Need(renderer.RecoveryBagMarks.Count == 0, "Flotadores desplegados antes del agua.");
+        Need(renderer.RecoveryBagMarks.Count == 0 && renderer.WaterDrawCalls > 0,
+            "Flotadores desplegados antes del agua o mar detallado desactivado.");
         for (int i = 0; i < 140 && renderer.Sim.Mode == FlightMode.Physics; i++)
             renderer.Sim.AdvancePhysics(.02);
         Need(renderer.Sim.Mode == FlightMode.Splashed, "No se alcanzó el agua.");
@@ -413,7 +415,8 @@ public partial class WaterVisualAudit : Node
             var snapshot = ReadState();
             await Capture("flotadores-" + label);
             Need(renderer.RecoveryBagMarks.Count == 5 && renderer.RecoveryBagMarks.All(m => m.Inflation == 1)
-                && PoseMatchesPhysics() && snapshot == ReadState() && renderer.WaterContactEvents == contacts,
+                && PoseMatchesPhysics() && snapshot == ReadState() && renderer.WaterContactEvents == contacts
+                && renderer.WaterDrawCalls > 0,
                 "No se conservan cinco bolsas sin alterar la pose o se recreó el contacto.");
             var frame = WorldRenderer.RecoveryFlightFrame(0, renderer.PartMarks[0].Corners);
             Vector2 nose = Vector2.Up.Rotated(frame.Angle);
