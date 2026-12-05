@@ -1,7 +1,7 @@
 name: ORBITAL · Efectos de vuelo civil en Windows
 on:
   push:
-    branches: [candidate/orbital-efectos-civiles-20261205, candidate/orbital-efectos-civiles-suaves-20261205]
+    branches: [candidate/orbital-efectos-civiles-20261205, candidate/orbital-efectos-civiles-suaves-20261205, candidate/orbital-efectos-civiles-encuadre-20261205]
   workflow_dispatch:
 permissions:
   contents: read

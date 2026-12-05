@@ -83,7 +83,7 @@ public static partial class SelfTest
                     using Image immediate = await Capture(label + "-separacion-inmediata");
                     var detachedEngine = sim.Debris.Single(d => d.Part.Definition.Id == "engine_hawk");
                     double startDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
-                    for (int step = 0; step < 12; step++) sim.AdvancePhysics(.25);
+                    for (int step = 0; step < 3; step++) sim.AdvancePhysics(.25);
                     double finalDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
                     Need(finalDistance > startDistance + .3 && Count(sim) == 0,
                         "La captura final requiere separación visible y etapa superior sin encender.");
