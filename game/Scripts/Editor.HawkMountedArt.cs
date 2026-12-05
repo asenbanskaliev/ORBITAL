@@ -18,7 +18,7 @@ public partial class Editor
 
     private async Task RunMountedHawkAudit(string output)
     {
-        bool detail = Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        bool detail = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
         Vector2I logical = new(1280, 720), native = detail ? new(1920, 1080) : logical;
         GetWindow().ContentScaleSize = logical;
         GetWindow().Size = native;
