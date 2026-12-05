@@ -1,0 +1,50 @@
+name: ORBITAL · Continuidad espacial de etapas
+on:
+  push:
+    branches: [candidate/orbital-continuidad-etapas-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruebas-windows:
+    name: Reproducir el salto y comprobar el desacople en Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Comprobar que la reproducción detecta el salto anterior
+        shell: pwsh
+        run: |
+          $path = 'src/Ors.Core/Physics/FlightSimulator.cs'
+          $env:PSNativeCommandUseErrorActionPreference = 'false'
+          $old = git show "HEAD^:$path"
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo leer la base' }
+          try {
+            $old | Set-Content -LiteralPath $path -Encoding utf8
+            $log = dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --filter 'FullyQualifiedName~LasPiezasNoSaltanAlSeparar' 2>&1
+            $code = $LASTEXITCODE
+            $log | Write-Host
+            if ($code -ne 1 -or ($log | Select-String 'posición de la pieza conservada.*salto=').Count -lt 3) {
+              throw 'La base no presentó exactamente los tres saltos esperados'
+            }
+          } finally {
+            git restore --source=HEAD -- $path
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo restaurar el candidato' }
+          }
+      - name: Probar el desacople restaurado y la suite completa
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=continuidad-etapas.trx"
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron las pruebas del candidato' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: continuidad-etapas-windows
+          path: tests/Ors.Core.Tests/TestResults/*.trx
+          retention-days: 7

@@ -1718,12 +1718,29 @@ public sealed class FlightSimulator
             AddDebris(part);
         }
 
+        Vec2d oldCenter = _rigidBody.LocalCenterOfMass;
         SyncRigidBodyMass();
+
+        bool reanchor = separation.Parts.Count != 0 && _vessel.Parts.Any(p => p.Attached);
+        if (reanchor)
+        {
+            // Cambia el punto que sigue el cuerpo, no la ubicación física de
+            // las piezas. La velocidad del nuevo centro ya incluía el giro.
+            Vec2d shift = (_rigidBody.LocalCenterOfMass - oldCenter).Rotate(_rigidBody.Angle);
+            _rigidBody.Position += shift;
+            _rigidBody.Velocity += shift.Perpendicular * _rigidBody.AngularVelocity;
+        }
 
         if (separation.DeltaV > 0 && _rigidBody.Mass > 0)
         {
             Vec2d forward = Vec2d.FromAngle(_rigidBody.Angle + System.Math.PI / 2.0);
             _rigidBody.Velocity += forward * separation.DeltaV;
+        }
+
+        if (reanchor && Mode == FlightMode.OnRails)
+        {
+            // La propagación no debe restaurar el estado anterior al desacople.
+            RailsOrbit = CurrentOrbit;
         }
 
         return separation;
