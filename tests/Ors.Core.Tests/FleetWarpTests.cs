@@ -1,0 +1,68 @@
+using Ors.Core.Numerics;
+using Ors.Core.Orbital;
+using Ors.Core.Physics;
+using Ors.Core.World;
+using Xunit;
+
+namespace Ors.Core.Tests;
+
+public class FleetWarpTests
+{
+    private static FlightSimulator AddCircular(VesselFleet fleet, CelestialBody body, double altitude)
+    {
+        var orbit = ConicOrbit.Circular(body.Radius + altitude, body.Mass);
+        return fleet.Add(TestVessels.SingleStage(), body,
+            new OrbitalState(0, orbit.PositionAt(0), orbit.VelocityAt(0)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnaNaveBajoElLimite_FrenaTodaLaFlotaAntesDeAvanzar(bool lowFirst)
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        body.TimewarpHeight = 25_000;
+        world.Seal();
+        var fleet = new VesselFleet(world);
+        AddCircular(fleet, body, lowFirst ? 10_000 : 300_000);
+        AddCircular(fleet, body, lowFirst ? 300_000 : 10_000);
+        fleet.Warp.SetIndex(fleet.Warp.MaxIndex);
+
+        fleet.Advance(.1);
+
+        Assert.Equal(0, fleet.Warp.Index);
+        Assert.True(fleet.IsSynchronized);
+        Assert.All(fleet.Vessels, ship =>
+        {
+            Assert.Equal(0, ship.Warp.Index);
+            Assert.Equal(FlightMode.Physics, ship.Mode);
+            Assert.Equal(.1, ship.Time, 6);
+        });
+    }
+
+    [Fact]
+    public void LimiteDeFisicaPersonalizado_ConservaElFactorRealDeTodasLasNaves()
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        world.Seal();
+        var fleet = new VesselFleet(world);
+        AddCircular(fleet, body, 300_000);
+        AddCircular(fleet, body, 400_000);
+        fleet.Warp.SetMaxPhysicsIndex(1);
+        fleet.Warp.SetIndex(2);
+        Assert.Equal(5.0, fleet.Warp.Speed);
+
+        fleet.Advance(.5);
+
+        Assert.True(fleet.IsSynchronized);
+        Assert.All(fleet.Vessels, ship =>
+        {
+            Assert.Equal(1, ship.Warp.MaxPhysicsIndex);
+            Assert.Equal(FlightMode.OnRails, ship.Mode);
+            Assert.Equal(5.0, ship.Warp.Speed);
+            Assert.Equal(2.5, ship.Time, 6);
+        });
+    }
+}
