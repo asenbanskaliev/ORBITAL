@@ -1,0 +1,93 @@
+name: ORBITAL · Compartición de ranuras durante autoguardado
+on:
+  push:
+    branches: [candidate/orbital-autoguardado-lecturas-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CANDIDATE_SHA: d49e47a26dfe9ef18a0e4cb1ead0ea5cfc26ebcb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar el candidato exacto con marcas temporales
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory evidencia-concurrencia).FullName
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          git fetch origin refs/pull/413/head
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener #413' }
+          foreach ($kind in @('rojo','arreglo')) {
+            $sha = if ($kind -eq 'rojo') { $env:CANDIDATE_SHA } else { $env:GITHUB_SHA }
+            $work = Join-Path $env:RUNNER_TEMP "ors-autosave-race-$kind"
+            git worktree add --detach $work $sha
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo abrir el SHA exacto' }
+            if ($kind -eq "arreglo") {
+              dotnet test (Join-Path $work "tests/Ors.Core.Tests") -c Release --nologo --filter "FullyQualifiedName~FlightArchiveTests|FullyQualifiedName~PlayerFileTests"
+              if ($LASTEXITCODE -ne 0) { throw "Falló persistencia" }
+            }
+            python tools/AutosaveReaderProbe/prepare.py $work $sha $kind
+            if ($LASTEXITCODE -ne 0) { throw 'Fallaron las marcas' }
+            $game = Join-Path $work game
+            dotnet build (Join-Path $game Ors.Game.csproj) -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Falló compilar' }
+            & $godot --headless --path $game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló importar' }
+            $export = (New-Item -ItemType Directory -Path (Join-Path $work export)).FullName
+            $exe = Join-Path $export OrbitalRocketSimulator.exe
+            & $godot --headless --path $game --export-release 'Windows Desktop' $exe
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportar' }
+            "$kind $sha exe $((Get-FileHash $exe).Hash)" | Add-Content (Join-Path $out manifiesto.txt)
+          }
+      - name: Comparar selector, recuperación byte a byte y salida durante escritura
+        shell: pwsh
+        run: |
+          $out = (Resolve-Path evidencia-concurrencia).Path
+          foreach ($kind in @('rojo','arreglo')) {
+            $exe = Join-Path $env:RUNNER_TEMP "ors-autosave-race-$kind/export/OrbitalRocketSimulator.exe"
+            foreach ($round in 1..3) {
+              $profile = Join-Path $env:RUNNER_TEMP "ors-race-perfil-$kind-$round"
+              $osProfile = (New-Item -ItemType Directory -Path "$profile-os").FullName
+              $log = Join-Path $out "$kind-$round.log"
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path $exe -Parent
+              $info.Environment['APPDATA'] = $osProfile
+              $info.Environment['LOCALAPPDATA'] = $osProfile
+              $info.Environment['ORS_AUTOSAVE_RACE_EXPECT'] = $kind
+              $info.Environment['ORS_AUTOSAVE_RACE_PROFILE'] = $profile
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--log-file',$log,'--','--autosave-concurrency-probe')) { $info.ArgumentList.Add($arg) }
+              $p = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$p.WaitForExit(90000)) { throw "Tiempo agotado en $kind-$round" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $expected = if ($kind -eq 'rojo') { 'conflicto=True hresult=0x80070020' } else { 'conflicto=False hresult=0x00000000' }
+                if ($p.ExitCode -ne 0 -or !$trace.Contains($expected) -or !$trace.Contains('AUTOGUARDADO RECUPERACION OK') -or !$trace.Contains('AUTOGUARDADO CIERRE OK') -or !$trace.Contains('AUTOGUARDADO LECTURAS LIBRES') -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|WARNING: ObjectDB instances leaked)') { throw "Falló $kind-$round" }
+              } finally {
+                if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+                $p.Dispose()
+              }
+            }
+          }
+      - name: Conservar trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-autoguardado-lecturas-windows
+          path: evidencia-concurrencia/
+          retention-days: 7

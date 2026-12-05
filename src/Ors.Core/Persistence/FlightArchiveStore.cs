@@ -12,6 +12,11 @@ public sealed record FlightArchiveSummary(Guid Id, string Name, DateTimeOffset S
 public sealed record FlightArchive(FlightArchiveSummary Summary, string FlightJson, bool FromBackup);
 public sealed record FlightArchiveList(IReadOnlyList<FlightArchiveSummary> Entries, int UnreadableCount);
 
+public sealed class FlightArchiveBusyException : IOException
+{
+    internal FlightArchiveBusyException() : base("La ranura se está guardando. Vuelve a intentarlo en un momento.") { }
+}
+
 /// <summary>
 /// Ranuras independientes del guardado rápido. Cada archivo incluye nombre,
 /// fecha y vuelo completo bajo una comprobación SHA-256. La carrera y los
@@ -30,7 +35,24 @@ public static class FlightArchiveStore
         VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
         => Save(directory, Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
 
+    /// <summary>
+    /// Captura y valida en el hilo del llamador. El trabajador sólo recibe
+    /// texto inmutable y una ruta absoluta, nunca objetos del vuelo ni de Godot.
+    /// </summary>
+    public static Task<FlightArchiveSummary> SaveAutomaticAsync(string directory, FlightSimulator simulator,
+        VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
+    {
+        var prepared = Prepare(Path.GetFullPath(directory), Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
+        return Task.Run(() => Publish(prepared));
+    }
+
+    private sealed record PreparedWrite(string Path, string Envelope, FlightArchiveSummary Summary);
+
     private static FlightArchiveSummary Save(string directory, Guid id, string name, FlightSimulator simulator,
+        VesselFleet? fleet, TutorialProgress? tutorials, int? careerMissions)
+        => Publish(Prepare(directory, id, name, simulator, fleet, tutorials, careerMissions));
+
+    private static PreparedWrite Prepare(string directory, Guid id, string name, FlightSimulator simulator,
         VesselFleet? fleet, TutorialProgress? tutorials, int? careerMissions)
     {
         if (!IsValidName(name)) throw new ArgumentException("El nombre de la partida no es válido.", nameof(name));
@@ -44,15 +66,20 @@ public static class FlightArchiveStore
         });
         string envelope = "{\"Version\":1,\"Sha256\":\"" + Hash(body) + "\",\"Body\":" + body + "}";
         FlightArchive archive = Decode(id, envelope);
-        string path = PathFor(directory, id);
-        if (id != Guid.Empty && File.Exists(path)) throw new IOException("La ranura ya existe.");
-        PlayerFile.Write(path, envelope);
-        return archive.Summary;
+        return new(PathFor(directory, id), envelope, archive.Summary);
+    }
+
+    private static FlightArchiveSummary Publish(PreparedWrite prepared)
+    {
+        if (prepared.Summary.Id != Guid.Empty && File.Exists(prepared.Path))
+            throw new IOException("La ranura ya existe.");
+        PlayerFile.Write(prepared.Path, prepared.Envelope);
+        return prepared.Summary;
     }
 
     public static FlightArchive Open(string directory, Guid id)
     {
-        var archive = PlayerFile.Read(PathFor(directory, id), json => Decode(id, json), out bool backup);
+        var archive = PlayerFile.ReadFlightArchive(PathFor(directory, id), json => Decode(id, json), out bool backup);
         return archive with { FromBackup = backup };
     }
 
@@ -69,10 +96,10 @@ public static class FlightArchiveStore
                 // La lista no modifica el perfil. Una copia dañada sólo se
                 // recupera al abrirla expresamente.
                 FlightArchive archive;
-                try { archive = Decode(id, ReadLimited(path)); }
+                try { archive = Decode(id, ReadLimited(path, allowReplace: true)); }
                 catch (Exception error) when (IsReadError(error))
                 {
-                    archive = Decode(id, ReadLimited(path + PlayerFile.BackupSuffix));
+                    archive = Decode(id, ReadLimited(path + PlayerFile.BackupSuffix, allowReplace: true));
                 }
                 entries.Add(archive.Summary);
             }
@@ -101,7 +128,7 @@ public static class FlightArchiveStore
     public static void Export(string directory, Guid id, string destination)
     {
         string path = PathFor(directory, id);
-        string text = PlayerFile.Read(path, json =>
+        string text = PlayerFile.ReadFlightArchive(path, json =>
         {
             _ = Decode(id, json);
             return json;
@@ -130,9 +157,12 @@ public static class FlightArchiveStore
         }
     }
 
-    internal static string ReadLimited(string path)
+    internal static string ReadLimited(string path, bool allowReplace = false)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        // La lista no registra LastGood ni modifica el perfil. Una lectura
+        // abierta sigue viendo la misma generación mientras rota su nombre.
+        FileShare sharing = allowReplace ? FileShare.Read | FileShare.Delete : FileShare.Read;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, sharing);
         if (stream.Length > PlayerFile.MaxFileBytes)
             throw new PlayerFileTooLargeException(path, stream.Length, PlayerFile.MaxFileBytes);
         using var reader = new StreamReader(stream, Encoding.UTF8, true);

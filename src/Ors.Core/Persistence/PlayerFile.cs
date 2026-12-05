@@ -319,6 +319,18 @@ public static class PlayerFile
         return result.value;
     }
 
+    // Una ranura puede rotar en segundo plano. La lectura validada actualiza
+    // LastGood/cuarentena, por lo que no debe registrar la generación antigua
+    // después de que ya se publicó otra. La interacción no espera al escritor.
+    internal static T ReadFlightArchive<T>(string path, Func<string, T> parse, out bool fromBackup)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        string target = Path.GetFullPath(path);
+        Mutex gate = TryEnterWriteGate(target, TimeSpan.Zero) ?? throw new FlightArchiveBusyException();
+        try { return ReadCore(target, parse, out fromBackup); }
+        finally { ReleaseWriteGate(gate); }
+    }
+
     /// <summary>Consulta la existencia después de recuperar una compra pendiente.</summary>
     public static bool Exists(string path)
     {
@@ -530,31 +542,18 @@ public static class PlayerFile
     /// por ellos.
     /// </summary>
     private static Mutex EnterWriteGate(string target)
+        => TryEnterWriteGate(target, WriteGateTimeout) ?? throw new IOException(
+            $"Otra instancia no termino de guardar {Path.GetFileName(target)} "
+            + $"en {WriteGateTimeout.TotalSeconds:0} s.");
+
+    private static Mutex? TryEnterWriteGate(string target, TimeSpan wait)
     {
         string key = WriteLockKey(target);
-
         Mutex gate = WriteGates.GetOrAdd(
             key,
             static canonical => new Mutex(initiallyOwned: false, LockName(canonical)));
-
-        bool acquired;
-        try
-        {
-            acquired = gate.WaitOne(WriteGateTimeout);
-        }
-        catch (AbandonedMutexException)
-        {
-            acquired = true;
-        }
-
-        if (!acquired)
-        {
-            throw new IOException(
-                $"Otra instancia no termino de guardar {Path.GetFileName(target)} "
-                + $"en {WriteGateTimeout.TotalSeconds:0} s.");
-        }
-
-        return gate;
+        try { return gate.WaitOne(wait) ? gate : null; }
+        catch (AbandonedMutexException) { return gate; }
     }
 
     /// <summary>Libera el cerrojo de escritura de la ruta destino (item 708).</summary>

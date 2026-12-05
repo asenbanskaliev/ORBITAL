@@ -203,6 +203,7 @@ public partial class FlightArchivePanel : AcceptDialog
             return;
         }
         try { _load(item.Id); QueueFree(); }
+        catch (FlightArchiveBusyException) { ShowArchiveBusy(); }
         catch (Exception error) when (IsExpected(error))
         {
             _confirm = null;
@@ -239,6 +240,7 @@ public partial class FlightArchivePanel : AcceptDialog
                     _notice.Text = L("Copia importada. No se ha cargado.", "Snapshot imported. Not loaded.");
                 }
             }
+            catch (FlightArchiveBusyException) { ShowArchiveBusy(); }
             catch (Exception error) when (IsExpected(error))
             {
                 _notice.Text = L("Operación rechazada.", "Operation rejected.") + " " + error.Message;
@@ -250,6 +252,10 @@ public partial class FlightArchivePanel : AcceptDialog
         AddChild(dialog);
         dialog.PopupCenteredRatio(.8f);
     }
+
+    private void ShowArchiveBusy()
+        => _notice.Text = L("La ranura se está guardando. Vuelve a intentarlo en un momento.",
+            "The snapshot is being saved. Try again in a moment.");
 
     private static bool IsExpected(Exception error)
         => error is IOException or UnauthorizedAccessException or ArgumentException or SaveGameException or FleetSaveException;
