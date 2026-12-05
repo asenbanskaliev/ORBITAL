@@ -30,7 +30,24 @@ public static class FlightArchiveStore
         VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
         => Save(directory, Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
 
+    /// <summary>
+    /// Captura y valida en el hilo del llamador. El trabajador sólo recibe
+    /// texto inmutable y una ruta absoluta, nunca objetos del vuelo ni de Godot.
+    /// </summary>
+    public static Task<FlightArchiveSummary> SaveAutomaticAsync(string directory, FlightSimulator simulator,
+        VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
+    {
+        var prepared = Prepare(Path.GetFullPath(directory), Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
+        return Task.Run(() => Publish(prepared));
+    }
+
+    private sealed record PreparedWrite(string Path, string Envelope, FlightArchiveSummary Summary);
+
     private static FlightArchiveSummary Save(string directory, Guid id, string name, FlightSimulator simulator,
+        VesselFleet? fleet, TutorialProgress? tutorials, int? careerMissions)
+        => Publish(Prepare(directory, id, name, simulator, fleet, tutorials, careerMissions));
+
+    private static PreparedWrite Prepare(string directory, Guid id, string name, FlightSimulator simulator,
         VesselFleet? fleet, TutorialProgress? tutorials, int? careerMissions)
     {
         if (!IsValidName(name)) throw new ArgumentException("El nombre de la partida no es válido.", nameof(name));
@@ -44,10 +61,15 @@ public static class FlightArchiveStore
         });
         string envelope = "{\"Version\":1,\"Sha256\":\"" + Hash(body) + "\",\"Body\":" + body + "}";
         FlightArchive archive = Decode(id, envelope);
-        string path = PathFor(directory, id);
-        if (id != Guid.Empty && File.Exists(path)) throw new IOException("La ranura ya existe.");
-        PlayerFile.Write(path, envelope);
-        return archive.Summary;
+        return new(PathFor(directory, id), envelope, archive.Summary);
+    }
+
+    private static FlightArchiveSummary Publish(PreparedWrite prepared)
+    {
+        if (prepared.Summary.Id != Guid.Empty && File.Exists(prepared.Path))
+            throw new IOException("La ranura ya existe.");
+        PlayerFile.Write(prepared.Path, prepared.Envelope);
+        return prepared.Summary;
     }
 
     public static FlightArchive Open(string directory, Guid id)
