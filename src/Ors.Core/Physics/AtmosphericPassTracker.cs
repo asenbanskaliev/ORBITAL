@@ -13,7 +13,16 @@ public readonly record struct AtmosphericPassReport(
     string BodyCode, bool StartedInside, double StartTime, double EndTime,
     double StartAngleDegrees, double MinimumAltitude, double PeakDynamicPressureKPa,
     double PeakDragAcceleration, double PeakThermalLoad, double DragDissipationKJ,
-    AtmosphericPassOutcome Outcome);
+    AtmosphericPassOutcome Outcome)
+{
+    public AtmosphericOrbitSnapshot? EntryOrbit { get; init; }
+    public AtmosphericOrbitSnapshot? ExitOrbit { get; init; }
+
+    /// <summary>Tipo de cambio observado sólo al salir por el límite atmosférico.</summary>
+    public AtmosphericExitKind ExitKind => Outcome == AtmosphericPassOutcome.Exited
+        ? AtmosphericOrbitSnapshot.Compare(EntryOrbit, ExitOrbit, StartedInside)
+        : AtmosphericExitKind.Unknown;
+}
 
 /// <summary>Una pasada activa y la última terminada; sin listas ni historial ilimitado.</summary>
 internal sealed class AtmosphericPassTracker
@@ -36,7 +45,10 @@ internal sealed class AtmosphericPassTracker
         if (!double.IsFinite(angle)) angle = 0;
         Active = new AtmosphericPassReport(sim.CurrentBody.CodeName, startedInside,
             sim.Time, sim.Time, angle, sim.AltitudeAboveSeaLevel,
-            0, 0, Math.Max(0, sim.PeakTemperature), 0, AtmosphericPassOutcome.Active);
+            0, 0, Math.Max(0, sim.PeakTemperature), 0, AtmosphericPassOutcome.Active)
+        {
+            EntryOrbit = AtmosphericOrbitSnapshot.Capture(sim)
+        };
     }
 
     public void ObserveDrag(DragResult drag, Vec2d airVelocity, double mass, double dt, bool applied)
@@ -90,6 +102,8 @@ internal sealed class AtmosphericPassTracker
             MinimumAltitude = previousBody == sim.CurrentBody
                 ? Math.Min(pass.MinimumAltitude, sim.AltitudeAboveSeaLevel) : pass.MinimumAltitude,
             Outcome = outcome,
+            ExitOrbit = outcome == AtmosphericPassOutcome.Exited
+                ? AtmosphericOrbitSnapshot.Capture(sim) : null,
         };
         if (outcome == AtmosphericPassOutcome.Active) Active = pass;
         else { Last = pass; Active = null; }
