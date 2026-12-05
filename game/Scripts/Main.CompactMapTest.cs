@@ -1086,6 +1086,16 @@ public partial class Main
                     && ReferenceEquals(_node, _renderer.Node) && ReferenceEquals(_sim, original)
                     && _burnPilot is null && _sim.Vessel.FuelMass == fuelBefore,
                     "el nodo no se preparó por la ruta real o la vista previa consumió combustible");
+                var budget = ManoeuvreBudget.Evaluate(_node!, _sim.Vessel);
+                var budgetLabel = Find<Label>("MapManeuverBudget");
+                Need(budgetLabel.IsVisibleInTree()
+                    && budgetLabel.TooltipText.Length > 0 && !string.IsNullOrEmpty(budgetLabel.Text)
+                    && (budget.State != ManoeuvreBudgetState.Ready
+                        || budgetLabel.Text.Contains(english ? "Reserve " : "Reserva ")
+                        && budgetLabel.Text.Contains(english ? "Burn " : "Quema "))
+                    && _sim.Vessel.FuelMass == fuelBefore && _burnPilot is null,
+                    "la ficha de reserva no refleja la estimación o altera la nave");
+                GD.Print($"MAINMAPBUDGET OK state={budget.State} reserve={budget.AvailableDeltaV} duration={budget.Duration}");
                 bool future = _renderer.Prediction is { Count: > 1 };
                 var resulting = _node?.ResultingOrbit ?? throw new InvalidOperationException("sin resultado orbital");
                 string result = Find<Label>("MapManeuverResult").Text;
