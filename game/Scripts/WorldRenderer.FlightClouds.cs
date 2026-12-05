@@ -12,11 +12,14 @@ public partial class WorldRenderer
     private static readonly bool FlightCloudsOff = OS.GetEnvironment("ORS_DIAG_FLIGHT_CLOUDS_OFF") == "1";
     private const int FlightCloudWidth = 448;
     private const int FlightCloudHeight = 112;
-    private static readonly int[] FlightCloudIndices = { 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7 };
-    private readonly Vector2[] _flightCloudPoints = new Vector2[8];
-    private readonly Vector2[] _flightCloudUvs = new Vector2[8];
-    private readonly Color[] _flightCloudColors = new Color[8];
-    private ImageTexture? _flightCloudFar, _flightCloudNear;
+    private const int FlightCloudStrips = 16;
+    private const int FlightCloudMaxQuads = FlightCloudStrips + 1;
+    private static readonly int[] FlightCloudIndices = MakeCloudIndices();
+    private readonly Vector2[] _flightCloudPoints = new Vector2[FlightCloudMaxQuads * 4];
+    private readonly Vector2[] _flightCloudUvs = new Vector2[FlightCloudMaxQuads * 4];
+    private readonly Color[] _flightCloudColors = new Color[FlightCloudMaxQuads * 4];
+    private FlightCloudAtlas? _flightCloudFar, _flightCloudNear;
+    private sealed record FlightCloudAtlas(ImageTexture Texture, Vector2[] Bounds);
     internal bool FlightCloudsDisabledForTest { get; set; }
     internal int FlightCloudDrawsForTest { get; private set; }
     internal int FlightCloudTexturesForTest { get; private set; }
@@ -60,31 +63,63 @@ public partial class WorldRenderer
         }
     }
 
-    private void PaintCloudRibbon(Vector2 size, FlightCloudLayer layer, FlightSkyState sky, ImageTexture texture, bool near)
+    private void PaintCloudRibbon(Vector2 size, FlightCloudLayer layer, FlightSkyState sky, FlightCloudAtlas atlas, bool near)
     {
-        float seam = (1 - layer.Phase) * size.X;
-        float top = layer.Top * size.Y, bottom = (layer.Top + layer.Height) * size.Y;
-        PutQuad(0, 0, seam, layer.Phase, 1);
-        PutQuad(4, seam, size.X, 0, layer.Phase);
+        float seam = 1 - layer.Phase;
+        Color left = CloudTint(0, sky, layer.Opacity, near);
+        Color middle = CloudTint(seam, sky, layer.Opacity, near);
+        Color right = CloudTint(1, sky, layer.Opacity, near);
+        int next = 0;
+        for (int i = 0; i < FlightCloudStrips; i++)
+        {
+            Vector2 bounds = atlas.Bounds[i];
+            if (bounds.Y <= bounds.X) continue;
+            float u0 = (float)i / FlightCloudStrips, u1 = (float)(i + 1) / FlightCloudStrips;
+            // El mismo atlas y muestreo; evitar pintar los píxeles transparentes
+            // que rodean cada grupo de nubes, conservando el margen del filtro.
+            if (u0 < layer.Phase)
+                PutQuad(u0, Mathf.Min(u1, layer.Phase), 1 - layer.Phase, bounds, middle, right, seam, 1);
+            if (u1 > layer.Phase)
+                PutQuad(Mathf.Max(u0, layer.Phase), u1, -layer.Phase, bounds, left, middle, 0, seam);
+        }
+        if (next == 0) return;
+        Array.Clear(_flightCloudPoints, next, _flightCloudPoints.Length - next);
         RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), FlightCloudIndices,
-            _flightCloudPoints, _flightCloudColors, _flightCloudUvs, texture: texture.GetRid());
+            _flightCloudPoints, _flightCloudColors, _flightCloudUvs, texture: atlas.Texture.GetRid());
         FlightCloudDrawsForTest++;
 
-        void PutQuad(int start, float left, float right, float u, float v)
+        void PutQuad(float u0, float u1, float offset, Vector2 bounds, Color first, Color last, float x0, float x1)
         {
-            _flightCloudPoints[start] = new(left, top);
-            _flightCloudPoints[start + 1] = new(right, top);
-            _flightCloudPoints[start + 2] = new(right, bottom);
-            _flightCloudPoints[start + 3] = new(left, bottom);
-            _flightCloudUvs[start] = new(u, 0);
-            _flightCloudUvs[start + 1] = new(v, 0);
-            _flightCloudUvs[start + 2] = new(v, 1);
-            _flightCloudUvs[start + 3] = new(u, 1);
-            _flightCloudColors[start] = CloudTint(left / size.X, sky, layer.Opacity, near);
-            _flightCloudColors[start + 1] = CloudTint(right / size.X, sky, layer.Opacity, near);
+            int start = next;
+            next += 4;
+            float l = u0 + offset, r = u1 + offset;
+            float top = (layer.Top + bounds.X * layer.Height) * size.Y;
+            float bottom = (layer.Top + bounds.Y * layer.Height) * size.Y;
+            _flightCloudPoints[start] = new(l * size.X, top);
+            _flightCloudPoints[start + 1] = new(r * size.X, top);
+            _flightCloudPoints[start + 2] = new(r * size.X, bottom);
+            _flightCloudPoints[start + 3] = new(l * size.X, bottom);
+            _flightCloudUvs[start] = new(u0, bounds.X);
+            _flightCloudUvs[start + 1] = new(u1, bounds.X);
+            _flightCloudUvs[start + 2] = new(u1, bounds.Y);
+            _flightCloudUvs[start + 3] = new(u0, bounds.Y);
+            _flightCloudColors[start] = first.Lerp(last, Mathf.Clamp((l - x0) / (x1 - x0), 0, 1));
+            _flightCloudColors[start + 1] = first.Lerp(last, Mathf.Clamp((r - x0) / (x1 - x0), 0, 1));
             _flightCloudColors[start + 2] = _flightCloudColors[start + 1];
             _flightCloudColors[start + 3] = _flightCloudColors[start];
         }
+    }
+
+    private static int[] MakeCloudIndices()
+    {
+        int[] result = new int[FlightCloudMaxQuads * 6];
+        for (int q = 0; q < FlightCloudMaxQuads; q++)
+        {
+            int i = q * 6, v = q * 4;
+            result[i] = v; result[i + 1] = v + 1; result[i + 2] = v + 2;
+            result[i + 3] = v; result[i + 4] = v + 2; result[i + 5] = v + 3;
+        }
+        return result;
     }
 
     private static Color CloudTint(float x, FlightSkyState sky, float opacity, bool near)
@@ -99,7 +134,7 @@ public partial class WorldRenderer
         return tint;
     }
 
-    private static ImageTexture CreateFlightCloudTexture(bool near)
+    private static FlightCloudAtlas CreateFlightCloudTexture(bool near)
     {
         var bytes = new byte[FlightCloudWidth * FlightCloudHeight * 4];
         uint seed = near ? 62539U : 89681U;
@@ -122,7 +157,23 @@ public partial class WorldRenderer
             bytes[i + 3] = (byte)Mathf.RoundToInt(coverage * edge * 255);
         }
         using var bitmap = Image.CreateFromData(FlightCloudWidth, FlightCloudHeight, false, Image.Format.Rgba8, bytes);
-        return ImageTexture.CreateFromImage(bitmap);
+        var bounds = new Vector2[FlightCloudStrips];
+        int stripWidth = FlightCloudWidth / FlightCloudStrips;
+        for (int strip = 0; strip < FlightCloudStrips; strip++)
+        {
+            int first = FlightCloudHeight, last = -1;
+            for (int x = Math.Max(0, strip * stripWidth - 2); x < Math.Min(FlightCloudWidth, (strip + 1) * stripWidth + 2); x++)
+            for (int y = 0; y < FlightCloudHeight; y++)
+            {
+                if (bytes[4 * (y * FlightCloudWidth + x) + 3] == 0) continue;
+                first = Math.Min(first, y);
+                last = Math.Max(last, y);
+            }
+            if (last >= 0)
+                bounds[strip] = new Vector2(Math.Max(0, first - 2f) / FlightCloudHeight,
+                    Math.Min(FlightCloudHeight, last + 3f) / FlightCloudHeight);
+        }
+        return new FlightCloudAtlas(ImageTexture.CreateFromImage(bitmap), bounds);
     }
 
     private static float FlightCloudField(float u, float v, bool near, uint seed)
