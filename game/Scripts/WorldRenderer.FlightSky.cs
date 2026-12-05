@@ -110,7 +110,14 @@ public partial class WorldRenderer
         }
 
         _flightSkySize = size;
-        // Una orden y una malla indexada reutilizada: sin texturas, lectura GPU ni recursos por fotograma.
+        // Si hay nubes, componer el gradiente y ambos estratos antes de pintar
+        // para no repetir el mezclado de grandes áreas a 1080p.
+        if (TryPaintComposedSky(body, position, altitude, size, sky))
+        {
+            FlightSkyDrawsForTest++;
+            return;
+        }
+        // Una orden y una malla indexada reutilizada para los demás casos.
         RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), FlightSkyIndices, _flightSkyVertices, _flightSkyGrid);
         FlightSkyDrawsForTest++;
         PaintFlightClouds(body, position, altitude, size, sky);

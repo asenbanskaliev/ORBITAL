@@ -1,7 +1,7 @@
 name: ORBITAL · Perfil de capas del cielo integrado en Windows
 on:
   push:
-    branches: [candidate/orbital-perfil-cielo-integrado-20261205]
+    branches: [candidate/orbital-cielo-composicion-20261205]
   workflow_dispatch:
 permissions:
   contents: read
