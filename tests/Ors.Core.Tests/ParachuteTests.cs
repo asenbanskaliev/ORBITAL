@@ -83,6 +83,19 @@ public class ParachuteTests
     }
 
     [Fact]
+    public void NaveAmerizada_NoAbreParacaidasAunqueSeMuevaRespectoAlAire()
+    {
+        var system = DefaultSolarSystem.Create();
+        var earth = system.Require("Earth");
+        var sim = EnVuelo(system, earth, ConParacaidas(), AlturaEnAtmosfera,
+            new Vec2d(0, -60), FlightMode.Splashed);
+        Assert.False(ParachuteRules.CanDeploy(sim).CanDeploy);
+        Assert.Contains("amerizado", ParachuteRules.CanDeploy(sim).Reason);
+        Assert.False(sim.Vessel.TryDeployParachutes(sim, out _));
+        Assert.Equal(0d, sim.Vessel.DeployedParachuteArea);
+    }
+
+    [Fact]
     public void SinAtmosfera_NoDespliega()
     {
         var system = DefaultSolarSystem.Create();

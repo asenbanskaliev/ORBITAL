@@ -201,6 +201,10 @@ public static class ParachuteRules
             return new ParachuteCheck(false, "la nave está apoyada en el suelo");
         }
 
+        // El contacto con el agua ya termina el descenso por paracaídas.
+        if (simulator.Mode == FlightMode.Splashed)
+            return new ParachuteCheck(false, "la nave ya ha amerizado");
+
         // Regla 1: hace falta un paracaídas unido y todavía cerrado.
         if (!simulator.Vessel.HasUndeployedParachute)
         {
@@ -214,13 +218,15 @@ public static class ParachuteRules
             return new ParachuteCheck(false, "el cuerpo actual no tiene atmósfera");
         }
 
-        if (simulator.AirDensity <= MinDensity)
+        if (!double.IsFinite(simulator.AirDensity) || simulator.AirDensity <= MinDensity)
         {
             return new ParachuteCheck(false, "el aire es demasiado tenue para desplegar el paracaídas");
         }
 
         // Regla 3: la velocidad que cuenta es la relativa al aire, no la del suelo.
         double speed = AirRelativeVelocity(simulator).Magnitude;
+        if (!double.IsFinite(speed))
+            return new ParachuteCheck(false, "velocidad relativa al aire no válida");
         if (speed > MaxDeploySpeed)
         {
             return new ParachuteCheck(

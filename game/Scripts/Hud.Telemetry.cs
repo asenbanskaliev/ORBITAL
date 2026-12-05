@@ -49,6 +49,16 @@ public partial class Hud : CanvasLayer
                     "hud.telemetry.overheat",
                     Sim.OverheatedPart.Definition.DisplayName)
                 : "\n" + TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed);
+        // Un contacto restaurado no es un impacto nuevo. La referencia nominal
+        // no es un límite garantizado de supervivencia y se mide antes del daño.
+        if (Sim.LastContact is FlightContactReport contact && contact.Outcome == Sim.Mode
+            && contact.BodyCode == Sim.CurrentBody.CodeName
+            && (Sim.Mode is FlightMode.Landed or FlightMode.Splashed
+                || Sim.LastDestruction == DestructionCause.Impact))
+            destroyed = "\n" + TelemetryLine(contact.IsWater
+                ? "hud.telemetry.contact.water" : "hud.telemetry.contact.ground",
+                contact.ImpactSpeed, contact.NominalTolerance)
+                + (contact.DamageDisabled ? Localized("hud.telemetry.contact.noDamage") : "");
 
         // Mantén un solo renglón adicional: una banda alta recorta las
         // explicaciones de los demás sistemas cerca del centro de la nave.
