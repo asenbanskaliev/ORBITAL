@@ -208,6 +208,42 @@ public partial class Main
             .Dot((referenceSun.Point - referenceEarth.Point).Normalized()) > .9999f,
             "La luz de la Tierra no apunta al Sol de la carta.");
         await Capture("carta-jpl-inicial");
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_DOCK") == "1")
+        {
+            var bar = _hud.FindChild("SystemSelection", true, false) as Control;
+            var help = _hud.FindChild("SystemInfoPanel", true, false) as Control;
+            var copy = _hud.FindChild("SystemInfoBody", true, false) as Label;
+            var modeLabel = _hud.FindChild("SystemContext", true, false) as Label;
+            var info = FindButton("SystemInfo");
+            var viewport = GetViewport().GetVisibleRect();
+            Need(bar is not null && help is not null && copy is not null && modeLabel is not null,
+                "Faltan elementos de la barra inferior de Sistema.");
+            var bounds = bar!.GetGlobalRect();
+            var controls = bar.FindChildren("*", "Button", true, false).OfType<Button>().Where(b => b.IsVisibleInTree()).ToArray();
+            Need(bounds.Size.Y <= 44 && viewport.Encloses(bounds) && viewport.End.Y - bounds.End.Y <= 12
+                && controls.Length >= 4 && controls.All(b => bounds.Encloses(b.GetGlobalRect()))
+                && !help!.IsVisibleInTree() && !string.IsNullOrWhiteSpace(info.AccessibilityName)
+                && modeLabel!.Text == (es ? "Mapa de referencia · 2026-01-01" : "Reference map · 2026-01-01"),
+                "La barra no es baja, los controles se salen o la explicación no empieza plegada.");
+            for (int i = 0; i < controls.Length; i++)
+                Need(controls.Skip(i + 1).All(b => !controls[i].GetGlobalRect().Intersects(b.GetGlobalRect())),
+                    "Se solaparon controles de Sistema.");
+            await Click(info);
+            Need(info.ButtonPressed && help!.IsVisibleInTree(), "El clic no abrió la información de Sistema.");
+            Need(viewport.Encloses(help!.GetGlobalRect()) && !help.GetGlobalRect().Intersects(bounds)
+                && bounds == bar.GetGlobalRect(), "La información se sale de pantalla o mueve la barra.");
+            Need(copy!.Text.Contains("JPL", StringComparison.Ordinal)
+                && copy.Text.Contains(es ? "ocho planetas" : "eight planets", StringComparison.Ordinal)
+                && copy.Text.Contains(es ? "modelo del juego" : "game model", StringComparison.Ordinal)
+                && scale!.Text.Contains(es ? "esquemáticos" : "schematic", StringComparison.OrdinalIgnoreCase),
+                "La información no explica el origen JPL, su alcance y la escala esquemática.");
+            await Capture("barra-sistema-info");
+            await Click(info);
+            Need(!help!.IsVisibleInTree() && !info.ButtonPressed && bounds == bar.GetGlobalRect()
+                && _sim.Time == time && _target == target && _renderer.SystemReferenceChartActive,
+                "Cerrar información alteró la carta o el vuelo.");
+            GD.Print($"SYSTEMDOCK OK size={size.X}x{size.Y} height={bounds.Size.Y:F0} buttons={controls.Length} helpMouse=True dateVisible=True flightUnchanged=True");
+        }
         var venus = referenceStart.Single(m => m.Body.CodeName == "Venus").Body;
         double spinEarth = _renderer.SystemChartSpinAngle(referenceEarth.Body);
         double spinVenus = _renderer.SystemChartSpinAngle(venus);
