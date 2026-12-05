@@ -141,8 +141,14 @@ public partial class WorldRenderer
 
     private Vec2d DisplayLaunchDeckLift(FlightSimulator sim)
     {
-        LaunchDeckLift = 0;
-        if (!LaunchSiteVisible || _launchSiteFlight != sim || sim.CurrentBody.CodeName != "Earth"
+        Vec2d lift = LaunchSiteVisible ? LaunchVisualLift(sim) : Vec2d.Zero;
+        LaunchDeckLift = lift.Magnitude;
+        return lift;
+    }
+
+    private Vec2d LaunchVisualLift(FlightSimulator sim)
+    {
+        if (_launchSiteFlight != sim || sim.CurrentBody.CodeName != "Earth"
             || sim.Altitude > 18 || sim.Time - _launchSiteTime > 12)
             return Vec2d.Zero;
         var body = sim.RigidBody;
@@ -165,10 +171,42 @@ public partial class WorldRenderer
         // al terreno. Ajusta solo el dibujo de la silueta y sus marcas para
         // que no atraviesen el basamento decorativo durante el primer encendido.
         // No toca posición, velocidad, contacto, daño ni telemetría.
-        LaunchDeckLift = Math.Clamp(.13 - sim.Altitude - lowest, 0, 18);
-        return radial * LaunchDeckLift;
+        return radial * Math.Clamp(.13 - sim.Altitude - lowest, 0, 18);
     }
 
+
+    // La cámara contempla la silueta que se pinta, no sólo el centro de masa
+    // físico. No altera Zoom: una ampliación manual vuelve a poder recortarla.
+    private double FitInitialLaunchView(FlightSimulator sim, Vector2 size, double scale)
+    {
+        if (_launchSiteFlight != sim || sim.Altitude > 35 || sim.Time - _launchSiteTime > 12
+            || sim.Mode == FlightMode.Destroyed)
+            return scale;
+        var body = sim.RigidBody;
+        double radialAngle = body.Position.AngleRadians;
+        double relativeAttitude = body.Angle - radialAngle;
+        Vec2d lift = LaunchVisualLift(sim).Rotate(-radialAngle);
+        double up = 0, down = 0, side = 0;
+        foreach (var piece in sim.Vessel.Parts)
+        {
+            if (!piece.Attached) continue;
+            bool turned = piece.Rotation % 2 != 0;
+            double width = turned ? piece.Definition.Height : piece.Definition.Width;
+            double height = turned ? piece.Definition.Width : piece.Definition.Height;
+            for (int corner = 0; corner < 4; ++corner)
+            {
+                var cell = new Vec2d(piece.GridX + ((corner & 1) != 0 ? width : 0),
+                    piece.GridY + ((corner & 2) != 0 ? height : 0));
+                var point = (cell - body.LocalCenterOfMass).Rotate(relativeAttitude) + lift;
+                up = Math.Max(up, point.X);
+                down = Math.Max(down, -point.X);
+                side = Math.Max(side, Math.Abs(point.Y));
+            }
+        }
+        double cap = Math.Min(Math.Min(size.Y * .39 / Math.Max(up, 1),
+            size.Y * .34 / Math.Max(down, 1)), size.X * .43 / Math.Max(side, 1));
+        return Math.Min(scale, cap * Zoom);
+    }
 
     internal readonly record struct LaunchFootprint(double MinBase, double MaxBase)
     {

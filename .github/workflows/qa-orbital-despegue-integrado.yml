@@ -103,10 +103,10 @@ jobs:
               ORS_LAUNCH_SCENE_AUDIT='1'
             } @(
               'DESPEGUE LUZ OK cieloRampa=True capas=2',
+              "DESPEGUE ENCUADRE OK $($case.Label) cascoCompleto=True zoomNormal=True",
               "CABINA VUELO PASS $($case.Label) ventana=$($case.Size)",
               "DESPEGUE INTEGRADO OK $($case.Label) rampa=True humo=True corte=True HUDPlegado=True"
             ) $pictures
-            if ($case.Label -ne '720-es') { continue }
             Test-Render $case 'cabina-diurna' '--flight-cockpit-test' @{
               ORS_FLIGHT_COCKPIT_MODE=$case.Label
               ORS_FLIGHT_COCKPIT_CAPTURES='@EVIDENCIA@'
@@ -116,9 +116,11 @@ jobs:
               'DESPEGUE SOL sitio=prueba',
               'DESPEGUE MERIDIANO OK costura=True hemisferioFirmado=True',
               'DESPEGUE LUZ OK cieloRampa=True capas=2',
+              "DESPEGUE ENCUADRE OK $($case.Label) cascoCompleto=True zoomNormal=True",
               "CABINA VUELO PASS $($case.Label) ventana=$($case.Size)",
               "DESPEGUE INTEGRADO OK $($case.Label) rampa=True humo=True corte=True HUDPlegado=True"
             ) $pictures
+            if ($case.Label -ne '720-es') { continue }
             foreach ($width in @('estrecho','normal','ancho','asimetrico')) {
               Test-Render $case "huella-$width" '--plataforma-nativa-test' @{
                 ORS_FX_EVIDENCE='@EVIDENCIA@'

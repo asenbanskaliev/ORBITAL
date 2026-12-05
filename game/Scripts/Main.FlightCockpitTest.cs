@@ -104,6 +104,12 @@ public partial class Main
                     "cielo, nubes y rampa no comparten luz solar en el arranque terrestre");
                 GD.Print(FormattableString.Invariant(
                     $"DESPEGUE LUZ OK cieloRampa=True capas=2 luz={(sunlit ? "dia" : "noche")} vertical={light.X:F3} lateral={light.Y:F3}"));
+                var safeFrame = view.Grow(-2);
+                var activeMarks = _renderer.PartMarks;
+                Require(activeMarks.Count == _vessel.Parts.Count(part => part.Attached)
+                    && activeMarks.All(mark => mark.Corners.All(safeFrame.HasPoint)),
+                    "el encuadre normal cortó el morro o parte de la nave antes del despegue");
+                GD.Print($"DESPEGUE ENCUADRE OK {mode} cascoCompleto=True zoomNormal={_renderer.Zoom == 1}");
                 var initialWarning = Find<Label>("FlightPriority");
                 string initialDamage = Hud.DamageMark(_vessel).Trim();
                 Require(initialDamage.Length == 0 || (initialWarning.IsVisibleInTree() && initialWarning.Text.Contains(initialDamage)),

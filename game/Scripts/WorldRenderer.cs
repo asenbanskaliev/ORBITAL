@@ -231,7 +231,7 @@ public partial class WorldRenderer : Node2D
         // y con la nave en orbita se ve el planeta entero, .
         double altitude = System.Math.Max(Sim.Altitude, 0.0);
         double scale = size.Y * 0.45 / System.Math.Max(altitude + 14.0, 14.0) * Zoom;
-        scale = System.Math.Clamp(scale, 0.00002, 400.0);
+        scale = System.Math.Clamp(FitInitialLaunchView(Sim, size, scale), 0.00002, 400.0);
 
         // Se recuerda el marco exacto del dibujo: la inversa de pantalla a mundo
         // tiene que usar estos mismos numeros, no una copia de la formula.
