@@ -195,6 +195,8 @@ public partial class WorldRenderer : Node2D
             return;
         }
 
+        ObserveWaterContact();
+
         if (SystemView)
         {
             _hasFlightFrame = false;
@@ -238,6 +240,7 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
@@ -343,8 +346,8 @@ public partial class WorldRenderer : Node2D
         {
             switch (layer)
             {
-                case SurfaceLayer.Water when water is not null:
-                    DrawColoredPolygon(water, WaterColor);
+                case SurfaceLayer.Water when water is not null && profile.WaterRadius is double seaRadius:
+                    PaintWater(water, body, ship, center, scale, seaRadius, closure);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, GroundColor);
