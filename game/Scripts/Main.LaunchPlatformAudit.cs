@@ -72,7 +72,14 @@ public partial class Main
                     "estrecho" => 2, "normal" => 4, "ancho" => 10, "asimetrico" => 6,
                     _ => throw new InvalidOperationException("Caso de huella desconocido."),
                 };
-                double scale = size.Y * .45 / Math.Max(_sim.Altitude + 14, 14) * _renderer.Zoom;
+                // Mide el marco que vio el jugador a través de la inversa pública
+                // de la cámara; no presupone la fórmula previa al encuadre del casco.
+                var screenCenter = new Vector2(size.X * .5f, size.Y * .5f);
+                bool hasLeft = _renderer.TryToWorld(screenCenter - new Vector2(50, 0), out var worldLeft);
+                bool hasRight = _renderer.TryToWorld(screenCenter + new Vector2(50, 0), out var worldRight);
+                double meters = (worldRight - worldLeft).Magnitude;
+                Need(hasLeft && hasRight && meters > 0 && double.IsFinite(meters), "No se pudo medir la escala real del vuelo.");
+                double scale = 100 / meters;
                 Need(Math.Abs(launchFootprint.BaseWidth - expected) < .035
                     && launchFootprint.DeckWidth >= expected + 8
                     && Math.Abs(_renderer.LaunchDeckWidthPixels - scale * launchFootprint.DeckWidth) < .1,
@@ -82,7 +89,7 @@ public partial class Main
                 CheckLaunchFootprintEdges();
                 using Image measured = await Capture("huella-dimensionada");
                 GD.Print(FormattableString.Invariant(
-                    $"PLATAFORMAHUELLA OK caso={footprintCase} base={launchFootprint.BaseWidth:F3} deck={launchFootprint.DeckWidth:F3} margen={launchFootprint.MarginPerSide:F3} centro={launchFootprint.Center:F3} zoom={_renderer.Zoom:F2} pisoFisicoIgual=True"));
+                    $"PLATAFORMAHUELLA OK caso={footprintCase} base={launchFootprint.BaseWidth:F3} deck={launchFootprint.DeckWidth:F3} margen={launchFootprint.MarginPerSide:F3} centro={launchFootprint.Center:F3} zoom={_renderer.Zoom:F2} pisoFisicoIgual=True escalaReal={scale:F3}"));
                 tree.Quit(0);
                 return;
             }
