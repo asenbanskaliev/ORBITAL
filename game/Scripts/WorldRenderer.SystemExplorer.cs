@@ -26,6 +26,8 @@ public partial class WorldRenderer
     internal bool SystemChartCameraActive => SystemView && SystemReferenceChartActive && SystemChartInclinationEnabled;
     internal float SystemChartCameraZoom { get; private set; } = 1;
     internal Vector2 SystemChartCameraPan { get; private set; }
+    internal bool IsSystemChartReframed => SystemChartCameraActive
+        && (SystemChartCameraZoom != 1 || SystemChartCameraPan != Vector2.Zero);
     private float SystemChartYScale => SystemChartCameraActive ? SystemChartInclinationY : 1f;
 
     internal void ResetSystemChartCamera()
@@ -52,7 +54,7 @@ public partial class WorldRenderer
         if (old == next) return;
         // La coordenada que queda bajo el puntero corresponde al mismo punto
         // mientras no intervengan los límites del borde de la carta.
-        Vector2 fromCenter = pointer - SystemCenter(size);
+        Vector2 fromCenter = pointer - SystemCenter(size) - SystemChartCameraPan;
         SystemChartCameraPan = ClampSystemChartPan(SystemChartCameraPan + fromCenter * (1f - next / old), size);
         SystemChartCameraZoom = next;
         QueueRedraw();

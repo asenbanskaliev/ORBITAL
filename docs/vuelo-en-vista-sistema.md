@@ -1,6 +1,6 @@
 # Vuelo dentro de Vista Sistema
 
-Desde la Carta JPL pulsa **Mapa de vuelo**. Cambia el modelo mostrado, pero no la selección, el encuadre ni los mandos. Esa opción es distinta de cerrar Vista Sistema o de volver a la cabina. La Carta JPL sigue sin mostrar naves ni trayectorias del juego.
+Desde la Vista de planetas pulsa **Mapa de vuelo**. Cambia el modelo mostrado, pero no la selección, el encuadre ni los mandos. Esa opción es distinta de cerrar Vista Sistema o de volver a la cabina. La Vista de planetas sigue sin mostrar naves ni trayectorias del juego.
 
 En el mapa de vuelo, el triángulo ámbar marca el morro y la flecha abierta azul, el movimiento respecto al cuerpo que está centrado. La línea discontinua es la predicción del simulador si no aplicas empuje; no es una orden ni una trayectoria de aterrizaje. El círculo y el nombre verdes sólo aparecen cuando el predictor realmente encuentra un cambio de esfera de influencia. La órbita y la nave pueden cruzarse en pantalla sin estar en el mismo sitio al mismo tiempo. No marca colisiones ni confirma aterrizajes. En atmósfera no se dibuja la trayectoria orbital prevista.
 
@@ -12,4 +12,4 @@ Desde la misma exportación Windows, iniciar `--main-compact-map-test` con `ORS_
 
 ## Muestreo de la ruta
 
-La vista de vuelo del sistema refina las cuerdas de la trayectoria según el error del punto medio proyectado (0,75 px) y la longitud de los tramos visibles (48 px). El presupuesto queda limitado a 513 evaluaciones por tramo de predicción; en zoom extremo puede alcanzar ese límite sin cumplir el umbral. Se recorta cada cuerda al área visible, incluso si ambos extremos quedan fuera. Los puntos inválidos separan la ruta. Los guiones mantienen 8 px de trazo y 5 px de separación. No cambia la órbita ni el predictor y no se modifica la Carta JPL.
+La vista de vuelo del sistema refina las cuerdas de la trayectoria según el error del punto medio proyectado (0,75 px) y la longitud de los tramos visibles (48 px). El presupuesto queda limitado a 513 evaluaciones por tramo de predicción; en zoom extremo puede alcanzar ese límite sin cumplir el umbral. Se recorta cada cuerda al área visible, incluso si ambos extremos quedan fuera. Los puntos inválidos separan la ruta. Los guiones mantienen 8 px de trazo y 5 px de separación. No cambia la órbita ni el predictor y no se modifica la Vista de planetas.

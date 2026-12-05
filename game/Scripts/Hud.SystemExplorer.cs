@@ -20,6 +20,7 @@ public partial class Hud
     private PanelContainer _systemInfoPanel = null!;
     private Label _systemInfoBody = null!;
     private Button _systemInfo = null!;
+    private Button _systemReframe = null!;
     private Button _systemHome = null!;
     private Button _systemWhole = null!;
     private Button _systemInner = null!;
@@ -31,7 +32,7 @@ public partial class Hud
     private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
 
     internal void InstallSystemExplorer(WorldRenderer renderer, Func<CelestialBody?> selected,
-        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination, Action<bool> setExtent, Action toggleReference)
+        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination, Action<bool> setExtent, Action toggleReference, Action reframe)
     {
         _systemRenderer = renderer;
         _readSystemSelection = selected;
@@ -102,6 +103,8 @@ public partial class Hud
         _systemScale.AddThemeFontSizeOverride("font_size", 11);
         _systemScale.Modulate = new Color(.65f, .77f, .90f);
         help.AddChild(_systemScale);
+        _systemReframe = MapButton(help, "SystemReframe", reframe);
+        TuneToolbarButton(_systemReframe, "focus");
     }
 
     private static void TuneToolbarButton(Button button, string glyph)
@@ -257,6 +260,11 @@ public partial class Hud
                   : "Positions of eight planets: approximate JPL data.\nOther bodies use the game model.\nYour ship and destinations are on the flight map.")
             : (es ? "Centra un cuerpo o fíjalo como destino.\nLa vista de referencia no cambia tu vuelo."
                   : "Focus a body or set it as a destination.\nReference view does not change your flight.");
+        _systemReframe.Visible = reference;
+        _systemReframe.Disabled = !_systemRenderer.IsSystemChartReframed;
+        _systemReframe.Text = es ? "Restablecer encuadre" : "Reset framing";
+        _systemReframe.AccessibilityName = _systemReframe.Text;
+        _systemReframe.TooltipText = es ? "Conserva el cuerpo y la selección · Inicio" : "Keeps the focused body and selection · Home";
         _systemInfo.AccessibilityDescription = _systemMode.Text + ". " + _systemInfoBody.Text + " " + _systemScale.Text;
         _systemTarget.Text = fixedTarget
             ? (es ? "Quitar destino" : "Clear destination") : (es ? "Fijar destino" : "Set destination");

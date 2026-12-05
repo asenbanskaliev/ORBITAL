@@ -406,6 +406,24 @@ public partial class Main
             Vector2 pannedEarth = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
             Need(pannedEarth.DistanceTo(zoomedEarth + shift) < .01f,
                 "El arrastre no movió discos y trazas con la misma cámara.");
+            await InjectChartButton(MouseButton.WheelUp, true, pannedEarth);
+            Vector2 afterPanZoom = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
+            Need(afterPanZoom.DistanceTo(pannedEarth) < .01f,
+                "Al hacer zoom tras arrastrar, se perdió el anclaje al puntero.");
+            await Click(FindButton("SystemInfo"));
+            var reframe = FindButton("SystemReframe");
+            Need(reframe.IsVisibleInTree() && !reframe.Disabled
+                && reframe.GetGlobalRect().End.Y < FindButton("SystemInfo").GetGlobalRect().Position.Y,
+                "El restablecimiento no está al alcance del ratón.");
+            await Capture("carta-encuadre-movido");
+            await Click(reframe);
+            Need(!_renderer.IsSystemChartReframed && reframe.Disabled
+                && _systemSelection?.CodeName == "Earth" && _renderer.SystemFocus is null
+                && _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point.DistanceTo(earthPoint) < .01f,
+                "Restablecer con ratón cambió la selección o el encuadre base.");
+            await Capture("carta-encuadre-restablecido");
+            await Click(FindButton("SystemInfo"));
+            await InjectChartButton(MouseButton.WheelUp, true, earthPoint);
             await Click(FindButton("SystemCenter"));
             Need(_renderer.SystemFocus?.CodeName == "Earth" && _renderer.SystemChartCameraZoom == 1
                 && _renderer.SystemChartCameraPan == Vector2.Zero, "El nuevo encuadre heredó la cámara manual.");
@@ -415,6 +433,15 @@ public partial class Main
             await Click(FindButton("ExploreTitan"));
             Need(_renderer.SystemFocus?.CodeName == "Saturn" && _systemSelection?.CodeName == "Titan"
                 && _renderer.LastDrawnSystemOrbits.Contains("Titan"), "La oblicua no conserva el acceso a Saturno y Titán.");
+            await InjectChartButton(MouseButton.WheelUp, true, sky);
+            Need(_renderer.IsSystemChartReframed, "No se preparó la cámara manual en Saturno.");
+            Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Home });
+            Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = Key.Home });
+            Input.FlushBufferedEvents();
+            await Frames();
+            Need(!_renderer.IsSystemChartReframed && _renderer.SystemFocus?.CodeName == "Saturn"
+                && _systemSelection?.CodeName == "Titan", "Inicio cambió Saturno o Titán.");
+            GD.Print("SYSTEMREFRAME OK zoomTrasPan=True raton=True inicio=True seleccion=True");
             CheckLabelLayout("Saturn");
             using var obliqueSaturn = await ReadFrame();
             double selectedCue = OrbitCueContrast(obliqueSaturn, "Titan");

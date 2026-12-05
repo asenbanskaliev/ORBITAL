@@ -1,7 +1,7 @@
-name: ORBITAL · Vista oblicua de Sistema en Windows
+name: ORBITAL · Cámara de Vista de planetas en Windows
 on:
   push:
-    branches: [candidate/orbital-sistema-oblicua-20261205]
+    branches: [candidate/orbital-carta-reencuadre-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,7 +72,7 @@ jobs:
               $p.Refresh()
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($p.ExitCode -ne 0 -or $trace -notmatch 'SYSTEMDEPTH AB .*geometriaIgual=True pausa=True reducido=True' -or $trace -notmatch 'SYSTEMDOCK OK .*helpMouse=True dateOnDemand=True flightUnchanged=True' -or $trace -notmatch 'SYSTEMOBLIQUE OK .*clicReal=True zoomAnclado=True pan=True encuadreLimpio=True vueloIdentico=True' -or $trace -notmatch 'SYSTEMJPL OK .*vueloSeparado=True' -or $trace -notmatch 'SYSTEMSKY AB .*orbitalIgual=True' -or $trace -notmatch "SYSTEMNAV OK size=$size mode=$focus planets=8 sameFlight=True esquematica=True .*interior=4 encuadresSinDestino=True") {
+              if ($p.ExitCode -ne 0 -or $trace -notmatch 'SYSTEMDEPTH AB .*geometriaIgual=True pausa=True reducido=True' -or $trace -notmatch 'SYSTEMDOCK OK .*helpMouse=True dateOnDemand=True flightUnchanged=True' -or $trace -notmatch 'SYSTEMOBLIQUE OK .*clicReal=True zoomAnclado=True pan=True encuadreLimpio=True vueloIdentico=True' -or $trace -notmatch 'SYSTEMREFRAME OK zoomTrasPan=True raton=True inicio=True seleccion=True' -or $trace -notmatch 'SYSTEMJPL OK .*vueloSeparado=True' -or $trace -notmatch 'SYSTEMSKY AB .*orbitalIgual=True' -or $trace -notmatch "SYSTEMNAV OK size=$size mode=$focus planets=8 sameFlight=True esquematica=True .*interior=4 encuadresSinDestino=True") {
                 throw "No se verificó la captura real con foco $focus."
               }
             } finally {
@@ -80,7 +80,7 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 39) { throw 'Faltan capturas nativas de navegación, cielo, carta JPL o barra.' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 45) { throw 'Faltan capturas nativas de navegación, cielo, carta JPL o barra.' }
           $root = Split-Path -Parent $env:ORS_VISUAL_EXE
           $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-qa-system-evidence.sha256')
           $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
