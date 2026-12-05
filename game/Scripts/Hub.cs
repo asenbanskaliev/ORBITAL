@@ -62,6 +62,13 @@ public partial class Hub : Control
     private Control? _openDetail;
     private Button? _detailOwner;
 
+    private enum CareerMaterial { Cabin, Flight, Workshop }
+
+    private static readonly Color FlightInk = new(.53f, .86f, .78f);
+    private static readonly Color WorkshopInk = new(.96f, .78f, .54f);
+    private static readonly Color NeutralInk = new(.89f, .93f, .97f);
+    private static readonly Color QuietInk = new(.70f, .77f, .81f);
+
     public override void _Ready()
     {
         // El idioma guardado se aplica antes de armar la primera etiqueta, como
@@ -82,23 +89,25 @@ public partial class Hub : Control
         _background = CreateCareerBackdrop();
         AddChild(_background);
 
-        _headerCard = Card("Header", out _header);
+        _headerCard = Card("Header", CareerMaterial.Cabin, out _header);
         _top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _top.AddThemeConstantOverride("separation", 8);
         _header.AddChild(_top);
-        _careerTitle = Title(string.Empty, 26);
+        _careerTitle = Title("CareerHeading", 31, NeutralInk, .42f);
         _careerTitle.VerticalAlignment = VerticalAlignment.Center;
         _careerTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _careerTitle.CustomMinimumSize = new Vector2(102, 0);
         _top.AddChild(_careerTitle);
         _resume = Action("CareerResume", string.Empty, OnResume, prominent: true);
-        _resume.Icon = Emblem("resume", new Color(.69f, .9f, 1));
+        _resume.Icon = Emblem("resume", FlightInk);
+        StyleAction(_resume, CareerMaterial.Flight, highlighted: true);
         _top.AddChild(_resume);
         _build = Action("CareerBuild", string.Empty, OnBuild, prominent: true);
-        _build.Icon = Emblem("build", new Color(.76f, .91f, 1));
+        _build.Icon = Emblem("build", WorkshopInk);
+        StyleAction(_build, CareerMaterial.Workshop, highlighted: true);
         _top.AddChild(_build);
         var account = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        account.AddThemeStyleboxOverride("panel", Plate(new Color(.047f, .081f, .13f)));
+        account.AddThemeStyleboxOverride("panel", Plate(new Color(.088f, .079f, .067f), border: new Color(.44f, .36f, .25f, .65f)));
         _balance = Rows();
         _balance.AddThemeConstantOverride("separation", 0);
         account.AddChild(_balance);
@@ -110,35 +119,40 @@ public partial class Hub : Control
         _resumeHint = Help("CareerResumeHint");
         _header.AddChild(_resumeHint);
 
-        _challengeCard = Card("Challenges", out _challenges);
-        _challengeTitle = Title(string.Empty, 20);
-        _challenges.AddChild(_challengeTitle);
+        _challengeCard = Card("Challenges", CareerMaterial.Flight, out _challenges);
+        _challengeTitle = Title("CareerChallengeHeading", 22, FlightInk, .30f);
+        SectionHeading(_challenges, _challengeTitle, "section-flight", FlightInk);
         _challengeRows = Rows();
         _challengeRows.AddThemeConstantOverride("separation", 7);
         _challenges.AddChild(_challengeRows);
 
-        _upgradeCard = Card("Upgrades", out _upgrades);
-        var heading = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _upgrades.AddChild(heading);
-        _upgradeTitle = Title(string.Empty, 20);
-        _upgradeTitle.VerticalAlignment = VerticalAlignment.Center;
-        _upgradeTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        heading.AddChild(_upgradeTitle);
+        _upgradeCard = Card("Upgrades", CareerMaterial.Workshop, out _upgrades);
+        _upgradeTitle = Title("CareerUpgradeHeading", 22, WorkshopInk, .30f);
+        var heading = SectionHeading(_upgrades, _upgradeTitle, "section-workshop", WorkshopInk);
         _upgradeCount = Help("CareerUpgradeCount");
         _upgradeCount.AutowrapMode = TextServer.AutowrapMode.Off;
         _upgradeCount.VerticalAlignment = VerticalAlignment.Center;
+        _upgradeCount.AddThemeColorOverride("font_color", new Color(.84f, .77f, .67f));
         heading.AddChild(_upgradeCount);
         _upgradeRows = Rows();
         _upgrades.AddChild(_upgradeRows);
 
+        var editorBand = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var editorSurface = Plate(new Color(.109f, .091f, .071f), border: new Color(.47f, .38f, .27f, .66f));
+        editorSurface.ContentMarginTop = editorSurface.ContentMarginBottom = 3;
+        editorBand.AddThemeStyleboxOverride("panel", editorSurface);
         var editorRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        editorBand.AddChild(editorRow);
         _editorHint = Help("CareerBuildHint");
+        _editorHint.AddThemeColorOverride("font_color", new Color(.84f, .77f, .67f));
         _editorHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _editorHint.VerticalAlignment = VerticalAlignment.Center;
         editorRow.AddChild(_editorHint);
         _editorLink = Action("CareerEditorLink", string.Empty, OnBuild);
+        _editorLink.Icon = Emblem("section-workshop", WorkshopInk);
+        StyleAction(_editorLink, CareerMaterial.Workshop, highlighted: true);
         editorRow.AddChild(_editorLink);
-        _upgrades.AddChild(editorRow);
+        _upgrades.AddChild(editorBand);
 
         AssignFocusOrder();
         Reload();
@@ -218,7 +232,7 @@ public partial class Hub : Control
     /// Se refrescan en <see cref="Reload"/>, que es la puerta que usa la escena
     /// para volver a pintar la pantalla: con las filas ya en la tabla y los
     /// titulos escritos a mano, con el idioma en ingles el hub mostraba
-    /// "CARRERA" arriba de todo (item 723, fila X25 de C23-B). Las acciones
+    /// "Carrera" arriba de todo (item 723, fila X25 de C23-B). Las acciones
     /// entraron en el mismo refresco con el cuerpo de la pantalla (item 727):
     /// una etiqueta creada en <c>_Ready</c> y nunca reescrita se quedaba en el
     /// idioma de arranque.
@@ -249,7 +263,8 @@ public partial class Hub : Control
         {
             var funds = Line(string.Format(Localization.Get("hub.header.funds"), Career.Funds), 15);
             funds.AutowrapMode = TextServer.AutowrapMode.Off;
-            funds.AddThemeColorOverride("font_color", new Color(.79f, .91f, 1));
+            funds.AddThemeColorOverride("font_color", WorkshopInk);
+            funds.AddThemeFontOverride("font", BoldFont);
             _balance.AddChild(funds);
             var missions = Line(string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 11);
             missions.AutowrapMode = TextServer.AutowrapMode.Off;
@@ -292,21 +307,22 @@ public partial class Hub : Control
             bool isActive = challenge.Name == active;
             string state = Localization.Get(completed ? "hub.challenge.state.completed"
                 : failed ? "hub.challenge.state.failed" : "hub.challenge.state.pending");
-            var ink = index switch
-            {
-                0 => new Color(.46f, .79f, 1),
-                1 => new Color(.64f, .79f, 1),
-                _ => new Color(.47f, .87f, .76f),
-            };
+            Color ink = failed ? new Color(1f, .72f, .57f) : completed ? FlightInk
+                : isActive ? new Color(.68f, .89f, .84f) : QuietInk;
+            string visibleState = failed ? Text("Fallido", "Failed") : completed
+                ? Text("Cumplido", "Done") : isActive ? Text("Activo", "Active") : Text("Pendiente", "Pending");
             var tile = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-            tile.AddThemeStyleboxOverride("panel", Plate(new Color(.068f, .126f, .20f), border: new Color(ink.R, ink.G, ink.B, .40f)));
+            var tileSurface = Plate(isActive ? new Color(.086f, .153f, .148f) : new Color(.062f, .106f, .113f),
+                border: new Color(ink.R, ink.G, ink.B, isActive ? .62f : .23f));
+            tileSurface.BorderWidthLeft = isActive ? 3 : 1;
+            tile.AddThemeStyleboxOverride("panel", tileSurface);
             _challengeRows.AddChild(tile);
             var card = Rows();
             card.AddThemeConstantOverride("separation", 3);
             tile.AddChild(card);
             var strip = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             card.AddChild(strip);
-            var detail = DetailPanel(detailArea, out var detailRows);
+            var detail = DetailPanel(detailArea, CareerMaterial.Flight, out var detailRows);
             var (shortName, emblem) = challenge.Id switch
             {
                 "challenge_10km" => (Text("Alcanza 10 km", "Reach 10 km"), "ascent"),
@@ -318,36 +334,30 @@ public partial class Hub : Control
             button.AccessibilityName = challenge.Name;
             button.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             string count = $"{steps}/{challenge.Steps.Count}";
+            button.AccessibilityDescription = $"{visibleState}. {count}";
             var tally = Line(count, 13);
+            tally.AddThemeFontOverride("font", BoldFont);
+            tally.AddThemeColorOverride("font_color", NeutralInk);
             tally.CustomMinimumSize = new Vector2(37, 0);
             tally.HorizontalAlignment = HorizontalAlignment.Center;
             tally.VerticalAlignment = VerticalAlignment.Center;
             strip.AddChild(tally);
-            // Estado también por texto: una barra vacía no distingue un fallo de un reto nuevo.
-            if (isActive || failed || completed)
-            {
-                var badge = Line(failed ? Text("Fallido", "Failed") : completed
-                    ? Text("Cumplido", "Done") : Text("Activo", "Active"), 12);
-                badge.CustomMinimumSize = new Vector2(66, 0);
-                badge.VerticalAlignment = VerticalAlignment.Center;
-                badge.AddThemeColorOverride("font_color", failed ? new Color(1f, .72f, .48f) : ink);
-                strip.AddChild(badge);
-            }
-            else
-            {
-                var quiet = Line(Text("Pendiente", "Pending"), 12);
-                quiet.CustomMinimumSize = new Vector2(66, 0);
-                quiet.VerticalAlignment = VerticalAlignment.Center;
-                quiet.Modulate = new Color(.67f, .77f, .88f);
-                strip.AddChild(quiet);
-            }
+            // El estado se lee incluso si no se distinguen los colores.
+            var badge = Line(visibleState, 12);
+            badge.CustomMinimumSize = new Vector2(70, 0);
+            badge.VerticalAlignment = VerticalAlignment.Center;
+            badge.HorizontalAlignment = HorizontalAlignment.Center;
+            badge.AddThemeColorOverride("font_color", ink);
+            if (isActive || completed || failed)
+                badge.AddThemeFontOverride("font", BoldFont);
+            strip.AddChild(badge);
             var progress = new ProgressBar
             {
                 Name = "CareerProgress" + challenge.Id, ShowPercentage = false,
                 MaxValue = challenge.Steps.Count, Value = steps,
                 CustomMinimumSize = new Vector2(0, 4), MouseFilter = MouseFilterEnum.Ignore,
             };
-            progress.AddThemeStyleboxOverride("background", Rule(new Color(.16f, .24f, .35f)));
+            progress.AddThemeStyleboxOverride("background", Rule(new Color(.17f, .24f, .25f)));
             progress.AddThemeStyleboxOverride("fill", Rule(ink));
             card.AddChild(progress);
             if (isActive)
@@ -386,7 +396,7 @@ public partial class Hub : Control
                 bool owned = CareerUpgrades.IsPurchased(Career, upgrade.Id);
                 bool missing = upgrade.Requires is { } requirement && !CareerUpgrades.IsPurchased(Career, requirement);
                 string state = Localization.Get(owned ? "hub.upgrades.owned" : "hub.upgrades.notOwned");
-                var detail = DetailPanel(detailArea, out var detailRows);
+                var detail = DetailPanel(detailArea, CareerMaterial.Workshop, out var detailRows);
                 // Detalle del precio y de la rama; no contiene una acción de compra.
                 detailRows.AddChild(Line(string.Format(Localization.Get("hub.upgrades.branch"), UpgradeText.Name(root),
                     branchBought, branch.Length), 13));
@@ -400,7 +410,9 @@ public partial class Hub : Control
                 {
                     SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore,
                 };
-                tileFrame.AddThemeStyleboxOverride("panel", Plate(new Color(.067f, .12f, .19f)));
+                tileFrame.AddThemeStyleboxOverride("panel", Plate(
+                    owned ? new Color(.133f, .150f, .105f) : new Color(.130f, .100f, .077f),
+                    border: owned ? new Color(.37f, .48f, .32f, .74f) : new Color(.46f, .36f, .25f, .67f)));
                 var tile = Rows();
                 tile.AddThemeConstantOverride("separation", 3);
                 tileFrame.AddChild(tile);
@@ -408,7 +420,7 @@ public partial class Hub : Control
                 {
                     var arrow = new TextureRect
                     {
-                        Texture = Emblem("next", new Color(.61f, .75f, .90f)),
+                        Texture = Emblem("next", missing ? new Color(.70f, .59f, .48f) : WorkshopInk),
                         CustomMinimumSize = new Vector2(22, 22),
                         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
@@ -428,27 +440,36 @@ public partial class Hub : Control
                     "upgrade_solar" => ("Solar", "upgrade5"),
                     _ => (UpgradeText.Name(upgrade), "build"),
                 };
-                var ink = owned ? new Color(.48f, .89f, .76f) : missing
-                    ? new Color(.95f, .75f, .48f) : new Color(.62f, .83f, 1);
-                var button = DetailButton(tile, $"CareerUpgrade{slot}", label, emblem, ink, detail);
+                var ink = owned ? FlightInk : missing ? WorkshopInk : new Color(.85f, .78f, .68f);
+                var button = DetailButton(tile, $"CareerUpgrade{slot}", label, emblem, ink, detail, CareerMaterial.Workshop);
                 button.AccessibilityName = UpgradeText.Name(upgrade);
                 button.CustomMinimumSize = new Vector2(104, 37);
-                var badge = Line(owned ? Text("Comprada", "Bought")
-                    : missing ? Text("Requisito", "Requires") : Text("Sin comprar", "Not bought"), 12);
+                string visibleState = owned ? Text("Comprada", "Bought")
+                    : missing ? Text("Bloqueada", "Locked") : Text("Sin comprar", "Not bought");
+                button.AccessibilityDescription = visibleState + (missing && UpgradeTree.Find(upgrade.Requires!) is { } requirementUpgrade
+                    ? Text(". Requiere: ", ". Requires: ") + UpgradeText.Name(requirementUpgrade) : ".");
+                var status = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+                status.AddThemeConstantOverride("separation", 3);
+                if (owned || missing)
+                    status.AddChild(SectionIcon(owned ? "state-check" : "state-lock", ink, 15));
+                var badge = Line(visibleState, 12);
                 badge.AutowrapMode = TextServer.AutowrapMode.Off;
                 badge.AddThemeColorOverride("font_color", ink);
-                badge.HorizontalAlignment = HorizontalAlignment.Center;
-                tile.AddChild(badge);
+                badge.VerticalAlignment = VerticalAlignment.Center;
+                status.AddChild(badge);
+                tile.AddChild(status);
                 slot++;
             }
         }
     }
 
-    private Button DetailButton(Container row, string name, string label, string glyph, Color ink, Control detail)
+    private Button DetailButton(Container row, string name, string label, string glyph, Color ink, Control detail,
+        CareerMaterial material = CareerMaterial.Flight)
     {
         Button? button = null;
         button = Action(name, label, () => ShowDetail(detail, button!));
         button.Icon = Emblem(glyph, ink);
+        StyleAction(button, material, highlighted: false);
         button.ToggleMode = true;
         button.TooltipText = Text("Mostrar u ocultar detalles", "Show or hide details");
         row.AddChild(button);
@@ -477,6 +498,10 @@ public partial class Hub : Control
         string strokes = kind switch
         {
             "resume" => "M9 5l13 9L9 23z",
+            "section-flight" => "M5 22h18M7 18l5-6 4 3 6-8M19 7h3v3",
+            "section-workshop" => "M8 5a5 5 0 0 0 5 7l7 7-2 2-7-7A5 5 0 0 1 4 9l4 2 3-3z",
+            "state-check" => "M7 14l5 5 9-10",
+            "state-lock" => "M8 12h12v10H8z M10 12V9a4 4 0 0 1 8 0v3 M14 16v2",
             "next" => "M6 14h16m-6-6 6 6-6 6",
             "build" => "M4 13l10-7 10 7v11H4z M10 24v-7h8v7 M14 6V3",
             "ascent" => "M5 22h18M14 20V5m-6 7 6-7 6 7",
@@ -616,10 +641,22 @@ public partial class Hub : Control
 
     private void OnBack() => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
 
-    private PanelContainer Card(string name, out VBoxContainer content)
+    private PanelContainer Card(string name, CareerMaterial material, out VBoxContainer content)
     {
         var card = new PanelContainer { Name = name, MouseFilter = MouseFilterEnum.Ignore };
-        card.AddThemeStyleboxOverride("panel", Plate(new Color(.058f, .095f, .155f, .96f)));
+        var (fill, edge) = material switch
+        {
+            CareerMaterial.Flight => (new Color(.052f, .096f, .103f, .98f), new Color(.31f, .54f, .51f, .82f)),
+            CareerMaterial.Workshop => (new Color(.110f, .091f, .075f, .98f), new Color(.59f, .44f, .28f, .82f)),
+            _ => (new Color(.073f, .085f, .105f, .98f), new Color(.37f, .43f, .52f, .84f)),
+        };
+        var surface = Plate(fill, border: edge);
+        surface.SetCornerRadiusAll(11);
+        surface.BorderWidthLeft = material == CareerMaterial.Cabin ? 1 : 2;
+        surface.ShadowColor = new Color(0, 0, 0, .30f);
+        surface.ShadowSize = 9;
+        surface.ShadowOffset = new Vector2(0, 3);
+        card.AddThemeStyleboxOverride("panel", surface);
         content = Rows();
         content.AddThemeConstantOverride("separation", 5);
         card.AddChild(content);
@@ -627,10 +664,36 @@ public partial class Hub : Control
         return card;
     }
 
-    private static PanelContainer DetailPanel(VBoxContainer area, out VBoxContainer rows)
+    private static HBoxContainer SectionHeading(VBoxContainer destination, Label heading, string icon, Color ink)
+    {
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 7);
+        destination.AddChild(row);
+        row.AddChild(SectionIcon(icon, ink, 25));
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        row.AddChild(heading);
+        return row;
+    }
+
+    private static TextureRect SectionIcon(string icon, Color ink, int side)
+        => new()
+        {
+            Texture = Emblem(icon, ink),
+            CustomMinimumSize = new Vector2(side, side),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+
+    private static PanelContainer DetailPanel(VBoxContainer area, CareerMaterial material, out VBoxContainer rows)
     {
         var panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        panel.AddThemeStyleboxOverride("panel", Plate(new Color(.049f, .092f, .151f)));
+        bool workshop = material == CareerMaterial.Workshop;
+        panel.AddThemeStyleboxOverride("panel", Plate(workshop ? new Color(.120f, .096f, .073f)
+                : new Color(.073f, .120f, .122f),
+            border: workshop ? new Color(.52f, .40f, .28f) : new Color(.36f, .56f, .53f)));
         rows = Rows();
         rows.AddThemeConstantOverride("separation", 3);
         panel.AddChild(rows);
@@ -713,7 +776,25 @@ public partial class Hub : Control
 
     private static string Text(string es, string en) => Localization.Current == Language.English ? en : es;
 
-    private static Label Title(string text, int fontSize) => Line(text, fontSize);
+    private static FontVariation? _boldFont;
+    private static FontVariation BoldFont => _boldFont ??= new FontVariation
+    {
+        BaseFont = ThemeDB.FallbackFont,
+        VariationEmbolden = .28f,
+    };
+
+    private static Label Title(string name, int fontSize, Color ink, float weight)
+    {
+        var label = Line(string.Empty, fontSize);
+        label.Name = name;
+        label.AddThemeColorOverride("font_color", ink);
+        label.AddThemeFontOverride("font", new FontVariation
+        {
+            BaseFont = ThemeDB.FallbackFont,
+            VariationEmbolden = weight,
+        });
+        return label;
+    }
 
     private static Label Line(string text, int fontSize)
     {
@@ -743,16 +824,33 @@ public partial class Hub : Control
             SizeFlagsHorizontal = prominent ? SizeFlags.ShrinkBegin : SizeFlags.Fill,
         };
         button.AddThemeFontSizeOverride("font_size", 15);
-        button.AddThemeStyleboxOverride("normal", Plate(prominent ? new Color(.13f, .26f, .40f) : new Color(.077f, .13f, .22f)));
-        button.AddThemeStyleboxOverride("hover", Plate(new Color(.12f, .23f, .36f)));
-        button.AddThemeStyleboxOverride("pressed", Plate(new Color(.15f, .29f, .42f)));
-        button.AddThemeStyleboxOverride("disabled", Plate(new Color(.061f, .086f, .13f), muted: true));
-        var ring = Plate(Colors.Transparent);
-        ring.BorderColor = new Color(.69f, .85f, 1);
-        ring.SetBorderWidthAll(2);
-        button.AddThemeStyleboxOverride("focus", ring);
+        StyleAction(button, CareerMaterial.Cabin, highlighted: prominent);
         button.Pressed += onPressed;
         return button;
+    }
+
+    private static void StyleAction(Button button, CareerMaterial material, bool highlighted)
+    {
+        var (quiet, strong, hover, pressed, edge, accent) = material switch
+        {
+            CareerMaterial.Flight => (new Color(.080f, .125f, .134f), new Color(.119f, .265f, .240f),
+                new Color(.125f, .224f, .212f), new Color(.150f, .308f, .278f), new Color(.35f, .56f, .52f), FlightInk),
+            CareerMaterial.Workshop => (new Color(.153f, .121f, .093f), new Color(.305f, .220f, .126f),
+                new Color(.245f, .182f, .118f), new Color(.338f, .248f, .139f), new Color(.63f, .48f, .30f), WorkshopInk),
+            _ => (new Color(.120f, .139f, .171f), new Color(.188f, .221f, .269f), new Color(.17f, .20f, .25f),
+                new Color(.215f, .253f, .302f), new Color(.42f, .49f, .60f), NeutralInk),
+        };
+        button.AddThemeColorOverride("font_color", highlighted ? accent.Lightened(.19f) : NeutralInk);
+        button.AddThemeColorOverride("font_hover_color", Colors.White);
+        button.AddThemeColorOverride("font_pressed_color", Colors.White);
+        button.AddThemeStyleboxOverride("normal", Plate(highlighted ? strong : quiet, border: edge));
+        button.AddThemeStyleboxOverride("hover", Plate(hover, border: edge.Lightened(.20f)));
+        button.AddThemeStyleboxOverride("pressed", Plate(pressed, border: accent));
+        button.AddThemeStyleboxOverride("hover_pressed", Plate(pressed.Lightened(.08f), border: accent));
+        button.AddThemeStyleboxOverride("disabled", Plate(new Color(.085f, .095f, .108f), muted: true, border: new Color(edge, .35f)));
+        var ring = Plate(Colors.Transparent, border: accent.Lightened(.26f));
+        ring.SetBorderWidthAll(2);
+        button.AddThemeStyleboxOverride("focus", ring);
     }
 
     private static StyleBoxFlat Plate(Color fill, bool muted = false, Color? border = null)

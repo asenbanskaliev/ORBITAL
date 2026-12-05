@@ -420,7 +420,7 @@ public static partial class SelfTest
     private static bool ReportHubTitles(Hub hub)
     {
         string[] keys = { "hub.title.career", "hub.title.challenges", "hub.title.upgrades" };
-        string[] spanish = { "CARRERA", "DESAFIOS", "MEJORAS" };
+        string[] spanish = { "Carrera", "Desafíos", "Mejoras" };
 
         Language previous = Localization.Current;
         var missingEnglish = new List<string>();
