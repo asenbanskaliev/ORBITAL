@@ -38,6 +38,8 @@ public partial class DifficultySelector : CanvasLayer
     };
 
     private readonly Dictionary<Difficulty, Button> _buttons = new();
+    private readonly Dictionary<Difficulty, PanelContainer> _cards = new();
+    private Label _details = null!;
 
     private LineEdit _seed = null!;
     private Label _seedNotice = null!;
@@ -76,6 +78,32 @@ public partial class DifficultySelector : CanvasLayer
         column.AddChild(choices);
         foreach (Difficulty level in Levels)
             AddLevel(choices, level);
+
+        var details = new Button
+        {
+            Name = "DifficultyDetails",
+            Text = Localization.Get("difficulty.details"),
+            ToggleMode = true,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            CustomMinimumSize = new Vector2(115, 32),
+        };
+        MenuTheme.ApplyButton(details);
+        column.AddChild(details);
+        _details = new Label
+        {
+            Name = "DifficultyDetailsText",
+            Size = new Vector2(600, 22),
+            CustomMinimumSize = new Vector2(440, 0),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            Visible = false,
+        };
+        MenuTheme.Text(_details, 13, subdued: true);
+        column.AddChild(_details);
+        details.Toggled += opened =>
+        {
+            _details.Visible = opened;
+            Refresh();
+        };
 
         AddSeedRow(column);
 
@@ -126,7 +154,7 @@ public partial class DifficultySelector : CanvasLayer
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(156, 0),
         };
-        card.AddThemeStyleboxOverride("panel", MenuTheme.Surface());
+        _cards[level] = card;
         parent.AddChild(card);
         var body = new VBoxContainer();
         body.AddThemeConstantOverride("separation", 3);
@@ -134,6 +162,7 @@ public partial class DifficultySelector : CanvasLayer
         var button = new Button
         {
             Text = DisplayName(level),
+            Icon = DifficultyIcon(level.ToString()),
             Alignment = HorizontalAlignment.Left,
             CustomMinimumSize = new Vector2(0, MenuTheme.TargetHeight),
         };
@@ -143,10 +172,16 @@ public partial class DifficultySelector : CanvasLayer
 
         var detail = new Label
         {
-            Text = Describe(level),
+            Text = Localization.Get(level switch
+            {
+                Difficulty.Easy => "difficulty.summary.easy",
+                Difficulty.Normal => "difficulty.summary.normal",
+                Difficulty.Hard => "difficulty.summary.hard",
+                _ => "difficulty.summary.realistic",
+            }),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            Size = new Vector2(254, 42),
-            CustomMinimumSize = new Vector2(200, 42),
+            Size = new Vector2(254, 38),
+            CustomMinimumSize = new Vector2(200, 38),
         };
         MenuTheme.Text(detail, 13, subdued: true);
         body.AddChild(detail);
@@ -166,8 +201,35 @@ public partial class DifficultySelector : CanvasLayer
             _buttons[level].Text = level == current
                 ? $"{DisplayName(level)}{Localization.Get("difficulty.marked")}"
                 : DisplayName(level);
+            _buttons[level].AccessibilityName = _buttons[level].Text;
+            var edge = MenuTheme.Surface();
+            edge.ContentMarginTop = edge.ContentMarginBottom = 6;
+            edge.BorderWidthLeft = level == current ? 3 : 1;
+            if (level == current) edge.BorderColor = MenuTheme.Ink;
+            _cards[level].AddThemeStyleboxOverride("panel", edge);
         }
+        _details.Text = Describe(current);
     }
+
+    private static Texture2D? DifficultyIcon(string id)
+    {
+        if (DisplayServer.GetName() == "headless") return null;
+        string geometry = id switch
+        {
+            "Easy" => "<path d='M4 13c4-5 8-5 12 0'/><circle cx='10' cy='7' r='2'/>",
+            "Normal" => "<circle cx='10' cy='10' r='5'/><circle cx='10' cy='10' r='1'/>",
+            "Hard" => "<path d='M3 16 8 6l3 5 2-3 4 8Z'/><path d='m6 11 2 1 1-2'/>",
+            "Realistic" => "<circle cx='10' cy='10' r='3'/><ellipse cx='10' cy='10' rx='8' ry='4' transform='rotate(-28 10 10)'/>",
+            _ => "<path d='M4 15h12M6 13l2-2 2 2m0-4 2-2 2 2'/>",
+        };
+        using var img = new Image();
+        return img.LoadSvgFromString($"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 20 20">
+                <g fill="none" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{geometry}</g>
+            </svg>
+            """) == Error.Ok ? ImageTexture.CreateFromImage(img) : null;
+    }
+
 
     /// <summary>
     /// Fila de la semilla del terreno: el campo donde el jugador la escribe y el
@@ -193,6 +255,13 @@ public partial class DifficultySelector : CanvasLayer
         var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, MenuTheme.TargetHeight) };
         row.AddThemeConstantOverride("separation", MenuTheme.Gap);
 
+        Texture2D? seedArt = DifficultyIcon("Seed");
+        if (seedArt is not null)
+        {
+            var seedIcon = new TextureRect { Texture = seedArt, MouseFilter = Control.MouseFilterEnum.Ignore,
+                StretchMode = TextureRect.StretchModeEnum.KeepCentered, CustomMinimumSize = new Vector2(19, 0) };
+            row.AddChild(seedIcon);
+        }
         var label = new Label
         {
             Text = Localization.Get("difficulty.seed"),
@@ -200,10 +269,13 @@ public partial class DifficultySelector : CanvasLayer
         };
         MenuTheme.Text(label, 14);
         row.AddChild(label);
+        label.TooltipText = Localization.Get("difficulty.seedHelp");
 
         _seed = new LineEdit
         {
             Name = "Seed",
+            TooltipText = Localization.Get("difficulty.seedHelp"),
+            AccessibilityName = Localization.Get("difficulty.seed"),
             Text = TerrainSeeds.Format(GameFlow.PendingTerrainSeed ?? WorldSettings.Default.TerrainSeed),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(124, 0),
@@ -233,7 +305,7 @@ public partial class DifficultySelector : CanvasLayer
 
         _seedNotice = new Label
         {
-            Text = Localization.Get("difficulty.status"),
+            Text = string.Empty,
             CustomMinimumSize = new Vector2(0, 20),
         };
         MenuTheme.Text(_seedNotice, 13, subdued: true);

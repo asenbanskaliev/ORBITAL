@@ -37,7 +37,7 @@ public static partial class SelfTest
             var difficultyColumn = difficulty.GetChildren().OfType<VBoxContainer>().Single();
             if (!baseline && !ColumnFits(OccupiedRect(difficultyColumn), view))
                 throw new InvalidOperationException($"Dificultad se sale de la ventana antes de la primera composición: {OccupiedRect(difficultyColumn)}");
-            await Capture("dificultad", difficultyColumn, 6, baseline);
+            await Capture("dificultad", difficultyColumn, baseline ? 6 : 7, baseline);
             if (baseline)
             {
                 GD.Print($"VENTANASBASE OK {mode} visibleRecorte=True");
@@ -45,6 +45,20 @@ public static partial class SelfTest
                 return;
             }
 
+            var detailButton = difficulty.FindChild("DifficultyDetails", true, false) as Button
+                ?? throw new InvalidOperationException("No hay detalles opcionales.");
+            var detail = difficulty.FindChild("DifficultyDetailsText", true, false) as Label
+                ?? throw new InvalidOperationException("Falta el texto de detalles.");
+            if (detail.Visible) throw new InvalidOperationException("Los multiplicadores aparecen sin pedirlos.");
+            detailButton.ButtonPressed = true;
+            if (!detail.Visible || string.IsNullOrEmpty(detail.Text))
+                throw new InvalidOperationException("Detalles no revela el nivel seleccionado.");
+            await Capture("dificultad-detalles", difficultyColumn, 7);
+            detailButton.ButtonPressed = false;
+            if (detail.Visible) throw new InvalidOperationException("No oculta detalles.");
+            var statusCount = difficultyColumn.FindChildren("*", "Label", true, false).Cast<Label>()
+                .Count(l => l.Text == Localization.Get("difficulty.status"));
+            if (statusCount != 1) throw new InvalidOperationException("El aviso de construcción se repite.");
             var back = difficultyColumn.FindChildren("*", "Button", true, false).Cast<Button>()
                 .Single(x => x.Text == Localization.Get("settings.back"));
             back.EmitSignal(BaseButton.SignalName.Pressed);
