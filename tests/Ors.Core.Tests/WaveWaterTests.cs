@@ -139,6 +139,80 @@ public sealed class WaveWaterTests
         Assert.Equal(1, RecoveryFloatBags.WetFraction(2, 1));
     }
 
+    [Theory]
+    [InlineData(false, -1.0)]
+    [InlineData(false, 1.0)]
+    [InlineData(false, -2.7)]
+    [InlineData(false, 2.7)]
+    [InlineData(true, -1.0)]
+    [InlineData(true, 1.0)]
+    [InlineData(true, -2.7)]
+    [InlineData(true, 2.7)]
+    public void Recuperacion_EnderezamientoSinForzarLaPose(bool central, double tilt)
+    {
+        var vessel = Capsule();
+        if (central)
+        {
+            var capsule = vessel.Parts.Single();
+            var module = vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id),
+                capsule.GridX, capsule.GridY + capsule.Definition.Height);
+            Assert.True(CentralRecoveryModule.Fits(module, capsule));
+        }
+        var (world, body, sea) = World();
+        var position = Vec2d.FromAngle(.18, sea - .3);
+        var velocity = CoRotation.VelocityAt(body, position);
+        var sim = new FlightSimulator(world, vessel, body, new OrbitalState(0, position, velocity));
+        // Semilla de una partida ya amerizada: el banco no mueve la nave
+        // ni cambia el ángulo durante los pasos de recuperación.
+        sim.RestoreState(0, position, velocity, .18 - Math.PI / 2 + tilt, FlightMode.Splashed, 0);
+        double initialError = Math.Abs(tilt), sumError = 0, peakDepth = 0;
+        int late = 0;
+        for (int step = 0; step < 1600; step++)
+        {
+            sim.AdvancePhysics(.05);
+            Assert.Equal(FlightMode.Splashed, sim.Mode);
+            Assert.True(double.IsFinite(sim.RigidBody.Angle));
+            Assert.True(MathUtil.IsFinite(sim.RigidBody.Position));
+            Assert.Null(sim.OceanContactTime);
+            peakDepth = Math.Max(peakDepth, sea - sim.RigidBody.Position.Magnitude);
+            if (step < 1200) continue;
+            double upright = sim.RigidBody.Position.AngleRadians - Math.PI / 2;
+            sumError += Math.Abs(MathUtil.AngleDifference(upright, sim.RigidBody.Angle));
+            late++;
+        }
+        double mean = sumError / late;
+        Assert.True(mean < .75 && mean < initialError * .75,
+            $"central={central} giro={tilt:F2} error medio final={mean:F3} rad profundidad máxima={peakDepth:F3} m");
+        Assert.InRange(sim.RigidBody.Position.Magnitude - sea, -2.5, 1.5);
+    }
+
+    [Fact]
+    public void Flotadores_AumentanBrazoLateralSinCambiarVolumenNiAnclaje()
+    {
+        var vessel = Capsule();
+        var capsule = vessel.Parts.Single();
+        Assert.False(RecoveryFloatBags.NeedsWideSupport(vessel, capsule));
+        var module = vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id),
+            capsule.GridX, capsule.GridY + capsule.Definition.Height);
+        Assert.True(RecoveryFloatBags.NeedsWideSupport(vessel, capsule));
+        for (int i = 0; i < RecoveryFloatBags.Count; i++)
+        {
+            var normal = RecoveryFloatBags.Shape(capsule, i, 1);
+            var wide = RecoveryFloatBags.Shape(capsule, i, 1, true);
+            Assert.Equal(normal.Volume, wide.Volume);
+            Assert.Equal(normal.AnchorX, wide.AnchorX);
+            Assert.Equal(normal.AnchorY, wide.AnchorY);
+            Assert.Equal(normal.Y, wide.Y);
+            if (i != 2) Assert.True(Math.Abs(wide.X) > Math.Abs(normal.X));
+            else Assert.Equal(normal, wide);
+        }
+        var left = RecoveryFloatBags.Shape(capsule, 0, 1, true);
+        var right = RecoveryFloatBags.Shape(capsule, 4, 1, true);
+        Assert.Equal(-left.X, right.X, 12);
+        module.Attached = false;
+        Assert.False(RecoveryFloatBags.NeedsWideSupport(vessel, capsule));
+    }
+
     [Fact]
     public void LaOlaComparteRelojCosturaYLímite()
     {
