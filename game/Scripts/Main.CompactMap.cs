@@ -55,7 +55,14 @@ public partial class Main
             selectWarpStep: SelectCompactMapWarpStep,
             openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
             canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
-                && !_renderer.MapMode && !_renderer.SystemView);
+                && !_renderer.MapMode && !_renderer.SystemView,
+            readAlarm: () => _fleet?.AlarmTime is double deadline ? deadline - _sim.Time : null,
+            setAlarm: seconds =>
+            {
+                if (_paused || _fleet is null) return;
+                if (seconds == 0) _fleet.CancelAlarm();
+                else _fleet.TrySetAlarm(seconds);
+            });
     }
 
     // El teclado y el ratón consultan la misma política. Una reducción
