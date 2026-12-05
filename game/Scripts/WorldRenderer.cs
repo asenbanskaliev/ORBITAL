@@ -239,7 +239,7 @@ public partial class WorldRenderer : Node2D
         _flightReference = ship;
         _hasFlightFrame = true;
 
-        DrawAtmosphereTint(body, scale, size);
+        DrawFlightSky(body, ship, size);
         DrawTerrain(body, ship, center, scale);
         PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
@@ -276,19 +276,6 @@ public partial class WorldRenderer : Node2D
             float radius = rng.Randf() < 0.9f ? 1.0f : 1.8f;
             DrawCircle(new Vector2(x, y), radius, new Color(brightness, brightness, brightness));
         }
-    }
-
-    private void DrawAtmosphereTint(CelestialBody body, double scale, Vector2 size)
-    {
-        double density = body.AtmosphericDensity(System.Math.Max(Sim.AltitudeAboveSeaLevel, 0.0));
-        double surface = body.Atmosphere?.SurfaceDensity ?? 0.0;
-        if (density <= 0 || surface <= 0)
-        {
-            return;
-        }
-
-        float alpha = (float)System.Math.Clamp(density / surface * 0.35, 0.0, 0.35);
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.20f, 0.45f, 0.90f, alpha));
     }
 
     private void DrawTerrain(CelestialBody body, Vec2d ship, Vector2 center, double scale)

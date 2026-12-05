@@ -77,6 +77,8 @@ public static partial class SelfTest
             Main.StartMissionAudit();
             return false;
         }
+        if (HasFlag("--flight-sky-test"))
+            return StartFlightSky();
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-tres-luz-test"))
