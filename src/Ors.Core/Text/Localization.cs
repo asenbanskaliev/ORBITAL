@@ -240,7 +240,7 @@ public static class Localization
         ["hud.telemetry.mission"] = "Mision: altura max {0}   velocidad max {1:0} m/s   " +
                                     "calor max {2:0}°   combustible {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propelente {1:0}/{2:0}   rumbo {3:+0;-0;0}°",
-        ["hud.telemetry.motorFuelRate"] = "Consumo motores {0:0.0} kg/s",
+        ["hud.telemetry.motorFuelRate"] = "Consumo {0:0.0} kg/s",
         ["hud.telemetry.fuel"] = "Combustible {0:0.00} t   masa {1:0.00} t   delta-v {2:0} m/s",
         ["hud.telemetry.stage"] = "Etapa {0}/{1}   empuje max {2:0.0} tf   empuje/peso {3:0.00}",
         ["hud.telemetry.mode"] = "Modo {0}   tiempo x{1:0.###}",
@@ -711,7 +711,7 @@ public static class Localization
         ["hud.telemetry.mission"] = "Mission: peak altitude {0}   peak speed {1:0} m/s   " +
                                     "peak heat {2:0}°   fuel {3:0.00} -> {4:0.00} t",
         ["hud.telemetry.eva"] = "EVA {0}: propellant {1:0}/{2:0}   heading {3:+0;-0;0}°",
-        ["hud.telemetry.motorFuelRate"] = "Motor fuel use {0:0.0} kg/s",
+        ["hud.telemetry.motorFuelRate"] = "Fuel use {0:0.0} kg/s",
         ["hud.telemetry.fuel"] = "Fuel {0:0.00} t   mass {1:0.00} t   delta-v {2:0} m/s",
         ["hud.telemetry.stage"] = "Stage {0}/{1}   max thrust {2:0.0} tf   thrust/weight {3:0.00}",
         ["hud.telemetry.mode"] = "Mode {0}   time x{1:0.###}",

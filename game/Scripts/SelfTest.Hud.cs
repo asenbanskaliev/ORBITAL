@@ -184,7 +184,7 @@ public static partial class SelfTest
         "Combustible",
         "Velocidad",
         "Carga térmica",
-        "Consumo motores",
+        "Consumo",
         "Altura",
         "apoyada",
         "vuelo",
@@ -2215,16 +2215,16 @@ public static partial class SelfTest
         fuelSim.AdvancePhysics(frame);
         var poweredHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
         double fuelRateKg = fuelSim.MotorFuelRate * 1000;
-        var poweredLine = TaggedLine(poweredHud.Text, "Consumo motores ");
+        var poweredLine = TaggedLine(poweredHud.Text, "Consumo ");
         double poweredHeat = fuelSim.PeakTemperature;
         fuelSim.Throttle = 0;
         fuelSim.AdvancePhysics(frame);
         var cutHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
-        var cutLine = TaggedLine(cutHud.Text, "Consumo motores ");
+        var cutLine = TaggedLine(cutHud.Text, "Consumo ");
         bool poweredConsumption = fuelRateKg > 0 && fuelVessel.FuelMass < fuelBeforeBurn
             && poweredHud.Fits && cutHud.Fits
-            && poweredLine == $"Consumo motores {fuelRateKg:0.0} kg/s · Carga térmica {poweredHeat:0} (modelo)"
-            && cutLine == $"Consumo motores {0.0:0.0} kg/s · Carga térmica {fuelSim.PeakTemperature:0} (modelo)";
+            && poweredLine == $"Consumo {fuelRateKg:0.0} kg/s · Carga térmica {poweredHeat:0} (modelo)"
+            && cutLine == $"Consumo {0.0:0.0} kg/s · Carga térmica {fuelSim.PeakTemperature:0} (modelo)";
         GD.Print($"HUDTEST consumo_descenso potencia={fuelRateKg:F1} corte={fuelSim.MotorFuelRate:F1} ok={poweredConsumption}");
 
         // Velocidad: la linea del segundo renglon, con la vertical y la
@@ -2279,7 +2279,7 @@ public static partial class SelfTest
         heatPart.Temperature = 0.0;
         var coldTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
         bool coldQuiet = TaggedLine(coldTelemetry.Text, "Carga térmica ") is null
-            && TaggedLine(coldTelemetry.Text, "Consumo motores ") is null;
+            && TaggedLine(coldTelemetry.Text, "Consumo ") is null;
 
         bool thermalOk = coolNamed && hotNamed && coldQuiet
                          && coolTelemetry.Fits
