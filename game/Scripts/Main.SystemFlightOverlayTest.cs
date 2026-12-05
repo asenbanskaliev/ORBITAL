@@ -18,9 +18,9 @@ public partial class Main
         var moon = _sim.World.Require("Moon");
         const double time = 0;
         var position = moon.SolarSystemPosition(time) - body.SolarSystemPosition(time)
-            + new Vec2d(moon.SphereOfInfluence * 1.65, 0);
-        var velocity = moon.SolarSystemVelocity(time) - body.SolarSystemVelocity(time) + new Vec2d(-2000, 650);
-        _sim.RestoreState(time, position, velocity, 0, FlightMode.Physics, 0);
+            + new Vec2d(0, -moon.SphereOfInfluence * 1.65);
+        var velocity = moon.SolarSystemVelocity(time) - body.SolarSystemVelocity(time) + new Vec2d(650, 2000);
+        _sim.RestoreState(time, position, velocity, -Math.PI / 2, FlightMode.Physics, 0);
         _prediction = null;
         UpdatePrediction();
         _renderer.QueueRedraw();

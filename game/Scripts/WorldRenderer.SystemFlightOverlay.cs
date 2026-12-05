@@ -85,6 +85,15 @@ public partial class WorldRenderer
             Vec2d flightVelocity = SystemFlightPath.VelocityInFocus(Sim.CurrentBody, frame.Focus, Sim.RigidBody.Velocity, frame.Time);
             var drift = flightVelocity.Magnitude >= .001 ? Direction(flightVelocity) : Vector2.Zero;
             LastSystemFlightDirections = (nose, drift);
+            if (nose.LengthSquared() > .5f)
+            {
+                var side = new Vector2(-nose.Y, nose.X);
+                Vector2[] hull = { shipPoint + nose * 7, shipPoint - nose * 5 + side * 4,
+                    shipPoint - nose * 3, shipPoint - nose * 5 - side * 4 };
+                DrawColoredPolygon(hull, new Color(.86f, .94f, 1f));
+                DrawPolyline(new[] { hull[0], hull[1], hull[2], hull[3], hull[0] },
+                    new Color(.05f, .11f, .18f), 1.4f, true);
+            }
             if (drift.LengthSquared() > .5f) PaintVector(shipPoint, drift, 42, SystemFlightVelocity, false);
             if (nose.LengthSquared() > .5f)
             {
@@ -93,12 +102,15 @@ public partial class WorldRenderer
             }
         }
         if (_systemFlightEncounterPoint is { } point)
-            DrawArc(point, 5, 0, Mathf.Tau, 16, SystemFlightEncounter, 2, true);
+        {
+            DrawArc(point, 6, 0, Mathf.Tau, 20, new Color(.026f, .075f, .051f), 4, true);
+            DrawArc(point, 6, 0, Mathf.Tau, 20, SystemFlightEncounter, 2, true);
+        }
         LastSystemFlightOverlay = (_systemFlightRoutes, _systemFlightEncounterPoint.HasValue, hasArrows);
 
         if (!hasArrows && _systemFlightRoutes == 0 && _systemFlightEncounter is null) return;
         bool es = Localization.Current != Language.English;
-        Vector2 key = new(16, 97);
+        Vector2 key = new(16, 188);
         DrawRect(new Rect2(key - new Vector2(6, 12), new Vector2(246, _systemFlightEncounter.HasValue ? 79 : 64)), new Color(.018f, .031f, .057f, .87f));
         Label(es ? "Morro" : "Nose", 0, SystemFlightNose);
         Label(es ? "Movimiento (respecto al foco)" : "Motion (relative to focus)", 15, SystemFlightVelocity);
