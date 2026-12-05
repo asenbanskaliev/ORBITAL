@@ -203,10 +203,18 @@ public sealed class VesselFleet
             if (simulator.Mode != FlightMode.Destroyed) _railsLive.Add(simulator);
 
         // No se oculta una desincronización previa moviendo una nave en el tiempo.
-        if (_railsLive.Count <= 1) return false;
+        if (_railsLive.Count <= 1)
+        {
+            _railsLive.Clear();
+            return false;
+        }
         double now = _railsLive[0].Time;
         foreach (var simulator in _railsLive)
-            if (System.Math.Abs(simulator.Time - now) >= 1e-6) return false;
+        {
+            if (System.Math.Abs(simulator.Time - now) < 1e-6) continue;
+            _railsLive.Clear();
+            return false;
+        }
 
         double target = now + realDeltaSeconds * Warp.Speed;
         double first = target;
@@ -236,6 +244,8 @@ public sealed class VesselFleet
             foreach (var simulator in _railsLive) simulator.StopFleetRails();
         }
 
+        _railsLive.Clear();
+        _railsCuts.Clear();
         return true;
     }
 
