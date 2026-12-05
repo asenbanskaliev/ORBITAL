@@ -1,3 +1,4 @@
+using Ors.Core.Crew;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
@@ -522,10 +523,13 @@ public sealed class FlightSimulator
             return new StepResult(false, false, false, 0);
         }
 
-        if (realDeltaSeconds <= 0)
+        if (!double.IsFinite(realDeltaSeconds) || realDeltaSeconds <= 0)
         {
             return new StepResult(false, false, false, 0);
         }
+
+        // Una salida EVA exige tiempo real, incluso en una nave sin flota.
+        if (CrewRoster.Find(_vessel)?.Outside is not null) StopFleetRails();
 
         // Bajo oleaje no se abandona un amerizaje por pedir rieles:
         // sería volver a medir impacto al cruzar el nivel medio.
@@ -606,11 +610,18 @@ public sealed class FlightSimulator
         bool splashed = false;
         double impact = 0;
 
+        if (!double.IsFinite(simulatedSeconds)) return new StepResult(false, false, false, 0);
+        CrewMember? outside = CrewRoster.Find(_vessel)?.Outside;
         double remaining = simulatedSeconds;
         while (remaining > 1e-9)
         {
             double dt = System.Math.Min(remaining, MaxPhysicsStep);
             remaining -= dt;
+
+            // El traje integra el mismo subpaso y marco que la nave, también
+            // cuando la nave no recibe el mando del jugador.
+            if (outside is { State: CrewState.OnEva } && Mode is not (FlightMode.Destroyed or FlightMode.OnRails))
+                EvaRules.Advance(outside, this, dt);
 
             // El par de aletas es de un solo paso. Se borra al empezar y
             // StepOnce lo vuelve a fijar si consulto las aletas; las ramas que
@@ -1813,6 +1824,10 @@ public sealed class FlightSimulator
         Vec2d relativePosition = CurrentBody.PositionRelativeTo(next, Time) + _rigidBody.Position;
         Vec2d relativeVelocity = CurrentBody.VelocityRelativeTo(next, Time) + _rigidBody.Velocity;
 
+        // El tripulante afuera usa el mismo marco de referencia persistido.
+        if (CrewRoster.Find(_vessel)?.Outside is { } member)
+            member.MoveOnEva(CurrentBody.PositionRelativeTo(next, Time) + member.Position,
+                CurrentBody.VelocityRelativeTo(next, Time) + member.Velocity);
         CurrentBody = next;
         _rigidBody.Position = relativePosition;
         _rigidBody.Velocity = relativeVelocity;
