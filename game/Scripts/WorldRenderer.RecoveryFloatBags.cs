@@ -31,7 +31,7 @@ public partial class WorldRenderer
             bool rear = i is 1 or 3;
             float width = frame.Size.X;
             var shape = RecoveryFloatBags.Shape(part, i, fraction);
-            float sx = width / part.Definition.Width, sy = frame.Size.Y / part.Definition.Height;
+            float sx = width / (float)part.Definition.Width, sy = frame.Size.Y / (float)part.Definition.Height;
             var anchor = frame.Center + right * ((float)shape.AnchorX * sx) + nose * ((float)shape.AnchorY * sy);
             var balloon = frame.Center + right * ((float)shape.X * sx) + nose * ((float)shape.Y * sy);
             float rx = (float)shape.RadiusX * sx, ry = (float)shape.RadiusY * sy;
