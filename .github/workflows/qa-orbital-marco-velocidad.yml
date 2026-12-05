@@ -3,7 +3,7 @@ on:
   push:
     branches: [candidate/orbital-marco-velocidad-20261205]
 concurrency:
-  group: orbital-marco-velocidad-${{ github.ref }}
+  group: orbital-marco-velocidad-nativo-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -117,7 +117,7 @@ jobs:
           $info.WorkingDirectory = Split-Path -Parent $env:ORS_COMBINED_EXE
           $info.Environment['APPDATA'] = $profile
           $info.Environment['LOCALAPPDATA'] = $profile
-          foreach ($arg in @('--headless','--audio-driver','Dummy','--log-file',$log,'--','--hud-test')) {
+          foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log,'--','--hud-test')) {
             $info.ArgumentList.Add($arg)
           }
           $p = [Diagnostics.Process]::Start($info)
@@ -125,7 +125,10 @@ jobs:
             if (!$p.WaitForExit(170000)) { throw 'Tiempo agotado en la telemetría heredada' }
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or !$trace.Contains('HUDTEST OK')) { throw 'Falló la telemetría heredada' }
+            if ($p.ExitCode -ne 0 -or !$trace.Contains('HUDTEST OK') -or $trace.Contains('HUDTEST NO_MEDIDO')
+                -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              throw 'Falló la telemetría heredada con framebuffer'
+            }
           } finally {
             if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
             $p.Dispose()
