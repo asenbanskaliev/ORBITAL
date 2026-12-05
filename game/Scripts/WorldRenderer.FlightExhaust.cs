@@ -31,7 +31,9 @@ public partial class WorldRenderer
 
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
         float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
-        if (inAir && ShowGroundExhaustVapor)
+        if (inAir && ShowGroundExhaustVapor && UseLaunchPlume)
+            DrawLaunchPlume(sim, reference, center, scale, referenceAngle, viewportScale, hasReachableFuel);
+        if (inAir && ShowGroundExhaustVapor && !UseLaunchPlume)
         {
             if (_groundVaporFlight != sim || _groundVaporBody != sim.CurrentBody || sim.Time < _groundVaporTime)
             {

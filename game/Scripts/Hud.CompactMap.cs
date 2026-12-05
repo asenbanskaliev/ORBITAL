@@ -109,7 +109,11 @@ public partial class Hud
         _compactMapOptions = MapButton(bar, "MapOptions", () =>
         {
             _mapMenuOpen = !_mapMenuOpen;
-            if (!_mapMenuOpen) _mapDetailsOpen = false;
+            if (!_mapMenuOpen)
+            {
+                _mapDetailsOpen = false;
+                CloseMapObjectives(keepMenu: false);
+            }
         });
         _compactMapOptions.ToggleMode = true;
 
@@ -149,6 +153,7 @@ public partial class Hud
         detail.AddChild(_compactApsidesPlain);
         _compactMapMore = MapButton(detail, "MapMore", () => _mapDetailsOpen = !_mapDetailsOpen);
         _compactMapMore.ToggleMode = true;
+        InstallMapObjectives(actions, detail);
 
         _compactMapStatus = MapLabel("MapAlert");
         _compactMapStatus.AddThemeColorOverride("font_color", new Color(1f, 0.80f, 0.43f));
@@ -188,13 +193,14 @@ public partial class Hud
         {
             _mapMenuOpen = false;
             _mapDetailsOpen = false;
+            CloseMapObjectives(keepMenu: false);
         }
 
         bool full = !_mapHudActive || _mapDetailsOpen;
         _telemetry.Visible = _strip.Visible = _controls.Visible = full;
         if (!_mapHudActive) return;
 
-        _compactMapMenu.Visible = _mapMenuOpen;
+        _compactMapMenu.Visible = _mapMenuOpen && !_objectivesOpen;
         PlaceCompactMapActions((Control)_compactMapClose.GetParent().GetParent());
         _compactMapOptions.SetPressedNoSignal(_mapMenuOpen);
         _compactMapMore.SetPressedNoSignal(_mapDetailsOpen);
@@ -289,6 +295,7 @@ public partial class Hud
         _compactMapStatus.Visible = alert.Length > 0;
         _compactMapStatus.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + 5);
         _telemetry.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + StripPadding + 5);
+        RefreshMapObjectives(view, viewport, es, full);
     }
 
     private static string PlainMapApsides(WorldRenderer.ApsisPair pair, bool es, CultureInfo culture)
@@ -337,6 +344,8 @@ public partial class Hud
         Add(_compactMapRealTime);
         Add(_compactMapOptions);
         Add(_compactMapMenu);
+        Add(_objectivesCard);
+        Add(_objectiveNotice);
         Add(_compactMapStatus);
         Add(_strip);
         if (_controls.Visible) destination.Add(new Rect2(_controls.Position, _controls.GetMinimumSize()));

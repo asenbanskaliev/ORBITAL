@@ -1,0 +1,135 @@
+name: ORBITAL · Materiales y jerarquía de Carrera en Windows
+on:
+  push:
+    branches: [candidate/orbital-carrera-ciruela-20261205]
+concurrency:
+  group: orbital-carrera-material-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/candidate/orbital-carrera-ciruela-20261205'
+    runs-on: windows-latest
+    timeout-minutes: 16
+    env:
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: "8.0.x"
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        id: export
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-auditoria-pantallas'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Probar jerarquía, contraste, foco y Carrera sin escritura
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows')).FullName
+          $export = Split-Path -Parent $env:ORS_COMBINED_EXE
+          function BinaryManifest {
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            }
+          }
+          $before = @(BinaryManifest)
+          "SHA_QA=$env:GITHUB_SHA" | Set-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          foreach ($case in @(@{Size='1280x720'; Label='720-es'; Lang='es'; English='0'},@{Size='1920x1080'; Label='1080-en'; Lang='en'; English='1'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $out $case.Label)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-qa-" + [guid]::NewGuid().ToString()))).FullName
+            $saveScope = (New-Item -ItemType Directory -Path (Join-Path $profile 'partida-aislada')).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_COMBINED_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $export
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_SCREEN_PROFILE'] = $saveScope
+            $info.Environment['ORS_SCREEN_OUT'] = $folder
+            $info.Environment['ORS_SCREEN_ENGLISH'] = $case.English
+            $info.Environment['ORS_CAREER_MATERIAL_CHECK'] = '1'
+            $info.Environment['ORS_CAREER_BACKDROP_CHECK'] = '1'
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--','--career-screen-audit')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $p = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$p.WaitForExit(170000)) { throw "Tiempo agotado: $($case.Label)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              $expected = "CAREERVISUAL OK $($case.Size) lang=$($case.Lang) captures=6 empty=True populated=True progress=True focus=True saveResume=True editorShop=True noSpend=True narrow=True thumbnails=True disclosures=True"
+              $count = @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count
+              $errorInTrace = $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)'
+              if ($p.ExitCode -ne 0 -or $errorInTrace -or !$trace.Contains($expected) -or $count -ne 6 -or $trace -notmatch 'CAREERMATERIAL .*jerarquia=True estados=True foco=True editor=True' -or $trace -notmatch 'CAREERBACKDROP variante=despues') {
+                throw "Evidencia incompleta para $($case.Label)"
+              }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+              $p.Dispose()
+              Remove-Item -LiteralPath $profile -Recurse -Force
+            }
+          }
+          if (Compare-Object $before @(BinaryManifest)) { throw 'El banco cambió el binario, el PCK o las bibliotecas.' }
+          'Exportación intacta tras ambos perfiles.' | Add-Content (Join-Path $out 'manifiesto.txt')
+      - name: Ejecutar contrato heredado de Carrera
+        shell: pwsh
+        run: |
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-carrera-" + [guid]::NewGuid().ToString()))).FullName
+          $out = Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows'
+          $log = Join-Path $out 'contrato-carrera.log'
+          $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_COMBINED_EXE)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--','--hub-test')) {
+            $info.ArgumentList.Add($arg)
+          }
+          $p = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$p.WaitForExit(170000)) { throw "Tiempo agotado en el contrato heredado" }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or !$trace.Contains("HUBTEST OK")) { throw "No pasó contrato previo de Carrera" }
+          } finally {
+            if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+            $p.Dispose()
+            Remove-Item -LiteralPath $profile -Recurse -Force
+          }
+      - name: Conservar capturas nativas y manifiestos
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-carrera-material-windows
+          path: pantallas-windows/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Suite base del núcleo
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo

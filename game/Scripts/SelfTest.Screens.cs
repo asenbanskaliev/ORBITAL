@@ -809,7 +809,9 @@ public static partial class SelfTest
     private static bool CheckKeyMovedNotice(Node host)
     {
         const string notice = "Al cargar las teclas se movio Guardar partida (F5).";
-        const string saved = "Los cambios se guardan solos.";
+        const string saving = "Los cambios se aplican y se guardan al momento. Puedes volver a cambiar cada opción aquí.";
+        const string duplicate = "Los cambios se guardan solos.";
+        bool InitialStatusIsClean(List<string> texts) => texts.Contains(saving) && !texts.Contains(duplicate);
 
         // El mapa vigente se respalda en un archivo temporal: no hay otra forma
         // de devolver a `KeyMap` la tabla que traia el jugador.
@@ -866,7 +868,7 @@ public static partial class SelfTest
             List<string> reboundTexts = TextsOf(reboundPanel);
             bool rebindOk = rebound
                             && !reboundTexts.Contains(notice)
-                            && reboundTexts.Contains(saved);
+                            && InitialStatusIsClean(reboundTexts);
             reboundPanel.Free();
 
             // Otra carga vuelve a dejar el aviso, y guardar el mapa lo retira:
@@ -881,16 +883,16 @@ public static partial class SelfTest
             bool saveOk = System.IO.File.Exists(stored)
                           && KeyMap.Moved.Count == 0
                           && !savedTexts.Contains(notice)
-                          && savedTexts.Contains(saved);
+                          && InitialStatusIsClean(savedTexts);
             savedPanel.Free();
 
-            // Sin filas movidas la linea vuelve a la frase de siempre: el aviso
-            // es de la carga y no un texto fijo de la pantalla.
+            // Sin filas movidas el pie no inventa avisos ni repite la
+            // explicación de guardado de la cabecera.
             KeyMap.Load(snapshot);
             var clean = new SettingsPanel();
             host.AddChild(clean);
             List<string> cleanTexts = TextsOf(clean);
-            bool cleanOk = cleanTexts.Contains(saved) && !cleanTexts.Contains(notice);
+            bool cleanOk = InitialStatusIsClean(cleanTexts) && !cleanTexts.Contains(notice);
             clean.Free();
 
             bool ok = movedOk && mapOk && noticeOk && keptOk && refusedOk && rebindOk

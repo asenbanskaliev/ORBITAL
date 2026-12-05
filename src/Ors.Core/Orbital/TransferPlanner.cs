@@ -265,7 +265,7 @@ public static class TransferPlanner
             return TransferBlock.TargetWithoutOrbit;
         }
 
-        if (gravitationalParameter <= 0)
+        if (gravitationalParameter <= 0 || !MathUtil.IsFinite(gravitationalParameter))
         {
             return TransferBlock.UnknownCentralMass;
         }
@@ -319,8 +319,22 @@ public static class TransferPlanner
             return double.PositiveInfinity;
         }
 
-        // Horizonte: tres periodos del mas lento es de sobra para reencontrar
-        // la geometria en un sistema de dos cuerpos.
+        // Dos círculos tienen una diferencia angular lineal. La ventana
+        // puede tardar cientos de órbitas cuando sus radios son cercanos;
+        // una búsqueda de tres períodos no basta en ese caso.
+        if (shipOrbit.Eccentricity <= 1e-12 && targetOrbit.Eccentricity <= 1e-12)
+        {
+            double phase = MathUtil.AngleDifference(requiredPhase, PhaseAt(shipOrbit, targetOrbit, now));
+            if (Math.Abs(phase) <= 1e-12) return now;
+            double relativeRate = Math.Tau * (targetOrbit.Direction / targetPeriod - shipOrbit.Direction / shipPeriod);
+            if (!MathUtil.IsFinite(relativeRate) || relativeRate == 0) return double.PositiveInfinity;
+            double distance = MathUtil.PositiveAngle(relativeRate > 0 ? -phase : phase);
+            double result = now + distance / Math.Abs(relativeRate);
+            return MathUtil.IsFinite(result) && result >= now ? result : double.PositiveInfinity;
+        }
+
+        // Para el caso excéntrico se conserva la búsqueda aproximada y
+        // acotada; no se promete una ventana si no se ha encontrado.
         double horizon = 3.0 * System.Math.Max(shipPeriod, targetPeriod);
         double step = System.Math.Max(horizon / 4000.0, 1.0);
 

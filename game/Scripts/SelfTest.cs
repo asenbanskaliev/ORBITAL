@@ -43,6 +43,12 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--recuperacion-tres-central-test"))
+        {
+            StartRecoveryClusterAudit();
+            return true;
+        }
+
         if (HasFlag("--piel-recuperacion-test"))
         {
             StartRecoveryArtAudit();
@@ -178,7 +184,7 @@ public static partial class SelfTest
             return true;
         }
 
-        if (HasFlag("--main-compact-map-test"))
+        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test"))
         {
             return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }
@@ -294,6 +300,15 @@ public static partial class SelfTest
             Quit(RunTeleportSurfaceTest());
             return true;
         }
+
+        if (HasFlag("--ventanas-menu-test"))
+        {
+            StartMenuWindowAudit();
+            return true;
+        }
+
+        if (HasFlag("--pausa-contexto-test"))
+            return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
 
         if (HasFlag("--pause-test"))
         {

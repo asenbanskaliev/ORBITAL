@@ -183,7 +183,8 @@ public static partial class SelfTest
         "Modo",
         "Combustible",
         "Velocidad",
-        "Temperatura",
+        "Carga térmica",
+        "Consumo",
         "Altura",
         "apoyada",
         "vuelo",
@@ -252,6 +253,7 @@ public static partial class SelfTest
             "hud.telemetry.mode.flight",
             "hud.telemetry.mode.landed",
             "hud.telemetry.fuel",
+            "hud.telemetry.motorFuelRate",
             "hud.telemetry.stage",
             "hud.telemetry.thermal",
             "hud.telemetry.eva",
@@ -576,6 +578,108 @@ public static partial class SelfTest
         Quit(result);
     }
 
+    private static async System.Threading.Tasks.Task<int> RunTelemetryReadoutTest(string mode)
+    {
+        Vector2I size = mode switch
+        {
+            "720es" => new(1280, 720),
+            "1080en" => new(1920, 1080),
+            "960es" => new(960, 540),
+            _ => throw new System.ArgumentException("Tamaño de telemetría desconocido: " + mode),
+        };
+        bool es = mode != "1080en";
+        Localization.SetLanguage(es ? Language.Spanish : Language.English);
+        string folder = System.Environment.GetEnvironmentVariable("ORS_QA_HUD_TELEMETRY_OUT")
+            ?? throw new System.InvalidOperationException("Falta la carpeta de evidencias del HUD.");
+        if (DisplayServer.GetName() == "headless")
+            throw new System.InvalidOperationException("El HUD de telemetría exige un framebuffer nativo.");
+
+        var tree = (SceneTree)Engine.GetMainLoop();
+        Node parent = tree.CurrentScene ?? tree.Root.GetChild(tree.Root.GetChildCount() - 1);
+        tree.Root.ContentScaleSize = size;
+        tree.Root.Size = size;
+        var viewport = new SubViewport
+        {
+            Size = size,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        var world = DefaultSolarSystem.Create();
+        var body = world.Require("Earth");
+        var vessel = DemoRocket.Build();
+        vessel.SetEngines(true);
+        var p = new Vec2d(body.Radius + 12_000, 0);
+        var sim = new FlightSimulator(world, vessel, body,
+            new OrbitalState(0, p, new Vec2d(-825, GroundVelocity(body, p).Y)));
+        sim.RigidBody.Angle = -System.Math.PI / 2;
+        sim.Throttle = 0.35;
+        double before = vessel.FuelMass;
+        sim.AdvancePhysics(0.3);
+        double applied = sim.MotorFuelRate;
+        Require(applied > 0 && vessel.FuelMass < before && sim.PeakTemperature > 0 && sim.Mode == FlightMode.Physics,
+            "El escenario no produjo consumo efectivo y calentamiento de reentrada.");
+
+        var renderer = new WorldRenderer { Sim = sim };
+        var hud = new Hud { Sim = sim, Vessel = vessel };
+        parent.AddChild(viewport);
+        viewport.AddChild(renderer);
+        viewport.AddChild(hud);
+
+        try
+        {
+            var fired = await VerifyFrame("motor");
+            sim.Throttle = 0;
+            double remaining = vessel.FuelMass;
+            sim.AdvancePhysics(0.02);
+            Require(sim.MotorFuelRate == 0 && vessel.FuelMass == remaining,
+                "Al cortar cambió la reserva o quedó un consumo del cuadro anterior.");
+            var cut = await VerifyFrame("corte");
+            GD.Print($"HUDTELEMETRY OK modo={mode} raster={size.X}x{size.Y} logico={viewport.Size.X}x{viewport.Size.Y} " +
+                $"ventana={tree.Root.Size.X}x{tree.Root.Size.Y} consumoKg={applied * 1000:F1} corteKg={sim.MotorFuelRate * 1000:F1} " +
+                $"calor={sim.PeakTemperature:F1} encuadres={fired.Width}x{fired.Height}|{cut.Width}x{cut.Height}");
+            return 0;
+        }
+        finally
+        {
+            parent.RemoveChild(viewport);
+            viewport.QueueFree();
+        }
+
+        static void Require(bool ok, string issue)
+        {
+            if (!ok) throw new System.InvalidOperationException(issue);
+        }
+
+        async System.Threading.Tasks.Task<(int Width, int Height)> VerifyFrame(string scene)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                renderer.QueueRedraw();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+
+            var (text, bounds) = hud.MeasureTelemetry();
+            var view = new Vector2(size.X, size.Y);
+            string stock = string.Format(Localization.Get("hud.telemetry.fuel"), vessel.FuelMass, vessel.TotalMass, vessel.DeltaV);
+            string use = string.Format(Localization.Get("hud.telemetry.motorFuelRate"), sim.MotorFuelRate * 1000.0);
+            string heat = string.Format(Localization.Get("hud.telemetry.thermal"), sim.PeakTemperature);
+            Require(text.Contains(stock, System.StringComparison.Ordinal)
+                && text.Contains(use + " · " + heat, System.StringComparison.Ordinal)
+                && InsideScreen(bounds, view),
+                $"Falta una lectura completa o sale del área de {size.X}x{size.Y}: {Flatten(text)}");
+            (Rect2 strip, _) = hud.MeasureTelemetryStrip();
+            Require(InsideScreen(strip, view) && !strip.HasPoint(view * 0.5f),
+                "La banda tapa el centro de navegación o invade el borde.");
+
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = viewport.GetTexture().GetImage();
+            Require(image is not null && image.GetSize() == size,
+                "El PNG no tiene el tamaño real de la medición.");
+            Require(image!.SavePng(System.IO.Path.Combine(folder, mode + "-" + scene + ".png")) == Error.Ok,
+                "No se pudo guardar la captura nativa.");
+            return ((int)bounds.Size.X, (int)bounds.Size.Y);
+        }
+    }
+
     /// <summary>
     /// Autotest del HUD: franja de controles, telemetria, banda de la telemetria
     /// y lineas de cada sistema.
@@ -589,6 +693,10 @@ public static partial class SelfTest
     /// </summary>
     private static async System.Threading.Tasks.Task<int> RunHudTest()
     {
+        string? instrumentMode = System.Environment.GetEnvironmentVariable("ORS_QA_HUD_TELEMETRY_MODE");
+        if (!string.IsNullOrEmpty(instrumentMode))
+            return await RunTelemetryReadoutTest(instrumentMode);
+
         const double frame = 0.02;
 
         var system = DefaultSolarSystem.Create();
@@ -2131,6 +2239,23 @@ public static partial class SelfTest
                           && fuelLine == expectedFuelLine
                           && fuelTelemetry.Fits;
 
+        double fuelBeforeBurn = fuelVessel.FuelMass;
+        fuelSim.Throttle = 0.35;
+        fuelSim.AdvancePhysics(frame);
+        var poweredHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
+        double fuelRateKg = fuelSim.MotorFuelRate * 1000;
+        var poweredLine = TaggedLine(poweredHud.Text, "Consumo ");
+        double poweredHeat = fuelSim.PeakTemperature;
+        fuelSim.Throttle = 0;
+        fuelSim.AdvancePhysics(frame);
+        var cutHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
+        var cutLine = TaggedLine(cutHud.Text, "Consumo ");
+        bool poweredConsumption = fuelRateKg > 0 && fuelVessel.FuelMass < fuelBeforeBurn
+            && poweredHud.Fits && cutHud.Fits
+            && poweredLine == $"Consumo {fuelRateKg:0.0} kg/s · Carga térmica {poweredHeat:0} (modelo)"
+            && cutLine == $"Consumo {0.0:0.0} kg/s · Carga térmica {fuelSim.PeakTemperature:0} (modelo)";
+        GD.Print($"HUDTEST consumo_descenso potencia={fuelRateKg:F1} corte={fuelSim.MotorFuelRate:F1} ok={poweredConsumption}");
+
         // Velocidad: la linea del segundo renglon, con la vertical y la
         // horizontal en el parentesis. Tampoco tenia asercion. Se mide sobre el
         // descenso real en la atmosfera, que trae los tres numeros no nulos.
@@ -2141,7 +2266,7 @@ public static partial class SelfTest
         bool speedLineOk = bare.Sim.Speed > 0
                            && speedLine == expectedSpeedLine;
 
-        // Aviso termico: la linea aparece solo con calor y el sufijo de alarma
+        // En una cápsula fría sin motor no se necesita el renglón. El aviso aparece
         // solo por encima del 70 % de la tolerancia. Se mide una capsula sola
         // con la temperatura puesta a mano por debajo y por encima de ese
         // umbral, y despues fria, para que el sufijo condicional quede medido en
@@ -2170,28 +2295,29 @@ public static partial class SelfTest
 
         heatPart.Temperature = coolPeak;
         var coolTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        string coolLine = TaggedLine(coolTelemetry.Text, "Temperatura ") ?? string.Empty;
-        bool coolNamed = coolLine == $"Temperatura {coolPeak:0}° / tolerancia {heatTolerance:0}°"
+        string coolLine = TaggedLine(coolTelemetry.Text, "Carga térmica ") ?? string.Empty;
+        bool coolNamed = coolLine == $"Carga térmica {coolPeak:0} (modelo)"
                          && !coolLine.Contains("SOBRECALENTANDO", System.StringComparison.Ordinal);
 
         heatPart.Temperature = hotPeak;
         var hotTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        string hotLine = TaggedLine(hotTelemetry.Text, "Temperatura ") ?? string.Empty;
+        string hotLine = TaggedLine(hotTelemetry.Text, "Carga térmica ") ?? string.Empty;
         bool hotNamed = hotLine
-                        == $"Temperatura {hotPeak:0}° / tolerancia {heatTolerance:0}°   SOBRECALENTANDO";
+                        == $"Carga térmica {hotPeak:0} (modelo)   SOBRECALENTANDO";
 
         heatPart.Temperature = 0.0;
         var coldTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        bool thermalHidden = !coldTelemetry.Text.Contains("Temperatura ", System.StringComparison.Ordinal);
+        bool coldQuiet = TaggedLine(coldTelemetry.Text, "Carga térmica ") is null
+            && TaggedLine(coldTelemetry.Text, "Consumo ") is null;
 
-        bool thermalOk = coolNamed && hotNamed && thermalHidden
+        bool thermalOk = coolNamed && hotNamed && coldQuiet
                          && coolTelemetry.Fits
                          && hotTelemetry.Fits
                          && coldTelemetry.Fits;
 
         // La marca de dano se afirma entera en el bloque que la mide
         // (`damageExact`); aca solo se suma a la corrida.
-        bool textOk = modeWordsShown && fuelLineOk && speedLineOk && thermalOk;
+        bool textOk = modeWordsShown && fuelLineOk && poweredConsumption && speedLineOk && thermalOk;
 
         GD.Print($"HUDTEST texto modo_apoyada=\"{landedModeCells.ElementAtOrDefault(0)}\" " +
                  $"modo_vuelo=\"{flyingModeCells.ElementAtOrDefault(0)}\" " +
@@ -3013,10 +3139,9 @@ public static partial class SelfTest
                  $"aviso=\"{dockedNoticeEnglish}\" " +
                  $"fases=\"{Flatten(markPhaseEnglish.Text)}\"");
 
-        // El HUD escribe sin acentos; el parentesis de tiempo era el unico texto
-        // que se colaba con uno, y venia del nucleo. Se revisan las cuatro
-        // etiquetas que ve el jugador: controles y cada una de las telemetrias
-        // medidas.
+        // Las etiquetas heredadas conservan su verificación. La única
+        // excepción es «Carga térmica», que tiene su tilde verificada
+        // explícitamente arriba en las escenas de arranque y calentamiento.
         bool hudAccentFree = !HasAccentedLetter(text)
                              && !HasAccentedLetter(telemetryChute.Text)
                              && !HasAccentedLetter(telemetryBare.Text)
@@ -4898,7 +5023,7 @@ public static partial class SelfTest
     /// </summary>
     private static bool HasAccentedLetter(string text)
     {
-        foreach (char letter in text)
+        foreach (char letter in text.Replace("Carga térmica ", "Carga termica ", System.StringComparison.Ordinal))
         {
             if (letter >= '\u00C0' && letter <= '\u024F' && letter != '\u00D7' && letter != '\u00F7')
             {
