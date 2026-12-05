@@ -16,3 +16,21 @@ Las referencias visuales de [Ariane 6](https://www.esa.int/ESA_Multimedia/Videos
 El efecto de superficie es una máscara original de borde suave, dibujada hasta tres veces por nave, pegada al terreno de la escena. Solo se emite con aire, muy cerca de la superficie, con empuje y nave orientada hacia arriba. La máscara residual queda anclada y se desvanece en 1,75 segundos del reloj del juego después de la última emisión. No pretende simular química, arrastre de humo, viento ni una plataforma de agua. Se ensaya con la misma escena con y sin vapor, en pausa, con otro instante del reloj, al apagar y en el caso lunar. La [referencia de partículas CPU de Godot](https://docs.godotengine.org/en/stable/classes/class_cpuparticles2d.html) orienta las capas, pero se mantiene el dibujo original y barato compatible con un solo renderizador, sin dependencias.
 
 Referencias de escenario: los estados de ensayo son preparados dentro del juego y no equivalen a una misión o lanzamiento completos.
+
+## Plataforma y acabado de despegue
+
+La escena normal de vuelo incorpora un basamento pintado sobre el terreno de partida y un cielo de horizonte solo cerca de ese punto. No son geometría de colisión ni afectan órbitas, calor, empuje o consumo. Los tres penachos conservan separación e incorporan núcleo claro, borde ámbar y ondulaciones propias en longitud y ancho. La estela registra puntos y reloj del juego, corrota con el aire y, junto al suelo, se abre en una nube con lóbulos aparentes. Al cortar, la llama desaparece y la nube queda gris antes de disiparse. Sin humo de plataforma en vacío.
+
+La comparación se toma en Main.tscn con su HUD y el lanzamiento normal, en perfiles aislados, sin capturas prestadas. El mosaico de Artemisa II fue solo referencia de composición, sin publicar sus imágenes ni copiar piezas.
+
+La posición de la silueta se alinea al basamento en el primer encendido solo en el dibujo; la altitud y la integridad de la simulación se registran tal cual. La auditoría conserva 63 cuadros nativos a 12 FPS con tiempos del simulador, sin interpolación.
+
+## Basamento adaptable y suelo terrestre
+
+La forma y el contraste de la losa y el canal se inspiran solo visualmente en [Launch Complex 39B de NASA](https://www.nasa.gov/reference/launch-complex-39b/). El hormigón, juntas, sombras y pintura son dibujo procedural propio con [CanvasItem de Godot](https://docs.godotengine.org/en/stable/tutorials/2d/custom_drawing_in_2d.html); no se copiaron imágenes ni dimensiones. Una textura de suelo creada una vez se mezcla dentro del perfil terrestre, no se añade terreno ni colisión y no se colorea el agua. La iluminación lateral es una decisión ilustrativa local, no una lámpara adicional en el juego.
+
+La huella se obtiene al nacer la plataforma, proyectando los rectángulos girados de las piezas bajas a la tangente local. El ancho añade margen a cada lado, se congela con ese inicio de vuelo y no depende del zoom, la masa, el encendido o la separación de etapas; un montaje asimétrico desplaza el centro pintado. Solo cubre piezas rígidas del catálogo actual: las patas de este árbol no tienen estado plegado/desplegado. La prueba utiliza cuatro siluetas a la misma cámara y casos numéricos de pata girada, cápsula sin motor, un saliente alto y un montaje ancho fuera del encuadre.
+
+## Deriva de humo del lanzamiento
+
+La deriva de la variante de humo es un recurso de animación, no viento físico. Actúa en las muestras maduras; la boca luminosa y el ancla del suelo permanecen fijas en sus respectivos marcos. La inclinación cambia solo el abanico del dibujo. El banco nativo contrasta calma, dos sentidos de viento, dos inclinaciones y un control sin la capa, sin tocar tiempo, combustible o posición.

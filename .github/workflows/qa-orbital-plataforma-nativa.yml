@@ -1,0 +1,183 @@
+name: ORBITAL · Despegue con fuego y humo en la escena nativa
+on:
+  push:
+    branches: [candidate/orbital-plataforma-nativa-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-plataforma-nativa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=escapes-main.trx"
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-escapes-main')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-plataforma-nativa-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          Copy-Item 'tests/Ors.Core.Tests/TestResults/escapes-main.trx' -Destination $out
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Probar despegue, escapes y recuperación en el mismo ejecutable
+        shell: pwsh
+        run: |
+          function Test-Render($case, [string]$name, [string]$flag, [hashtable]$variables, [string[]]$markers, [string[]]$captures) {
+            $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/$name")).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($item in $variables.GetEnumerator()) {
+              $info.Environment[$item.Key] = $item.Value.Replace('@EVIDENCIA@', $folder)
+            }
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--',$flag)) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(120000)) { throw "Tiempo agotado: $($case.Label)/$name" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Label)/$name"
+              }
+              foreach ($marker in $markers) {
+                if (!$trace.Contains($marker)) { throw "Falta el testigo de $($case.Label)/${name}: $marker" }
+              }
+              $png = @(Get-ChildItem -LiteralPath $folder -Filter '*.png')
+              if ($png.Count -ne $captures.Count) { throw "Número de capturas inesperado para $($case.Label)/$name" }
+              foreach ($file in $captures) {
+                if (!(Test-Path -LiteralPath (Join-Path $folder ($file + '.png')) -PathType Leaf)) { throw "Falta $file" }
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          foreach ($case in @(@{Size='1280x720'; Label='720-es'; Language='es'; English='0'},@{Size='1920x1080'; Label='1080-en'; Language='en'; English='1'})) {
+            $effectMarkers = @(
+              "EFECTOSVUELO OK size=$($case.Size) lang=$($case.Language)"
+              'EFECTOSVUELO motor-unico OK motores=1'
+              'EFECTOSVUELO compacto OK motores=3',
+              'ESCAPELEGIBLE motor-unico filas35=', 'ESCAPELEGIBLE compacto filas35=',
+              'ESCAPELEGIBLE tierra=True orbita=True giro=True', 'ESCAPELEGIBLE tresChorros=True', 'lunaSinVapor=True pausa=True disipacion=True'
+            )
+            $effectCaptures = @(
+              'motor-unico-apagado','motor-unico-encendido','motor-unico-acelerador-cero',
+              'compacto-apagado','compacto-encendido','compacto-acelerador-cero',
+              'motor-unico-pausa','motor-unico-anterior-35','motor-unico-anterior-100','motor-unico-100',
+              'compacto-pausa','compacto-anterior-35','compacto-anterior-100','compacto-100',
+              'compacto-girado','compacto-girado-sin-empuje',
+              'compacto-tierra-anterior-100','compacto-tierra-100','compacto-tierra-sin-empuje',
+              'compacto-superficie-sin-vapor','compacto-superficie-con-vapor','compacto-superficie-en-pausa',
+              'compacto-superficie-movimiento','compacto-superficie-tras-corte','compacto-superficie-tras-corte-control',
+              'compacto-superficie-disipada','compacto-superficie-disipada-control',
+              'compacto-luna-control','compacto-luna-sin-vapor'
+            )
+            Test-Render $case 'efectos' '--efectos-propulsion-test' @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+            } $effectMarkers $effectCaptures
+            $markers = @(
+              "RECUPERACIONARTE OK size=$($case.Size) escudo=True montaje=True fases="
+              'lunaBloqueada=True unionVisual=True exteriorV2=True cordones=True'
+              "LONARECUPERACION OK size=$($case.Size) lonaNueva=True pausa=True angulos=2 unidades=2"
+            )
+            $captures = @(
+              'capsula-aspecto-anterior','capsula-perfil','escudo-aspecto-anterior','paracaidas-aspecto-anterior','montaje-aspecto-anterior',
+              'escudo-bloques','escudo-perfil','paracaidas-bloques','paracaidas-perfil',
+              'montaje-bloques','montaje-perfil','apertura-parcial-cerrada-control','apertura-parcial',
+              'apertura-completa-cerrada-control','apertura-completa','luna-sin-lona',
+              'lona-anterior','lona-volumen','lona-pausa','lona-inclinada-izquierda',
+              'lona-inclinada-derecha','lona-movimiento','lona-doble'
+            )
+            if ($case.Label -eq '720-es') {
+              $markers += 'RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True'
+              $captures += 'reentrada-continua','apertura-continua-parcial','apertura-continua-completa','amerizaje-continuo'
+            }
+            Test-Render $case 'recuperacion' '--piel-recuperacion-test' @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+            } $markers $captures
+            if ($case.Label -eq '720-es') {
+              $recuperacion = Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/recuperacion"
+              if (!(Select-String -Quiet -SimpleMatch 'SECUENCIADESCENSO OK cuadros=24 fps=12' -LiteralPath (Join-Path $recuperacion 'escenario.log'))) {
+                throw 'No se verificó la secuencia nativa de descenso'
+              }
+              $clip = Join-Path $recuperacion 'descenso-secuencia'
+              if (@(Get-ChildItem -LiteralPath $clip -Filter '*.png').Count -ne 24) { throw 'Faltan fotogramas del descenso' }
+              if (@(Get-Content -LiteralPath (Join-Path $clip 'descenso-tiempos.csv')).Count -ne 25) { throw 'La secuencia no conserva sus tiempos' }
+            }
+            Test-Render $case 'plataforma' '--plataforma-nativa-test' @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+            } @(
+              'PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3',
+              "size=$($case.Size) corte=True disipa=True vacio=True"
+            ) @(
+              'plataforma-antes-encender','plataforma-encendido-anterior','plataforma-encendido-nuevo',
+              'plataforma-ascenso-nuevo','plataforma-ascenso-anterior',
+              'plataforma-corte-y-humo','plataforma-corte-control','plataforma-humo-disipado','plataforma-disipado-control',
+              'plataforma-vacio-control','plataforma-vacio-sin-nube'
+            )
+            if ($case.Label -eq '720-es') {
+              $pad = Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/plataforma"
+              if (!(Select-String -Quiet -SimpleMatch 'PLATAFORMACLIP OK cuadros=63 fps=12 sinInterpolar=True' -LiteralPath (Join-Path $pad 'escenario.log'))) {
+                throw 'No se verificó la secuencia de despegue'
+              }
+              $frames = @(Get-ChildItem -LiteralPath (Join-Path $pad 'plataforma-secuencia') -Filter '*.png')
+              $times = @(Get-Content -LiteralPath (Join-Path $pad 'plataforma-tiempos.csv'))
+              if ($frames.Count -ne 63 -or $times.Count -ne 64) { throw 'Faltan cuadros o tiempos del despegue' }
+            }
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación entre capturas' }
+      - name: Conservar capturas nativas, pruebas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-plataforma-nativa-windows
+          path: orbital-plataforma-nativa-evidence/
+          if-no-files-found: warn
+          retention-days: 7

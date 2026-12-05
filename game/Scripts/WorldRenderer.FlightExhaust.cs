@@ -20,7 +20,7 @@ public partial class WorldRenderer
     }
 
     private void DrawFlightExhaust(FlightSimulator sim, Vec2d reference, Vector2 center,
-        double scale, double referenceAngle)
+        double scale, double referenceAngle, Vec2d visualPosition)
     {
         if (scale < 3 || sim.Mode != FlightMode.Physics || !sim.Vessel.HasControl)
             return;
@@ -31,7 +31,9 @@ public partial class WorldRenderer
 
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
         float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
-        if (inAir && ShowGroundExhaustVapor)
+        if (inAir && ShowGroundExhaustVapor && UseLaunchPlume)
+            DrawLaunchPlume(sim, reference, center, scale, referenceAngle, viewportScale, hasReachableFuel, visualPosition);
+        if (inAir && ShowGroundExhaustVapor && !UseLaunchPlume)
         {
             if (_groundVaporFlight != sim || _groundVaporBody != sim.CurrentBody || sim.Time < _groundVaporTime)
             {
@@ -112,8 +114,23 @@ public partial class WorldRenderer
                     5, 76 * viewportScale * spacing);
                 float length = Mathf.Clamp(nozzle * (1.50f + 3.3f * strength) * pulse, 8, 184 * viewportScale);
                 Texture2D texture = inAir
-                    ? _flightExhaustAir ??= CreateReadableExhaustTexture(true)
+                    ? UseLaunchPlume ? _atmosphericPlume ??= CreateAtmosphericPlume()
+                        : _flightExhaustAir ??= CreateReadableExhaustTexture(true)
                     : _flightExhaustVacuum ??= CreateReadableExhaustTexture(false);
+                if (inAir && UseLaunchPlume)
+                {
+                    span *= 1f + .035f * Mathf.Sin(tempo * .69f + .5f);
+                    if (LaunchSiteVisible && sim.Altitude < 65)
+                    {
+                        Vec2d radial = body.Position.Normalized;
+                        double groundRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+                        Vector2 ground = ToScreen(radial * groundRadius, reference, center, scale, referenceAngle);
+                        float gap = (ground - origin).Dot(axis);
+                        // No se pinta la llama atravesando el hormigón: en su
+                        // lugar queda la pequeña luz inicial mezclada con humo.
+                        length = Mathf.Min(length, Mathf.Max(3 * viewportScale, gap + 3 * viewportScale));
+                    }
+                }
                 DrawTextureRect(texture, new Rect2(-span / 2, 0, span, length), false,
                     new Color(1, 1, 1, .68f + .29f * strength));
             }
@@ -124,7 +141,7 @@ public partial class WorldRenderer
         {
             Vec2d d = local - body.LocalCenterOfMass;
             var rotated = new Vec2d(d.X * cos - d.Y * sin, d.X * sin + d.Y * cos);
-            return ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+            return ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
         }
     }
 
@@ -132,6 +149,46 @@ public partial class WorldRenderer
     internal bool UseLegacyFlightExhaust { get; set; }
     private Texture2D? _flightExhaustAir;
     private Texture2D? _flightExhaustVacuum;
+
+    private Texture2D? _atmosphericPlume;
+
+    // Ilustración propia: llama irregular y estratificada, sin parámetros físicos.
+    private static Texture2D CreateAtmosphericPlume()
+    {
+        const int width = 72, height = 172;
+        using Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        var edge = new Color(.86f, .22f, .065f);
+        var gold = new Color(1f, .54f, .20f);
+        var ivory = new Color(1f, .965f, .81f);
+        for (int y = 0; y < height; y++)
+        {
+            float t = (float)y / (height - 1);
+            float wave = .59f * Mathf.Sin(t * 37f) + .27f * Mathf.Sin(t * 77f + 1.8f)
+                + .14f * Mathf.Sin(t * 149f + .4f);
+            float envelope = .48f + .32f * Mathf.Sin(t * Mathf.Pi * .71f)
+                - .37f * Mathf.SmoothStep(.61f, 1, t) + .086f * wave * t;
+            float drift = t * (.095f * Mathf.Sin(t * 14f) + .062f * Mathf.Sin(t * 42f));
+            float fade = 1 - Mathf.SmoothStep(.49f, .99f, t);
+            float coreReach = 1 - Mathf.SmoothStep(.16f, .76f, t);
+            for (int x = 0; x < width; x++)
+            {
+                float u = 2f * x / (width - 1) - 1;
+                float crossWave = Mathf.Sin(32f * t + u * 8.5f)
+                    * Mathf.Sin(79f * t - u * 9.2f + .6f);
+                float dist = Mathf.Abs(u - drift - .048f * t * crossWave);
+                float sheath = 1 - Mathf.SmoothStep(envelope * .30f, envelope, dist);
+                float core = (1 - Mathf.SmoothStep(.063f, .30f * (1 - .24f * t), dist))
+                    * coreReach * (.86f + .14f * wave);
+                float vein = (.5f + .5f * crossWave) * sheath * (1 - core) * .17f;
+                Color rgb = edge.Lerp(gold, Mathf.Clamp(.17f + .66f * sheath + vein, 0, 1))
+                    .Lerp(ivory, Mathf.Clamp(core + .3f * vein, 0, 1));
+                float a = Mathf.Clamp((.53f * sheath + .63f * core + vein) * fade
+                    * (.87f + .10f * wave + .06f * crossWave), 0, 1);
+                image.SetPixel(x, y, new Color(rgb.R, rgb.G, rgb.B, a));
+            }
+        }
+        return ImageTexture.CreateFromImage(image);
+    }
 
     private static Texture2D CreateReadableExhaustTexture(bool inAir)
     {

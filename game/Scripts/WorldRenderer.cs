@@ -209,7 +209,11 @@ public partial class WorldRenderer : Node2D
             return;
         }
 
-        DrawStars(size);
+        ObserveLaunchSite(Sim);
+        // El cielo por bandas queda sólo como alternativa de diagnóstico.
+        // La atmósfera nueva dibuja un único fondo antes de suelo, rampa y nave.
+        if (!(FlightSkyOff || FlightSkyUsePreviousForTest) || !DrawLaunchSky(size))
+            DrawStars(size);
         DrawFlight(size);
     }
 
@@ -236,8 +240,9 @@ public partial class WorldRenderer : Node2D
         _flightReference = ship;
         _hasFlightFrame = true;
 
-        DrawAtmosphereTint(body, scale, size);
+        DrawFlightSky(body, ship, size);
         DrawTerrain(body, ship, center, scale);
+        DrawLaunchPlatform(ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
@@ -271,19 +276,6 @@ public partial class WorldRenderer : Node2D
             float radius = rng.Randf() < 0.9f ? 1.0f : 1.8f;
             DrawCircle(new Vector2(x, y), radius, new Color(brightness, brightness, brightness));
         }
-    }
-
-    private void DrawAtmosphereTint(CelestialBody body, double scale, Vector2 size)
-    {
-        double density = body.AtmosphericDensity(System.Math.Max(Sim.AltitudeAboveSeaLevel, 0.0));
-        double surface = body.Atmosphere?.SurfaceDensity ?? 0.0;
-        if (density <= 0 || surface <= 0)
-        {
-            return;
-        }
-
-        float alpha = (float)System.Math.Clamp(density / surface * 0.35, 0.0, 0.35);
-        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.20f, 0.45f, 0.90f, alpha));
     }
 
     private void DrawTerrain(CelestialBody body, Vec2d ship, Vector2 center, double scale)
@@ -487,8 +479,10 @@ public partial class WorldRenderer : Node2D
             _vesselDots.Clear();
         }
 
+        Vec2d visualLift = active ? DisplayLaunchDeckLift(simulator) : Vec2d.Zero;
+        Vec2d visualPosition = body.Position + visualLift;
         if (active)
-            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
+            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle, visualPosition);
 
         foreach (PartInstance part in simulator.Vessel.Parts)
         {
@@ -522,7 +516,7 @@ public partial class WorldRenderer : Node2D
                     fromCom.X * cos - fromCom.Y * sin,
                     fromCom.X * sin + fromCom.Y * cos);
 
-                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+                corners[i] = ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
             }
 
             Color color = PartColorOf(part);
@@ -550,7 +544,7 @@ public partial class WorldRenderer : Node2D
         }
 
         // Marcador del centro de masa: ayuda a entender por que la nave gira.
-        Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        Vector2 comScreen = ToScreen(visualPosition, reference, center, scale, referenceAngle);
         DrawCircle(comScreen, 2.0f, ShipColor);
 
         if (shrunk)
