@@ -21,16 +21,23 @@ public partial class Editor
         ["tank_1x2"] = "tank-1x2",
         ["engine_kolibri"] = "engine-kolibri",
         ["strut_1x1"] = "strut-1x1",
+        ["tank_2x8"] = "tank-2x8",
+        ["tank_4x8"] = "tank-4x8",
     };
 
     private static readonly Dictionary<string, Texture2D> AssemblyArtCache = new();
-    private static Texture2D? _assemblyTankIcon;
-    private static Texture2D? _assemblySmallTankIcon;
+    private static readonly Dictionary<string, Texture2D> AssemblyTankIconCache = new();
 
     private static Texture2D? AssemblyTankCatalogArt(string id)
-        => id == "tank_1x2"
-            ? (_assemblySmallTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-1x2-icon.svg"))
-            : (_assemblyTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-2x4-icon.svg"));
+    {
+        if (AssemblyTankIconCache.TryGetValue(id, out var cached))
+            return cached;
+        if (GD.Load<Texture2D>($"res://Assets/Editor/Parts/Assembly/{AssemblyProfiles[id]}-icon.svg") is not Texture2D icon)
+            return null;
+        AssemblyTankIconCache.Add(id, icon);
+        return icon;
+    }
+
     // Cambia solo en la prueba para comparar las dos versiones en el mismo ejecutable.
     private bool _showPreviousAssemblyArt;
 
@@ -190,7 +197,7 @@ public partial class Editor
     // colisión. Solo aparece en caras donde el diseño ya tiene un puntal real.
     private System.Collections.Generic.IEnumerable<Rect2> AssemblySaddles(PartInstance part)
     {
-        if (part.Definition.Id is not ("tank_1x2" or "tank_2x4") || (part.Rotation & 1) != 0)
+        if (part.Definition.Id is not ("tank_1x2" or "tank_2x4" or "tank_2x8" or "tank_4x8") || (part.Rotation & 1) != 0)
             yield break;
         GridRect tank = GridRect.Of(part);
         const double faceTolerance = 1e-6;
@@ -321,6 +328,93 @@ public partial class Editor
         using Image removed = await CaptureEditorPieceArt("lateral-sin-puntal");
         GD.Print($"EDITORGEOMETRIA LATERAL OK size={size.X}x{size.Y} huecos=2 apoyos=8 retirada=True plano=True");
 
+        void SetArtPreview(bool previous)
+        {
+            _showPreviousAssemblyArt = previous;
+            foreach (var (id, button) in art)
+                ApplyEditorPieceIcon(button, id);
+        }
+        PartInstance Add(string id, int x, int y) => _vessel.AddPart(PartCatalog.Require(id), x, y);
+        static void Require(bool ok, string detail)
+        {
+            if (!ok) throw new InvalidOperationException(detail);
+        }
+    }
+
+    private async Task RunLongTankGeometryAudit()
+    {
+        if (DisplayServer.GetName() == "headless")
+            throw new InvalidOperationException("Hace falta una ventana real para la comparación.");
+        bool english = System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ENGLISH") == "1";
+        var size = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+        GetWindow().ContentScaleSize = size;
+        GetWindow().Size = size;
+        Localization.SetLanguage(english ? Language.English : Language.Spanish);
+        RefreshEditorPaletteLanguage();
+
+        _vessel = new Vessel(DeckText("Variantes cilíndricas", "Cylindrical variants"));
+        PartInstance wide = Add("tank_4x8", -3, 0);
+        Add("tank_2x4", -2, 8);
+        Add("capsule_small", -2, 12);
+        // Une ambas cajas por su cara; el puntal no adapta el diámetro.
+        Add("strut_1x1", 1, 4);
+        PartInstance longTank = Add("tank_2x8", 2, 0);
+        Add("tank_2x4", 2, 8);
+        Add("capsule_small", 2, 12);
+        UpdateStatus();
+        for (int i = 0; i < 10; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        Require(GetWindow().Size == size && GetViewportRect().Size == (Vector2)size
+            && _vessel.Validate().IsValid && _vessel.Parts.Count == 7, "Muestra de depósitos inválida.");
+
+        var art = AssemblyProfiles.Keys.ToDictionary(id => id, id => _editorPartLabels.Single(x => x.Value.Id == id).Key);
+        string design = VesselDesignStore.ToJson(_vessel);
+        double funds = _career.Funds, mass = _vessel.TotalMass;
+        int stages = _vessel.Stages.Count;
+
+        foreach (PartInstance part in new[] { wide, longTank })
+        {
+            string id = part.Definition.Id;
+            Texture2D? texture = AssemblyPieceArt(id);
+            int w = part == wide ? 256 : 128;
+            Require(texture is not null && texture.GetWidth() == w && texture.GetHeight() == 512,
+                "Resolución de un depósito incorrecta: " + id);
+            using Image image = texture!.GetImage();
+            int lip = w / 128 * 10;
+            foreach (int y in new[] { 0, image.GetHeight() - 1 })
+                Require(image.GetPixel(lip - 1, y).A <= .05f && image.GetPixel(lip, y).A >= .95f
+                    && image.GetPixel(w - lip - 1, y).A >= .95f && image.GetPixel(w - lip, y).A <= .05f,
+                    "La brida no respeta el diámetro: " + id);
+
+            Button button = art[id];
+            _paletteScroll.EnsureControlVisible(button);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            MoveMouse(new Vector2(size.X - 12, size.Y - 12));
+            SetArtPreview(true);
+            using Image before = await CaptureEditorPieceArt("depositos-antes-" + id);
+            Rect2 bounds = button.GetGlobalRect();
+            SetArtPreview(false);
+            using Image after = await CaptureEditorPieceArt("depositos-despues-" + id);
+            Require(bounds == button.GetGlobalRect() && Changed(before, after, bounds.Intersection(_paletteScroll.GetGlobalRect())) >= 12,
+                "El icono no cambió sin variar la fila: " + id);
+            Require(Changed(before, after, Area(wide)) >= 1200 && Changed(before, after, Area(longTank)) >= 700,
+                "No se ven las dos variantes recalculadas.");
+            // Igual diámetro a la derecha: la camisa llega al mismo ancho en
+            // ambas caras. A la izquierda existe el hombro real, sin adaptador.
+            foreach (double x in new[] { 2.45, 3.55 })
+            {
+                var joint = ToScreen(x, 8);
+                Require(after.GetPixel((int)joint.X, (int)joint.Y - 2).V > .18f
+                    && after.GetPixel((int)joint.X, (int)joint.Y + 2).V > .18f,
+                    "Se abrió una junta entre depósitos del mismo diámetro.");
+            }
+        }
+        Require(design == VesselDesignStore.ToJson(_vessel) && funds == _career.Funds
+            && mass == _vessel.TotalMass && stages == _vessel.Stages.Count
+            && VesselDesignStore.FromJson(design).Validate().IsValid,
+            "El arte de depósitos cambió la propuesta o invalidó el plano.");
+
+        GD.Print($"EDITORGEOMETRIA DEPOSITOS OK size={size.X}x{size.Y} tanques=2 junta=True catalogo=True plano=True");
         void SetArtPreview(bool previous)
         {
             _showPreviousAssemblyArt = previous;

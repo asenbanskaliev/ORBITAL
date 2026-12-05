@@ -41,3 +41,13 @@ ven cuando un puntal horizontal unido toca una cara lateral positiva del
 depósito, dentro del rectángulo de la propia pieza. No tapan el hueco entre
 los cuerpos ni dibujan uniones por vértice. No se ha añadido un adaptador
 cónico de una celda, un separador lateral dedicado ni una vista en corte.
+
+## Depósitos de 8 celdas
+
+El 2×8 comparte plano Ø2 con el 2×4; el 4×8 conserva su propio ancho
+Ø4. Ambos usan paneles equivalentes y una costura intermedia, sin alargar
+el detalle fino. Los iconos cuadrados son encuadres transparentes de la
+misma geometría. Si se montan diámetros distintos, se ve el hombro real
+de las piezas; el catálogo no ofrece un adaptador cónico dedicado y aquí
+no se disfraza una pieza existente de adaptador. No hay sinfín de textura,
+adaptación de colisiones ni ajuste de capacidades.

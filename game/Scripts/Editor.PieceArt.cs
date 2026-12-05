@@ -82,7 +82,7 @@ public partial class Editor
         button.Icon = EditorPieceArt(id);
         // El tanque conserva su perfil alto al montarse. En el catálogo usa
         // el mismo perfil con encuadre cuadrado para no estirar la fila.
-        if ((id is "tank_2x4" or "tank_1x2") && UsesAssemblyProfile(id))
+        if ((id is "tank_2x4" or "tank_1x2" or "tank_2x8" or "tank_4x8") && UsesAssemblyProfile(id))
             button.Icon = AssemblyTankCatalogArt(id) ?? button.Icon;
         if (button.Icon is not null)
             button.AddThemeConstantOverride("icon_max_width", 16);
@@ -134,6 +134,13 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ASSEMBLY_LONG_TANKS") == "1")
+            {
+                await RunLongTankGeometryAudit();
+                GetTree().Quit();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ASSEMBLY_LATERAL") == "1")
             {
                 await RunLateralAssemblyGeometryAudit();

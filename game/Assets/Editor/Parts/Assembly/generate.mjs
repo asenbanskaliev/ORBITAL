@@ -103,4 +103,37 @@ for (const [file, svg] of Object.entries({
   else if (readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== svg)
     throw new Error(`El perfil de ${file} no corresponde al generador.`);
 }
-console.log('GEOMETRIA SVG OK piezas=7 montaje=axial,lateral');
+const profileDefs = templates['tank-2x4'].split('<defs>')[1].split('</defs>')[0];
+function longTank(w,h){
+ const c=w/2,x=10*w/128,r=w-x;
+ const bands=[36,129,257,386,h-36];
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<defs>${profileDefs}</defs>
+<path fill="url(#shell)" d="M${x} 0H${r}V${h}H${x}Z"/>
+<path fill="#f3f1de" opacity=".14" d="M${w*.27} 18H${w*.45}V${h-18}H${w*.27}Z"/>
+<path fill="#334551" opacity=".14" d="M${w*.72} 18H${r-3}V${h-18}H${w*.72}Z"/>
+<path fill="none" stroke="#64717a" opacity=".7" stroke-width="1.25" d="${bands.map(y=>`M${x+4} ${y}H${r-4}`).join("")}M${w*.74} 37V${h-37}"/>
+<path fill="none" stroke="#edeadf" opacity=".48" stroke-width=".8" d="${bands.map(y=>`M${x+4} ${y+1.6}H${r-4}`).join("")}"/>
+<path fill="url(#graphite)" opacity=".55" d="M${x} 251H${r}V256H${x}Z"/>
+<path fill="#647b83" opacity=".58" d="M${x+3} 198H${r-3}V203H${x+3}Z"/>
+<path fill="#a87352" d="M${x+9} 192h8v11h-8Z"/>
+<path fill="#6d797c" opacity=".62" d="M${x+15} 79h18v2h-18Zm0 4h13v1h-13Zm0 4h16v1h-16Z"/>
+<path fill="#839196" stroke="#55666f" stroke-width="1" d="M${w*.69} 311h15v23h-15Z"/>
+<path d="M${w*.69+2} 314h11m-11 3h7m-7 11h10" stroke="#b1bab6" stroke-width=".82" fill="none"/>
+<path fill="url(#rim)" d="M${x} 0H${r}V9H${x}ZM${x} ${h-9}H${r}V${h}H${x}Z"/>
+<path stroke="#bfc6c3" opacity=".65" d="M${x+3} 2.5H${r-3}M${x+3} ${h-6.5}H${r-3}"/>
+</svg>
+`;
+}
+for (const [id,w] of [['tank-2x8',128],['tank-4x8',256]]) {
+  const shape = longTank(w,512);
+  const icon = shape.replace(`width="${w}" height="512" viewBox="0 0 ${w} 512"`, 
+    `width="128" height="128" viewBox="${(w-512)/2} 0 512 512"`);
+  for (const [name,svg] of [[id,shape],[id+'-icon',icon]]) {
+    const path = new URL(`${name}.svg`,import.meta.url);
+    if (process.argv.includes('--write')) writeFileSync(path, svg);
+    else if (readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== svg)
+      throw new Error(`El perfil de ${name} no corresponde al generador.`);
+  }
+}
+console.log('GEOMETRIA SVG OK piezas=9 montaje=axial,lateral,depositos');

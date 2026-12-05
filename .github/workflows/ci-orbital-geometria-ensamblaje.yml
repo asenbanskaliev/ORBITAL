@@ -1,7 +1,7 @@
 name: ORBITAL · Geometría de ensamblaje en Windows
 on:
   push:
-    branches: [candidate/orbital-geometria-laterales-20261205]
+    branches: [candidate/orbital-geometria-depositos-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
           version: '4.7.2'
           use-dotnet: true
           include-templates: true
-      - name: Comprobar los perfiles axiales y laterales reproducibles
+      - name: Comprobar los perfiles axiales, laterales y depósitos reproducibles
         run: node game/Assets/Editor/Parts/Assembly/generate.mjs --check
       - name: Probar el núcleo y exportar el SHA una sola vez
         shell: pwsh
@@ -57,7 +57,7 @@ jobs:
       - name: Capturar antes y después en dos tamaños con el mismo ejecutable
         shell: pwsh
         run: |
-          $checks = @(@{ Label='ensamblaje'; Lateral=$false }, @{ Label='laterales'; Lateral=$true })
+          $checks = @(@{ Label='ensamblaje' }, @{ Label='laterales'; Lateral=$true }, @{ Label='depositos'; Tanks=$true })
           foreach ($check in $checks) {
             foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
               $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
@@ -72,7 +72,10 @@ jobs:
               $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
               $info.Environment['ORS_EDITOR_ART_ASSEMBLY'] = '1'
               $info.Environment['ORS_EDITOR_ART_ASSEMBLY_LATERAL'] = if ($check.Lateral) { '1' } else { '0' }
-              $marker = if ($check.Lateral) {
+              $info.Environment['ORS_EDITOR_ART_ASSEMBLY_LONG_TANKS'] = if ($check.Tanks) { '1' } else { '0' }
+              $marker = if ($check.Tanks) {
+                "EDITORGEOMETRIA DEPOSITOS OK size=$($case.Size) tanques=2 junta=True catalogo=True plano=True"
+              } elseif ($check.Lateral) {
                 "EDITORGEOMETRIA LATERAL OK size=$($case.Size) huecos=2 apoyos=8 retirada=True plano=True"
               } else {
                 "EDITORGEOMETRIA OK size=$($case.Size) piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True"
@@ -88,7 +91,10 @@ jobs:
                 if ($proc.ExitCode -ne 0 -or $trace -notmatch $marker -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                   throw "Falló el escenario $($case.Label)"
                 }
-                if ($check.Lateral) {
+                if ($check.Tanks) {
+                  $files = @('depositos-antes-tank_2x8.png','depositos-despues-tank_2x8.png',
+                    'depositos-antes-tank_4x8.png','depositos-despues-tank_4x8.png')
+                } elseif ($check.Lateral) {
                   $files = @('laterales-antes.png','laterales-despues.png','lateral-sin-puntal.png')
                 } else {
                   $files = @('deposito-girado.png')
@@ -114,7 +120,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-geometria-laterales-windows
+          name: orbital-geometria-depositos-windows
           path: orbital-geometria-ensamblaje-evidence/
           if-no-files-found: warn
           retention-days: 7

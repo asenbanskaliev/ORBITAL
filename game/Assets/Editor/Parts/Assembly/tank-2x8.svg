@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="512" viewBox="0 0 128 512">
+<defs>
+ <linearGradient id="shell" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#656f73"/><stop offset=".14" stop-color="#a7afb1"/><stop offset=".31" stop-color="#d8d9d3"/><stop offset=".49" stop-color="#c1c5c2"/><stop offset=".73" stop-color="#9ca5a8"/><stop offset=".90" stop-color="#78878e"/><stop offset="1" stop-color="#55646c"/></linearGradient>
+ <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323d45"/><stop offset=".23" stop-color="#818c90"/><stop offset=".41" stop-color="#adb5b5"/><stop offset=".72" stop-color="#647077"/><stop offset="1" stop-color="#333f48"/></linearGradient>
+ <linearGradient id="graphite" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#202d37"/><stop offset=".25" stop-color="#4f5c64"/><stop offset=".43" stop-color="#66737b"/><stop offset=".76" stop-color="#485862"/><stop offset="1" stop-color="#21303b"/></linearGradient>
+ 
+</defs>
+<path fill="url(#shell)" d="M10 0H118V512H10Z"/>
+<path fill="#f3f1de" opacity=".14" d="M34.56 18H57.6V494H34.56Z"/>
+<path fill="#334551" opacity=".14" d="M92.16 18H115V494H92.16Z"/>
+<path fill="none" stroke="#64717a" opacity=".7" stroke-width="1.25" d="M14 36H114M14 129H114M14 257H114M14 386H114M14 476H114M94.72 37V475"/>
+<path fill="none" stroke="#edeadf" opacity=".48" stroke-width=".8" d="M14 37.6H114M14 130.6H114M14 258.6H114M14 387.6H114M14 477.6H114"/>
+<path fill="url(#graphite)" opacity=".55" d="M10 251H118V256H10Z"/>
+<path fill="#647b83" opacity=".58" d="M13 198H115V203H13Z"/>
+<path fill="#a87352" d="M19 192h8v11h-8Z"/>
+<path fill="#6d797c" opacity=".62" d="M25 79h18v2h-18Zm0 4h13v1h-13Zm0 4h16v1h-16Z"/>
+<path fill="#839196" stroke="#55666f" stroke-width="1" d="M88.32 311h15v23h-15Z"/>
+<path d="M90.32 314h11m-11 3h7m-7 11h10" stroke="#b1bab6" stroke-width=".82" fill="none"/>
+<path fill="url(#rim)" d="M10 0H118V9H10ZM10 503H118V512H10Z"/>
+<path stroke="#bfc6c3" opacity=".65" d="M13 2.5H115M13 505.5H115"/>
+</svg>
