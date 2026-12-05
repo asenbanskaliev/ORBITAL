@@ -89,7 +89,7 @@ jobs:
           Invoke-Audit $old $env:ORS_VENTANAS_ANTERIOR @('--ventanas-menu-test') 'VENTANASBASE OK 960es visibleRecorte=True'
           foreach ($case in @(@{Id='720es'; Mode='720es'; Size='1280x720'; Base='0'},@{Id='960es'; Mode='960es'; Size='960x540'; Base='0'},@{Id='1080en'; Mode='1080en'; Size='1920x1080'; Base='0'})) {
             Invoke-Audit $case $env:ORS_VENTANAS_NUEVO @('--ventanas-menu-test') "VENTANASMENU OK $($case.Mode)"
-            if (@(Get-ChildItem "evidencia/$($case.Id)" -Filter '*.png').Count -ne 3) { throw 'Faltan capturas nuevas' }
+            if (@(Get-ChildItem "evidencia/$($case.Id)" -Filter '*.png').Count -ne 4) { throw 'Faltan las cuatro capturas nuevas, incluidos detalles de dificultad' }
           }
           foreach ($case in @(@{Id='pausa-real-720es'; Mode='720es'; Size='1280x720'; Base='0'},@{Id='pausa-real-960es'; Mode='960es'; Size='960x540'; Base='0'})) {
             Invoke-Audit $case $env:ORS_VENTANAS_NUEVO @('--pausa-contexto-test') "PAUSACONTEXTO OK $($case.Mode)"
