@@ -472,6 +472,8 @@ public partial class WorldRenderer : Node2D
         // su propia nave.
         bool active = ReferenceEquals(simulator, Sim);
         bool shrunk = false;
+        FlightHullLight hullLight = active && tint is null && !FlightHullUnlitForTest
+            ? ResolveFlightHullLight(simulator, referenceAngle) : default;
 
         if (active)
         {
@@ -533,7 +535,10 @@ public partial class WorldRenderer : Node2D
             if (active && ShowRecoveryArt && part.ParachuteDeployed)
                 DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
             if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
-                DrawColoredPolygon(corners, color);
+            {
+                if (!DrawFlightHullPanel(part, corners, color, hullLight))
+                    DrawColoredPolygon(corners, color);
+            }
             else
                 DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
 
