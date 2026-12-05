@@ -44,6 +44,10 @@ public partial class WorldRenderer
         return Math.Atan2(-light.Y, light.X);
     }
 
+    internal double SystemChartSpinAngle(CelestialBody body)
+        // Marca de giro esquemática; no es una longitud cartográfica observada.
+        => -body.RotationAt(Sim.Time);
+
     internal string SystemChartDateLabel
         => new DateTime(2026, 1, 1).AddSeconds(Sim.Time).ToString("yyyy-MM-dd",
             System.Globalization.CultureInfo.InvariantCulture);
@@ -165,6 +169,14 @@ public partial class WorldRenderer
         DrawSetTransform(point, orientation, Vector2.One);
         DrawTextureRect(shade, new Rect2(-Vector2.One * radius, Vector2.One * (radius * 2f)), false, color);
         DrawSetTransform(Vector2.Zero);
+        if (!solar && focus && radius >= 12f && body.RotationPeriod != 0)
+        {
+            // La marca sigue el giro, mientras el terminador sigue al Sol.
+            float spin = (float)SystemChartSpinAngle(body);
+            Vector2 meridian = new(Mathf.Cos(spin), Mathf.Sin(spin));
+            DrawLine(point + meridian * (radius * .63f), point + meridian * (radius * .84f),
+                new Color(.86f, .91f, .99f, .67f), 1.15f, true);
+        }
     }
 
     private static ImageTexture BuildSystemShade(bool solar)

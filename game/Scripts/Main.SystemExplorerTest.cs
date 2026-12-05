@@ -56,6 +56,9 @@ public partial class Main
         await Click(FindButton("MapSwitchView"));
         if (options.ButtonPressed) await Click(options);
         Need(_renderer.SystemView, "No se abrió el sistema.");
+        Need(_renderer.SystemReferenceChartActive, "Sistema debe abrir la carta planetaria como primera vista.");
+        await Click(FindButton("SystemReference"));
+        Need(!_renderer.SystemReferenceChartActive, "No se pudo volver al mapa de vuelo antes de fijar destinos.");
         var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
         var markers = CheckLabelLayout("Sun");
         Need(planets.All(p => markers.Any(m => m.Body.CodeName == p)), "Falta un planeta del sistema.");
@@ -205,6 +208,31 @@ public partial class Main
             .Dot((referenceSun.Point - referenceEarth.Point).Normalized()) > .9999f,
             "La luz de la Tierra no apunta al Sol de la carta.");
         await Capture("carta-jpl-inicial");
+        var venus = referenceStart.Single(m => m.Body.CodeName == "Venus").Body;
+        double spinEarth = _renderer.SystemChartSpinAngle(referenceEarth.Body);
+        double spinVenus = _renderer.SystemChartSpinAngle(venus);
+        _sim.RestoreState(savedPhysics.Item1 + 3600, savedPhysics.Item2, savedPhysics.Item3,
+            savedPhysics.Item4, savedPhysics.Item5, _sim.Warp.Index);
+        Need(Math.IEEERemainder(_renderer.SystemChartSpinAngle(referenceEarth.Body) - spinEarth, Math.Tau) < 0
+            && Math.IEEERemainder(_renderer.SystemChartSpinAngle(venus) - spinVenus, Math.Tau) > 0,
+            "No se conservan el giro directo y retrógrado del mundo simulado.");
+
+        // Acelera el reloj de una órbita de prueba; las capturas mensuales
+        // siguen tomando instantes fijos para ser comparables entre hosts.
+        double circularRadius = body.Radius + 200_000;
+        _sim.RestoreState(savedPhysics.Item1, new Ors.Core.Numerics.Vec2d(circularRadius, 0),
+            new Ors.Core.Numerics.Vec2d(0, Math.Sqrt(body.Mass / circularRadius)),
+            savedPhysics.Item4, Ors.Core.Physics.FlightMode.OnRails, _sim.Warp.MaxIndex);
+        double speed = _sim.Warp.Speed;
+        Need(speed > 1, "El banco no activó la aceleración.");
+        _sim.Advance(172_800 / speed);
+        _renderer.QueueRedraw();
+        await Frames();
+        var warped = CheckLabelLayout("Sun");
+        Need(Math.Abs(_sim.Time - savedPhysics.Item1 - 172_800) < 1
+            && warped.Single(m => m.Body.CodeName == "Mercury").Point.DistanceTo(
+                referenceStart.Single(m => m.Body.CodeName == "Mercury").Point) > 1,
+            "El reloj acelerado no movió Mercurio en el mapa.");
         _sim.RestoreState(savedPhysics.Item1 + 30 * Ors.Core.World.SolarChartEphemeris.SecondsPerDay,
             savedPhysics.Item2, savedPhysics.Item3, savedPhysics.Item4, savedPhysics.Item5, _sim.Warp.MaxIndex);
         _renderer.QueueRedraw();

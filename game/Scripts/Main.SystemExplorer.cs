@@ -11,6 +11,7 @@ public partial class Main
     private void InstallSystemExplorer()
     {
         _renderer.SystemExplorerEnabled = true;
+        _renderer.SystemReferenceChart = true;
         _hud.InstallSystemExplorer(_renderer, () => _systemSelection, SelectSystemBody,
             CenterSystemBody, SetSystemDestination, SetSystemChartExtent, ToggleSystemReference);
     }
