@@ -242,6 +242,7 @@ public partial class WorldRenderer : Node2D
         DrawTerrain(body, ship, center, scale);
         PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
+        PaintWetHullLine(body, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
 

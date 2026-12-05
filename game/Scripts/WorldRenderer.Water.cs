@@ -118,7 +118,7 @@ public partial class WorldRenderer
             Color tint = ambient.Lerp(amber, hot * 0.67f);
             float intensity = (0.86f + 0.19f * reflect) * (0.86f + 0.14f * light.Day);
             _waterTint[i] = new(tint.R * intensity, tint.G * intensity, tint.B * intensity);
-            _waterUv[i] = new(0.20f + 0.57f * x + shift, i < surfaceCount ? top : bottom);
+            _waterUv[i] = new(.0007f + Mathf.Clamp(0.20f + 0.57f * x + shift, 0, 1) * .4986f, i < surfaceCount ? top : bottom);
         }
 
         DrawPolygon(outline, _waterTint, _waterUv, _waterTexture);
@@ -180,7 +180,8 @@ public partial class WorldRenderer
         // las crestas en primer plano y las comprime en el horizonte.
         // No hay shader de cómputo, lectura del framebuffer ni simulación.
         const int width = 384, height = 192;
-        var rgb = new byte[width * height * 3];
+        const int atlasWidth = width * 2;
+        var rgb = new byte[atlasWidth * height * 3];
         for (int iy = 0; iy < height; iy++)
         {
             float v = iy / (height - 1f);
@@ -199,15 +200,43 @@ public partial class WorldRenderer
                 float cross = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(bands * 0.68f - 3 * x - curve * 0.81f), 5);
                 float sheen = crest * fragment * (0.43f + 0.33f * depth) * scatter + 0.045f * cross;
                 float horizon = Mathf.Exp(-v * 8.0f);
-                int p = (iy * width + ix) * 3;
+                int p = (iy * atlasWidth + ix) * 3;
                 rgb[p] = WaterByte(0.050f + 0.14f * horizon + 0.19f * sheen);
                 rgb[p + 1] = WaterByte(0.165f + 0.21f * horizon + 0.28f * sheen);
                 rgb[p + 2] = WaterByte(0.242f + 0.20f * horizon + 0.34f * sheen);
+
+                // Segunda mitad del atlas: canales curvos y cortados por
+                // manchas independientes, no una textura de franjas rectas.
+                float u = ix / (width - 1f);
+                float bend = WaveAtlasNoise(u * 7f + 16, v * 8f + 8);
+                float patch = WaveAtlasNoise(u * 24f + 40, v * 17f + 16);
+                float depthScale = Mathf.Log(1 + 8.5f * v) * 14.5f;
+                float field = depthScale + (bend - .5f) * 7f + (patch - .5f) * 1.6f;
+                float crestDetail = Mathf.Pow(.5f + .5f * Mathf.Cos(field), 7)
+                    * Mathf.SmoothStep(.32f, .73f, patch);
+                float trough = Mathf.Pow(.5f + .5f * Mathf.Cos(field + 1.45f), 2)
+                    * Mathf.SmoothStep(.27f, .78f, WaveAtlasNoise(u * 16f + 12, v * 16f + 4));
+                float lace = WaveAtlasNoise(u * 66 + 19, v * 44 + 21);
+                float relief = .87f - .34f * trough + .26f * crestDetail + .11f * (bend - .5f)
+                    + .08f * (lace - .5f) + .022f * (WaterFacetSeed(ix + 851 * iy) - .5f);
+                p += width * 3;
+                rgb[p] = WaterByte(relief * .93f);
+                rgb[p + 1] = WaterByte(relief);
+                rgb[p + 2] = WaterByte(relief * 1.015f);
             }
         }
-        using var img = Image.CreateFromData(width, height, false, Image.Format.Rgb8, rgb);
+        using var img = Image.CreateFromData(atlasWidth, height, false, Image.Format.Rgb8, rgb);
         WaterTextureBuilds++;
         return ImageTexture.CreateFromImage(img);
+    }
+
+    private static float WaveAtlasNoise(float x, float y)
+    {
+        int ix = (int)x, iy = (int)y;
+        float a = Mathf.SmoothStep(0, 1, x - ix), b = Mathf.SmoothStep(0, 1, y - iy);
+        int n = ix + iy * 739;
+        return Mathf.Lerp(Mathf.Lerp(WaterFacetSeed(n), WaterFacetSeed(n + 1), a),
+            Mathf.Lerp(WaterFacetSeed(n + 739), WaterFacetSeed(n + 740), a), b);
     }
 
     private static byte WaterByte(float x) => (byte)(255 * Mathf.Clamp(x, 0, 1));

@@ -153,6 +153,20 @@ public partial class WaterVisualAudit : Node
             return sum / (10.0 * count);
         }
 
+        double LocalWaterRelief(byte[] data)
+        {
+            long sum = 0, count = 0;
+            int step = size.X / 50;
+            for (int y = size.Y * 66 / 100; y < size.Y * 93 / 100; y += 3)
+            for (int x = size.X / 9; x < size.X * 8 / 9; x += 3)
+            {
+                int i = (y * size.X + x) * 4, j = i + step * 4;
+                sum += Math.Abs(3 * (data[i] - data[j]) + 6 * (data[i + 1] - data[j + 1]) + data[i + 2] - data[j + 2]);
+                count++;
+            }
+            return sum / (10.0 * count);
+        }
+
         async Task<(int Changed, byte[] Detailed)> AB(string name)
         {
             var state = ReadState();
@@ -175,6 +189,8 @@ public partial class WaterVisualAudit : Node
         var legacySea = await Capture("mar-franjas-anterior");
         renderer.UseWaveWater = true;
         var layeredSea = await Capture("mar-oleaje-revisado");
+        double localRelief = LocalWaterRelief(layeredSea);
+        Need(localRelief > 1.8, $"La superficie volvió a quedar plana: relieve local {localRelief:F2}.");
         Need(Changes(legacySea, layeredSea) > size.X * size.Y * .035 && comparisonState == ReadState()
              && renderer.LastVisualWaterPose == default, "El oleaje no se distingue o movió la nave antes del contacto.");
         renderer.Sim = Seed(dusk, true, 2.8, 4.5);
@@ -274,7 +290,7 @@ public partial class WaterVisualAudit : Node
         GD.Print($"AGUA OK modo={mode} raster={size.X}x{size.Y} contacto={renderer.WaterContactEvents} seco={dry.Changed} " +
                  $"lumaDia={sunMean:F1} lumaNoche={nightMean:F1} cuadroABBA={msA:F2}/{msB:F2} cargaTexturas={renderer.WaterTextureBuilds}");
         GD.Print(FormattableString.Invariant(
-            $"OLEAJE OK reducido=True pausa=True movimiento=True seco={dry.Changed} vacio={empty.Changed} ondaCompartida=True levanta={afloat.Lift:F4} inclina={afloat.Tilt:F4}"));
+            $"OLEAJE OK reducido=True pausa=True movimiento=True seco={dry.Changed} vacio={empty.Changed} ondaCompartida=True relieve={localRelief:F2} levanta={afloat.Lift:F4} inclina={afloat.Tilt:F4}"));
         if (mode == "720es")
         {
             // Segundo perfil independiente, 36 cuadros sin interpolar a 12 fps
