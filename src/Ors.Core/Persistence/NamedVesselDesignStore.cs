@@ -39,6 +39,24 @@ public static class NamedVesselDesignStore
         return new NamedVesselDesign(id, design.Name, design.Parts.Count);
     }
 
+    /// <summary>Guarda únicamente las piezas seleccionadas como plano reutilizable, sin tocar el borrador.</summary>
+    public static NamedVesselDesign SaveGroup(string directory, string name, Vessel vessel, IEnumerable<int> selected)
+    {
+        var group = DesignClipboard.Capture(vessel, selected);
+        if (group is null || group.Paste(new Vessel("Bloque"), 0, 0, _ => true, null,
+            out var template, out _) != GroupPasteResult.Ready || template is null)
+            throw new ArgumentException("La selección no forma un bloque válido.", nameof(selected));
+        return SaveCopy(directory, name, template);
+    }
+
+    /// <summary>Carga una copia en el portapapeles; el borrador y la carrera se comprueban al pegar.</summary>
+    public static DesignClipboard OpenGroup(string directory, Guid id)
+    {
+        var copy = OpenCopy(directory, id);
+        return DesignClipboard.Capture(copy, copy.Parts.Select(p => p.Id))
+            ?? throw new ArgumentException("El plano supera el tamaño admitido para un bloque.", nameof(id));
+    }
+
     public static Vessel OpenCopy(string directory, Guid id)
         => VesselDesignStore.LoadFile(PathFor(directory, id));
 

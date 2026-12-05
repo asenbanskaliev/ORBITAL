@@ -111,7 +111,7 @@ public partial class Editor
                 "la acción de apertura no es clara");
             Rect2 panel = _namedPlansPanel.GetGlobalRect();
             foreach (Control control in new Control[] { _namedPlanItems, _namedPlanPreview, _namedPlansNotice,
-                _namedPlanName, _namedPlanSave, _namedPlanOpen, _namedPlanClose })
+                _namedPlanName, _namedPlanSave, _namedPlanSaveGroup, _namedPlanOpen, _namedPlanCopyGroup, _namedPlanClose })
             {
                 Rect2 rect = control.GetGlobalRect();
                 CheckNamedPlans(rect.HasArea() && panel.Encloses(rect), $"recorte: {control.Name} {rect}");
@@ -153,6 +153,22 @@ public partial class Editor
                 && File.ReadAllText(copyFile) == copyBytes, "editar la copia cambió el original");
             CheckNamedPlans(File.ReadAllText(_designPath) == original && _career.Funds == funds,
                 "se alteró el borrador o el presupuesto");
+            var draftBeforeBlock = VesselDesignStore.ToJson(_vessel);
+            ToggleGroupPiece(ToScreen(.5, 2.5));
+            ShowNamedPlans();
+            _namedPlanName.Text = "Bloque reutilizable";
+            UpdateNamedPlanButtons();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            CheckNamedPlans(!_namedPlanSaveGroup.Disabled, "no se habilitó guardar grupo");
+            Click(_namedPlanSaveGroup.GetGlobalRect().GetCenter());
+            CheckNamedPlans(_namedPlanEntries.Count == 4 && SelectedNamedPlan() is { PartCount: 1 }
+                && VesselDesignStore.ToJson(_vessel) == draftBeforeBlock, "el bloque contiene piezas ajenas o alteró el borrador");
+            await CaptureNamedPlansState("bloque");
+            Click(_namedPlanCopyGroup.GetGlobalRect().GetCenter());
+            CheckNamedPlans(!_namedPlansOverlay.Visible && _groupClipboard is { Count: 1 }
+                && VesselDesignStore.ToJson(_vessel) == draftBeforeBlock && File.ReadAllText(_designPath) == original
+                && _career.Funds == funds, "copiar bloque modificó la nave, el disco o la carrera");
+            GD.Print("MIS BLOQUES OK seleccion=True persistencia=True copia=True borrador=True");
             GD.Print($"MIS PLANOS OK: vista={GetViewportRect().Size}; {_namedPlanSave.Text}; tres planos, homónimos, Unicode, modal aislado y borrador intacto");
             GetTree().Quit();
         }
