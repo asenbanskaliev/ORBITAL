@@ -27,6 +27,35 @@ public class SeparationAndRcsTests
             new OrbitalState(0, new Vec2d(earth.Radius + 200_000, 0), new Vec2d(0, 1200)));
     }
 
+    [Theory]
+    [InlineData(0.0, 0.0)]
+    [InlineData(0.7, 0.0)]
+    [InlineData(-2.1, 0.4)]
+    [InlineData(1.9, -0.8)]
+    public void Separacion_ConservaMasaMomentoYPosicionMaterial(double angle, double spin)
+    {
+        var vessel = TestVessels.TwoStage();
+        var sim = InOrbit(vessel, out _);
+        var rigid = sim.RigidBody;
+        rigid.Angle = angle;
+        rigid.AngularVelocity = spin;
+        double mass = vessel.TotalMass;
+        Vec2d momentum = rigid.Velocity * mass;
+        var centers = vessel.Parts.Where(p => p.Attached).ToDictionary(
+            p => p.Id, p => rigid.LocalPointToWorld(p.LocalCenter - rigid.LocalCenterOfMass));
+        StageSeparation separation = sim.SeparateStage();
+        Assert.True(separation.Separated);
+        Assert.Equal(mass, rigid.Mass + sim.Debris.Sum(d => d.Body.Mass), 8);
+        Vec2d after = sim.Debris.Aggregate(rigid.Velocity * rigid.Mass,
+            (sum, d) => sum + d.Body.Velocity * d.Body.Mass);
+        Assert.InRange((after - momentum).Magnitude, 0, 1e-7);
+        foreach (var part in vessel.Parts.Where(p => p.Attached))
+            Assert.InRange((rigid.LocalPointToWorld(part.LocalCenter - rigid.LocalCenterOfMass)
+                - centers[part.Id]).Magnitude, 0, 1e-7);
+        foreach (var debris in sim.Debris)
+            Assert.InRange((debris.Body.Position - centers[debris.Part.Id]).Magnitude, 0, 1e-7);
+    }
+
     [Fact]
     public void SepararEtapa_EmpujaLaNaveHaciaAdelante()
     {
