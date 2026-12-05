@@ -704,8 +704,15 @@ public static partial class SelfTest
             string stock = string.Format(Localization.Get("hud.telemetry.fuel"), vessel.FuelMass, vessel.TotalMass, vessel.DeltaV);
             string use = string.Format(Localization.Get("hud.telemetry.motorFuelRate"), sim.MotorFuelRate * 1000.0);
             string heat = string.Format(Localization.Get("hud.telemetry.thermal"), sim.PeakTemperature);
+            var pass = sim.ActiveAtmosphericPass;
+            Require(pass.HasValue && pass.Value.PeakDragAcceleration > 0
+                && pass.Value.PeakDynamicPressureKPa > 0, "No se registró la pasada atmosférica.");
+            string atmosphere = string.Format(Localization.Get("hud.telemetry.atmosphere"),
+                FlightEnvelope.DynamicPressureKPa(sim)!.Value,
+                pass!.Value.PeakDragAcceleration / MathUtil.G0);
             Require(text.Contains(stock, System.StringComparison.Ordinal)
                 && text.Contains(use + " · " + heat, System.StringComparison.Ordinal)
+                && text.Contains(atmosphere, System.StringComparison.Ordinal)
                 && InsideScreen(bounds, view),
                 $"Falta una lectura completa o sale del área de {size.X}x{size.Y}: {Flatten(text)}");
             (Rect2 strip, _) = hud.MeasureTelemetryStrip();
@@ -1456,6 +1463,8 @@ public static partial class SelfTest
                         && probeHidden && rcsHidden && ringHidden
                         && piecesFit;
 
+        if (!rcsShown)
+            GD.Print($"HUDTEST diagnóstico RCS linea={string.Join("|", rcsCells)} masaEtapa={stageFuel:0.00} autoridad={piecesSim.ReactionAuthority:0.00}");
         GD.Print($"HUDTEST piezas sonda={probeShown} rcs={rcsShown} anillo={ringShown} " +
                  $"sonda_oculta={probeHidden} rcs_oculto={rcsHidden} anillo_oculto={ringHidden} " +
                  $"entra={piecesFit} ok={piecesOk}");

@@ -82,6 +82,19 @@ public partial class Hud : CanvasLayer
             if (peak > tolerance * 0.7)
                 instruments += Localized("hud.telemetry.thermal.alarm");
         }
+        // La pasada queda registrada desde el primer contacto con aire.
+        // La lectura visible se reserva para ascenso guiado o flujo relevante,
+        // para no empujar fuera de la banda los sistemas de vuelo lento.
+        if (Sim.ActiveAtmosphericPass is AtmosphericPassReport pass
+            && FlightEnvelope.DynamicPressureKPa(Sim) is double pressure
+            && (Guidance is not null || pressure >= 10
+                || CoRotation.AirRelativeVelocity(Sim.CurrentBody, Sim.RigidBody.Position,
+                    Sim.RigidBody.Velocity).Magnitude >= ThermalModel.MinHeatVelocity))
+        {
+            if (instruments.Length != 0) instruments += "\n";
+            instruments += TelemetryLine("hud.telemetry.atmosphere", pressure,
+                pass.PeakDragAcceleration / MathUtil.G0);
+        }
         if (instruments.Length != 0)
             instruments += "\n";
 

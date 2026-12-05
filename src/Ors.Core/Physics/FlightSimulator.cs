@@ -77,6 +77,10 @@ public sealed class FlightSimulator
     private readonly Vessel _vessel;
     private readonly RigidBody2D _rigidBody;
     private readonly List<Debris> _debris = new();
+    private readonly AtmosphericPassTracker _atmosphericPass = new();
+
+    public AtmosphericPassReport? ActiveAtmosphericPass => _atmosphericPass.Active;
+    public AtmosphericPassReport? LastAtmosphericPass => _atmosphericPass.Last;
 
     /// <summary>Paso maximo de integracion en modo fisica, en segundos simulados.</summary>
     public const double MaxPhysicsStep = 0.05;
@@ -645,7 +649,10 @@ public sealed class FlightSimulator
                 continue;
             }
 
+            CelestialBody beforeBody = CurrentBody;
+            _atmosphericPass.Begin(this, true);
             var result = StepOnce(dt);
+            _atmosphericPass.EndStep(this, beforeBody);
             soiChanged |= result.SphereOfInfluenceChanged;
             landed |= result.Landed;
             splashed |= result.Splashed;
@@ -728,6 +735,11 @@ public sealed class FlightSimulator
             _rigidBody.AddTorque(controlTorque);
         }
 
+        // Se observa el arrastre sólo después del paso integrado; una rotura
+        // térmica puede interrumpir este subpaso antes de mover el cuerpo.
+        DragResult sampledDrag = DragResult.None;
+        Vec2d sampledAir = Vec2d.Zero;
+        bool dragApplied = false;
         // Atmosfera: arrastre y calentamiento.
         if (density > 0 && _rigidBody.Velocity.Magnitude > 0.1)
         {
@@ -753,7 +765,10 @@ public sealed class FlightSimulator
             // bloque sigue su camino porque el calentamiento de abajo es
             // independiente, igual que en la referencia. Es el unico corte del
             // efecto: el calor, la aleta y los paracaidas conservan su fisica.
-            if (!Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force))
+            sampledDrag = drag;
+            sampledAir = airVelocity;
+            dragApplied = !Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force);
+            if (dragApplied)
             {
                 // El arrastre se aplica en el centro de masa: modelar el centro de
                 // presion desplazado agrega inestabilidad realista pero hace que el
@@ -777,6 +792,7 @@ public sealed class FlightSimulator
             // Se llama siempre, aunque el equilibrio sea cero: es lo que permite
             // que las piezas se enfrien mientras siguen dentro de la atmosfera.
             _vessel.ApplyHeating(equilibrium, flowAxisLocal, exposedLength, dt);
+            _atmosphericPass.ObserveThermal(PeakTemperature);
         }
 
         // Fuera de la atmosfera la disipacion es la misma de la referencia: 10 + 1 %
@@ -826,6 +842,7 @@ public sealed class FlightSimulator
         var overheated = Sandbox.NoHeatDamage ? null : _vessel.OverheatedPart();
         if (overheated is not null)
         {
+            _atmosphericPass.ObserveDrag(sampledDrag, sampledAir, _rigidBody.Mass, 0, false);
             OverheatedPart = overheated;
             _vessel.BurnOff(overheated);
             SyncRigidBodyMass();
@@ -843,6 +860,7 @@ public sealed class FlightSimulator
         }
 
         _rigidBody.Step(dt, gravity);
+        _atmosphericPass.ObserveDrag(sampledDrag, sampledAir, _rigidBody.Mass, dt, dragApplied);
         Time += dt;
 
         // Consumo de combustible despues de integrar: el empuje de este paso ya
@@ -1643,6 +1661,7 @@ public sealed class FlightSimulator
             Warp.Reset();
             Mode = FlightMode.Physics;
             RailsOrbit = null;
+            _atmosphericPass.Begin(this, false);
 
             return new StepResult(false, false, false, 0);
         }
@@ -1767,6 +1786,7 @@ public sealed class FlightSimulator
         RailsOrbit = orbit;
         Mode = FlightMode.Physics;
         LastDestruction = null;
+        _atmosphericPass.Reset();
         LastContact = null;
         SyncRigidBodyMass();
     }
@@ -1802,6 +1822,7 @@ public sealed class FlightSimulator
         _oceanImmersion = null;
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
+        _atmosphericPass.Reset();
         LastContact = null;
         SyncRigidBodyMass();
         RailsOrbit = ConicOrbit.TryCreate(new OrbitalState(time, position, velocity), CurrentBody.Mass);

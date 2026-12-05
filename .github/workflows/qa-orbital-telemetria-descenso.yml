@@ -1,7 +1,7 @@
 name: ORBITAL · Telemetría de descenso en Windows
 on:
   push:
-    branches: [candidate/orbital-telemetria-descenso-20261205, candidate/orbital-informe-contacto-20261205]
+    branches: [candidate/orbital-telemetria-descenso-20261205, candidate/orbital-informe-contacto-20261205, candidate/orbital-paso-atmosferico-20261205]
   workflow_dispatch:
 permissions:
   contents: read
