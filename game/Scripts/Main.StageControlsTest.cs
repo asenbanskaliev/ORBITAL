@@ -16,6 +16,13 @@ public partial class Main
     {
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_STAGE_FAIRING_AUDIT") == "1")
+            {
+                await RunFairingVisualAudit();
+                GetTree().Quit();
+                return;
+            }
+
             bool english = System.Environment.GetEnvironmentVariable("ORS_STAGE_ENGLISH") == "1";
             string? evidence = System.Environment.GetEnvironmentVariable("ORS_STAGE_EVIDENCE");
             var root = GetTree().Root;
