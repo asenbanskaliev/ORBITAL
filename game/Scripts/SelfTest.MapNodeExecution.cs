@@ -174,8 +174,19 @@ public partial class Main
             await Click(ButtonNamed("MapNodeCreate"));
             if (withImpulse) await Click(ButtonNamed("MapNodeTangentialUp"));
             await Click(ButtonNamed("MapNodeEdit"));
-            C22RequireFlight(startExecution.IsVisibleInTree() && !confirm.IsVisibleInTree() && !Piloting,
-                "Al terminar la edición no se encontró Ejecutar separado.");
+            if (!startExecution.IsVisibleInTree() || confirm.IsVisibleInTree() || Piloting)
+            {
+                var layout = FindChild("MapManeuverPreview", true, false) as Control;
+                var edit = ButtonNamed("MapNodeEdit");
+                var execution = FindChild("MapExecuteControls", true, false) as Control;
+                GD.Print($"MAPAEJECUCION DEBUG plan={_node is not null} warp={Warp.Index} pilot={Piloting}"
+                    + $" card={layout?.Visible}/{layout?.GetGlobalRect()} edit={edit.Text}/{edit.IsVisibleInTree()}"
+                    + $" start={startExecution.Visible}/{startExecution.IsVisibleInTree()}/{startExecution.Disabled}"
+                    + $" confirm={confirm.Visible}/{confirm.IsVisibleInTree()} footer={execution?.Visible}/{execution?.GetGlobalRect()}"
+                    + $" notice={startExecution.TooltipText} mode={_sim.Mode}");
+                await Capture("diagnostico-salida-editor");
+                throw new InvalidOperationException("Al terminar la edición no se encontró Ejecutar separado.");
+            }
         }
 
         async Task ManeuverKey()
