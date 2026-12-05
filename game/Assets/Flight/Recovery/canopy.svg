@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="102" viewBox="0 0 256 102">
+ <defs><linearGradient id="cloth" x2="0" y2="1"><stop stop-color="#e7d7a8"/><stop offset=".72" stop-color="#a79a79"/><stop offset="1" stop-color="#737566"/></linearGradient><linearGradient id="bands" x2="0" y2="1"><stop stop-color="#b68153"/><stop offset="1" stop-color="#83593d"/></linearGradient></defs>
+ <path d="M1 99C15 36 61 4 128 4s113 32 127 95q-18-8-35 0-19-8-37 0-18-8-36 0-19-8-38 0-18-8-36 0-18-8-37 0-17-8-35 0Z" fill="url(#cloth)" stroke="#d6c5a0" stroke-width="1.5"/>
+ <path d="M4 96C18 40 56 12 111 5 80 20 52 50 37 97Q20 91 4 96ZM254 96C238 40 201 12 146 5c32 15 61 45 74 92q17-6 34-1Z" fill="url(#bands)" opacity=".84"/>
+ <path d="M37 97q22-66 74-92M73 97q15-64 49-93m-13 93q3-59 19-93m19 93q-3-59-19-93m55 93Q168 33 134 4m86 93Q198 31 146 5" fill="none" stroke="#4c4e42" stroke-opacity=".42" stroke-width="1.25"/>
+ <path d="M1 99q18-8 35 0 19-8 37 0 18-8 36 0 19-8 38 0 18-8 36 0 18-8 37 0 17-8 35 0" fill="none" stroke="#e2ce9f" stroke-opacity=".71" stroke-width="2"/>
+</svg>

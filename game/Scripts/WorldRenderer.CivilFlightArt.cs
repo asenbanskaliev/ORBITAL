@@ -29,12 +29,16 @@ public partial class WorldRenderer
             "decoupler_2x1" => "decoupler-2x1",
             "engine_hawk" => "engine-hawk",
             "engine_kolibri" => "engine-kolibri",
+            "heat_shield_2x1" => "heat-shield-2x1",
+            "parachute_2x1" => "parachute-2x1",
             _ => null
         };
         if (profile is null) return false;
         if (!_civilFlightProfiles.TryGetValue(profile, out Texture2D? art))
         {
-            art = GD.Load<Texture2D>($"res://Assets/Editor/Parts/Assembly/Civil/{profile}.svg");
+            string directory = part.Definition.Id is ("heat_shield_2x1" or "parachute_2x1")
+                ? "Flight/Recovery" : "Editor/Parts/Assembly/Civil";
+            art = GD.Load<Texture2D>($"res://Assets/{directory}/{profile}.svg");
             if (art is not null && (art.GetWidth() != part.Definition.Width * 64
                 || art.GetHeight() != part.Definition.Height * 64))
                 art = null; // No estirar un activo distinto de la huella declarada.
