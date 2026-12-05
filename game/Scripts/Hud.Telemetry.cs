@@ -72,6 +72,13 @@ public partial class Hud : CanvasLayer
             if (peak > tolerance * 0.7)
                 instruments += Localized("hud.telemetry.thermal.alarm");
         }
+        if (Sim.ActiveAtmosphericPass is AtmosphericPassReport pass
+            && FlightEnvelope.DynamicPressureKPa(Sim) is double pressure)
+        {
+            if (instruments.Length != 0) instruments += "\n";
+            instruments += TelemetryLine("hud.telemetry.atmosphere", pressure,
+                pass.PeakDragAcceleration / MathUtil.G0);
+        }
         if (instruments.Length != 0)
             instruments += "\n";
 

@@ -77,6 +77,10 @@ public sealed class FlightSimulator
     private readonly Vessel _vessel;
     private readonly RigidBody2D _rigidBody;
     private readonly List<Debris> _debris = new();
+    private readonly AtmosphericPassTracker _atmosphericPass = new();
+
+    public AtmosphericPassReport? ActiveAtmosphericPass => _atmosphericPass.Active;
+    public AtmosphericPassReport? LastAtmosphericPass => _atmosphericPass.Last;
 
     /// <summary>Paso maximo de integracion en modo fisica, en segundos simulados.</summary>
     public const double MaxPhysicsStep = 0.05;
@@ -642,7 +646,10 @@ public sealed class FlightSimulator
                 continue;
             }
 
+            CelestialBody beforeBody = CurrentBody;
+            _atmosphericPass.Begin(this, true);
             var result = StepOnce(dt);
+            _atmosphericPass.EndStep(this, beforeBody);
             soiChanged |= result.SphereOfInfluenceChanged;
             landed |= result.Landed;
             splashed |= result.Splashed;
@@ -750,7 +757,9 @@ public sealed class FlightSimulator
             // bloque sigue su camino porque el calentamiento de abajo es
             // independiente, igual que en la referencia. Es el unico corte del
             // efecto: el calor, la aleta y los paracaidas conservan su fisica.
-            if (!Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force))
+            bool applied = !Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force);
+            _atmosphericPass.ObserveDrag(drag, airVelocity, _rigidBody.Mass, dt, applied);
+            if (applied)
             {
                 // El arrastre se aplica en el centro de masa: modelar el centro de
                 // presion desplazado agrega inestabilidad realista pero hace que el
@@ -774,6 +783,7 @@ public sealed class FlightSimulator
             // Se llama siempre, aunque el equilibrio sea cero: es lo que permite
             // que las piezas se enfrien mientras siguen dentro de la atmosfera.
             _vessel.ApplyHeating(equilibrium, flowAxisLocal, exposedLength, dt);
+            _atmosphericPass.ObserveThermal(PeakTemperature);
         }
 
         // Fuera de la atmosfera la disipacion es la misma de la referencia: 10 + 1 %
@@ -1757,6 +1767,7 @@ public sealed class FlightSimulator
         RailsOrbit = orbit;
         Mode = FlightMode.Physics;
         LastDestruction = null;
+        _atmosphericPass.Reset();
         SyncRigidBodyMass();
     }
 
@@ -1791,6 +1802,7 @@ public sealed class FlightSimulator
         _oceanImmersion = null;
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
+        _atmosphericPass.Reset();
         SyncRigidBodyMass();
         RailsOrbit = ConicOrbit.TryCreate(new OrbitalState(time, position, velocity), CurrentBody.Mass);
     }
