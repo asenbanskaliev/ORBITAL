@@ -1562,8 +1562,15 @@ function Invoke-EscenaConVentana {
         #    no haya nadie, pero un Godot ajeno que aparezca en ese hueco es el
         #    dato que despues explica una fecha movida sin contenido movido.
         $ajenosAntes = @((Split-ProcesosGodot -Procesos @(Get-ProcesosGodot)).Ajenos)
+        $audio = @()
+        if ($env:GITHUB_ACTIONS -eq 'true') {
+            # El runner no dispone de un dispositivo WASAPI; la imagen sí es nativa.
+            $audio = @('--audio-driver', 'Dummy')
+            Write-Host '  Audio de CI: Dummy (solo prueba visual).'
+        }
+        $argumentosVentana = @('--path', 'game', '--quit-after', '200000') + $audio + @('--', $Bandera)
         $corrida = Invoke-ProcesoConLimite -Archivo $ArchivoGodot `
-            -Argumentos @('--path', 'game', '--quit-after', '200000', '--', $Bandera) `
+            -Argumentos $argumentosVentana `
             -Segundos $Segundos `
             -Nombre "$(Get-NombreArchivoEvidencia -Texto $Bandera)-ventana" `
             -Entorno @{ APPDATA = $scratch } `

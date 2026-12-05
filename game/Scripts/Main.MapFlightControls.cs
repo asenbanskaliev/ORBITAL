@@ -59,7 +59,7 @@ public partial class Main
             : !engineOn && _throttle > 0.0001
                 ? Text("Baja el acelerador a cero antes de encender.", "Lower throttle to zero before starting the engine.")
             : "";
-        return new(_sim, _renderer.MapMode || _renderer.SystemView, block, _throttle, _sim.RigidBody.Angle, engineOn, engineBlock);
+        return new(_sim, _renderer.MapMode && !_renderer.SystemView, block, _throttle, _sim.RigidBody.Angle, engineOn, engineBlock);
     }
 
     private void SetMapPilotEngine(FlightSimulator owner, bool enabled)

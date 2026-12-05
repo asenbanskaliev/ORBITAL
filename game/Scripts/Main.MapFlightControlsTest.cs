@@ -184,9 +184,10 @@ public partial class Main
             await Click(options);
             var system = Find<Button>("MapSwitchView");
             await Click(system);
-            Need(_renderer.SystemView && !_renderer.MapMode && left.Disabled
-                && status.Text.Contains(english ? "System" : "sistema", StringComparison.OrdinalIgnoreCase),
-                "la vista sistema no informa el bloqueo");
+            var systemCard = Find<Control>("SystemSelection");
+            Need(_renderer.SystemView && !_renderer.MapMode && left.Disabled && !fold.IsVisibleInTree()
+                && systemCard.IsVisibleInTree() && MapPilotReservedSpace is null && _sim.TurnAxis == 0,
+                "la tira de pilotaje no se ocultó sin tapar la carta del sistema");
             await Click(system);
             if (!left.IsVisibleInTree()) await Click(fold);
             Need(_renderer.MapMode && !_renderer.SystemView && !left.Disabled, "no se recuperó el mapa orbital");

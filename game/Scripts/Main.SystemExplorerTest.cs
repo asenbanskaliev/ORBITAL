@@ -1,0 +1,384 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Main
+{
+    private async Task TestNavigableSystem()
+    {
+        var tree = GetTree();
+        string mode = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_RUN") ?? "720es";
+        string output = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_OUT")
+            ?? throw new InvalidOperationException("Falta directorio de capturas.");
+        bool es = mode != "1080en";
+        var size = mode switch
+        {
+            "1080en" => new Vector2I(1920, 1080),
+            "960es" => new Vector2I(960, 540),
+            _ => new Vector2I(1280, 720)
+        };
+        Localization.SetLanguage(es ? Language.Spanish : Language.English);
+        tree.Root.ContentScaleSize = size;
+        tree.Root.Size = size;
+        tree.Root.GrabFocus();
+        // Main avanza el vuelo en _Process; HUD y entrada de ratón siguen activos.
+        SetProcess(false);
+        var flight = _sim;
+        var body = _sim.CurrentBody;
+        var time = _sim.Time;
+        var warp = _sim.Warp.Index;
+        var throttle = _sim.Throttle;
+        Need(body.CodeName == "Earth", "La nave debe partir de Tierra.");
+        await Frames();
+
+        await Click(FindButton("FlightOpenMap"));
+
+        bool skyAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_SKY_AB") == "1";
+        if (skyAB)
+        {
+            _renderer.SystemBackdropEnabled = false;
+            using var orbitalA = await ReadFrame();
+            _renderer.SystemBackdropEnabled = true;
+            using var orbitalB = await ReadFrame();
+            Need(orbitalA.GetData().SequenceEqual(orbitalB.GetData()) && _renderer.SystemBackdropBuilds == 0,
+                "El cielo de Sistema alteró el mapa orbital.");
+            _renderer.SystemBackdropEnabled = false;
+        }
+        byte[]? systemSkyCorner = null;
+        var options = FindButton("MapOptions");
+        await Click(options);
+        await Click(FindButton("MapSwitchView"));
+        if (options.ButtonPressed) await Click(options);
+        Need(_renderer.SystemView, "No se abrió el sistema.");
+        Need(_renderer.SystemReferenceChartActive, "Sistema debe abrir la carta planetaria como primera vista.");
+        await Click(FindButton("SystemReference"));
+        Need(!_renderer.SystemReferenceChartActive, "No se pudo volver al mapa de vuelo antes de fijar destinos.");
+        var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
+        var markers = CheckLabelLayout("Sun");
+        Need(planets.All(p => markers.Any(m => m.Body.CodeName == p)), "Falta un planeta del sistema.");
+        var scale = _hud.FindChild("SystemScale", true, false) as Label;
+        Need(scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes"),
+            "No se declara la proyección esquemática de distancias.");
+
+        Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
+            "La vista raíz no dibujó al Sol y las ocho órbitas.");
+        var sun = markers.Single(m => m.Body.CodeName == "Sun");
+        float nearest = markers.Where(m => m.Body != sun.Body).Min(m => m.Point.DistanceTo(sun.Point));
+        Need(nearest >= 28, $"Un cuerpo interior sigue montado encima del Sol: {nearest:F1}px.");
+        CheckGeometry(markers, sun);
+        await Capture("sistema");
+        if (skyAB)
+        {
+            using var skyA = await ReadFrame();
+            _renderer.SystemBackdropEnabled = true;
+            using var skyB = await ReadFrame();
+            var ship = markers.Single(m => m.Body.CodeName == "Earth").Point;
+            Vector2I probe = (Vector2I)ship.Round();
+            Need(skyA.GetPixelv(probe).IsEqualApprox(skyB.GetPixelv(probe)),
+                "La banda cambió el marcador de navegación en el centro de Tierra.");
+            double orbitA = OrbitCueContrast(skyA);
+            double orbitB = OrbitCueContrast(skyB);
+            Need(orbitB >= .010 && orbitB >= orbitA * .65,
+                $"La órbita se pierde en el cielo nuevo: luma anterior={orbitA:F3}, nueva={orbitB:F3}.");
+            Need(!skyA.GetData().SequenceEqual(skyB.GetData()), "La capa no hizo diferencia visual.");
+            using var texture = _renderer.SystemBackdropTexture?.GetImage();
+            Need(texture is not null && texture.GetSize() == new Vector2I(960, 540)
+                && texture.GetData().Length == 960 * 540 * 3 && texture.GetData().Max() <= 75,
+                "El cielo excede la resolución o el contraste permitido.");
+            Color minText = new(.66f, .75f, .84f);
+            Color maxSky = new(75 / 255f, 75 / 255f, 75 / 255f);
+            double contrast = (Luminance(minText) + .05) / (Luminance(maxSky) + .05);
+            Need(contrast >= 4.5 && _renderer.SystemBackdropBuilds == 1
+                && _renderer.SystemBackdropBuildMs <= Math.Max(115, _renderer.MapBackdropBuildMs * 1.15),
+                $"Banda o coste fuera de límite: contraste={contrast:F2}; nueva={_renderer.SystemBackdropBuildMs:F2}ms; base={_renderer.MapBackdropBuildMs:F2}ms.");
+            systemSkyCorner = SkyCorner(skyB);
+            await Capture("sistema-cielo-original");
+            GD.Print($"SYSTEMSKY AB contrasteMin={contrast:F2} baseMs={_renderer.MapBackdropBuildMs:F2} nuevaMs={_renderer.SystemBackdropBuildMs:F2} orbitaAB={orbitA:F3}/{orbitB:F3} bytes=1555200 orbitalIgual=True");
+        }
+        Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
+        var target = _target;
+        var inner = FindButton("SystemInner");
+        var whole = FindButton("SystemWhole");
+        Need(whole.ButtonPressed && !inner.ButtonPressed, "No se anuncia el encuadre completo inicial.");
+        await Click(inner);
+        Need(inner.ButtonPressed && !whole.ButtonPressed && _renderer.SystemFocus is null
+            && _systemSelection is null && _target == target, "El encuadre interior cambió foco o destino.");
+        var innerMarkers = CheckLabelLayout("Sun", 5);
+        var innerSun = innerMarkers.Single(m => m.Body.CodeName == "Sun");
+        var closeNames = planets.Take(4);
+        Need(closeNames.All(p => innerMarkers.Any(m => m.Body.CodeName == p))
+            && _renderer.LastDrawnSystemOrbits.SetEquals(closeNames)
+            && _hud.FindChild("ExploreSaturn", true, false) is null,
+            "El encuadre interior mezcla cuerpos exteriores, órbitas o zonas de clic.");
+        CheckGeometry(innerMarkers, innerSun);
+        Vector2 innerEarth = innerMarkers.Single(m => m.Body.CodeName == "Earth").Point;
+        Vector2 wholeEarth = markers.Single(m => m.Body.CodeName == "Earth").Point;
+        Need(innerEarth.DistanceTo(innerSun.Point) > 1.65f * wholeEarth.DistanceTo(sun.Point),
+            "El atajo interior no amplió de verdad la órbita de la Tierra.");
+        await Capture("planetas-interiores");
+        if (systemSkyCorner is not null)
+        {
+            using var innerFrame = await ReadFrame();
+            Need(systemSkyCorner.SequenceEqual(SkyCorner(innerFrame)) && _renderer.SystemBackdropBuilds == 1,
+                "El cielo se desplazó o regeneró al pasar al encuadre interior.");
+        }
+        await Click(whole);
+        var outer = _sim.World.Find("Saturn");
+        await Click(FindButton("ExploreSaturn"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target == outer, "No se preparó un destino exterior para probar el encuadre.");
+        await Click(inner);
+        Need(inner.ButtonPressed && !_renderer.LastDrawnSystemOrbits.Contains("Saturn")
+            && _systemSelection is null && _target == outer, "El encuadre borró un destino exterior o dejó su selección activa.");
+        await Click(FindButton("ExploreEarth"));
+        Need(_systemSelection?.CodeName == "Earth", "No se selecciona la Tierra al acercarla.");
+        await Click(whole);
+        Need(whole.ButtonPressed && !inner.ButtonPressed && _target == outer && _systemSelection?.CodeName == "Earth"
+            && _renderer.LastDrawnSystemOrbits.Contains("Saturn"), "Al volver se perdió selección, destino u órbita.");
+        await Click(FindButton("ExploreSaturn"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target == target, "La prueba de encuadre no restauró el destino inicial.");
+        await Click(FindButton("ExploreSaturn"));
+        Need(_target == target && _renderer.SystemFocus is null, "Seleccionar cambió foco o destino.");
+        await Click(FindButton("SystemCenter"));
+        Need(_renderer.SystemFocus?.CodeName == "Saturn" && _target == target, "Centrar cambió el destino.");
+        await Click(FindButton("ExploreTitan"));
+        Need(_systemSelection?.CodeName == "Titan" && _target == target, "Titán alteró el destino al solo inspeccionar.");
+        Need(_renderer.LastDrawnSystemFocus == "Saturn" && _renderer.LastDrawnSystemOrbits.Contains("Titan"),
+            "El foco Saturno no dibujó la órbita de Titán.");
+        var saturnMarkers = CheckLabelLayout("Saturn");
+        var saturn = saturnMarkers.Single(m => m.Body.CodeName == "Saturn");
+        CheckGeometry(saturnMarkers, saturn);
+        var pan = saturnMarkers.Single(m => m.Body.CodeName == "Pan");
+        float moonClearance = saturn.Point.DistanceTo(pan.Point) - saturn.Radius - pan.Radius;
+        Need(scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
+            && moonClearance >= 11f, $"No separa visualmente los satélites interiores: separación de Pan={moonClearance:F1}px.");
+        if (!es)
+            foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
+                Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
+        await Capture("saturno-titan");
+        if (systemSkyCorner is not null)
+        {
+            using var localFrame = await ReadFrame();
+            Need(systemSkyCorner.SequenceEqual(SkyCorner(localFrame)) && _renderer.SystemBackdropBuilds == 1,
+                "El cielo cambió con el foco Saturno.");
+        }
+        Need(_renderer.LastDrawnSystemGuideSelection == "Titan", "No se dibujó la guía de Titán al seleccionarlo.");
+        foreach (var moon in new[] { "Titan", "Enceladus", "Tethys", "Rhea", "Iapetus" })
+        {
+            await Click(FindButton("Explore" + moon));
+            Need(_systemSelection?.CodeName == moon && _target == target, "La etiqueta no seleccionó su satélite: " + moon);
+        }
+        await Click(FindButton("ExploreTitan"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target?.CodeName == "Titan" && _plan is null && _renderer.SystemView,
+            "No se distingue el destino remoto de una transferencia.");
+        await Click(FindButton("SystemTarget"));
+        Need(_target is null, "No se quitó el destino.");
+        await Click(FindButton("SystemCenter"));
+        Need(_renderer.SystemFocus?.CodeName == "Titan" && _target == target && !_renderer.UsesSystemOverviewScale(GetViewport().GetVisibleRect().Size),
+            "No se centró Titán con distancias lineales y sin tocar destino.");
+        await Capture("titan");
+        await Click(FindButton("SystemParent"));
+        Need(_renderer.SystemFocus?.CodeName == "Saturn" && _target == target, "Subir desde Titán no regresó a Saturno.");
+
+        await Click(FindButton("SystemHome"));
+        Need(_renderer.SystemFocus is null && ReferenceEquals(flight, _sim) && _sim.CurrentBody == body
+            && _sim.Time == time && _sim.Warp.Index == warp && _sim.Throttle == throttle && _target is null, "La exploración cambió el vuelo.");
+        var reference = FindButton("SystemReference");
+        var savedPhysics = (_sim.Time, _sim.RigidBody.Position, _sim.RigidBody.Velocity, _sim.RigidBody.Angle, _sim.Mode, _sim.Warp.Index);
+        await Click(reference);
+        Need(_renderer.SystemReferenceChartActive && !FindButton("SystemTarget").IsVisibleInTree(),
+            "La carta JPL permitió fijar un destino del vuelo.");
+        var referenceStart = CheckLabelLayout("Sun");
+        Need(planets.All(p => referenceStart.Any(m => m.Body.CodeName == p)), "Falta un planeta en la carta JPL.");
+        var referenceSun = referenceStart.Single(m => m.Body.CodeName == "Sun");
+        var referenceMars = referenceStart.Single(m => m.Body.CodeName == "Mars");
+        var referenceEarth = referenceStart.Single(m => m.Body.CodeName == "Earth");
+        Need(referenceMars.Point.Y > referenceSun.Point.Y && referenceEarth.Point.Y < referenceSun.Point.Y,
+            "La carta JPL arranca alineada o invertida en la eclíptica.");
+        var lightBefore = _renderer.SystemChartLightAngle(referenceEarth.Body);
+        Need(new Vector2((float)Math.Cos(lightBefore), (float)Math.Sin(lightBefore))
+            .Dot((referenceSun.Point - referenceEarth.Point).Normalized()) > .9999f,
+            "La luz de la Tierra no apunta al Sol de la carta.");
+        await Capture("carta-jpl-inicial");
+        var venus = referenceStart.Single(m => m.Body.CodeName == "Venus").Body;
+        double spinEarth = _renderer.SystemChartSpinAngle(referenceEarth.Body);
+        double spinVenus = _renderer.SystemChartSpinAngle(venus);
+        _sim.RestoreState(savedPhysics.Item1 + 3600, savedPhysics.Item2, savedPhysics.Item3,
+            savedPhysics.Item4, savedPhysics.Item5, _sim.Warp.Index);
+        Need(Math.IEEERemainder(_renderer.SystemChartSpinAngle(referenceEarth.Body) - spinEarth, Math.Tau) < 0
+            && Math.IEEERemainder(_renderer.SystemChartSpinAngle(venus) - spinVenus, Math.Tau) > 0,
+            "No se conservan el giro directo y retrógrado del mundo simulado.");
+
+        // Acelera el reloj de una órbita de prueba; las capturas mensuales
+        // siguen tomando instantes fijos para ser comparables entre hosts.
+        double circularRadius = body.Radius + 200_000;
+        _sim.RestoreState(savedPhysics.Item1, new Ors.Core.Numerics.Vec2d(circularRadius, 0),
+            new Ors.Core.Numerics.Vec2d(0, Math.Sqrt(body.Mass / circularRadius)),
+            savedPhysics.Item4, Ors.Core.Physics.FlightMode.OnRails, _sim.Warp.MaxIndex);
+        double speed = _sim.Warp.Speed;
+        Need(speed > 1, "El banco no activó la aceleración.");
+        _sim.Advance(172_800 / speed);
+        _renderer.QueueRedraw();
+        await Frames();
+        var warped = CheckLabelLayout("Sun");
+        Need(Math.Abs(_sim.Time - savedPhysics.Item1 - 172_800) < 1
+            && warped.Single(m => m.Body.CodeName == "Mercury").Point.DistanceTo(
+                referenceStart.Single(m => m.Body.CodeName == "Mercury").Point) > 1,
+            "El reloj acelerado no movió Mercurio en el mapa.");
+        _sim.RestoreState(savedPhysics.Item1 + 30 * Ors.Core.World.SolarChartEphemeris.SecondsPerDay,
+            savedPhysics.Item2, savedPhysics.Item3, savedPhysics.Item4, savedPhysics.Item5, _sim.Warp.MaxIndex);
+        _renderer.QueueRedraw();
+        await Frames();
+        var referenceEnd = CheckLabelLayout("Sun");
+        var laterEarth = referenceEnd.Single(m => m.Body.CodeName == "Earth");
+        Need(laterEarth.Point.DistanceTo(referenceEarth.Point) > 10
+            && Math.Abs(_renderer.SystemChartLightAngle(laterEarth.Body) - lightBefore) > .25,
+            "El reloj de la carta no desplazó planeta e iluminación.");
+        Need(_renderer.SystemChartDateLabel == "2026-01-31", "La fecha de la carta no sigue el reloj simulado.");
+        await Capture("carta-jpl-mes");
+        GD.Print("SYSTEMJPL OK planetas=8 fechas=2026-01-01/2026-01-31 luz=solar vueloSeparado=True");
+        await Click(reference);
+        _sim.RestoreState(savedPhysics.Item1, savedPhysics.Item2, savedPhysics.Item3,
+            savedPhysics.Item4, savedPhysics.Item5, savedPhysics.Item6);
+        Need(!_renderer.SystemReferenceChartActive && _sim.Time == time && _target == target,
+            "La carta no regresó al vuelo anterior.");
+        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1} panAirePx={moonClearance:F1} interior=4 encuadresSinDestino=True");
+        tree.Quit(0);
+
+        WorldRenderer.SystemMarker[] CheckLabelLayout(string focusName, int? expectedCount = null)
+        {
+            var viewport = GetViewport().GetVisibleRect();
+            var items = _renderer.GetSystemMarkers(viewport.Size).ToArray();
+            var focus = _sim.World.Find(focusName);
+            Need(focus is not null && items.Length == (expectedCount ?? (1 + _sim.World.Bodies.Count(body => body.Parent == focus))),
+                "Hay cuerpos sin rótulo pulsable en " + focusName);
+            var card = _hud.FindChild("SystemSelection", true, false) as Control;
+            Need(card is not null, "Falta la ficha del cuerpo enfocado.");
+            Rect2 cardRect = card!.GetGlobalRect();
+            var labels = items.Select(m => FindButton("Explore" + m.Body.CodeName)).ToArray();
+            for (int i = 0; i < labels.Length; i++)
+            {
+                Rect2 rect = labels[i].GetGlobalRect();
+                Need(labels[i].IsVisibleInTree() && viewport.Encloses(rect), $"Invisible o fuera: {labels[i].Name} {rect}");
+                Need(!cardRect.Intersects(rect), $"La ficha {cardRect} tapa {labels[i].Name} {rect}.");
+                foreach (var other in labels.Skip(i + 1))
+                    Need(!other.GetGlobalRect().Intersects(rect), $"Solape: {labels[i].Name} {rect} / {other.Name} {other.GetGlobalRect()}.");
+            }
+            return items;
+        }
+
+        void CheckGeometry(WorldRenderer.SystemMarker[] items, WorldRenderer.SystemMarker focus)
+        {
+            foreach (var marker in items.Where(m => m.Body != focus.Body))
+            {
+                var physical = marker.Body.SolarSystemPosition(time) - focus.Body.SolarSystemPosition(time);
+                var expected = new Vector2((float)physical.X, -(float)physical.Y).Normalized();
+                Need(expected.Dot((marker.Point - focus.Point).Normalized()) > .9999f,
+                    "La proyección no conserva la dirección real de " + marker.Body.CodeName);
+                Need(_renderer.LastSystemOrbitStart.TryGetValue(marker.Body.CodeName, out var drawn)
+                    && drawn.DistanceTo(marker.Point) < .1f, "El marcador no cae en su órbita: " + marker.Body.CodeName);
+            }
+        }
+
+        Button FindButton(string name) => _hud.FindChild(name, true, false) as Button
+            ?? throw new InvalidOperationException("Mando no encontrado: " + name);
+
+        async Task Frames()
+        {
+            for (int i = 0; i < 5; i++)
+                await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+        }
+
+        async Task Click(Button button)
+        {
+            Need(button.IsVisibleInTree() && !button.Disabled, "Mando no disponible: " + button.Name);
+            Vector2 point = GetViewport().GetFinalTransform() * button.GetGlobalRect().GetCenter();
+            foreach (bool pressed in new[] { true, false })
+            {
+                Input.ParseInputEvent(new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = pressed, Position = point, GlobalPosition = point });
+                Input.FlushBufferedEvents();
+                await Frames();
+            }
+        }
+
+        async Task<Image> ReadFrame()
+        {
+            _renderer.QueueRedraw();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            return GetViewport().GetTexture().GetImage();
+        }
+
+        double OrbitCueContrast(Image frame)
+        {
+            var samples = new List<double>();
+            for (int step = 4; step < 128; step += 8)
+            {
+                Vector2 trace = _renderer.ChartOrbitSampleForTest("Jupiter", step, size);
+                Vector2 normal = (trace - new Vector2(size.X * .5f, (size.Y - 32) * .5f)).Normalized();
+                var point = (Vector2I)trace.Round();
+                double peak = 0;
+                for (int j = -1; j <= 1; j++)
+                for (int i = -1; i <= 1; i++) peak = Math.Max(peak, Luminance(frame.GetPixelv(point + new Vector2I(i, j))));
+                double inside = Luminance(frame.GetPixelv((Vector2I)(trace - normal * 4).Round()));
+                double outside = Luminance(frame.GetPixelv((Vector2I)(trace + normal * 4).Round()));
+                samples.Add(peak - (inside + outside) * .5);
+            }
+            samples.Sort();
+            return samples[samples.Count / 2];
+        }
+
+        static byte[] SkyCorner(Image frame)
+        {
+            // Fuera de órbitas, selectores y telemetría en los tres tamaños.
+            using var patch = frame.GetRegion(new Rect2I(54, 138, 30, 30));
+            return patch.GetData();
+        }
+
+        static double Luminance(Color color)
+        {
+            static double Linear(double channel) => channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+            return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
+        }
+
+        async Task Capture(string name)
+        {
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = GetViewport().GetTexture().GetImage();
+            Need(image is not null && image.GetSize() == size, "La captura no tiene el tamaño real.");
+            if (name == "sistema")
+            {
+                // Dos esquinas vacías descartan el cielo y suelo de la plataforma,
+                // y el centro debe tener un disco cálido, no la nave de arranque.
+                var sky = image!.GetPixel(24, size.Y / 3);
+                var ground = image.GetPixel(24, size.Y * 4 / 5);
+                var center = new Vector2I(size.X / 2, (size.Y - 32) / 2);
+                int warm = 0;
+                for (int dy = -9; dy <= 9; dy++)
+                for (int dx = -9; dx <= 9; dx++)
+                {
+                    var sun = image.GetPixel(center.X + dx, center.Y + dy);
+                    if (sun.R > .45f && sun.R - sun.B > .20f) warm++;
+                }
+                Need(sky.R < .08f && sky.G < .08f && sky.B < .12f
+                    && ground.R < .08f && ground.G < .08f && ground.B < .12f && warm >= 32,
+                    $"La captura no muestra fondo espacial y disco solar: {sky}/{ground}, píxeles cálidos={warm}");
+            }
+            Need(image!.SavePng(Path.Combine(output, $"{mode}-{name}.png")) == Error.Ok,
+                "No se guardó el PNG nativo.");
+        }
+
+        static void Need(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+    }
+}
