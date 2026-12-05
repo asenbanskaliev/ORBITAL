@@ -70,6 +70,15 @@ public static class GameFlow
     /// <summary>Ruta del archivo de partida en la carpeta de usuario del juego.</summary>
     public static string SavePath => System.IO.Path.Combine(UserDataDir, "partida.json");
 
+    public static string ArchiveDirectory => System.IO.Path.Combine(UserDataDir, "mis-partidas");
+    internal static Main.PreparedArchive? PendingArchive { get; set; }
+    internal static Main.PreparedArchive? TakeArchive()
+    {
+        var archive = PendingArchive;
+        PendingArchive = null;
+        return archive;
+    }
+
     /// <summary>Comprueba el guardado tras recuperar una confirmación interrumpida.</summary>
     public static bool HasSavedFlight()
     {
