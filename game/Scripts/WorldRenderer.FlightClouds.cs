@@ -12,8 +12,9 @@ public partial class WorldRenderer
     private static readonly bool FlightCloudsOff = OS.GetEnvironment("ORS_DIAG_FLIGHT_CLOUDS_OFF") == "1";
     private const int FlightCloudWidth = 448;
     private const int FlightCloudHeight = 112;
-    private const int FlightCloudStrips = 16;
-    private const int FlightCloudMaxQuads = FlightCloudStrips + 1;
+    private const int FlightCloudStrips = 32;
+    private const int FlightCloudBands = 2;
+    private const int FlightCloudMaxQuads = (FlightCloudStrips + 1) * FlightCloudBands;
     private static readonly int[] FlightCloudIndices = MakeCloudIndices();
     private readonly Vector2[] _flightCloudPoints = new Vector2[FlightCloudMaxQuads * 4];
     private readonly Vector2[] _flightCloudUvs = new Vector2[FlightCloudMaxQuads * 4];
@@ -71,8 +72,9 @@ public partial class WorldRenderer
         Color right = CloudTint(1, sky, layer.Opacity, near);
         int next = 0;
         for (int i = 0; i < FlightCloudStrips; i++)
+        for (int band = 0; band < FlightCloudBands; band++)
         {
-            Vector2 bounds = atlas.Bounds[i];
+            Vector2 bounds = atlas.Bounds[i * FlightCloudBands + band];
             if (bounds.Y <= bounds.X) continue;
             float u0 = (float)i / FlightCloudStrips, u1 = (float)(i + 1) / FlightCloudStrips;
             // El mismo atlas y muestreo; evitar pintar los píxeles transparentes
@@ -157,21 +159,28 @@ public partial class WorldRenderer
             bytes[i + 3] = (byte)Mathf.RoundToInt(coverage * edge * 255);
         }
         using var bitmap = Image.CreateFromData(FlightCloudWidth, FlightCloudHeight, false, Image.Format.Rgba8, bytes);
-        var bounds = new Vector2[FlightCloudStrips];
+        var bounds = new Vector2[FlightCloudStrips * FlightCloudBands];
         int stripWidth = FlightCloudWidth / FlightCloudStrips;
+        // Teselas más estrechas y dos bandas verticales disjuntas. Se conserva
+        // el margen del filtro lineal, incluso al cruzar el borde de una banda.
+        // Las bandas nunca se solapan: no se oscurecen por mezclar dos veces.
         for (int strip = 0; strip < FlightCloudStrips; strip++)
+        for (int band = 0; band < FlightCloudBands; band++)
         {
+            int top = band * FlightCloudHeight / FlightCloudBands;
+            int bottom = (band + 1) * FlightCloudHeight / FlightCloudBands;
             int first = FlightCloudHeight, last = -1;
             for (int x = Math.Max(0, strip * stripWidth - 2); x < Math.Min(FlightCloudWidth, (strip + 1) * stripWidth + 2); x++)
-            for (int y = 0; y < FlightCloudHeight; y++)
+            for (int y = Math.Max(0, top - 2); y < Math.Min(FlightCloudHeight, bottom + 2); y++)
             {
                 if (bytes[4 * (y * FlightCloudWidth + x) + 3] == 0) continue;
                 first = Math.Min(first, y);
                 last = Math.Max(last, y);
             }
             if (last >= 0)
-                bounds[strip] = new Vector2(Math.Max(0, first - 2f) / FlightCloudHeight,
-                    Math.Min(FlightCloudHeight, last + 3f) / FlightCloudHeight);
+                bounds[strip * FlightCloudBands + band] = new Vector2(
+                    Math.Max(top, first - 2f) / FlightCloudHeight,
+                    Math.Min(bottom, last + 3f) / FlightCloudHeight);
         }
         return new FlightCloudAtlas(ImageTexture.CreateFromImage(bitmap), bounds);
     }

@@ -1524,3 +1524,8 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+
+## 05/12/2026 — Variante aislada del recorte de nubes
+
+Sobre el candidato `561969f3`, el banco Windows 47524912866 rechazó 1080p: p95 de 37,08 ms frente a 31,88 ms. Se ensayan 32 franjas y dos bandas disjuntas para reducir píxeles transparentes sin cambiar texturas, fase, contraste, física ni umbral de aceptación. No se declara resuelto: falta ejecutar el mismo banco nativo y comparar las capturas con la referencia. La rama del equipo y main quedan intactas.
