@@ -83,12 +83,13 @@ public static partial class SelfTest
                     using Image immediate = await Capture(label + "-separacion-inmediata");
                     var detachedEngine = sim.Debris.Single(d => d.Part.Definition.Id == "engine_hawk");
                     double startDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
-                    for (int step = 0; step < 3; step++) sim.AdvancePhysics(.25);
+                    for (int step = 0; step < 6; step++) sim.AdvancePhysics(.25);
                     double finalDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
                     Need(finalDistance > startDistance + .3 && Count(sim) == 0,
                         "La captura final requiere separación visible y etapa superior sin encender.");
                     using Image coast = await Capture(label + "-etapa-separada");
-                    Need(Difference(immediate, coast) > 100, "La etapa no se apartó en el fotograma.");
+                    Need(Difference(immediate, coast) > 100 && HasSkyBetweenStages(coast),
+                        "La captura no muestra ambos cuerpos separados por un hueco visible.");
                     GD.Print($"EFECTOSVUELO separación distancia={startDistance:F2}->{finalDistance:F2}");
                 }
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
@@ -116,6 +117,40 @@ public static partial class SelfTest
                 Need(left.Length == right.Length && a.GetFormat() == b.GetFormat(), "Formato de fotograma distinto.");
                 return left.Where((value, i) => value != right[i]).Count();
             }
+            static bool HasSkyBetweenStages(Image frame)
+            {
+                int center = frame.GetWidth() / 2;
+                int body = 0, gap = 0, next = 0;
+                for (int y = frame.GetHeight() / 4; y < frame.GetHeight() - 12; y++)
+                {
+                    bool IsDark(int x)
+                    {
+                        Color c = frame.GetPixel(x, y);
+                        return c.R < .10f && c.G < .12f && c.B < .17f;
+                    }
+                    bool dark = IsDark(center - 8) && IsDark(center) && IsDark(center + 8);
+                    if (body < 20)
+                    {
+                        body = dark ? 0 : body + 1;
+                        continue;
+                    }
+                    if (dark)
+                    {
+                        if (next != 0) { gap = 0; next = 0; }
+                        gap++;
+                    }
+                    else if (gap >= 18)
+                    {
+                        if (++next >= 20) return true;
+                    }
+                    else
+                    {
+                        gap = 0;
+                    }
+                }
+                return false;
+            }
+
             static void Need(bool condition, string message)
             {
                 if (!condition) throw new InvalidOperationException(message);
