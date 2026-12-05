@@ -17,10 +17,10 @@ public partial class Editor
     private LineEdit _namedPlanName = null!;
     private ItemList _namedPlanItems = null!;
     private Button _namedPlanSave = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
-    private Label? _namedPlanPartsTag;
+    private Label? _namedPlanPartsTag, _namedPlanSheetTitle;
     private StyleBoxFlat? _namedPlanPrimaryStyle;
     private StyleBoxFlat? _namedPlanConfirmStyle;
-    private bool UseLegacyNamedPlans => OS.GetCmdlineUserArgs().Contains("--named-plans")
+    private bool UsePriorNamedPlans => OS.GetCmdlineUserArgs().Contains("--named-plans")
         && System.Environment.GetEnvironmentVariable("ORS_PLANOS_ESTILO_ANTERIOR") == "1";
     private Panel _namedPlanPreview = null!;
     private readonly Dictionary<Guid, PlanPreviewPiece[]> _planPreviewCache = new();
@@ -105,8 +105,9 @@ public partial class Editor
         stack.AddChild(actionRow);
         _namedPlanOpen = UtilityAction(actionRow, "PlansOpen", OpenNamedPlan);
         _namedPlanClose = UtilityAction(actionRow, "PlansClose", CancelNamedPlan);
-        if (!UseLegacyNamedPlans)
-            StyleNamedPlans(stack, title, hint, body, saveRow, actionRow);
+        StyleNamedPlans(stack, title, hint, body, saveRow, actionRow);
+        if (!UsePriorNamedPlans)
+            ComposeNamedPlansTable(stack, title, hint, body, saveRow);
         GetViewport().SizeChanged += LayoutNamedPlans;
         LayoutNamedPlans();
     }
@@ -115,7 +116,7 @@ public partial class Editor
     {
         Vector2 view = GetViewportRect().Size;
         _namedPlansOverlay.Size = view;
-        _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, UseLegacyNamedPlans ? 530 : 610), Mathf.Min(view.Y - 30, UseLegacyNamedPlans ? 390 : 424));
+        _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, UsePriorNamedPlans ? 610 : 680), Mathf.Min(view.Y - 30, UsePriorNamedPlans ? 424 : 432));
         _namedPlansPanel.Position = (view - _namedPlansPanel.Size) * .5f;
         _namedPlanPreview.QueueRedraw();
     }
@@ -173,9 +174,8 @@ public partial class Editor
                 string extra = repeated[plan.Name] > 1
                     ? $" · {DeckText("Copia", "Copy")} {count}/{repeated[plan.Name]}" : "";
                 string parts = plan.PartCount == 1 ? DeckText("pieza", "part") : DeckText("piezas", "parts");
-                string countLabel = $"{plan.PartCount} {parts}";
-                int item = _namedPlanItems.AddItem(UseLegacyNamedPlans
-                    ? $"{plan.Name}{extra}  ·  {countLabel}" : $"{plan.Name}{extra}");
+                int item = _namedPlanItems.AddItem($"{plan.Name}{extra}",
+                    UsePriorNamedPlans ? null : _namedPlanShipInk);
                 _namedPlanItems.SetItemTooltip(item, $"{plan.Name}{extra}\n{plan.PartCount} {parts}");
             }
             if (_namedPlanEntries.Count > 0)
@@ -299,6 +299,11 @@ public partial class Editor
         if (_namedPlanPartsTag is not null)
         {
             var selectedPlan = SelectedNamedPlan();
+            if (_namedPlanSheetTitle is not null)
+            {
+                _namedPlanSheetTitle.Text = selectedPlan?.Name ?? DeckText("Sin plano seleccionado", "No blueprint selected");
+                _namedPlanSheetTitle.TooltipText = selectedPlan?.Name ?? string.Empty;
+            }
             ((PanelContainer)_namedPlanPartsTag.GetParent()).Visible = selectedPlan is not null;
             _namedPlanPartsTag.Text = selectedPlan is null ? string.Empty
                 : $"{selectedPlan.PartCount} " + (selectedPlan.PartCount == 1
@@ -340,22 +345,27 @@ public partial class Editor
     private void DrawNamedPlanPreview()
     {
         var canvas = _namedPlanPreview;
-        float labelBand = UseLegacyNamedPlans ? 0f : 34f;
+        float labelBand = UsePriorNamedPlans ? 34f : 48f;
         Vector2 space = canvas.Size - new Vector2(0, labelBand);
-        var gridInk = new Color(.26f, .42f, .50f, .24f);
         var outline = new Color(.03f, .06f, .09f, .96f);
+        if (!UsePriorNamedPlans)
+            DrawNamedPlanDraftingPaper(canvas, space);
+        else
+        {
+        var gridInk = new Color(.26f, .42f, .50f, .24f);
         for (float x = space.X / 2 % 16; x < space.X; x += 16)
             canvas.DrawLine(new Vector2(x, 0), new Vector2(x, space.Y), gridInk);
         for (float y = space.Y / 2 % 16; y < space.Y; y += 16)
             canvas.DrawLine(new Vector2(0, y), new Vector2(space.X, y), gridInk);
         canvas.DrawLine(new Vector2(space.X / 2, 0), new Vector2(space.X / 2, space.Y), gridInk.Lightened(.2f));
+        }
         if (_planPreviewPieces.Length == 0 || space.X < 36 || space.Y < 36)
             return;
         double left = _planPreviewPieces.Min(p => p.Box.MinX), right = _planPreviewPieces.Max(p => p.Box.MaxX);
         double low = _planPreviewPieces.Min(p => p.Box.MinY), high = _planPreviewPieces.Max(p => p.Box.MaxY);
         if (right <= left || high <= low)
             return;
-        double scale = Math.Min(30, Math.Min((space.X - 30) / (right - left), (space.Y - 30) / (high - low)));
+        double scale = Math.Min(UsePriorNamedPlans ? 30 : 35, Math.Min((space.X - 30) / (right - left), (space.Y - 30) / (high - low)));
         double x0 = (space.X - (right - left) * scale) * .5;
         double y0 = (space.Y - (high - low) * scale) * .5;
         foreach (var part in _planPreviewPieces)

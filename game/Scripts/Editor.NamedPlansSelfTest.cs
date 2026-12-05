@@ -53,12 +53,23 @@ public partial class Editor
                 + $"borrador igual={File.ReadAllText(_designPath) == original}");
 
             await CaptureNamedPlansState("vacio");
-            _namedPlanName.Text = "Lince";
+            const string firstName = "Órbita de Ícaro: expedición a Próxima Centauri";
+            _namedPlanName.Text = firstName;
             UpdateNamedPlanButtons();
             Click(_namedPlanSave.GetGlobalRect().GetCenter());
             CheckNamedPlans(_namedPlanEntries.Count == 1, "la primera copia no se guardó");
 
             var savedFirst = _namedPlanEntries[0];
+            CheckNamedPlans(savedFirst.Name == firstName && _namedPlanItems.GetItemTooltip(0).StartsWith(firstName, StringComparison.Ordinal),
+                "el nombre largo con tildes no se conserva íntegro");
+            if (!UsePriorNamedPlans)
+            {
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                CheckNamedPlans(_namedPlanSheetTitle!.Text == firstName && _namedPlanSheetTitle.TooltipText == firstName
+                    && _namedPlanSheetTitle.GetGlobalRect().End.X < _namedPlanPartsTag!.GetGlobalRect().Position.X,
+                    "el nombre largo invade la etiqueta o pierde acceso al texto íntegro");
+            }
+            await CaptureNamedPlansState("nombre-largo");
             string copyFile = Path.Combine(folder, $"{savedFirst.Id:N}.json");
             string copyBytes = File.ReadAllText(copyFile);
             var tall = new Vessel("Demostración alta");
@@ -110,7 +121,6 @@ public partial class Editor
                 && Array.TrueForAll(rows, row => !row.Contains('[')), "rótulos de las copias ilegibles");
             CheckNamedPlans(!_namedPlanOpen.Disabled && _namedPlanOpen.Text == DeckText("Abrir copia", "Open copy"),
                 "la acción de apertura no es clara");
-            if (!UseLegacyNamedPlans)
             {
                 CheckNamedPlans(_namedPlanPartsTag is { Visible: true } && _namedPlanPartsTag.Text
                     == $"7 {DeckText("piezas", "parts")}", "no se lee el número de piezas del plano seleccionado");
@@ -118,6 +128,14 @@ public partial class Editor
                     && _namedPlanOpen.Size.Y >= 38, "la acción primaria no destaca");
                 CheckNamedPlans(_namedPlanPreview.GetGlobalRect().Encloses(_namedPlanPartsTag!.GetGlobalRect()),
                     "se recorta la etiqueta de piezas");
+            }
+            if (!UsePriorNamedPlans)
+            {
+                CheckNamedPlans(_namedPlanSheetTitle is { Visible: true } && _namedPlanSheetTitle.Text == "Águila lunar",
+                    "la ficha no identifica el plano seleccionado");
+                CheckNamedPlans(_namedPlanPreview.GetGlobalRect().Encloses(_namedPlanSheetTitle!.GetGlobalRect())
+                    && _namedPlanPreview.Size.X > _namedPlanItems.Size.X
+                    && _namedPlanPreview.Position.X < _namedPlanItems.Position.X, "la mesa no prioriza el plano");
             }
             Rect2 panel = _namedPlansPanel.GetGlobalRect();
             foreach (Control control in new Control[] { _namedPlanItems, _namedPlanPreview, _namedPlansNotice,

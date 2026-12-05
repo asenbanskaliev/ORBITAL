@@ -4,6 +4,7 @@ on:
     branches:
       - candidate/orbital-mis-planos-editor-aislado-20261205
       - candidate/orbital-mis-planos-diseno-20261205
+      - candidate/orbital-mis-planos-mesa-20261205
   workflow_dispatch:
 
 permissions:
