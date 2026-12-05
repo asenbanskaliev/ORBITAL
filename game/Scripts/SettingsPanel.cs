@@ -511,7 +511,7 @@ public partial class SettingsPanel : CanvasLayer
 
         valueLabel = new Label { Text = "0", CustomMinimumSize = new Vector2(70, 0) };
         MenuTheme.Text(valueLabel, 15);
-        valueLabel.AddThemeFontOverride("font", MenuTheme.Bold);
+        MenuTheme.ApplyBold(valueLabel);
         valueLabel.HorizontalAlignment = HorizontalAlignment.Right;
         valueLabel.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(valueLabel);

@@ -19,15 +19,16 @@ internal static class MenuTheme
     internal static void Heading(Label label, int size = 28)
     {
         Text(label, size);
-        label.AddThemeFontOverride("font", Bold);
+        ApplyBold(label);
     }
 
-    private static FontVariation? _bold;
-    internal static FontVariation Bold => _bold ??= new FontVariation
+    internal static void ApplyBold(Label label)
     {
-        BaseFont = ThemeDB.FallbackFont,
-        VariationEmbolden = .35f,
-    };
+        // El tema del control mantiene la referencia nativa; no retener una
+        // fuente global al terminar la última escena.
+        using var font = new FontVariation { BaseFont = ThemeDB.FallbackFont, VariationEmbolden = .35f };
+        label.AddThemeFontOverride("font", font);
+    }
 
     internal static void Text(Label label, int size = 14, bool subdued = false)
     {

@@ -19,16 +19,17 @@ public partial class Menu
         var brand = new HBoxContainer { Name = "OrbitalWordmark", MouseFilter = MouseFilterEnum.Ignore };
         brand.AddThemeConstantOverride("separation", 1);
         bool drawLogo = DisplayServer.GetName() != "headless";
-        var mark = new TextureRect
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            CustomMinimumSize = new Vector2(77, 72),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        // No crear un CanvasItem que quedaría huérfano en modo sin ventana.
         if (drawLogo)
         {
-            mark.Texture = GD.Load<Texture2D>("res://Assets/UI/orbital-marca.svg");
+            var mark = new TextureRect
+            {
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = new Vector2(77, 72),
+                MouseFilter = MouseFilterEnum.Ignore,
+                Texture = GD.Load<Texture2D>("res://Assets/UI/orbital-marca.svg"),
+            };
             brand.AddChild(mark);
         }
         var word = new Label
