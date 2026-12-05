@@ -1,0 +1,193 @@
+name: ORBITAL · Superficie Atlas y balancín del mapa en Windows
+on:
+  push:
+    branches: [candidate/orbital-placa-atlas-20261205]
+concurrency:
+  group: orbital-placa-atlas-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    if: github.ref == 'refs/heads/candidate/orbital-placa-atlas-20261205'
+    runs-on: windows-latest
+    timeout-minutes: 22
+    env:
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: "8.0.x"
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        id: export
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "Godot no encontrado: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Importación falló: $LASTEXITCODE" }
+          $export = Join-Path $env:RUNNER_TEMP 'ors-lunar-next-export'
+          New-Item -ItemType Directory -Path $export | Out-Null
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación Windows' }
+          $binaryHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          "INTEGRATION EXE SHA256=$binaryHash"
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-pilot-export.sha256')
+          "ORS_COMBINED_GODOT=$godot" >> $env:GITHUB_ENV
+      - name: Probar pilotaje y reloj separados en 720p ES y 1080p EN
+        shell: pwsh
+        run: |
+          $out=Join-Path $env:GITHUB_WORKSPACE 'map-pilot-evidence'
+          $null=New-Item -ItemType Directory -Path $out
+          foreach ($skin in @('atlas-anterior','placa')) {
+          $viewOut=(New-Item -ItemType Directory -Path (Join-Path $out $skin)).FullName
+          Remove-Item Env:ORS_DIAG_MAP_PILOT_ATLAS_BOXES -ErrorAction SilentlyContinue
+          if ($skin -eq 'atlas-anterior') { $env:ORS_DIAG_MAP_PILOT_ATLAS_BOXES='1' }
+          foreach ($language in @('es','en')) {
+            $profile=Join-Path $env:RUNNER_TEMP ("ors-map-pilot-" + [guid]::NewGuid().ToString('N'))
+            $null=New-Item -ItemType Directory -Path $profile
+            $env:APPDATA=$profile
+            $env:LOCALAPPDATA=$profile
+            $env:ORS_MAP_PILOT_CAPTURES=$viewOut
+            $process=$null
+            $env:ORS_MAP_PILOT_ENGLISH=if ($language -eq 'en') { '1' } else { '0' }
+            $log=Join-Path $viewOut "$language.log"
+            try {
+              $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+                -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                  '--','--map-flight-controls-test')
+              if (!$process.WaitForExit(240000)) { throw "Agotado el banco $language" }
+              $process.Refresh()
+              $native=Get-Content -LiteralPath $log -Raw
+              Write-Host $native
+              $expected=if ($language -eq 'en') { '1920x1080' } else { '1280x720' }
+              if ($process.ExitCode -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAPFLIGHTCONTROL FAIL)' -or
+                  !$native.Contains('MAPFLIGHTCONSOLE OK drag=True trackClickSafe=True keyboard=True focus=True motorSeparate=True') -or
+                  !$native.Contains('MAPFLIGHTLEVER OK calibration=True powerOff=True powerOn=True iconsDistinct=True') -or
+                  !$native.Contains('MAPFLIGHTLEVER480 OK rail=True percentage=True state=True noOverflow=True') -or
+                  ($native -notmatch 'MAPFLIGHTATLAS OK gap=[2-6][,.]0 turnPair=True separateControls=True dragCancel=True' -or
+                    $native -notmatch 'MAPFLIGHTATLAS960 OK gap=[2-6][,.]0 turnPair=True separateControls=True' -or
+                    $native -notmatch 'MAPFLIGHTATLAS480 OK gap=[2-6][,.]0 turnPair=True separateControls=True') -or
+                  !$native.Contains('MAPFLIGHTCOMPACT OK 960x540 mouse=True') -or
+                  !$native.Contains('MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True') -or
+                  !$native.Contains("MAPFLIGHTCONTROL OK $expected lang=$language sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True")) {
+                throw "No se acreditó el pilotaje desde el mapa en $language"
+              }
+            } finally {
+              if ($process -and !$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+              if ($process) { $process.Dispose() }
+              Remove-Item -LiteralPath $profile -Recurse -Force
+            }
+          }
+          }
+          Remove-Item Env:ORS_DIAG_MAP_PILOT_ATLAS_BOXES -ErrorAction SilentlyContinue
+          foreach ($lang in @('es','en')) {
+            $before = @(Select-String -Path "$out/atlas-anterior/$lang.log" -Pattern '^MAPFLIGHTDECK ' | ForEach-Object { $_.Line })
+            $after = @(Select-String -Path "$out/placa/$lang.log" -Pattern '^MAPFLIGHTDECK ' | ForEach-Object { $_.Line })
+            if ($before.Count -ne 3 -or $after.Count -ne 3 -or (Compare-Object $before $after)) {
+              throw "Las zonas de control se movieron al cambiar sólo la piel: $lang. Anterior: $before. Nueva: $after."
+            }
+          }
+          foreach ($name in @('720-es-desplegado-y-menu','720-es-empuje','720-es-compacto-960','1080-en-desplegado-y-menu','1080-en-estrecho')) {
+            if ((Get-FileHash "$out/atlas-anterior/$name.png").Hash -eq (Get-FileHash "$out/placa/$name.png").Hash) {
+              throw "Las dos consolas lucen idénticas: $name"
+            }
+          }
+      - name: Repetir el mapa original de main con la misma exportación
+        shell: pwsh
+        run: |
+          $profile=Join-Path $env:RUNNER_TEMP ("ors-map-baseline-" + [guid]::NewGuid().ToString('N'))
+          $null=New-Item -ItemType Directory -Path $profile
+          $out=Join-Path $env:GITHUB_WORKSPACE 'map-pilot-evidence'
+          $env:APPDATA=$profile
+          $env:LOCALAPPDATA=$profile
+          $env:ORS_MAIN_MAP_READABILITY='1'
+          $env:ORS_MAIN_MAP_WARP_STEPS='1'
+          $env:ORS_MAIN_MAP_ENGLISH='0'
+          $env:ORS_MAIN_MAP_CAPTURE_DIR=$out
+          $env:ORS_MAIN_MAP_CAPTURE_NAME='mapa-original-720-es'
+          $log=Join-Path $out 'mapa-original.log'
+          $process=$null
+          try {
+            $process=Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),
+                '--','--main-compact-map-test')
+            if (!$process.WaitForExit(240000)) { throw 'Agotado el banco de mapa original' }
+            $process.Refresh()
+            $native=Get-Content -LiteralPath $log -Raw
+            Write-Host $native
+            if ($process.ExitCode -ne 0 -or $native -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MAINCOMPACTMAP FAIL)' -or
+                !$native.Contains('MAINCOMPACTMAP OK 1280x720 lang=es folded=True alert=True clock=True target=True system=True flightRestored=True') -or
+                !$native.Contains('MAINMAPWARPSTEPS OK ')) {
+              throw 'Regresión en el mapa original'
+            }
+          } finally {
+            if ($process -and !$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+            if ($process) { $process.Dispose() }
+            Remove-Item -LiteralPath $profile -Recurse -Force
+          }
+      - name: Repetir la carta JPL en la misma exportación
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'map-pilot-evidence/carta-jpl').FullName
+          Remove-Item Env:ORS_MAIN_MAP_READABILITY,Env:ORS_MAIN_MAP_WARP_STEPS,Env:ORS_MAIN_MAP_CAPTURE_NAME,Env:ORS_MAIN_MAP_CAPTURE_DIR,Env:ORS_MAIN_MAP_ENGLISH -ErrorAction SilentlyContinue
+          $env:ORS_QA_SYSTEM_OUT=$out
+          $env:ORS_QA_SYSTEM_SKY_AB="1"
+          foreach ($focus in @('720es','1080en','960es')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-system-$focus"))).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_QA_SYSTEM_RUN=$focus
+            $size = @{ '720es' = '1280x720'; '1080en' = '1920x1080'; '960es' = '960x540' }[$focus]
+            $log = Join-Path $out "$focus.log"
+            $p = Start-Process -FilePath $env:ORS_COMBINED_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_COMBINED_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            try {
+              if (!$p.WaitForExit(70000)) { throw "Tiempo agotado para $focus." }
+              $p.Refresh()
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch 'SYSTEMJPL OK .*vueloSeparado=True' -or $trace -notmatch 'SYSTEMSKY AB .*orbitalIgual=True' -or $trace -notmatch "SYSTEMNAV OK size=$size mode=$focus planets=8 sameFlight=True esquematica=True .*interior=4 encuadresSinDestino=True") {
+                throw "No se verificó la captura real con foco $focus."
+              }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 21) { throw 'Faltan capturas nativas de navegación, cielo y carta JPL.' }
+          $root = Split-Path -Parent $env:ORS_COMBINED_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-pilot-export.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre capturas.' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar capturas nativas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-placa-atlas-evidencia-ab
+          path: map-pilot-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Suite completa del núcleo
+        if: always() && steps.export.outcome == 'success'
+        shell: pwsh
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj --configuration Release --nologo

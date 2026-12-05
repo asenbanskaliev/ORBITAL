@@ -36,6 +36,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     internal static readonly bool ConsoleSkin = OS.GetEnvironment("ORS_DIAG_MAP_PILOT_CLASSIC") != "1";
     internal static readonly bool LeverSkin = ConsoleSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_RAIL") != "1";
     internal static readonly bool AtlasSkin = LeverSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_ORBITAL_DIAL") != "1";
+    internal static readonly bool DeckSkin = AtlasSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_ATLAS_BOXES") != "1";
     internal Action<FlightSimulator, double> ChangeThrottle { get; set; } = null!;
     private ProgressBar? _throttle;
     private MapPilotDialPlate? _dial;
@@ -68,6 +69,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         _strip.AddThemeConstantOverride("v_separation", AtlasSkin ? 8 : 4);
         column.AddChild(_strip);
         _fold = ButtonFor(_strip, "MapPilotFold");
+        if (DeckSkin) StyleDeckFold(_fold);
         _fold.Pressed += () =>
         {
             if (!_focused || !Read().Shown) return;
@@ -453,16 +455,34 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         if (!ConsoleSkin)
             return Plate(new Color(.058f, .095f, .155f, .88f), new Color(.29f, .49f, .69f, .71f), 5, 3);
-        var shell = Plate(new Color(.025f, .063f, .11f, .97f), new Color(.32f, .59f, .68f, .87f), 9, 3);
+        var shell = DeckSkin
+            ? Plate(new Color(.034f, .065f, .095f, .98f), new Color(.30f, .44f, .52f, .93f), 9, 3)
+            : Plate(new Color(.025f, .063f, .11f, .97f), new Color(.32f, .59f, .68f, .87f), 9, 3);
+        if (DeckSkin) shell.SetCornerRadiusAll(11);
         shell.BorderWidthTop = 2;
         shell.ShadowColor = new Color(0, .018f, .04f, .68f);
         shell.ShadowSize = 3;
         return shell;
     }
 
+    private static void StyleDeckFold(Button b)
+    {
+        b.AddThemeStyleboxOverride("normal", DeckInset(new Color(.044f, .083f, .116f), 7, 0));
+        b.AddThemeStyleboxOverride("hover", DeckInset(new Color(.078f, .153f, .189f), 7, 0));
+        b.AddThemeStyleboxOverride("pressed", DeckInset(new Color(.094f, .224f, .261f), 7, 0));
+    }
+
     private static void StylePrecisionGrip(Button b)
     {
         b.AddThemeFontSizeOverride("font_size", 23);
+        if (DeckSkin)
+        {
+            b.AddThemeStyleboxOverride("normal", DeckInset(new Color(.067f, .125f, .163f), 5, 0));
+            b.AddThemeStyleboxOverride("hover", DeckInset(new Color(.13f, .25f, .30f), 5, 0));
+            b.AddThemeStyleboxOverride("pressed", DeckInset(new Color(.14f, .33f, .37f), 5, 0));
+            b.AddThemeStyleboxOverride("disabled", DeckInset(new Color(.044f, .075f, .10f), 5, 0));
+            return;
+        }
         b.AddThemeStyleboxOverride("normal", Plate(new Color(.047f, .100f, .14f), new Color(.18f, .31f, .40f), 5, 0));
         b.AddThemeStyleboxOverride("hover", Plate(new Color(.091f, .197f, .26f), new Color(.39f, .67f, .74f), 5, 0));
         b.AddThemeStyleboxOverride("pressed", Plate(new Color(.16f, .34f, .41f), new Color(.55f, .82f, .84f), 5, 0));
@@ -472,9 +492,29 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         Color edge = running ? new Color(.9f, .46f, .40f) : LeverSkin ? new Color(.38f, .65f, .74f) : new Color(.75f, .61f, .31f);
         Color fill = running ? new Color(.28f, .10f, .12f) : LeverSkin ? new Color(.07f, .18f, .24f) : new Color(.22f, .16f, .07f);
+        if (DeckSkin)
+        {
+            foreach (var (key, amount) in new[] { ("normal", 0f), ("hover", .087f), ("pressed", .14f) })
+            {
+                var actuator = DeckInset(fill.Lightened(amount), 9, 3);
+                actuator.BorderWidthBottom = 2;
+                actuator.BorderColor = edge.Darkened(.22f);
+                actuator.SetCornerRadiusAll(9);
+                b.AddThemeStyleboxOverride(key, actuator);
+            }
+            b.AddThemeStyleboxOverride("disabled", DeckInset(new Color(.046f, .074f, .105f), 9, 3));
+            return;
+        }
         b.AddThemeStyleboxOverride("normal", Plate(fill, edge, 9, 3));
         b.AddThemeStyleboxOverride("hover", Plate(fill.Lightened(.11f), edge.Lightened(.07f), 9, 3));
         b.AddThemeStyleboxOverride("pressed", Plate(fill.Lightened(.18f), edge, 9, 3));
+    }
+
+    private static StyleBoxFlat DeckInset(Color fill, int horizontal, int vertical)
+    {
+        var style = Plate(fill, Colors.Transparent, horizontal, vertical);
+        style.SetBorderWidthAll(0);
+        return style;
     }
 
     private static StyleBoxFlat Gauge(Color color)

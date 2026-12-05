@@ -164,6 +164,7 @@ public partial class Main
                     await Release(less);
                     Need(_throttle == 0, "El ajuste fino separado no devolvió el acelerador a cero");
                     GD.Print($"MAPFLIGHTATLAS OK gap={gap:F1} turnPair=True separateControls=True dragCancel=True");
+                    ReportDeckGeometry("main");
                 }
                 left.GrabFocus();
                 Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, Pressed = true });
@@ -320,7 +321,10 @@ public partial class Main
                 && !compactRect.HasPoint(new Vector2(480, 270)),
                 "el panel se recorta o cubre la nave a 960x540");
             if (MapFlightControls.AtlasSkin)
+            {
                 GD.Print($"MAPFLIGHTATLAS960 OK gap={VerifySeparated():F1} turnPair=True separateControls=True");
+                ReportDeckGeometry("960");
+            }
             await Down(right);
             await Frames(8);
             Need(_sim.TurnAxis < 0 && !EngineOn(), "el giro a 960x540 no responde o prende el motor");
@@ -344,6 +348,7 @@ public partial class Main
             {
                 float gap = VerifySeparated();
                 GD.Print($"MAPFLIGHTATLAS480 OK gap={gap:F1} turnPair=True separateControls=True");
+                ReportDeckGeometry("480");
             }
             if (MapFlightControls.LeverSkin)
             {
@@ -388,6 +393,16 @@ public partial class Main
             GD.Print("MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True");
             GD.Print($"MAPFLIGHTCONTROL OK {expected.X}x{expected.Y} lang={(english ? "en" : "es")} sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True");
             tree.Quit(0);
+
+            void ReportDeckGeometry(string phase)
+            {
+                string R(Control control)
+                {
+                    var r = control.GetGlobalRect();
+                    return FormattableString.Invariant($"{r.Position.X:F2},{r.Position.Y:F2},{r.Size.X:F2},{r.Size.Y:F2}");
+                }
+                GD.Print($"MAPFLIGHTDECK {phase} izquierda={R(left)} derecha={R(right)} palanca={R(Find<MapPilotThrottleTrack>("MapPilotThrottleTrack"))} motor={R(motor)}");
+            }
 
             float VerifySeparated()
             {

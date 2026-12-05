@@ -76,7 +76,8 @@ internal sealed partial class MapPilotDialPlate : HBoxContainer
         float span = Math.Min(55, instrumentWidth * .46f);
         var ink = _state.Enabled ? new Color(.90f, .96f, .99f) : new Color(.53f, .61f, .69f);
         var aqua = _state.Enabled ? new Color(.44f, .90f, .91f) : new Color(.42f, .62f, .66f);
-        DrawStyleBox(MapPilotModulePlate.Box(new Color(.03f, .075f, .115f)), new Rect2(Vector2.Zero, Size));
+        if (!MapFlightControls.DeckSkin)
+            DrawStyleBox(MapPilotModulePlate.Box(new Color(.03f, .075f, .115f)), new Rect2(Vector2.Zero, Size));
         DrawColoredPolygon(Oval(new Vector2(span, 17), 0, Mathf.Tau, 48, false), new Color(.068f, .132f, .18f));
         DrawPolyline(Oval(new Vector2(span, 17), 0, Mathf.Tau, 48), new Color(.29f, .48f, .58f), 1.1f, true);
         DrawPolyline(Oval(new Vector2(span * .63f, 11), 3.48f, 5.94f, 25), new Color(.21f, .36f, .45f), 1.1f, true);
@@ -86,13 +87,17 @@ internal sealed partial class MapPilotDialPlate : HBoxContainer
 
         if (_motionRelative is { } motion)
         {
-            Vector2 marker = dial + new Vector2(Mathf.Sin((float)motion) * span * .49f, -Mathf.Cos((float)motion) * 7);
+            float motionY = MapFlightControls.DeckSkin ? 7 - Mathf.Cos((float)motion) * 5 : -Mathf.Cos((float)motion) * 7;
+            Vector2 marker = dial + new Vector2(Mathf.Sin((float)motion) * span * .49f, motionY);
             DrawColoredPolygon(new[] { marker + Vector2.Up * 5, marker + Vector2.Right * 5,
                 marker + Vector2.Down * 5, marker + Vector2.Left * 5 }, aqua);
         }
 
-        DrawLine(new Vector2(instrumentWidth + 1, 6), new Vector2(instrumentWidth + 1, Size.Y - 6),
-            new Color(.22f, .36f, .43f), 1f, true);
+        if (MapFlightControls.DeckSkin)
+            DrawRocker();
+        else
+            DrawLine(new Vector2(instrumentWidth + 1, 6), new Vector2(instrumentWidth + 1, Size.Y - 6),
+                new Color(.22f, .36f, .43f), 1f, true);
         PaintCurve(Left, false, _state.LeftHot, _state.LeftHeld);
         PaintCurve(Right, true, _state.RightHot, _state.RightHeld);
         var font = ThemeDB.FallbackFont;
@@ -104,6 +109,26 @@ internal sealed partial class MapPilotDialPlate : HBoxContainer
         DrawString(font, new Vector2((instrumentWidth - font.GetStringSize(motionCaption, fontSize: 11).X) * .5f, 47),
             motionCaption, HorizontalAlignment.Left, -1, 11, aqua);
 
+        void DrawRocker()
+        {
+            // Un mando, dos mitades. La unión visual es sólo tinta:
+            // queda fuera de las dos zonas de clic verificadas.
+            float a = Left.Position.X + 2, b = Right.Position.X + Right.Size.X - 2;
+            float seam = (Left.Position.X + Left.Size.X + Right.Position.X) * .5f;
+            var well = MapPilotModulePlate.Box(new Color(.018f, .036f, .056f));
+            well.SetBorderWidthAll(0);
+            well.SetCornerRadiusAll(11);
+            DrawStyleBox(well, new Rect2(a, 8, b - a, 34));
+            var top = MapPilotModulePlate.Box(new Color(.09f, .154f, .193f));
+            top.BorderColor = new Color(.26f, .42f, .48f);
+            top.SetCornerRadiusAll(9);
+            DrawStyleBox(top, new Rect2(a + 1, 9, b - a - 2, 29));
+            DrawLine(new Vector2(seam, 12), new Vector2(seam, 34),
+                new Color(.031f, .063f, .078f), 2f, true);
+            DrawLine(new Vector2(seam + 1, 13), new Vector2(seam + 1, 33),
+                new Color(.23f, .35f, .39f), 1, true);
+        }
+
         void PaintCurve(Button button, bool right, bool hot, bool held)
         {
             var c = !_state.Enabled ? new Color(.29f, .43f, .50f) : held ? new Color(.49f, .89f, .91f)
@@ -111,8 +136,21 @@ internal sealed partial class MapPilotDialPlate : HBoxContainer
             var grip = new Vector2(button.Position.X + button.Size.X / 2, 24);
             var background = held ? new Color(.12f, .32f, .38f)
                 : hot ? new Color(.10f, .24f, .29f) : new Color(.069f, .15f, .20f);
-            DrawCircle(grip, 18, background);
-            DrawArc(grip, 18, 0, Mathf.Tau, 27, new Color(.30f, .49f, .58f), 1, true);
+            if (MapFlightControls.DeckSkin)
+            {
+                if (hot || held)
+                {
+                    var feedback = MapPilotModulePlate.Box(background);
+                    feedback.SetCornerRadiusAll(7);
+                    feedback.SetBorderWidthAll(0);
+                    DrawStyleBox(feedback, new Rect2(grip.X - 19, 11, 38, 25));
+                }
+            }
+            else
+            {
+                DrawCircle(grip, 18, background);
+                DrawArc(grip, 18, 0, Mathf.Tau, 27, new Color(.30f, .49f, .58f), 1, true);
+            }
             var positions = new Vector2[18];
             for (int i = 0; i < positions.Length; i++)
             {
@@ -151,7 +189,15 @@ internal sealed partial class MapPilotModulePlate : HBoxContainer
     }
 
     public override void _Ready() => Resized += QueueRedraw;
-    public override void _Draw() => DrawStyleBox(Box(new Color(.043f, .088f, .12f)), new Rect2(Vector2.Zero, Size));
+    public override void _Draw()
+    {
+        if (MapFlightControls.DeckSkin)
+        {
+            DrawLine(new Vector2(-7, 6), new Vector2(-7, Size.Y - 6), new Color(.16f, .29f, .35f), 1, true);
+            return;
+        }
+        DrawStyleBox(Box(new Color(.043f, .088f, .12f)), new Rect2(Vector2.Zero, Size));
+    }
 }
 
 internal sealed partial class MapPilotThrottleTrack : Control
