@@ -48,7 +48,10 @@ public partial class Main
             selectWarp: SelectCompactMapWarp,
             hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 },
             readWarpStep: ReadCompactMapWarpStep,
-            selectWarpStep: SelectCompactMapWarpStep);
+            selectWarpStep: SelectCompactMapWarpStep,
+            openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
+            canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
+                && !_renderer.MapMode && !_renderer.SystemView);
     }
 
     private Hud.MapWarpChoice ReadCompactMapWarp(int rate)
