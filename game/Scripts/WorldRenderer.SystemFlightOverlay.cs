@@ -40,31 +40,53 @@ public partial class WorldRenderer
         {
             if (!(position.Magnitude <= maxRadius)) return null;
             var point = ProjectSystem(position, center, frame, overview);
-            return point.IsFinite() && safeBounds.HasPoint(point) ? point : null;
+            return point.IsFinite() ? point : null;
         }
 
-        const int steps = 48;
         foreach (var segment in segments)
         {
             if (!SystemFlightPath.TrySlice(segment, frame.Time, out var slice)) continue;
-            Vector2? last = null;
+            // Refinar según la curvatura proyectada y recortar cada cuerda
+            // al viewport. El trazo mantiene el tamaño de guiones en píxeles.
+            Vec2d? last = null;
+            double phase = 0;
             bool lineDrawn = false;
-            for (int i = 0; i <= steps; i++)
-            {
-                double time = slice.Start + (slice.End - slice.Start) * i / steps;
-                var point = Point(SystemFlightPath.PositionInFocus(slice, frame.Focus, time));
-                if (last is { } a && point is { } b && a.DistanceSquaredTo(b) > .3f)
+            MapCurveSampler.Draw(slice.Start, slice.End,
+                t => Point(SystemFlightPath.PositionInFocus(slice, frame.Focus, t)) is { } pixel
+                    ? new Vec2d(pixel.X, pixel.Y) : null,
+                new Vec2d(safeBounds.Position.X, safeBounds.Position.Y),
+                new Vec2d(safeBounds.End.X, safeBounds.End.Y),
+                (a, b) =>
                 {
-                    DrawLine(a, a.Lerp(b, .66f), SystemFlightCurve, 1.5f, true);
-                    lineDrawn = true;
-                }
-                last = point;
-            }
+                    if (last is not { } previous || (a - previous).Magnitude > .5) phase = 0;
+                    last = b;
+                    double length = (b - a).Magnitude;
+                    if (!(length > 1e-5)) return;
+                    const double dash = 8, period = 13;
+                    for (double offset = 0; offset < length - 1e-5;)
+                    {
+                        bool visible = phase < dash;
+                        double step = Math.Min(length - offset, (visible ? dash : period) - phase);
+                        if (!(step > 1e-8)) { phase = visible ? dash : 0; continue; }
+                        if (visible)
+                        {
+                            Vec2d p = a + (b - a) * (offset / length);
+                            Vec2d q = a + (b - a) * ((offset + step) / length);
+                            DrawLine(new Vector2((float)p.X, (float)p.Y), new Vector2((float)q.X, (float)q.Y),
+                                SystemFlightCurve, 1.5f, true);
+                            lineDrawn = true;
+                        }
+                        phase += step;
+                        if (phase >= period - 1e-8) phase = 0;
+                        offset += step;
+                    }
+                });
             if (lineDrawn) _systemFlightRoutes++;
             if (_systemFlightEncounter is null && SystemFlightPath.NextInfluence(slice) is { } encounter)
             {
                 _systemFlightEncounter = encounter;
-                _systemFlightEncounterPoint = Point(SystemFlightPath.PositionInFocus(slice, frame.Focus, encounter.Time));
+                var marker = Point(SystemFlightPath.PositionInFocus(slice, frame.Focus, encounter.Time));
+                _systemFlightEncounterPoint = marker is { } p && safeBounds.HasPoint(p) ? p : null;
             }
         }
         LastSystemFlightOverlay = (_systemFlightRoutes, false, false);
