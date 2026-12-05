@@ -23,6 +23,7 @@ public partial class PauseMenu : CanvasLayer
 
     public event System.Action? LoadRequested;
     public event System.Action? ArchivesRequested;
+    public event System.Action? RepeatTutorialRequested;
 
     /// <summary>
     /// El jugador pidio abrir los trucos. La pantalla vive en
@@ -100,6 +101,7 @@ public partial class PauseMenu : CanvasLayer
             ActionLabel(Localization.Get("pause.load"), KeyAction.Load),
             () => LoadRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.archives"), () => ArchivesRequested?.Invoke()));
+        column.AddChild(MakeButton(Localization.Get("pause.repeat_tutorial"), () => RepeatTutorialRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.sandbox"), () => SandboxRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.editor"), () => EditorRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.menu"), () => MenuRequested?.Invoke(), MenuButtonRole.Danger));
