@@ -428,7 +428,7 @@ public static class Localization
             "Despegar, desplazarse y volver a posarse entero y suave en el mismo cuerpo.",
         ["tutorial.flight.launch.title"] = "Despegue",
         ["tutorial.flight.launch.help"] =
-            "Enciende el motor y despega: la nave deja de estar apoyada en el suelo.",
+            "Mantén + para aumentar el empuje y pulsa Despegar.",
         ["tutorial.flight.altitude.title"] = "Ascenso",
         ["tutorial.flight.altitude.help"] = "Asciende por encima de los 1000 m de altura.",
         ["tutorial.flight.stage.title"] = "Separación de etapa",
@@ -933,7 +933,7 @@ public static class Localization
             "Lift off, move away and set back down whole and softly on the same body.",
         ["tutorial.flight.launch.title"] = "Liftoff",
         ["tutorial.flight.launch.help"] =
-            "Ignite the engine and lift off: the ship stops resting on the ground.",
+            "Hold + to increase thrust, then click Launch.",
         ["tutorial.flight.altitude.title"] = "Ascent",
         ["tutorial.flight.altitude.help"] = "Climb above 1000 m of altitude.",
         ["tutorial.flight.stage.title"] = "Stage separation",
