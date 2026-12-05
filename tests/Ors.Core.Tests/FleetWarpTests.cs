@@ -111,4 +111,53 @@ public class FleetWarpTests
             Assert.Equal(0, ship.Warp.Index);
         });
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EncuentroBreveEntreNaves_FrenaAntesDelContacto(bool reverse)
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        world.Seal();
+        const double radius = 500_000;
+        double speed = Math.Sqrt(body.Mass / radius);
+        var a = ConicOrbit.Circular(radius, body.Mass);
+        var b = new OrbitalState(0, new Vec2d(-radius, 0), new Vec2d(0, speed));
+        var fleet = new VesselFleet(world);
+        var first = fleet.Add(TestVessels.SingleStage(), body, reverse ? b : a.Origin);
+        var second = fleet.Add(TestVessels.SingleStage(), body, reverse ? a.Origin : b);
+        double limit = VesselCollision.BoundingRadius(first.Vessel)
+            + VesselCollision.BoundingRadius(second.Vessel) + VesselFleet.RailsProximityMargin;
+        fleet.Warp.SetIndex(fleet.Warp.MaxIndex);
+
+        fleet.Advance(a.Period * 3.43 / fleet.Warp.Speed);
+
+        Assert.True(fleet.IsSynchronized);
+        Assert.Equal(VesselFleet.WarpStopReason.VesselProximity, fleet.LastWarpStop);
+        Assert.Equal(0, fleet.Warp.Index);
+        Assert.InRange(first.Time, a.Period * .249, a.Period * .25);
+        Assert.InRange((first.RigidBody.Position - second.RigidBody.Position).Magnitude, limit - .01, limit + .01);
+        Assert.All(fleet.Vessels, ship => Assert.Equal(FlightMode.Physics, ship.Mode));
+    }
+
+    [Fact]
+    public void NaveUnicaBajoElLimite_NoRepiteElSaltoRechazado()
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        body.TimewarpHeight = 25_000;
+        world.Seal();
+        var fleet = new VesselFleet(world);
+        var ship = AddCircular(fleet, body, 10_000);
+        fleet.Warp.SetIndex(fleet.Warp.MaxIndex);
+
+        fleet.Advance(.1);
+
+        Assert.Equal(0, fleet.Warp.Index);
+        Assert.Equal(VesselFleet.WarpStopReason.Restriction, fleet.LastWarpStop);
+        fleet.Advance(.1);
+        Assert.Equal(VesselFleet.WarpStopReason.None, fleet.LastWarpStop);
+        Assert.Equal(.2, ship.Time, 6);
+    }
 }
