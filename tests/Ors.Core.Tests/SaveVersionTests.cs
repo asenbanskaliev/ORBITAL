@@ -181,4 +181,83 @@ public class SaveVersionTests
         Assert.Equal(simulator.Vessel.Parts.Count, loaded.Vessel.Parts.Count);
         Assert.True(SaveGameService.ReadTutorials(json).IsCompleted(FlightTutorial.TutorialId));
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    public void MetadatosDeVersionNoSoportada_NoSeAplicanAntesDeCargar(int version)
+    {
+        string json = """
+            {"Version":__VERSION__,"BodyCodeName":"Earth","World":{"Difficulty":"Hard","TerrainSeed":4242},
+             "Tutorials":{"CompletedTutorials":["flight"]},"Vessel":{"Parts":[{"DefinitionId":"capsule_small"}]}}
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(json));
+        Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(json));
+        Assert.Throws<SaveGameException>(() => SaveGameService.Load(json, DefaultSolarSystem.Create()));
+
+        string fleet = """
+            {"Version":1,"World":{"Difficulty":"Hard","TerrainSeed":4242},
+             "Tutorials":{"CompletedTutorials":["flight"]},"Vessels":[{"Version":6},{"Version":__VERSION__}]}
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(fleet));
+        Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(fleet));
+    }
+
+    [Fact]
+    public void SobreHistorico_UsaVersionPorNaveYRecuperaElMundoAntiguo()
+    {
+        const string fleet = """
+            {"Version":99,"Vessels":[
+                {"Version":3,"World":{"Difficulty":"Hard","TerrainSeed":4242}},
+                {"Version":6}
+            ],"Tutorials":{"CompletedTutorials":["flight"]}}
+            """;
+        Assert.Equal(4242, SaveGameService.ReadWorld(fleet).TerrainSeed);
+        Assert.True(SaveGameService.ReadTutorials(fleet).IsCompleted(FlightTutorial.TutorialId));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void VersionesHistoricas_DeIdaYVueltaEntreCulturas(int version)
+    {
+        // Muestras mínimas del contrato histórico, no archivos de jugadores.
+        string json = """
+            {"Version":__VERSION__,"Time":123.456,"BodyCodeName":"Earth","PositionX":7000000.25,
+             "PositionY":25.5,"VelocityX":-0.125,"VelocityY":1500.75,"Mode":"Physics",
+             "Vessel":{"Name":"Nave de prueba","Parts":[{"DefinitionId":"capsule_small"}]}}
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        var uiCulture = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.CurrentCulture;
+            var world = DefaultSolarSystem.Create(SaveGameService.ReadWorld(json));
+            var first = SaveGameService.Load(json, world);
+            string rewritten = SaveGameService.ToJson(SaveGameService.Capture(first,
+                SaveGameService.ReadTutorials(json)));
+
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.CurrentCulture;
+            var second = SaveGameService.Load(rewritten, world);
+            Assert.Equal(123.456, second.Time, 9);
+            Assert.Equal(7000000.25, second.RigidBody.Position.X, 6);
+            Assert.Equal(25.5, second.RigidBody.Position.Y, 6);
+            Assert.Equal(-.125, second.RigidBody.Velocity.X, 9);
+            Assert.Equal(1500.75, second.RigidBody.Velocity.Y, 9);
+            Assert.Equal("Nave de prueba", second.Vessel.Name);
+            Assert.Equal(rewritten, SaveGameService.ToJson(SaveGameService.Capture(second,
+                SaveGameService.ReadTutorials(rewritten))));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            System.Globalization.CultureInfo.CurrentUICulture = uiCulture;
+        }
+    }
 }

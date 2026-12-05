@@ -895,22 +895,69 @@ public static class SaveGameService
     /// </exception>
     public static WorldSettings ReadWorld(string json)
     {
-        SaveGame? save;
         try
         {
-            save = JsonSerializer.Deserialize<SaveGame>(json, Options);
+            using var document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Null)
+                throw new SaveGameException("La partida guardada esta vacia.");
+            RequireMetadataVersions(root);
+
+            if (root.TryGetProperty("Vessels", out _))
+            {
+                // El mundo histórico por nave se migra con el mismo lector de
+                // flota. La versión antigua de la raíz no es una versión propia.
+                var fleet = FleetSaveService.FromJson(json);
+                return WorldOf(new SaveGame { World = fleet.World });
+            }
+
+            var save = root.Deserialize<SaveGame>(Options)
+                ?? throw new SaveGameException("La partida guardada esta vacia.");
+            return WorldOf(save);
         }
         catch (JsonException error)
         {
             throw new SaveGameException("La partida guardada no es JSON valido.", error);
         }
-
-        if (save is null)
+        catch (FleetSaveException error)
         {
-            throw new SaveGameException("La partida guardada esta vacia.");
+            throw new SaveGameException(error.Message, error);
         }
+    }
 
-        return WorldOf(save);
+    private static void RequireSupportedVersion(int version)
+    {
+        if (version < FirstSupportedVersion || version > CurrentVersion)
+            throw new SaveGameException(
+                $"Version de partida {version} no soportada (se aceptan de {FirstSupportedVersion} a {CurrentVersion}).");
+    }
+
+    // Los lectores parciales también deben rechazar una versión futura:
+    // de lo contrario elegirían el mundo y tutoriales del vivo, mientras que
+    // el lector de vuelo podría terminar recuperando otra generación.
+    private static void RequireMetadataVersions(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new SaveGameException("La partida guardada no tiene un formato reconocido.");
+
+        if (root.TryGetProperty("Vessels", out var vessels))
+        {
+            if (vessels.ValueKind != JsonValueKind.Array || vessels.GetArrayLength() == 0)
+                throw new SaveGameException("La flota guardada no tiene naves.");
+            foreach (var vessel in vessels.EnumerateArray()) RequireVersionOf(vessel);
+        }
+        else RequireVersionOf(root);
+    }
+
+    private static void RequireVersionOf(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new SaveGameException("La flota guardada tiene una nave vacia.");
+        // Se mantiene la lectura de documentos históricos sin el campo.
+        if (!value.TryGetProperty(nameof(SaveGame.Version), out var version)) return;
+        if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number))
+            throw new SaveGameException("La version de partida no es un numero entero.");
+        RequireSupportedVersion(number);
     }
 
     /// <summary>
@@ -1015,6 +1062,8 @@ public static class SaveGameService
                 throw new SaveGameException("La partida guardada no tiene un formato reconocido.");
             }
 
+            RequireMetadataVersions(root);
+
             if (!root.TryGetProperty(nameof(SaveGame.Tutorials), out JsonElement block)
                 || block.ValueKind == JsonValueKind.Null)
             {
@@ -1085,11 +1134,7 @@ public static class SaveGameService
             throw new SaveGameException("La partida guardada esta vacia.");
         }
 
-        if (save.Version < FirstSupportedVersion || save.Version > CurrentVersion)
-        {
-            throw new SaveGameException(
-                $"Version de partida {save.Version} no soportada (se aceptan de {FirstSupportedVersion} a {CurrentVersion}).");
-        }
+        RequireSupportedVersion(save.Version);
 
         CelestialBody body = system.Find(save.BodyCodeName)
                              ?? throw new SaveGameException($"La partida referencia el cuerpo '{save.BodyCodeName}', que no existe.");

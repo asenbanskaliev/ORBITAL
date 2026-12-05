@@ -491,7 +491,8 @@ public static partial class SelfTest
         bool fleetWorldOk = fleetWorld.Difficulty == literalWorld.Difficulty
                             && fleetWorld.TerrainSeed == literalWorld.TerrainSeed;
         bool currentFleetOk = SameWorld(currentFleetWorld);
-        bool futureFleetOk = SameWorld(futureFleetWorld) && futureRejected;
+        // Si el vuelo rechaza la versión futura, tampoco se aplica su mundo.
+        bool futureFleetOk = futureFleetWorld == factoryWorld && futureRejected;
         bool individualWorldOk = SameWorld(individualWorld);
         bool newGameStaysFactory = newGameWorld.Difficulty == factoryWorld.Difficulty
                                    && newGameWorld.TerrainSeed == factoryWorld.TerrainSeed;
