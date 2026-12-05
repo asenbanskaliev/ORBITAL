@@ -142,6 +142,8 @@ public partial class Editor
         UpdateEditorReadiness(report, details);
 
         var stages = DesignStageAnalysis.Evaluate(_vessel);
+        _firstStageBalance = stages.FirstOrDefault(s => s.Index == 0) is { MassAtIgnition: > 0 } initial
+            ? initial : null;
         string header = DeckText("Etapas · Δv / E/P", "Stages · Δv / T/W");
         string[] lines = stages.Select(stage =>
             string.Format(DeckText("E{0}: {1:0} m/s · {2:0.00}×{3}", "S{0}: {1:0} m/s · {2:0.00}×{3}"),
@@ -216,6 +218,12 @@ public partial class Editor
         bool stages = _editorStageList.IsVisibleInTree() && !_status.IsVisibleInTree()
             && screen.Encloses(_editorDetails.GetGlobalRect()) && _editorDetails.Position.X > gridRight;
         bool stagesImage = await CaptureEditorDeck("etapas");
+        if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_SPATIAL_EVIDENCE") == "1")
+        {
+            bool marks = _massMarkDrawn && _thrustMarkDrawn;
+            GD.Print($"EDITORBALANCE OK masa={_massMarkDrawn} empuje={_thrustMarkDrawn}");
+            if (!marks) throw new System.InvalidOperationException("Marcas de equilibrio de etapa inicial ausentes.");
+        }
         var detailsScroll = (ScrollContainer)_editorDetails.GetChild(0);
         bool stageFit = _visibleStageRows != 3 || (_editorStageList.GetLineCount() == 3 && !detailsScroll.GetVScrollBar().IsVisibleInTree());
         var estimates = DesignStageAnalysis.Evaluate(_vessel);

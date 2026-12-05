@@ -1,7 +1,7 @@
 name: ORBITAL · Verificación visual conjunta de Windows
 on:
   push:
-    branches: [candidate/orbital-editor-main-20261204, candidate/orbital-editor-analisis-etapas-20261205, candidate/orbital-editor-geometria-20261205, candidate/orbital-editor-encaje-20261205]
+    branches: [candidate/orbital-editor-main-20261204, candidate/orbital-editor-analisis-etapas-20261205, candidate/orbital-editor-geometria-20261205, candidate/orbital-editor-encaje-20261205, candidate/orbital-editor-equilibrio-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -107,6 +107,7 @@ jobs:
                 $editor.Text -notmatch 'EDITORREVIEW multiple=True career=True lockedClick=True warning=True' -or
                 $editor.Text -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
                 $editor.Text -notmatch 'EDITORSTAGEBUDGET OK rows=2 visible=True' -or
+                $editor.Text -notmatch 'EDITORBALANCE OK masa=True empuje=True' -or
                 $editor.Text -notmatch 'EDITORPOSICION modos=True capturas=True' -or
                 @(Get-ChildItem -LiteralPath $editor.Folder -Filter '*.png').Count -ne 16 -or
                 !(Test-Path -LiteralPath (Join-Path $editor.Folder 'atlas-960x540-menu-reducido.png'))) {
