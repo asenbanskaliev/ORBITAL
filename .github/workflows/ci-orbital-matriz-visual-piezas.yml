@@ -37,14 +37,27 @@ jobs:
           $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-matriz-visual')).FullName
           $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
           $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
-          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          # El ejecutable exportado usa la escena QA como entrada, sin tocar la
+          # configuración del repositorio ni depender de --scene (sólo extended).
+          $project = (Resolve-Path -LiteralPath 'game/project.godot').Path
+          $originalBytes = [IO.File]::ReadAllBytes($project)
+          $source = [IO.File]::ReadAllText($project)
+          $main = 'run/main_scene="res://Scenes/Menu.tscn"'
+          if (!$source.Contains($main)) { throw 'Cambió la escena inicial' }
+          try {
+            [IO.File]::WriteAllText($project, $source.Replace($main, 'run/main_scene="res://Scenes/QA/EditorVisualMatrixAudit.tscn"'))
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          } finally {
+            [IO.File]::WriteAllBytes($project, $originalBytes)
+          }
           $out = (New-Item -ItemType Directory -Path 'orbital-matriz-visual-evidence').FullName
           $files = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
             "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
           }
           $files | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
           "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ENTRADA=escena QA del editor (sólo en esta exportación)" | Add-Content (Join-Path $out 'manifiesto.txt')
           $files | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
           "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
           "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
@@ -67,7 +80,7 @@ jobs:
             $info.Environment['ORS_MATRIZ_VISUAL_PERFIL'] = $profile
             $info.Environment['ORS_MATRIZ_VISUAL_INGLES'] = $case.English
             $info.Environment['ORS_MATRIZ_VISUAL_SHA'] = $env:GITHUB_SHA
-            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--scene','res://Scenes/QA/EditorVisualMatrixAudit.tscn')) {
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size)) {
               $info.ArgumentList.Add($arg)
             }
             $proc = [Diagnostics.Process]::Start($info)
