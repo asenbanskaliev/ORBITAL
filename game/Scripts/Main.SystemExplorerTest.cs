@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -38,6 +39,18 @@ public partial class Main
 
         await Click(FindButton("FlightOpenMap"));
 
+        bool skyAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_SKY_AB") == "1";
+        if (skyAB)
+        {
+            _renderer.SystemBackdropEnabled = false;
+            using var orbitalA = await ReadFrame();
+            _renderer.SystemBackdropEnabled = true;
+            using var orbitalB = await ReadFrame();
+            Need(orbitalA.GetData().SequenceEqual(orbitalB.GetData()) && _renderer.SystemBackdropBuilds == 0,
+                "El cielo de Sistema alteró el mapa orbital.");
+            _renderer.SystemBackdropEnabled = false;
+        }
+        byte[]? systemSkyCorner = null;
         var options = FindButton("MapOptions");
         await Click(options);
         await Click(FindButton("MapSwitchView"));
@@ -57,6 +70,34 @@ public partial class Main
         Need(nearest >= 28, $"Un cuerpo interior sigue montado encima del Sol: {nearest:F1}px.");
         CheckGeometry(markers, sun);
         await Capture("sistema");
+        if (skyAB)
+        {
+            using var skyA = await ReadFrame();
+            _renderer.SystemBackdropEnabled = true;
+            using var skyB = await ReadFrame();
+            var ship = markers.Single(m => m.Body.CodeName == "Earth").Point;
+            Vector2I probe = (Vector2I)ship.Round();
+            Need(skyA.GetPixelv(probe).IsEqualApprox(skyB.GetPixelv(probe)),
+                "La banda cambió el marcador de navegación en el centro de Tierra.");
+            double orbitA = OrbitCueContrast(skyA);
+            double orbitB = OrbitCueContrast(skyB);
+            Need(orbitB >= .010 && orbitB >= orbitA * .65,
+                $"La órbita se pierde en el cielo nuevo: luma anterior={orbitA:F3}, nueva={orbitB:F3}.");
+            Need(!skyA.GetData().SequenceEqual(skyB.GetData()), "La capa no hizo diferencia visual.");
+            using var texture = _renderer.SystemBackdropTexture?.GetImage();
+            Need(texture is not null && texture.GetSize() == new Vector2I(960, 540)
+                && texture.GetData().Length == 960 * 540 * 3 && texture.GetData().Max() <= 75,
+                "El cielo excede la resolución o el contraste permitido.");
+            Color minText = new(.66f, .75f, .84f);
+            Color maxSky = new(75 / 255f, 75 / 255f, 75 / 255f);
+            double contrast = (Luminance(minText) + .05) / (Luminance(maxSky) + .05);
+            Need(contrast >= 4.5 && _renderer.SystemBackdropBuilds == 1
+                && _renderer.SystemBackdropBuildMs <= Math.Max(115, _renderer.MapBackdropBuildMs * 1.15),
+                $"Banda o coste fuera de límite: contraste={contrast:F2}; nueva={_renderer.SystemBackdropBuildMs:F2}ms; base={_renderer.MapBackdropBuildMs:F2}ms.");
+            systemSkyCorner = SkyCorner(skyB);
+            await Capture("sistema-cielo-original");
+            GD.Print($"SYSTEMSKY AB contrasteMin={contrast:F2} baseMs={_renderer.MapBackdropBuildMs:F2} nuevaMs={_renderer.SystemBackdropBuildMs:F2} orbitaAB={orbitA:F3}/{orbitB:F3} bytes=1555200 orbitalIgual=True");
+        }
         Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
         var target = _target;
         var inner = FindButton("SystemInner");
@@ -78,6 +119,12 @@ public partial class Main
         Need(innerEarth.DistanceTo(innerSun.Point) > 1.65f * wholeEarth.DistanceTo(sun.Point),
             "El atajo interior no amplió de verdad la órbita de la Tierra.");
         await Capture("planetas-interiores");
+        if (systemSkyCorner is not null)
+        {
+            using var innerFrame = await ReadFrame();
+            Need(systemSkyCorner.SequenceEqual(SkyCorner(innerFrame)) && _renderer.SystemBackdropBuilds == 1,
+                "El cielo se desplazó o regeneró al pasar al encuadre interior.");
+        }
         await Click(whole);
         var outer = _sim.World.Find("Saturn");
         await Click(FindButton("ExploreSaturn"));
@@ -121,6 +168,12 @@ public partial class Main
             foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
                 Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
         await Capture("saturno-titan");
+        if (systemSkyCorner is not null)
+        {
+            using var localFrame = await ReadFrame();
+            Need(systemSkyCorner.SequenceEqual(SkyCorner(localFrame)) && _renderer.SystemBackdropBuilds == 1,
+                "El cielo cambió con el foco Saturno.");
+        }
         await Click(options);
         await Click(FindButton("MapBlueprints"));
         var overlay = _hud.FindChild("MapBlueprintsOverlay", true, false) as Control;
@@ -214,6 +267,45 @@ public partial class Main
                 Input.FlushBufferedEvents();
                 await Frames();
             }
+        }
+
+        async Task<Image> ReadFrame()
+        {
+            _renderer.QueueRedraw();
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            return GetViewport().GetTexture().GetImage();
+        }
+
+        double OrbitCueContrast(Image frame)
+        {
+            var samples = new List<double>();
+            for (int step = 4; step < 128; step += 8)
+            {
+                Vector2 trace = _renderer.ChartOrbitSampleForTest("Jupiter", step, size);
+                Vector2 normal = (trace - new Vector2(size.X * .5f, (size.Y - 32) * .5f)).Normalized();
+                var point = (Vector2I)trace.Round();
+                double peak = 0;
+                for (int j = -1; j <= 1; j++)
+                for (int i = -1; i <= 1; i++) peak = Math.Max(peak, Luminance(frame.GetPixelv(point + new Vector2I(i, j))));
+                double inside = Luminance(frame.GetPixelv((Vector2I)(trace - normal * 4).Round()));
+                double outside = Luminance(frame.GetPixelv((Vector2I)(trace + normal * 4).Round()));
+                samples.Add(peak - (inside + outside) * .5);
+            }
+            samples.Sort();
+            return samples[samples.Count / 2];
+        }
+
+        static byte[] SkyCorner(Image frame)
+        {
+            // Fuera de órbitas, selectores y telemetría en los tres tamaños.
+            using var patch = frame.GetRegion(new Rect2I(54, 138, 30, 30));
+            return patch.GetData();
+        }
+
+        static double Luminance(Color color)
+        {
+            static double Linear(double channel) => channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+            return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
         }
 
         async Task Capture(string name)
