@@ -36,6 +36,9 @@ public static class FlightTutorial
         ArgumentNullException.ThrowIfNull(tutorial);
         ArgumentNullException.ThrowIfNull(simulator);
 
+        if (simulator.Mode == FlightMode.Destroyed)
+            return tutorial;
+
         while (tutorial.Current is { } step && IsSatisfied(step.Id, simulator))
         {
             if (!tutorial.TryComplete(step.Id))
@@ -50,7 +53,7 @@ public static class FlightTutorial
     private static bool IsSatisfied(string stepId, FlightSimulator simulator)
         => stepId switch
         {
-            "launch" => simulator.Mode != FlightMode.Landed,
+            "launch" => simulator.Mode is FlightMode.Physics or FlightMode.OnRails,
             "altitude" => simulator.Altitude > MinimumAltitude,
             "stage" => simulator.Vessel.ActiveStageIndex > 0,
             "landed" => simulator.Mode is FlightMode.Landed or FlightMode.Splashed,
