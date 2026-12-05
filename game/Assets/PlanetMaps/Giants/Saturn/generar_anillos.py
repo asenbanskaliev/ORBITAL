@@ -51,7 +51,19 @@ tone = .963+.043*np.cos(r*21)+.026*np.cos(r*68) + .011*np.sin(theta*5+r*13)
 dsun = x*S[0] + y*S[1] + z*S[2]
 miss = np.sqrt(np.maximum(r*r-dsun*dsun,0))
 shadow = (1-smooth(.975,1.035,miss)) * (1-smooth(-.04,.02,dsun))
-color = tone[...,None]*np.array([.89,.81,.68])*(1-shadow[...,None]*.72)
+# Separa opacidad geométrica y luz: las zonas densas dispersan más luz
+# visible fuera de la sombra. Dentro, queda un reflejo tenue y más neutro.
+# Es un modelo visual propio, no una calibración fotométrica de Cassini.
+density = np.clip(rho(r) / .81, 0, 1)
+side_light = np.clip(.5 + .5 * dsun / np.maximum(r, INNER), 0, 1)
+sunlit = tone[..., None] * (
+    np.array([.87,.80,.69]) + density[..., None] * np.array([.055,.052,.045])
+    + side_light[..., None] * np.array([.045,.040,.030])
+)
+indirect = tone[..., None] * (
+    np.array([.19,.18,.17]) + density[..., None] * np.array([.035,.030,.025])
+)
+color = sunlit * (1-shadow[..., None]) + indirect * shadow[..., None]
 # El medio texel de filtrado lineal se amplía con la inclinación.
 # Reservar su margen dentro de los dos bordes para no teñir fuera.
 edge = smooth(INNER+.011, INNER+.025, r) * (1-smooth(OUTER-.025, OUTER-.011, r))

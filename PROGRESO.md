@@ -1524,3 +1524,7 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+- Saturno: candidato de luz precalculada en las bandas. Siluetas alfa y sombra
+  sobre el disco intactas. La regresión visual y de contraste debe pasar en
+  Windows antes de incorporarlo.
