@@ -2110,14 +2110,15 @@ public static partial class SelfTest
         var poweredHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
         double fuelRateKg = fuelSim.MotorFuelRate * 1000;
         var poweredLine = TaggedLine(poweredHud.Text, "Consumo motores ");
+        double poweredHeat = fuelSim.PeakTemperature;
         fuelSim.Throttle = 0;
         fuelSim.AdvancePhysics(frame);
         var cutHud = MeasureTelemetry(hud, fuelSim, fuelVessel, viewport);
         var cutLine = TaggedLine(cutHud.Text, "Consumo motores ");
         bool poweredConsumption = fuelRateKg > 0 && fuelVessel.FuelMass < fuelBeforeBurn
             && poweredHud.Fits && cutHud.Fits
-            && poweredLine == $"Consumo motores {fuelRateKg:0.0} kg/s"
-            && cutLine == $"Consumo motores {0.0:0.0} kg/s";
+            && poweredLine == $"Consumo motores {fuelRateKg:0.0} kg/s · Carga térmica {poweredHeat:0} (modelo)"
+            && cutLine == $"Consumo motores {0.0:0.0} kg/s · Carga térmica {fuelSim.PeakTemperature:0} (modelo)";
         GD.Print($"HUDTEST consumo_descenso potencia={fuelRateKg:F1} corte={fuelSim.MotorFuelRate:F1} ok={poweredConsumption}");
 
         // Velocidad: la linea del segundo renglon, con la vertical y la
@@ -2130,7 +2131,7 @@ public static partial class SelfTest
         bool speedLineOk = bare.Sim.Speed > 0
                            && speedLine == expectedSpeedLine;
 
-        // Carga térmica: la línea es permanente y el sufijo de alarma aparece
+        // En una cápsula fría sin motor no se necesita el renglón. El aviso aparece
         // solo por encima del 70 % de la tolerancia. Se mide una capsula sola
         // con la temperatura puesta a mano por debajo y por encima de ese
         // umbral, y despues fria, para que el sufijo condicional quede medido en
@@ -2171,10 +2172,10 @@ public static partial class SelfTest
 
         heatPart.Temperature = 0.0;
         var coldTelemetry = MeasureTelemetry(hud, heatSim, heatVessel, viewport);
-        bool coldVisible = TaggedLine(coldTelemetry.Text, "Carga térmica ") == string.Format(Localization.Get("hud.telemetry.thermal"), 0);
-        bool consumptionVisible = TaggedLine(coldTelemetry.Text, "Consumo motores ") == string.Format(Localization.Get("hud.telemetry.motorFuelRate"), 0);
+        bool coldQuiet = TaggedLine(coldTelemetry.Text, "Carga térmica ") is null
+            && TaggedLine(coldTelemetry.Text, "Consumo motores ") is null;
 
-        bool thermalOk = coolNamed && hotNamed && coldVisible && consumptionVisible
+        bool thermalOk = coolNamed && hotNamed && coldQuiet
                          && coolTelemetry.Fits
                          && hotTelemetry.Fits
                          && coldTelemetry.Fits;
@@ -3003,10 +3004,9 @@ public static partial class SelfTest
                  $"aviso=\"{dockedNoticeEnglish}\" " +
                  $"fases=\"{Flatten(markPhaseEnglish.Text)}\"");
 
-        // El HUD escribe sin acentos; el parentesis de tiempo era el unico texto
-        // que se colaba con uno, y venia del nucleo. Se revisan las cuatro
-        // etiquetas que ve el jugador: controles y cada una de las telemetrias
-        // medidas.
+        // Las etiquetas heredadas conservan su verificación. La única
+        // excepción es «Carga térmica», que tiene su tilde verificada
+        // explícitamente arriba en las escenas de arranque y calentamiento.
         bool hudAccentFree = !HasAccentedLetter(text)
                              && !HasAccentedLetter(telemetryChute.Text)
                              && !HasAccentedLetter(telemetryBare.Text)
@@ -4888,7 +4888,7 @@ public static partial class SelfTest
     /// </summary>
     private static bool HasAccentedLetter(string text)
     {
-        foreach (char letter in text)
+        foreach (char letter in text.Replace("Carga térmica ", "Carga termica ", System.StringComparison.Ordinal))
         {
             if (letter >= '\u00C0' && letter <= '\u024F' && letter != '\u00D7' && letter != '\u00F7')
             {

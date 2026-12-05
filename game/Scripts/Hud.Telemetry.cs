@@ -50,9 +50,17 @@ public partial class Hud : CanvasLayer
                     Sim.OverheatedPart.Definition.DisplayName)
                 : "\n" + TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed);
 
-        // La carga térmica siempre es visible; el aviso sólo aparece cerca del límite.
-        string thermal = string.Empty;
+        // Mantén un solo renglón adicional: una banda alta recorta las
+        // explicaciones de los demás sistemas cerca del centro de la nave.
         double peak = Sim.PeakTemperature;
+        bool hasMotor = Vessel.Parts.Any(p => p.Attached && p.IsEngine);
+        string instruments = (hasMotor, peak > 1.0) switch
+        {
+            (true, _) => TelemetryLine("hud.telemetry.motorFuelRate", Sim.MotorFuelRate * 1000.0)
+                + " · " + TelemetryLine("hud.telemetry.thermal", peak),
+            (false, true) => TelemetryLine("hud.telemetry.thermal", peak),
+            _ => string.Empty,
+        };
         if (peak > 1.0)
         {
             double tolerance = Vessel.Parts
@@ -60,9 +68,11 @@ public partial class Hud : CanvasLayer
                 .Select(p => p.Definition.HeatTolerance)
                 .DefaultIfEmpty(400)
                 .Min();
-
-            thermal = peak > tolerance * 0.7 ? Localized("hud.telemetry.thermal.alarm") : string.Empty;
+            if (peak > tolerance * 0.7)
+                instruments += Localized("hud.telemetry.thermal.alarm");
         }
+        if (instruments.Length != 0)
+            instruments += "\n";
 
         // Piezas con mecanica propia: carga electrica, booster solido, globo,
         // ruedas, aletas, paracaidas, torre de escape, carenado, sonda, RCS y
@@ -162,8 +172,7 @@ public partial class Hud : CanvasLayer
             descent +
             $"{orbit}\n" +
             TelemetryLine("hud.telemetry.fuel", Vessel.FuelMass, Vessel.TotalMass, Vessel.DeltaV) + "\n" +
-            TelemetryLine("hud.telemetry.motorFuelRate", Sim.MotorFuelRate * 1000.0) + "\n" +
-            TelemetryLine("hud.telemetry.thermal", peak) + thermal + "\n" +
+            instruments +
             // El empuje va en toneladas-fuerza (tf) y no en toneladas (t), que en
             // el resto de la linea y del HUD es masa. Los dos numeros hablan del
             // mismo empuje: el maximo de la etapa activa, que es el que usa la
