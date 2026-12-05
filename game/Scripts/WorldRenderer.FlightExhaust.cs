@@ -31,6 +31,27 @@ public partial class WorldRenderer
 
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
         float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
+        if (inAir && ShowGroundExhaustVapor && sim.Altitude is >= 0 and < 34 && sim.VerticalSpeed > -3)
+        {
+            Vec2d radial = body.Position.Normalized;
+            // Solo una capa localizada cerca de la superficie y cuando la
+            // nave apunta hacia arriba. No reproduce penachos del mundo real.
+            if (Vec2d.Dot(radial, Vec2d.FromAngle(body.Angle + System.Math.PI / 2)) > .82)
+            {
+                float vaporStrength = 0;
+                foreach (PartInstance part in sim.Vessel.Parts)
+                {
+                    if (part.Definition.Thrust <= 0) continue;
+                    float candidate = (float)System.Math.Clamp(
+                        VisiblePower(sim, part, hasReachableFuel) / part.Definition.Thrust, 0, 1);
+                    vaporStrength = Mathf.Max(vaporStrength, candidate);
+                }
+                if (vaporStrength > 0)
+                    DrawGroundExhaustVapor(sim, radial, reference, center, scale,
+                        referenceAngle, vaporStrength, viewportScale);
+            }
+        }
+
         foreach (PartInstance part in sim.Vessel.Parts)
         {
             double power = VisiblePower(sim, part, hasReachableFuel);
@@ -95,8 +116,8 @@ public partial class WorldRenderer
         const int width = 64, height = 144;
         using Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
         var fringe = inAir ? new Color(.86f, .29f, .09f) : new Color(.33f, .50f, .74f);
-        var body = inAir ? new Color(1f, .56f, .22f) : new Color(.92f, .73f, .48f);
-        var tip = new Color(1, .96f, .84f);
+        var body = inAir ? new Color(1f, .44f, .13f) : new Color(.86f, .77f, .63f);
+        var tip = inAir ? new Color(1, .90f, .71f) : new Color(.98f, .97f, .89f);
         for (int y = 0; y < height; y++)
         {
             float t = (float)y / (height - 1);
@@ -117,6 +138,63 @@ public partial class WorldRenderer
             }
         }
         return ImageTexture.CreateFromImage(image);
+    }
+
+    internal bool ShowGroundExhaustVapor { get; set; } = true;
+    private Texture2D? _groundExhaustVapor;
+
+    private void DrawGroundExhaustVapor(FlightSimulator sim, Vec2d radial, Vec2d reference, Vector2 center,
+        double scale, double referenceAngle, float strength, float viewportScale)
+    {
+        double surfaceRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+        Vector2 anchor = ToScreen(radial * (surfaceRadius + .08), reference, center, scale, referenceAngle);
+        Vector2 up = (ToScreen(radial * (surfaceRadius + 1), reference, center, scale, referenceAngle)
+            - anchor).Normalized();
+        if (up == Vector2.Zero) return;
+        float range = Mathf.Clamp((float)scale * (3.4f + strength * 2.4f), 12, 118 * viewportScale);
+        float visible = 1 - Mathf.SmoothStep(12, 34, (float)sim.Altitude);
+        if (visible < .01f) return;
+        Texture2D mask = _groundExhaustVapor ??= CreateGroundExhaustVapor();
+        float t = (float)(sim.Time % 1024) * 2.5f;
+        DrawSetTransform(anchor, up.Angle() + Mathf.Pi * .5f);
+        for (int i = 0; i < 3; i++)
+        {
+            float sway = Mathf.Sin(t + i * 1.8f);
+            float x = ((i - 1) * .52f + .11f * sway) * range;
+            float radius = range * (.61f + .07f * Mathf.Cos(t * .6f + i));
+            float height = range * (.34f + .08f * Mathf.Sin(t + i));
+            var color = i == 1
+                ? new Color(.96f, .84f, .71f, visible * (.20f + .40f * strength))
+                : new Color(.78f, .78f, .77f, visible * (.14f + .29f * strength));
+            DrawTextureRect(mask, new Rect2(x - radius, -height, radius * 2, height), false, color);
+        }
+        DrawSetTransform(Vector2.Zero);
+    }
+
+    private static Texture2D CreateGroundExhaustVapor()
+    {
+        const int width = 64, height = 40;
+        using Image mask = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        for (int y = 0; y < height; y++)
+        {
+            float row = (float)y / (height - 1);
+            for (int x = 0; x < width; x++)
+            {
+                float col = (float)x / (width - 1);
+                float soft = 0;
+                for (int i = 0; i < 5; i++)
+                {
+                    float q = (col - (.19f + i * .155f)) / (.24f - .023f * (i % 2));
+                    float v = (row - (.54f + .12f * Mathf.Cos(i * 2.1f))) / (.43f - .044f * (i % 3));
+                    soft = 1 - (1 - soft) * (1 - Mathf.SmoothStep(0, .90f, 1 - q * q - v * v));
+                }
+                float edges = Mathf.SmoothStep(0, .09f, col) * (1 - Mathf.SmoothStep(.91f, 1, col)) *
+                    Mathf.SmoothStep(0, .10f, row) * (1 - Mathf.SmoothStep(.88f, 1, row));
+                float curl = .87f + .13f * Mathf.Sin(row * 12f + Mathf.Cos(col * 22f) * 1.5f);
+                mask.SetPixel(x, y, new Color(1, 1, 1, soft * edges * curl));
+            }
+        }
+        return ImageTexture.CreateFromImage(mask);
     }
 
     private Texture2D? _flightExhaustTexture;

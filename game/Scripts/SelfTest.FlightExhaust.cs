@@ -127,9 +127,48 @@ public static partial class SelfTest
                     Need(Difference(oldAir, newAir) > 200
                         && AffectedRows(offAir, newAir) > AffectedRows(offAir, oldAir) + 10,
                         "El perfil en la atmósfera de juego no gana claridad.");
+                    var pad = CreateNearSurface(earth, 2.0);
+                    Need(pad.AirDensity > 0 && pad.Altitude > 0 && pad.Altitude < 34, "Falta el caso terrestre próximo al suelo.");
+                    renderer.ShowGroundExhaustVapor = false;
+                    using Image padDry = await Capture(label + "-superficie-sin-vapor");
+                    renderer.ShowGroundExhaustVapor = true;
+                    using Image padWet = await Capture(label + "-superficie-con-vapor");
+                    using Image padStill = await Capture(label + "-superficie-en-pausa");
+                    int groundDiff = Difference(padDry, padWet);
+                    Need(groundDiff > 350 && groundDiff < size.X * 120 && Difference(padWet, padStill) == 0,
+                        "Falta la nube local, es excesiva o no respeta la pausa.");
+                    var padLater = CreateNearSurface(earth, 2.38);
+                    using Image padMotion = await Capture(label + "-superficie-movimiento");
+                    Need(Difference(padWet, padMotion) > 400, "El vapor no tiene movimiento visual.");
+                    padLater.Throttle = 0;
+                    using Image padCut = await Capture(label + "-superficie-tras-corte");
+                    renderer.ShowGroundExhaustVapor = false;
+                    using Image padCutControl = await Capture(label + "-superficie-tras-corte-control");
+                    Need(Difference(padCut, padCutControl) == 0, "Quedó vapor de plataforma sin empuje.");
+
+                    var moon = CreateNearSurface(system.Require("Moon"), 2.0);
+                    Need(moon.AirDensity == 0 && Count(moon) == active, "Falta el caso lunar en vacío con motor.");
+                    using Image moonDry = await Capture(label + "-luna-control");
+                    renderer.ShowGroundExhaustVapor = true;
+                    using Image moonWet = await Capture(label + "-luna-sin-vapor");
+                    Need(Difference(moonDry, moonWet) == 0, "El vapor de plataforma apareció en vacío.");
+                    GD.Print($"ESCAPELEGIBLE vapor={groundDiff} lunaSinVapor=True pausa=True");
+
                     renderer.Zoom = zoom;
                     renderer.Sim = sim;
                     GD.Print("ESCAPELEGIBLE tierra=True orbita=True giro=True");
+
+                    FlightSimulator CreateNearSurface(CelestialBody body, double time)
+                    {
+                        Vec2d p = Vec2d.FromAngle(groundAngle,
+                            system.SurfaceRadiusAt(body, groundAngle) + 12);
+                        var scene = new FlightSimulator(system, vessel, body,
+                            new OrbitalState(time, p, CoRotation.VelocityAt(body, p))) { Throttle = 1 };
+                        scene.RigidBody.Angle = groundAngle - Math.PI / 2;
+                        renderer.Sim = scene;
+                        renderer.Zoom = .82;
+                        return scene;
+                    }
                 }
                 sim.Throttle = 0;
                 Need(Count(sim) == 0, "La llama líquida no debe quedar con acelerador cero.");
