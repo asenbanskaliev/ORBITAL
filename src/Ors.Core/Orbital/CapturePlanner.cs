@@ -31,7 +31,8 @@ public static class CapturePlanner
     {
         ArgumentNullException.ThrowIfNull(orbit);
 
-        if (desiredPeriapsis <= 0 || maxDeltaV <= 0)
+        if (!double.IsFinite(now) || !double.IsFinite(desiredPeriapsis) || !double.IsFinite(maxDeltaV)
+            || desiredPeriapsis <= 0 || maxDeltaV <= 0)
         {
             return null;
         }
@@ -42,6 +43,7 @@ public static class CapturePlanner
         }
 
         OrbitalState state = orbit.StateAt(now);
+        if (desiredPeriapsis > state.Radius) return null;
         double mu = orbit.GravitationalParameter;
 
         double low = 0.0;
@@ -85,7 +87,7 @@ public static class CapturePlanner
     {
         ArgumentNullException.ThrowIfNull(orbit);
 
-        if (orbit.IsClosed)
+        if (orbit.IsClosed || !double.IsFinite(now))
         {
             return null;
         }
@@ -115,10 +117,11 @@ public static class CapturePlanner
         var state = orbit.StateAt(time2);
         double circular = KeplerSolver.CircularVelocity(orbit.GravitationalParameter, state.Radius);
 
-        // Velocidad circular menos velocidad actual: negativo si hay que frenar.
-        double deltaV = circular - state.Speed;
-
-        return new ManoeuvreNode(orbit, time2, deltaV, 0);
+        // La velocidad circular es transversal incluso si el encendido
+        // llega ligeramente después del periapsis. Restar sólo magnitudes
+        // mantendría una componente radial y una órbita excéntrica.
+        Vec2d targetVelocity = state.Position.Normalized.Perpendicular * (orbit.Direction * circular);
+        return ManoeuvreNode.FromVelocityChange(orbit, time2, targetVelocity - state.Velocity);
     }
 
     private static double PeriapsisAfter(OrbitalState state, Vec2d direction, double deltaV, double mu)
