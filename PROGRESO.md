@@ -1524,3 +1524,8 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+
+## 05/12/2026 — Integración aislada de agua física y visual
+
+Se porta el arte `1e0330ce` sobre la física `74540958` basada en main `6d25a202`. Se elimina el doble movimiento visual, se usa el mismo campo de altura y se conecta el volumen desplazado al pulso mediante una muestra de pico del núcleo. El banco anterior comprueba las esquinas pintadas contra la posición y el giro reales; no se afirma aceptación hasta superar Windows y revisar capturas. Bolsas de recuperación pendientes.

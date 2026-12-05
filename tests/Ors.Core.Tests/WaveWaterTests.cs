@@ -85,11 +85,16 @@ public sealed class WaveWaterTests
         Assert.Equal(wave.RigidBody.Position.AngleRadians,
             MathUtil.NormalizeAngle(longitude + wave.CurrentBody.RotationAt(contact)), 9);
         Assert.Null(wave.OceanImmersion);
+        Assert.Equal(0, wave.OceanImpactPeakVolume);
+        Assert.Equal(0, wave.OceanImpactPeakVolumeRate);
         var impact = wave.LastImpactSpeed;
         Assert.False(wave.AdvancePhysics(.025).Splashed);
         var first = Assert.IsType<OceanImmersionSample>(wave.OceanImmersion);
         Assert.True(first.SubmergedVolume > 0 && first.VolumeRate > 0 && first.Time == contact);
+        Assert.Equal(first.SubmergedVolume, wave.OceanImpactPeakVolume);
+        Assert.Equal(first.VolumeRate, wave.OceanImpactPeakVolumeRate);
         bool hasNegative = false;
+        double peakVolume = 0, peakRate = 0;
         for (int i = 0; i < 240; i++)
         {
             Assert.False(wave.AdvancePhysics(.05).Splashed);
@@ -97,6 +102,18 @@ public sealed class WaveWaterTests
             Assert.InRange(sample.SubmergedVolume, 0, Buoyancy.DisplacedVolume(wave.Vessel));
             Assert.True(double.IsFinite(sample.VolumeRate));
             hasNegative |= sample.VolumeRate < -.001;
+            if (i == 9)
+            {
+                peakVolume = wave.OceanImpactPeakVolume;
+                peakRate = wave.OceanImpactPeakVolumeRate;
+                Assert.InRange(peakVolume, first.SubmergedVolume, Buoyancy.DisplacedVolume(wave.Vessel));
+                Assert.True(peakRate >= first.VolumeRate);
+            }
+            else if (i > 9)
+            {
+                Assert.Equal(peakVolume, wave.OceanImpactPeakVolume);
+                Assert.Equal(peakRate, wave.OceanImpactPeakVolumeRate);
+            }
         }
         Assert.True(hasNegative);
         Assert.Equal(contact, wave.OceanContactTime);
@@ -107,6 +124,8 @@ public sealed class WaveWaterTests
         Assert.Null(wave.OceanContactTime);
         Assert.Null(wave.OceanContactLongitude);
         Assert.Null(wave.OceanImmersion);
+        Assert.Equal(0, wave.OceanImpactPeakVolume);
+        Assert.Equal(0, wave.OceanImpactPeakVolumeRate);
         wave.AdvancePhysics(.025);
         Assert.Null(wave.OceanContactTime);
         Assert.Equal(0, wave.OceanImmersion!.Value.VolumeRate);

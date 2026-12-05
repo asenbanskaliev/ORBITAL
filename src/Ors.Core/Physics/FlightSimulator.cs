@@ -222,6 +222,8 @@ public sealed class FlightSimulator
     private double? _oceanContactTime;
     private double _oceanContactLongitude;
     private OceanImmersionSample? _oceanImmersion;
+    private double _oceanImpactPeakVolume;
+    private double _oceanImpactPeakVolumeRate;
     private CelestialBody? _oceanContactBody;
 
     /// <summary>Instante de la entrada real en el océano de esta sesión; cargar no recrea un golpe.</summary>
@@ -230,6 +232,10 @@ public sealed class FlightSimulator
 
     /// <summary>Longitud local del impacto, en radianes y solidaria a la rotación de Tierra.</summary>
     public double? OceanContactLongitude => OceanContactTime.HasValue ? _oceanContactLongitude : null;
+
+    /// <summary>Picos de entrada en los primeros 250 ms, independientes de la frecuencia de dibujo.</summary>
+    public double OceanImpactPeakVolume => OceanContactTime.HasValue ? _oceanImpactPeakVolume : 0;
+    public double OceanImpactPeakVolumeRate => OceanContactTime.HasValue ? _oceanImpactPeakVolumeRate : 0;
 
     /// <summary>Muestra del último subpaso de agua, sin alterar las fuerzas ni el guardado.</summary>
     public OceanImmersionSample? OceanImmersion => Mode == FlightMode.Splashed && _oceanContactBody == CurrentBody
@@ -916,6 +922,7 @@ public sealed class FlightSimulator
                 _oceanContactTime = OceanSurface.HasWaves(CurrentBody) ? Time : null;
                 _oceanContactLongitude = MathUtil.NormalizeAngle(angle - CurrentBody.RotationAt(Time));
                 _oceanImmersion = null;
+                _oceanImpactPeakVolume = _oceanImpactPeakVolumeRate = 0;
                 Warp.Reset();
                 return new StepResult(false, false, false, impactSpeed, splashed: true);
             }
@@ -1044,6 +1051,13 @@ public sealed class FlightSimulator
             ? (water.SubmergedVolume - last.SubmergedVolume) / (Time - last.Time)
             : _oceanContactTime == Time ? water.SubmergedVolume / dt : 0;
         _oceanImmersion = new(Time, water.SubmergedVolume, rate);
+        if (_oceanContactTime is double contact && Time >= contact && Time - contact <= .25)
+        {
+            if (double.IsFinite(water.SubmergedVolume))
+                _oceanImpactPeakVolume = Math.Max(_oceanImpactPeakVolume, water.SubmergedVolume);
+            if (double.IsFinite(rate))
+                _oceanImpactPeakVolumeRate = Math.Max(_oceanImpactPeakVolumeRate, rate);
+        }
 
         _rigidBody.Step(dt, gravity);
         Time += dt;
