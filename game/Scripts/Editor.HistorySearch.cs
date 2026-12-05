@@ -31,6 +31,7 @@ public partial class Editor
         };
         _catalogSearch.AddThemeFontSizeOverride("font_size", 12);
         row.AddChild(_catalogSearch);
+        BuildFavorites(column);
         _catalogSearch.TextChanged += _ => {
             _paletteScroll.ScrollVertical = 0;
             RefreshEditorSearch();
@@ -45,13 +46,15 @@ public partial class Editor
         if (_catalogSearch is null) return;
         _catalogSearch.PlaceholderText = DeckText("Buscar pieza", "Find part");
         _catalogSearch.AccessibilityName = _catalogSearch.PlaceholderText;
-        _catalogEmpty.Text = DeckText("Sin resultados", "No matches");
+        _catalogEmpty.Text = _onlyFavorites && _favorites.Count == 0
+            ? DeckText("Sin favoritos", "No favorites") : DeckText("Sin resultados", "No matches");
         string query = _catalogSearch.Text;
         foreach (var pair in _editorPartLabels)
         {
             PartDefinition part = pair.Value;
             string family = _editorFamilies.FirstOrDefault(f => f.Parts.Contains(part)).Label?.Text ?? "";
-            pair.Key.Visible = CatalogSearch.Matches(query, part.Id, part.DisplayName,
+            pair.Key.Visible = (!_onlyFavorites || _favorites.Contains(part.Id))
+                && CatalogSearch.Matches(query, part.Id, part.DisplayName,
                 EditorPartName(part), part.Category.ToString(), EditorCategory(part.Category), family);
         }
         foreach (var pair in _editorCategoryLabels)
@@ -59,6 +62,7 @@ public partial class Editor
         foreach (var family in _editorFamilies)
             family.Label.Visible = _editorPartLabels.Any(p => family.Parts.Contains(p.Value) && p.Key.Visible);
         _catalogEmpty.Visible = !_editorPartLabels.Any(p => p.Key.Visible);
+        RefreshFavorites();
         _editorUndo.Disabled = !_designHistory.CanUndo;
         _editorRedo.Disabled = !_designHistory.CanRedo;
         _editorUndo.AccessibilityName = _editorUndo.TooltipText = DeckText("Deshacer (Ctrl+Z)", "Undo (Ctrl+Z)");

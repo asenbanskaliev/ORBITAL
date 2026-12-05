@@ -80,6 +80,7 @@ public partial class Editor
             Need(_catalogEmpty.Visible && !_editorPartLabels.Any(p => p.Key.Visible), "sin resultados");
             _catalogSearch.Text = ""; RefreshEditorSearch(); _catalogSearch.ReleaseFocus();
             Need(_editorPartLabels.All(p => p.Key.Visible), "restaurar catálogo");
+            await VerifyFavorites(pair);
 
             PressKey(Key.Escape);
             await Frames();
@@ -122,6 +123,52 @@ public partial class Editor
         {
             GD.Print($"EDITOREDICION FALLIDO {error}");
             GetTree().Quit(1);
+        }
+    }
+
+    private async Task VerifyFavorites(string design)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "ors-fav-" + Guid.NewGuid().ToString("N"));
+        _favoritesPathOverride = Path.Combine(folder, "favoritos.json");
+        try
+        {
+            LoadFavorites();
+            var previous = _career.Funds;
+            _selected = PartCatalog.Require("engine_hawk");
+            RefreshEditorSearch();
+            Click(_favoriteSelected.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(_favorites.Contains("engine_hawk") && _favoriteSelected.Text == "★"
+                && _career.Funds == previous, "favorito no modifica economía");
+            Click(_favoriteFilter.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(_onlyFavorites && _editorPartLabels.Count(p => p.Key.Visible) == 1
+                && _editorPartLabels.Single(p => p.Key.Visible).Value.Id == "engine_hawk",
+                "filtrar favorito");
+            await Capture("favoritos");
+            LoadFavorites();
+            Need(_favorites.Contains("engine_hawk"), "persistencia de favoritos");
+            _catalogSearch.Text = "zzzzzz";
+            RefreshEditorSearch();
+            Need(_catalogEmpty.Visible, "búsqueda combinada");
+            _catalogSearch.Text = "";
+            RefreshEditorSearch();
+            Click(_favoriteSelected.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(_catalogEmpty.Visible && _favorites.Count == 0, "quitar favorito");
+            Click(_favoriteFilter.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(!_onlyFavorites && _editorPartLabels.All(p => p.Key.Visible)
+                && VesselDesignStore.ToJson(_vessel) == design && _career.Funds == previous,
+                "restauración del catálogo sin editar");
+            GD.Print("EDITORFAVORITOS OK persistencia=True filtro=True economia=True borrador=True");
+        }
+        finally
+        {
+            _favoritesPathOverride = null;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            LoadFavorites();
+            RefreshEditorSearch();
         }
     }
 
