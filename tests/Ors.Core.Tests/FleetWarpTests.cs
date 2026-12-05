@@ -160,4 +160,47 @@ public class FleetWarpTests
         Assert.Equal(VesselFleet.WarpStopReason.None, fleet.LastWarpStop);
         Assert.Equal(.2, ship.Time, 6);
     }
+
+    [Fact]
+    public void RelojesDistintos_NoSePropaganIndependientementeEnRieles()
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        world.Seal();
+        var fleet = new VesselFleet(world);
+        var first = AddCircular(fleet, body, 300_000);
+        var orbit = ConicOrbit.Circular(body.Radius + 400_000, body.Mass, 20);
+        var second = fleet.Add(TestVessels.SingleStage(), body, orbit.Origin);
+        fleet.Warp.SetIndex(fleet.Warp.MaxIndex);
+
+        fleet.Advance(.1);
+
+        Assert.Equal(0, fleet.Warp.Index);
+        Assert.Equal(VesselFleet.WarpStopReason.ClockMismatch, fleet.LastWarpStop);
+        Assert.False(fleet.IsSynchronized);
+        Assert.Equal(.1, first.Time, 6);
+        Assert.Equal(20.1, second.Time, 6);
+    }
+
+    [Fact]
+    public void UnaNaveDestruida_NoInvalidaElRelojDeLasVivas()
+    {
+        var world = new SolarSystem();
+        var body = world.Add("Mundo", 100_000, 9.8);
+        world.Seal();
+        var fleet = new VesselFleet(world);
+        var ship = AddCircular(fleet, body, 300_000);
+        var destroyed = AddCircular(fleet, body, 400_000);
+        destroyed.RestoreState(0, destroyed.RigidBody.Position, destroyed.RigidBody.Velocity, 0,
+            FlightMode.Destroyed, 0);
+
+        fleet.Advance(.5);
+        Assert.True(fleet.IsSynchronized);
+        fleet.Warp.SetIndex(fleet.Warp.MaxIndex);
+        fleet.Advance(.01);
+
+        Assert.True(fleet.IsSynchronized);
+        Assert.Equal(FlightMode.OnRails, ship.Mode);
+        Assert.Equal(0, destroyed.Time);
+    }
 }
