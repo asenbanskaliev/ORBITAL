@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64">
+ <defs>
+  <linearGradient id="tapa" x2="1" y2="0"><stop stop-color="#707975"/><stop offset=".31" stop-color="#bdc0b5"/><stop offset=".56" stop-color="#d7d6c7"/><stop offset="1" stop-color="#777e77"/></linearGradient>
+ </defs>
+ <path d="M40 43Q41 35 48 30l7-3h18l7 3q7 5 8 13l1 21H39Z" fill="url(#tapa)"/>
+ <path d="M40 51h48l1 13H39Z" fill="#777e76"/>
+ <path d="M41 54h46M48 46l3-12m29 12-3-12" fill="none" stroke="#505955" stroke-width=".9" opacity=".67"/>
+ <path d="M56 28h16l4 4H52Z" fill="#626b65"/>
+ <path d="M60 38h8m-7 2h6" fill="none" stroke="#a08562" stroke-width="1.25" opacity=".76"/>
+</svg>
