@@ -88,6 +88,10 @@ public partial class Editor
         if (disconnected || part.CustomColor is not null || EditorPieceArt(part.Definition.Id) is not Texture2D art)
             return false;
 
+        // El Hawk montado tiene material propio. La miniatura sigue en EditorPieceArt.
+        if (part.Definition.Id == "engine_hawk" && !_hawkMountedClassicForAudit)
+            art = MountedHawkArt() ?? art;
+
         var size = bottomRight - topLeft;
         var center = topLeft + size * .5f;
         if ((part.Rotation & 1) != 0)
@@ -125,6 +129,13 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_HAWK_MONTADO_AB") == "1")
+            {
+                await RunMountedHawkAudit(path);
+                GetTree().Quit();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
             {
                 await RunEditorTankArtCase();
