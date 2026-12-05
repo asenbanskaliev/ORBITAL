@@ -29,6 +29,7 @@ public partial class Hud
     private Label _compactMapAltitude = null!;
     private Label _compactMapFuel = null!;
     private Label _compactMapClock = null!;
+    private Label _compactWarpMode = null!;
     private Label _compactMapStatus = null!;
     private Label _compactMapTarget = null!;
     private Label _compactMapApproach = null!;
@@ -95,6 +96,9 @@ public partial class Hud
         _compactMapClock.CustomMinimumSize = new Vector2(30, 0);
         readings.AddChild(_compactMapClock);
         _compactWarpIncrease = MapStepButton(readings, "MapWarpIncrease", "+", () => selectWarpStep(1));
+        _compactWarpMode = MapLabel("MapWarpMode");
+        _compactWarpMode.AddThemeFontSizeOverride("font_size", 11);
+        readings.AddChild(_compactWarpMode);
 
         var actions = new VBoxContainer { Name = "MapActions", MouseFilter = Control.MouseFilterEnum.Ignore };
         actions.AddThemeConstantOverride("separation", 5);
@@ -229,6 +233,9 @@ public partial class Hud
         _compactMapClock.TooltipText = es
             ? "Tiempo efectivo · " + (physics ? "Física" : "Rieles")
             : "Effective time · " + (physics ? "Physics" : "On rails");
+        _compactWarpMode.Text = es ? (physics ? "Física" : "Rieles") : (physics ? "Physics" : "Rails");
+        _compactWarpMode.AddThemeColorOverride("font_color", physics
+            ? new Color(.73f, .8f, .89f) : new Color(.68f, .85f, 1f));
         RefreshWarpStep(_compactWarpDecrease, -1, es ? "Reducir velocidad del tiempo" : "Decrease time speed");
         RefreshWarpStep(_compactWarpIncrease, 1, es ? "Aumentar velocidad del tiempo" : "Increase time speed");
 
