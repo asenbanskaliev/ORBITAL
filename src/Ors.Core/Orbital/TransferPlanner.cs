@@ -163,7 +163,7 @@ public static class TransferPlanner
         ConicOrbit ship = shipOrbit!;
         ConicOrbit target = targetOrbit!;
 
-        Vec2d shipPosition = ship.PositionAt(now);
+        int direction = ship.Direction;
         double transferAxis = (r1 + r2) * 0.5;
 
         // Velocidad circular en cada extremo.
@@ -173,7 +173,9 @@ public static class TransferPlanner
         // Ecuacion de Hohmann, valida tambien cuando el destino esta mas cerca
         // (en ese caso la quema de salida da negativa: hay que frenar).
         double departureDeltaV = v1 * (System.Math.Sqrt(2.0 * r2 / (r1 + r2)) - 1.0);
-        double arrivalDeltaV = v2 * (1.0 - System.Math.Sqrt(2.0 * r1 / (r1 + r2)));
+        // El delta-v de llegada se mide en el sentido de la transferencia.
+        // Si el destino gira en sentido contrario, incluye invertir el giro.
+        double arrivalDeltaV = v2 * (direction * target.Direction - Math.Sqrt(2.0 * r1 / (r1 + r2)));
 
         // Medio periodo de la elipse de transferencia.
         double transferTime = System.Math.PI
@@ -185,29 +187,29 @@ public static class TransferPlanner
         // Al llegar, el destino tiene que estar a 180 grados de la salida. Por lo
         // tanto al partir tiene que ir ese angulo por delante, menos lo que se
         // mueve durante la transferencia.
-        double requiredPhase = MathUtil.NormalizeAngle(System.Math.PI - targetMeanMotion * transferTime);
+        double requiredPhase = MathUtil.NormalizeAngle(direction * Math.PI
+            - target.Direction * targetMeanMotion * transferTime);
+        double nextWindow = FindNextWindow(ship, target, requiredPhase, now);
 
         double eccentricity = System.Math.Abs(r2 - r1) / (r1 + r2);
-        double departureAngle = shipPosition.AngleRadians;
+        // La elipse dibujada representa la salida de la ventana, no la
+        // posición actual de la nave antes de esperar.
+        double departureTime = double.IsFinite(nextWindow) ? nextWindow : now;
+        double departureAngle = ship.PositionAt(departureTime).AngleRadians;
 
         // Si subimos, la salida es el periapsis de la elipse; si bajamos, el apoapsis.
         bool outward = r2 > r1;
         double argumentOfPeriapsis = outward ? departureAngle : MathUtil.NormalizeAngle(departureAngle + System.Math.PI);
         double trueAnomaly = outward ? 0.0 : System.Math.PI;
 
-        double angularMomentum = Vec2d.Cross(shipPosition, ship.VelocityAt(now));
-        int direction = angularMomentum >= 0 ? 1 : -1;
-
-        ConicOrbit transferOrbit = ConicOrbit.FromElements(
+         ConicOrbit transferOrbit = ConicOrbit.FromElements(
             transferAxis,
             eccentricity,
             argumentOfPeriapsis,
             trueAnomaly,
             gravitationalParameter,
-            now,
+            departureTime,
             direction);
-
-        double nextWindow = FindNextWindow(ship, target, requiredPhase, now);
 
         return new TransferPlanResult(
             new TransferPlan(
@@ -273,7 +275,7 @@ public static class TransferPlanner
         r1 = shipOrbit.PositionAt(now).Magnitude;
         r2 = targetOrbit.SemiMajorAxis;
 
-        if (!MathUtil.IsFinite(r1) || r1 <= 0)
+        if (!double.IsFinite(now) || !MathUtil.IsFinite(r1) || r1 <= 0)
         {
             return TransferBlock.UnmeasurableShipOrbit;
         }
@@ -287,7 +289,7 @@ public static class TransferPlanner
 
         // Si los radios coinciden no hay transferencia que hacer. Esta causa no
         // es la falta de orbita, aunque el aviso anterior la nombrara asi.
-        if (System.Math.Abs(r2 - r1) < 1.0)
+        if (System.Math.Abs(r2 - r1) < 1.0 && shipOrbit.Direction == targetOrbit.Direction)
         {
             return TransferBlock.SameOrbit;
         }
@@ -339,6 +341,7 @@ public static class TransferPlanner
         double step = System.Math.Max(horizon / 4000.0, 1.0);
 
         double previous = MathUtil.AngleDifference(PhaseAt(shipOrbit, targetOrbit, now), requiredPhase);
+        if (Math.Abs(previous) <= 1e-12) return now;
         double previousTime = now;
 
         for (double time = now + step; time <= now + horizon; time += step)
