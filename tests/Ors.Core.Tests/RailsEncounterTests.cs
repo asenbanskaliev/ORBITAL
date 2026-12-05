@@ -35,4 +35,21 @@ public class RailsEncounterTests
         Assert.InRange(sim.Time, orbit.Period * .249, orbit.Period * .25);
         Assert.InRange(sim.RigidBody.Position.Magnitude, 490, 499.5);
     }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void SalidaRasante_EncuentraElPrimerCruceEnAmbosSentidos(int direction)
+    {
+        const double mu = 1e12, radius = 900_000;
+        var orbit = ConicOrbit.FromElements(500_000, .800002, 0, 0, mu, 0, direction);
+        double crossing = RailsRadialBoundary.FirstAscendingCrossing(orbit, radius, 0, orbit.Period * 8.13);
+
+        Assert.InRange(crossing, 0, orbit.Period * .5);
+        var state = orbit.StateAt(crossing);
+        Assert.InRange(state.Radius, radius - .01, radius + .01);
+        Assert.True(Vec2d.Dot(state.Position, state.Velocity) > 0);
+        Assert.Equal(double.PositiveInfinity,
+            RailsRadialBoundary.FirstAscendingCrossing(orbit, radius + 2, 0, orbit.Period * 8.13));
+    }
 }
