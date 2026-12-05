@@ -31,7 +31,7 @@ public static partial class SelfTest
             var system = DefaultSolarSystem.Create();
             var earth = system.Require("Earth");
             var orbit = ConicOrbit.Circular(earth.Radius + 200_000, earth.Mass, 0).Origin;
-            var renderer = new WorldRenderer { Zoom = 15_000 };
+            var renderer = new WorldRenderer { Zoom = 15_000, UseLaunchPlume = false };
             tree.Root.AddChild(renderer);
 
             foreach (bool compact in new[] { false, true })
@@ -157,9 +157,69 @@ public static partial class SelfTest
                     Need(Difference(moonDry, moonWet) == 0, "El vapor de plataforma apareció en vacío.");
                     GD.Print($"ESCAPELEGIBLE vapor={groundDiff} residual={residual} lunaSinVapor=True pausa=True disipacion=True");
 
+                    await AuditLaunchPlume();
                     renderer.Zoom = zoom;
                     renderer.Sim = sim;
                     GD.Print("ESCAPELEGIBLE tierra=True orbita=True giro=True");
+
+                    async Task AuditLaunchPlume()
+                    {
+                        double dryAngle = Enumerable.Range(0, 360)
+                            .Select(i => i * Math.Tau / 360)
+                            .First(angle => !system.IsWaterAt(earth, angle));
+                        var padPosition = Vec2d.FromAngle(dryAngle,
+                            system.SurfaceRadiusAt(earth, dryAngle) + 10);
+                        var launch = new FlightSimulator(system, vessel, earth,
+                            new OrbitalState(20, padPosition, CoRotation.VelocityAt(earth, padPosition)))
+                        { Throttle = 1 };
+                        launch.RigidBody.Angle = dryAngle - Math.PI / 2;
+                        renderer.Sim = launch;
+                        renderer.Zoom = .72;
+                        renderer.ShowGroundExhaustVapor = true;
+                        using Image previous = await Capture("despegue-anterior");
+                        renderer.UseLaunchPlume = true;
+                        using Image launchOn = await Capture("despegue-columna-y-suelo");
+                        using Image launchPause = await Capture("despegue-en-pausa");
+                        int alternative = Difference(previous, launchOn);
+                        Need(alternative is > 500 and < 150000 && Difference(launchOn, launchPause) == 0,
+                            $"La nube nueva no es local o no conserva pausa: {alternative}.");
+                        Vec2d initialAnchor = renderer.LaunchPlumeAnchor;
+                        double startingAltitude = launch.Altitude;
+                        for (int step = 0; step < 12; step++)
+                        {
+                            launch.AdvancePhysics(.125);
+                            renderer.QueueRedraw();
+                            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                        }
+                        using Image climbed = await Capture("despegue-ascenso-y-estela");
+                        double gained = launch.Altitude - startingAltitude;
+                        int samples = renderer.LaunchPlumeSamples;
+                        Need(gained > .25 && samples is >= 4 and <= 8
+                            && (renderer.LaunchPlumeAnchor - initialAnchor).Magnitude < 1e-8,
+                            $"No subió la nave con una estela de muestras y un ancla fija: {gained}, {samples}.");
+                        launch.Throttle = 0;
+                        using Image cooled = await Capture("despegue-corte-nube-gris");
+                        renderer.ShowGroundExhaustVapor = false;
+                        using Image clearControl = await Capture("despegue-corte-control");
+                        int retained = Difference(clearControl, cooled);
+                        Need(Count(launch) == 0 && retained > 500,
+                            "El motor no cortó o el humo se apagó de golpe.");
+                        renderer.ShowGroundExhaustVapor = true;
+                        for (int step = 0; step < 14; step++) launch.AdvancePhysics(.25);
+                        using Image cleared = await Capture("despegue-disipado");
+                        renderer.ShowGroundExhaustVapor = false;
+                        using Image clearedControl = await Capture("despegue-disipado-control");
+                        Need(Difference(cleared, clearedControl) == 0, "La nube no se disipó.");
+                        renderer.Sim = sim;
+                        renderer.Zoom = zoom;
+                        using Image vacuumControl = await Capture("despegue-vacio-control");
+                        renderer.ShowGroundExhaustVapor = true;
+                        using Image vacuum = await Capture("despegue-vacio-sin-nube");
+                        Need(Difference(vacuumControl, vacuum) == 0, "La variante dibujó humo en órbita.");
+                        renderer.UseLaunchPlume = false;
+                        GD.Print(FormattableString.Invariant(
+                            $"DESPEGUEVISUAL OK alturaGanada={gained:F3} muestras={samples} variante={alternative} residual={retained} sueloFijo=True pausa=True vacio=True"));
+                    }
 
                     FlightSimulator CreateNearSurface(CelestialBody body, double time)
                     {
