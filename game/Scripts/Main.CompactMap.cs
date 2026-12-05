@@ -126,6 +126,8 @@ public partial class Main
         // la simulación sigue comprobándolas durante cada paso.
         if (_fleet is not null)
         {
+            if (!_fleet.IsSynchronized)
+                return new(false, es ? "Relojes de flota distintos" : "Fleet clocks differ");
             foreach (var flight in _fleet.Vessels)
             {
                 if (flight.Mode == FlightMode.Destroyed) continue;
