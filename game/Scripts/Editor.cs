@@ -2516,6 +2516,12 @@ public partial class Editor : Node2D
                 return;
             }
 
+            if (HandleGroupInput(key))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
             switch (key.Keycode)
             {
                 case Key.R:
@@ -2583,6 +2589,13 @@ public partial class Editor : Node2D
             if (mouse.ButtonIndex == MouseButton.Left && _editorUtility.Visible)
             {
                 CloseEditorUtility();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (mouse.ButtonIndex == MouseButton.Left && mouse.CtrlPressed)
+            {
+                ToggleGroupPiece(mouse.Position);
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -2865,6 +2878,7 @@ public partial class Editor : Node2D
 
         DrawGrid();
         DrawVessel();
+        DrawGroupSelection();
 
         // Vista previa de la pieza en el cursor.
         if (GetViewport().GetMousePosition().IsFinite())

@@ -9,7 +9,7 @@ public partial class Editor
 {
     private Panel _editorUtility = null!;
     private VBoxContainer _utilityItems = null!, _utilityHelp = null!;
-    private Label _utilityTitle = null!, _helpTitle = null!, _helpMouse = null!, _helpBuild = null!, _helpFiles = null!;
+    private Label _utilityTitle = null!, _helpTitle = null!, _helpMouse = null!, _helpBuild = null!, _helpFiles = null!, _helpGroup = null!;
     private Button _utilityDetails = null!, _utilityShortcuts = null!, _utilityUpgrades = null!, _utilityPlans = null!, _utilityBack = null!;
     private readonly Dictionary<PartCategory, Label> _editorCategoryLabels = new();
     private int _visibleStageRows = 2;
@@ -44,6 +44,7 @@ public partial class Editor
         _helpMouse = UtilityLabel(_utilityHelp, "HelpMouse");
         _helpBuild = UtilityLabel(_utilityHelp, "HelpBuild");
         _helpFiles = UtilityLabel(_utilityHelp, "HelpFiles");
+        _helpGroup = UtilityLabel(_utilityHelp, "HelpGroup");
         _utilityBack = UtilityAction(_utilityHelp, "MenuBack", () => SetEditorUtilityHelp(false));
         RefreshEditorUtilityText();
     }
@@ -110,7 +111,7 @@ public partial class Editor
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         float width = Mathf.Clamp(screenWidth - gridRight - 20, 138, 248);
         _editorUtility.Position = new Vector2(screenWidth - width - 12, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 177 : 152);
+        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 235 : 152);
     }
 
     private void LayoutEditorPalette()
@@ -131,6 +132,7 @@ public partial class Editor
         _helpMouse.Text = DeckText("Clic izquierdo: colocar; derecho: quitar.", "Left click: place; right click: remove.");
         _helpBuild.Text = DeckText("R: girar. X: simetría. F7: mejoras.", "R: rotate. X: symmetry. F7: upgrades.");
         _helpFiles.Text = DeckText("F5: guardar. F9: abrir. Ctrl+Z/Y: deshacer/rehacer.", "F5: save. F9: open. Ctrl+Z/Y: undo/redo.");
+        _helpGroup.Text = DeckText("Ctrl + clic: seleccionar. Ctrl+C/V: copiar/pegar grupo.", "Ctrl + click: select. Ctrl+C/V: copy/paste group.");
         _utilityBack.Text = DeckText("Volver", "Back");
     }
 
