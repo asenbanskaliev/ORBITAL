@@ -93,8 +93,9 @@ public static partial class SelfTest
                 renderer.UseLegacyFlightExhaust = false;
                 using Image high = await Capture(label + "-100");
                 int highReach = AffectedRows(off, high);
-                Need(highReach > lowReach + 12 && highReach > AffectedRows(off, oldHigh) + 12,
-                    "No se lee el aumento de empuje a máxima potencia.");
+                int formerHighReach = AffectedRows(off, oldHigh);
+                Need(highReach > lowReach + 12 && highReach > formerHighReach + 12,
+                    $"No se lee el aumento de empuje a máxima potencia: 35%={lowReach}, 100%={highReach}, anterior={formerHighReach}.");
                 GD.Print($"ESCAPELEGIBLE {label} filas35={lowReach} filas100={highReach} pausa=True");
                 if (compact)
                 {

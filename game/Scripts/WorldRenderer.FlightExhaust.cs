@@ -30,6 +30,7 @@ public partial class WorldRenderer
         bool hasReachableFuel = sim.Vessel.HasReachableFuel;
 
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
+        float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
         foreach (PartInstance part in sim.Vessel.Parts)
         {
             double power = VisiblePower(sim, part, hasReachableFuel);
@@ -65,8 +66,8 @@ public partial class WorldRenderer
                 float tempo = (float)(sim.Time % 1024) * 21f + (part.Id % 37) * .73f;
                 float pulse = 1 + .033f * Mathf.Sin(tempo) + .022f * Mathf.Sin(tempo * 1.91f + .4f);
                 float nozzle = (float)(width * scale);
-                float span = Mathf.Clamp(nozzle * (inAir ? 1.12f : 1.50f), 5, 76);
-                float length = Mathf.Clamp(nozzle * (1.50f + 3.3f * strength) * pulse, 8, 184);
+                float span = Mathf.Clamp(nozzle * (inAir ? 1.12f : 1.50f), 5, 76 * viewportScale);
+                float length = Mathf.Clamp(nozzle * (1.50f + 3.3f * strength) * pulse, 8, 184 * viewportScale);
                 Texture2D texture = inAir
                     ? _flightExhaustAir ??= CreateReadableExhaustTexture(true)
                     : _flightExhaustVacuum ??= CreateReadableExhaustTexture(false);
