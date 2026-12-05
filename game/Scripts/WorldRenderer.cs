@@ -187,7 +187,7 @@ public partial class WorldRenderer : Node2D
     {
         SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
         Vector2 size = GetViewportRect().Size;
-        if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || !DrawMapBackdrop(size)))
+        if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || (!DrawSystemBackdrop(size) && !DrawMapBackdrop(size))))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
@@ -690,8 +690,12 @@ public partial class WorldRenderer : Node2D
     /// </summary>
     private void DrawSystemView(Vector2 size)
     {
-        var frame = new SystemMapFrame(Sim.World, Sim.Time, size.X, size.Y, focus: Sim.CurrentBody);
-        Vector2 center = size * 0.5f;
+        var frame = GetSystemFrame(size);
+        LastDrawnSystemFocus = frame.Focus.CodeName;
+        _lastDrawnSystemOrbits.Clear();
+        _lastSystemOrbitStart.Clear();
+        Vector2 center = SystemCenter(size);
+        var overview = GetSystemOverviewScale(frame, size);
 
         // Orbitas de los hijos directos, congeladas respecto del padre. El
         // recorrido sale de la consulta del mundo y no del orden de insercion:
@@ -701,24 +705,23 @@ public partial class WorldRenderer : Node2D
         // igual que antes.
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
-            if (body.Parent != frame.Focus || body.Orbit is null || body.Orbit.Period <= 0)
+            if (!IsChildInSystemChart(body, frame.Focus) || body.Orbit is null || body.Orbit.Period <= 0)
             {
                 continue;
             }
 
             const int samples = 128;
-            var points = new Vector2[samples];
+            var points = new Vector2[samples + 1];
 
             for (int i = 0; i < samples; i++)
-            {
-                double time = Sim.Time + body.Orbit.Period * i / samples;
-                points[i] = Project(
-                    frame.PositionOf(frame.Focus) + body.Orbit.PositionAt(time),
-                    center,
-                    frame.Scale);
-            }
+                points[i] = ProjectSystem(SystemChartOrbitPoint(body, (double)i / samples), center, frame, overview);
 
-            DrawPolyline(points, new Color(0.32f, 0.42f, 0.58f, 0.5f), 1.0f, true);
+            points[samples] = points[0];
+            bool highlight = SystemExplorerEnabled && body == SystemGuideSelection;
+            DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
+                : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
+            _lastDrawnSystemOrbits.Add(body.CodeName);
+            _lastSystemOrbitStart[body.CodeName] = points[0];
         }
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
@@ -726,15 +729,15 @@ public partial class WorldRenderer : Node2D
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
             bool isFocus = body == frame.Focus;
-            bool isChild = body.Parent == frame.Focus;
+            bool isChild = IsChildInSystemChart(body, frame.Focus);
 
             if (!isFocus && !isChild)
             {
                 continue;
             }
 
-            Vector2 point = Project(frame.PositionOf(body), center, frame.Scale);
-            float radius = SystemMapFrame.PixelRadius(body);
+            Vector2 point = ProjectSystem(SystemChartPosition(body, frame), center, frame, overview);
+            float radius = SystemExplorerEnabled ? SystemDiscRadius(body, frame, size, overview) : SystemMapFrame.PixelRadius(body);
 
             // Los anillos van antes del disco para que el cuerpo los tape en el
             // centro: son datos del nucleo y hasta ahora no los dibujaba nadie.
@@ -746,12 +749,20 @@ public partial class WorldRenderer : Node2D
                 {
                     float inner = radius * (float)(ring.InnerRadius / body.Radius);
                     float outer = radius * (float)(ring.OuterRadius / body.Radius);
-                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity);
+                    if (isFocus && overview is { } chartScale)
+                    {
+                        inner = (float)SystemRadiusOnChart(ring.InnerRadius, chartScale);
+                        outer = (float)SystemRadiusOnChart(ring.OuterRadius, chartScale);
+                    }
+                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity * (SystemExplorerEnabled ? .64f : 1f));
                     DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor, System.Math.Max(1.0f, outer - inner), true);
                 }
             }
 
-            DrawMapBodyDisc(body, point, radius, size);
+            if (SystemExplorerEnabled)
+                PaintSystemDisc(body, point, radius, isFocus);
+            else
+                DrawMapBodyDisc(body, point, radius, size);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -762,7 +773,7 @@ public partial class WorldRenderer : Node2D
             // La cobertura es densidad, no oclusion: con cobertura parcial solo
             // se insinua un halo; el disco relleno queda reservado al caso en
             // que la capa cubre el planeta entero.
-            if (Features.HasClouds(body.CodeName))
+            if (!SystemExplorerEnabled && Features.HasClouds(body.CodeName))
             {
                 CloudLayer? layer = Features.CloudsFor(body.CodeName);
 
@@ -803,33 +814,38 @@ public partial class WorldRenderer : Node2D
                 }
             }
 
-            if (isFocus)
+            if (isFocus && !SystemExplorerEnabled)
             {
                 DrawArc(point, radius + 4.0f, 0, Mathf.Tau, 32, new Color(1, 1, 1, 0.85f), 1.5f, true);
             }
 
-            if (body == Target)
+            if (!SystemReferenceChartActive && body == Target)
             {
                 DrawArc(point, radius + 6.0f, 0, Mathf.Tau, 32, TargetColor, 2.0f, true);
             }
         }
+
+        if (SystemExplorerEnabled) PaintSystemGuides(GetSystemMarkers(size));
+        if (SystemReferenceChartActive) return; // Las naves no comparten las órbitas de referencia.
 
         // Naves: la flota entera, no solo la activa. El item 440 encontro que la
         // vista del sistema dibujaba una sola nave: con dos naves en vuelo, la
         // otra existia en el mundo y no aparecia aca. La proyeccion es la del
         // sistema (ejes del mundo, sin rotar) y la marca es la misma del mapa.
         Vec2d shipAbsolute = Sim.CurrentBody.SolarSystemPosition(Sim.Time) + Sim.RigidBody.Position;
+        double chartLimit = IsInnerSystemFocus(frame.Focus) && overview is { } interior ? interior.Edge : double.PositiveInfinity;
         Vector2 shipPoint = DrawFleetMarkers(
             frame.Center,
-            relative => Project(relative, center, frame.Scale),
-            shipAbsolute);
+            relative => ProjectSystem(relative, center, frame, overview),
+            shipAbsolute, maximumChartDistance: chartLimit);
 
         Vec2d velocityTip = shipAbsolute
                             + Sim.RigidBody.Velocity.Normalized * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.02, 1.0);
 
+        if (double.IsFinite(chartLimit) && (shipAbsolute - frame.Center).Magnitude > chartLimit) return;
         DrawLine(
             shipPoint,
-            Project(velocityTip - frame.Center, center, frame.Scale),
+            ProjectSystem(velocityTip - frame.Center, center, frame, overview),
             new Color(1.0f, 0.85f, 0.4f),
             1.5f,
             true);
@@ -1369,7 +1385,7 @@ public partial class WorldRenderer : Node2D
         Vec2d origin,
         System.Func<Vec2d, Vector2> project,
         Vec2d activeAbsolute,
-        bool focusedOrbitalMarker = false)
+        bool focusedOrbitalMarker = false, double maximumChartDistance = double.PositiveInfinity)
     {
         _mapMarkers.Clear();
 
@@ -1386,7 +1402,9 @@ public partial class WorldRenderer : Node2D
                 // depende de que eso siga siendo cierto.
                 Vec2d absolute = vessel.CurrentBody.SolarSystemPosition(vessel.Time)
                                  + vessel.RigidBody.Position;
-                Vector2 point = project(absolute - origin);
+                Vec2d relative = absolute - origin;
+                if (double.IsFinite(maximumChartDistance) && relative.Magnitude > maximumChartDistance) continue;
+                Vector2 point = project(relative);
                 bool isActive = ReferenceEquals(vessel, Sim);
 
                 if (isActive)
@@ -1409,7 +1427,7 @@ public partial class WorldRenderer : Node2D
 
         // La escena puede no haber cargado la flota todavia, o la nave activa
         // puede no estar en la lista: la vista nunca deja de marcar al que pilota.
-        if (!activePlaced)
+        if (!activePlaced && (!double.IsFinite(maximumChartDistance) || (activeAbsolute - origin).Magnitude <= maximumChartDistance))
         {
             activePoint = project(activeAbsolute - origin);
             if (!focusedOrbitalMarker)
