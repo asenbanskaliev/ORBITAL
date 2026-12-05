@@ -315,6 +315,12 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--ranuras-ventana-test"))
+        {
+            StartFlightArchiveAudit();
+            return true;
+        }
+
         if (HasFlag("--ventanas-menu-test"))
         {
             StartMenuWindowAudit();
