@@ -1,7 +1,7 @@
-name: ORBITAL · Tres juntas del montaje en Windows
+name: ORBITAL · Remate de la cápsula en montaje en Windows
 on:
   push:
-    branches: [candidate/orbital-tres-juntas-20261205]
+    branches: [candidate/orbital-remate-capsula-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,10 +76,10 @@ jobs:
               if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "JUNTASCONJUNTO OK size=$($case.Size) uniones=3 capsula=True icono=True huella=True plano=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "JUNTASCONJUNTO OK size=$($case.Size) uniones=3 ventanillas=True icono=True huella=True plano=True fuera=False" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
-              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 9) { throw 'Faltan capturas de montaje y detalle' }
+              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 11) { throw 'Faltan capturas de montaje y detalle' }
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
               $proc.Dispose()

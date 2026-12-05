@@ -114,6 +114,8 @@ public partial class Editor
             DrawTextureRectRegion(art, target, artRegion);
         else
             DrawTextureRect(art, target, false);
+        if (part.Definition.Id == "capsule_small" && !_editorCabinSeatOffForAudit)
+            DrawCabinTankSeat(part, target);
         DrawSetTransform(Vector2.Zero);
         return true;
     }

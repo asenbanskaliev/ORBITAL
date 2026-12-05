@@ -29,7 +29,8 @@ public partial class Editor
         _geometryPreview.Refresh(_vessel);
         Need(GetWindow().Size == native && GetViewportRect().Size == (Vector2)logical
             && assembly.Parts.All(p => !_geometryPreview.IsDisconnected(p.Id))
-            && TankAssemblyContacts(tank) == 3 && MountedHawkArt() is not null,
+            && TankAssemblyContacts(tank) == 3 && MountedHawkArt() is not null
+            && TryCabinTankSeat(capsule, out _),
             "No se preparó la nave, las piezas o la resolución.");
         var chain = new[] { capsule, tank, separator, hawk };
         var shipRects = chain.Select(GridRect.Of).ToArray();
@@ -46,19 +47,39 @@ public partial class Editor
 
         // Fondo control para medir huecos reales, no comparar el valor de una
         // pieza oscura con el negro. Sólo se usa en el banco; queda restaurado.
+        _vessel = new Vessel("Control sin apoyo");
+        var alone = _vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 7);
+        _geometryPreview.Refresh(_vessel);
+        Need(!TryCabinTankSeat(alone, out _), "El remate apareció en una cara sin apoyo.");
         _vessel = new Vessel("Fondo de medida");
         using var back = await CaptureEditorPieceArt("fondo-control");
         _vessel = assembly;
         SetClassic(true);
+        _editorCabinSeatOffForAudit = true;
         using var before = await CaptureEditorPieceArt("conjunto-actual");
         SetClassic(false);
+        using var joined = await CaptureEditorPieceArt("conjunto-previo-sin-remate");
+        _editorCabinSeatOffForAudit = false;
         using var after = await CaptureEditorPieceArt("conjunto-candidato");
         float scale = (float)native.X / logical.X;
         Need(before.GetSize() == native && after.GetSize() == native, "El raster no coincide con la ventana.");
         Rect2 At(Rect2 r) => new(r.Position * scale, r.Size * scale);
         foreach (var piece in chain.Skip(1))
             Need(Changed(before, after, At(Area(piece))) > 210, "Falta arte conjunto de " + piece.Definition.Id);
-        Need(Changed(before, after, At(Area(capsule))) == 0
+        Rect2 capsuleFoot = At(Area(capsule).Grow(2));
+        Rect2 seatBand = new(capsuleFoot.Position + new Vector2(0, capsuleFoot.Size.Y * .919f),
+            new Vector2(capsuleFoot.Size.X, capsuleFoot.Size.Y * .081f + .5f));
+        byte[] left = joined.GetData(), right = after.GetData();
+        int channels = left.Length / (native.X * native.Y);
+        for (int y = 0; y < native.Y; y++)
+        for (int x = 0; x < native.X; x++)
+        {
+            if (seatBand.HasPoint(new Vector2(x, y))) continue;
+            int pixel = channels * (y * native.X + x);
+            for (int c = 0; c < channels; c++)
+                Need(left[pixel + c] == right[pixel + c], "El remate alteró el resto de la cápsula, la nave o el editor.");
+        }
+        Need(Changed(joined, after, seatBand) > 24
             && Changed(before, after, At(icon.GetGlobalRect())) == 0
             && oldDesign == VesselDesignStore.ToJson(_vessel) && oldMass == _vessel.TotalMass && oldFunds == _career.Funds
             && chain.Select(GridRect.Of).SequenceEqual(shipRects), "Cambió cápsula, miniatura, huella o plano.");
@@ -66,16 +87,15 @@ public partial class Editor
         for (int j = 0; j < names.Length; j++)
         {
             Vector2 point = ToScreen(1, shipRects[j].MinY) * scale;
-            double prior = Gap(before, point), current = Gap(after, point);
-            // Conserva la lectura de la cápsula que no se ha retocado. En los
-            // dos encuentros nuevos, la junta ya no debe leer como hueco.
-            Need(current <= prior + .65 && (j == 0 ? current <= 8 : current <= 3.5 && current < prior),
+            double prior = Gap(before, point), withoutSeat = Gap(joined, point), current = Gap(after, point);
+            Need(current < prior && (j == 0 ? current <= 2.1 && current + 1 <= withoutSeat : current <= 3.5 && current == withoutSeat),
                 $"El hueco visual no se cerró en {names[j]}: {prior:F2}/{current:F2} px lógicos.");
             SaveJoint(before, point, names[j] + "-actual");
             SaveJoint(after, point, names[j] + "-candidato");
-            GD.Print(FormattableString.Invariant($"JUNTA {names[j]} actual={prior:F2} candidato={current:F2}"));
+            if (j == 0) SaveJoint(joined, point, "capsula-tanque-previo-sin-remate");
+            GD.Print(FormattableString.Invariant($"JUNTA {names[j]} actual={prior:F2} previo={withoutSeat:F2} candidato={current:F2}"));
         }
-        GD.Print($"JUNTASCONJUNTO OK size={native.X}x{native.Y} uniones=3 capsula=True icono=True huella=True plano=True");
+        GD.Print($"JUNTASCONJUNTO OK size={native.X}x{native.Y} uniones=3 ventanillas=True icono=True huella=True plano=True fuera=False");
 
         double Gap(Image shot, Vector2 center)
         {
