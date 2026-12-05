@@ -261,12 +261,16 @@ public partial class Main : Node2D, IFixedKeySink
         string? loadError = null;
         string? backupNotice = null;
         int? careerMissionsAtSave = null;
+        int activeIndexAtSave = 0;
+        double? alarmAtSave = null;
 
         if (archive is not null)
         {
             built = null;
             loadedVessels = archive.Loaded.Vessels;
             careerMissionsAtSave = archive.Loaded.CareerMissions;
+            activeIndexAtSave = archive.Loaded.ActiveIndex;
+            alarmAtSave = archive.Loaded.AlarmTime;
             if (archive.FromBackup)
                 backupNotice = Localization.Current == Language.English ? "Backup loaded." : "Copia de respaldo cargada.";
         }
@@ -275,7 +279,8 @@ public partial class Main : Node2D, IFixedKeySink
             try
             {
                 loadedVessels = LoadStartVessels(
-                    GameFlow.SavePath, _system, out bool fromBackup, out careerMissionsAtSave);
+                    GameFlow.SavePath, _system, out bool fromBackup, out careerMissionsAtSave,
+                    out activeIndexAtSave, out alarmAtSave);
                 backupNotice = BackupNoticeFor(fromBackup, GameFlow.SavePath);
             }
             catch (System.Exception error) when (
@@ -285,7 +290,7 @@ public partial class Main : Node2D, IFixedKeySink
             }
         }
 
-        FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[0] : null;
+        FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[activeIndexAtSave] : null;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
         _sim = loaded ?? new FlightSimulator(_system, _vessel, _system.Require("Earth"), SpawnState(_vessel));
@@ -320,6 +325,8 @@ public partial class Main : Node2D, IFixedKeySink
             _fleet.Adopt(_sim);
         }
 
+        _fleet.SetActive(activeIndexAtSave);
+        _fleet.RestoreAlarm(alarmAtSave);
         _renderer.Fleet = _fleet.Vessels;
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
@@ -592,6 +599,11 @@ public partial class Main : Node2D, IFixedKeySink
     internal static List<FlightSimulator> LoadStartVessels(
         string savePath, SolarSystem system, out bool fromBackup, out int? careerMissions)
         => FleetSaveService.LoadFile(savePath, system, out fromBackup, out careerMissions);
+
+    internal static List<FlightSimulator> LoadStartVessels(
+        string savePath, SolarSystem system, out bool fromBackup, out int? careerMissions,
+        out int activeIndex, out double? alarmTime)
+        => FleetSaveService.LoadFile(savePath, system, out fromBackup, out careerMissions, out activeIndex, out alarmTime);
 
     /// <summary>
     /// Aviso del respaldo con el que arranca la escena, o nulo si la partida se
@@ -2377,7 +2389,7 @@ public partial class Main : Node2D, IFixedKeySink
             List<FlightSimulator> vessels,
             SolarSystem solarSystem,
             WorldSettings world,
-            int? careerMissions)
+            int? careerMissions, int activeIndex = 0, double? alarmTime = null)
         {
             System.ArgumentNullException.ThrowIfNull(vessels);
             System.ArgumentNullException.ThrowIfNull(solarSystem);
@@ -2387,6 +2399,9 @@ public partial class Main : Node2D, IFixedKeySink
             SolarSystem = solarSystem;
             World = world;
             CareerMissions = careerMissions;
+            if (activeIndex < 0 || activeIndex >= vessels.Count) throw new System.ArgumentOutOfRangeException(nameof(activeIndex));
+            ActiveIndex = activeIndex;
+            AlarmTime = alarmTime;
         }
 
         /// <summary>Naves del archivo, ya construidas en <see cref="SolarSystem"/>.</summary>
@@ -2405,6 +2420,8 @@ public partial class Main : Node2D, IFixedKeySink
         /// después de ese archivo (item 712).
         /// </summary>
         public int? CareerMissions { get; }
+        public int ActiveIndex { get; }
+        public double? AlarmTime { get; }
     }
 
     /// <summary>
@@ -2524,7 +2541,7 @@ public partial class Main : Node2D, IFixedKeySink
                     }
 
                     List<FlightSimulator> vessels = FleetSaveService.LoadFile(
-                        path, loadSystem, out _, out int? missionsAtSave);
+                        path, loadSystem, out _, out int? missionsAtSave, out int activeIndex, out double? alarmTime);
 
                     if (vessels.Count == 0)
                     {
@@ -2532,7 +2549,7 @@ public partial class Main : Node2D, IFixedKeySink
                         return true;
                     }
 
-                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave);
+                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave, activeIndex, alarmTime);
                     ok = true;
                     message = LoadMessage(worldChanged, systemNotice);
                 }
@@ -4732,7 +4749,7 @@ public partial class Main : Node2D, IFixedKeySink
             // del archivo. La marca evita que se cobre dos veces (item 712).
             if (_income is not null && loaded.Vessels.Count > 0)
             {
-                _income.MarkLandingPaidIfCareerAdvanced(loaded.Vessels[0], loaded.CareerMissions);
+                _income.MarkLandingPaidIfCareerAdvanced(loaded.Vessels[loaded.ActiveIndex], loaded.CareerMissions);
             }
 
             // La partida que se acaba de cargar trae su propio progreso de
@@ -4812,7 +4829,9 @@ public partial class Main : Node2D, IFixedKeySink
         // es el unico punto que cambia de mando. Dejarlos vivos hacia que el
         // piloto quemara en el lugar equivocado, o que reventara al ver el reloj
         // retrocedido.
-        ActivateFlight(loadedVessels[0]);
+        _fleet?.SetActive(loaded.ActiveIndex);
+        _fleet?.RestoreAlarm(loaded.AlarmTime);
+        ActivateFlight(loadedVessels[loaded.ActiveIndex]);
 
         // El simulador nuevo nace con los valores de fabrica: hay que
         // volver a aplicar dificultad termica y limite de tiempo acelerado.
@@ -4854,7 +4873,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         HandleSaveOutcome(loaded, ok: true, message: "Partida cargada (prueba).");
 
-        FlightSimulator expected = loaded.Vessels[0];
+        FlightSimulator expected = loaded.Vessels[loaded.ActiveIndex];
         var fallas = new System.Collections.Generic.List<string>();
 
         if (!ReferenceEquals(_sim, expected))
