@@ -91,7 +91,9 @@ public static partial class SelfTest
             Need(!empty.Vessel.TryDeployParachutes(empty, out _) && !empty.Vessel.Parts.Any(p => p.ParachuteDeployed)
                 && ParachuteRules.EffectiveDeployedArea(empty) == 0, "La Luna no debe desplegar ni frenar.");
             using Image lunar = await Take("luna-sin-lona");
-            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True exteriorV2=True");
+            await CompareCanopies();
+            if (!large) await RecordDescent();
+            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True exteriorV2=True cordones=True");
             tree.Quit(0);
 
             static Vessel Build(string label)
@@ -106,16 +108,16 @@ public static partial class SelfTest
                 return vessel;
             }
 
-            FlightSimulator Below(CelestialBody body, double height, Vessel vessel)
+            FlightSimulator Below(CelestialBody body, double height, Vessel vessel, double now = 0, double motion = 0)
             {
                 // Perfil ficticio: velocidad de descenso respecto al aire del
                 // juego y altura sobre el terreno representado por el juego.
                 const double angle = .62;
                 double soil = system.TerrainHeightAt(body, angle);
                 Vec2d pos = Vec2d.FromAngle(angle, body.Radius + soil + height);
-                Vec2d falling = Vec2d.FromAngle(angle, -38);
+                Vec2d falling = Vec2d.FromAngle(angle + motion, -38);
                 var sim = new FlightSimulator(system, vessel, body,
-                    new OrbitalState(0, pos, CoRotation.VelocityAt(body, pos) + falling));
+                    new OrbitalState(now, pos, CoRotation.VelocityAt(body, pos) + falling));
                 sim.RigidBody.Angle = angle - Math.PI / 2;
                 renderer.Sim = sim;
                 // Misma escala para contrastar la anchura de ambas fases.
@@ -138,6 +140,7 @@ public static partial class SelfTest
                 var cabin = sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
                 CheckMount(chute, cabin, closed);
                 CheckMount(chute, cabin, open);
+                CheckCordAttachment(chute, closed, open);
                 int min = size.X, max = 0;
                 for (int y = size.Y / 10; y < size.Y * .46; y++)
                     for (int x = size.X / 4; x < size.X * 3 / 4; x++)
@@ -145,6 +148,89 @@ public static partial class SelfTest
                         { min = Math.Min(min, x); max = Math.Max(max, x); }
                 Need(max > min, "No hay lona en la franja sobre la cápsula.");
                 return max - min;
+            }
+
+            async Task CompareCanopies()
+            {
+                var sim = Below(earth, 250, Build("montaje"));
+                Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre el escenario común de comparación.");
+                renderer.ShowLegacyRecoveryCanvasForAudit = true;
+                using Image old = await Take("lona-anterior");
+                renderer.ShowLegacyRecoveryCanvasForAudit = false;
+                using Image current = await Take("lona-volumen");
+                using Image paused = await Take("lona-pausa");
+                Need(Different(old, current) > 700 && Different(current, paused) == 0,
+                    "No cambia la lona o late a reloj de pared en la escena congelada.");
+                foreach (var (name, motion, now) in new[] {
+                    ("lona-inclinada-izquierda", -.38, 1.0),
+                    ("lona-inclinada-derecha", .46, 1.0),
+                    ("lona-movimiento", 0d, 2.0) })
+                {
+                    sim = Below(earth, 250, Build("montaje"), now, motion);
+                    Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre la muestra: " + name);
+                    using Image shifted = await Take(name);
+                    Need(Different(current, shifted) > 300, "La lona queda inmóvil en: " + name);
+                }
+                var multiple = Build("montaje");
+                multiple.AddPart(PartCatalog.Require("capsule_small"), 1, 0);
+                multiple.AddPart(PartCatalog.Require("parachute_2x1"), 1, 2);
+                Need(multiple.Validate().IsValid, "El montaje visual de dos unidades no es válido.");
+                sim = Below(earth, 250, multiple, .6);
+                Need(multiple.TryDeployParachutes(sim, out _)
+                    && multiple.Parts.Count(p => WorldRenderer.RecoveryCanopyVisible(sim, p)) == 2,
+                    "El banco no tiene dos unidades visibles y en uso.");
+                using Image dual = await Take("lona-doble");
+                GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
+            }
+
+            // Verifica que la cuerda se ve pegada al paquete, no solo
+            // que hay lona en otra zona del fotograma.
+            void CheckCordAttachment(PartInstance pack, Image closed, Image open)
+            {
+                var corners = renderer.PartMarks.Single(m => m.PartId == pack.Id).Corners;
+                var (center, canvasSize, angle) = WorldRenderer.CivilFlightFrame(pack.Rotation, corners);
+                Vector2 Local(float u, float v) =>
+                    center + new Vector2((u - .5f) * canvasSize.X, (v - .5f) * canvasSize.Y).Rotated(angle);
+                foreach (float u in new[] { .435f, .50f, .565f })
+                    Need(Material(pack, closed, u, .50f), "El anclaje de cuerda quedó fuera de la tapa.");
+                int visible = 0;
+                for (int row = 19; row <= 36; row++)
+                    for (int col = 26; col <= 74; col++)
+                    {
+                        Vector2 p = Local(col / 100f, row / 100f);
+                        int x = (int)p.X, y = (int)p.Y;
+                        if (open.GetPixel(x, y) != closed.GetPixel(x, y)) visible++;
+                    }
+                Need(visible > 12, "No se ven los cordones junto al borde de la tapa.");
+            }
+
+            async Task RecordDescent()
+            {
+                const int frames = 24, framesPerSecond = 12;
+                string clip = Path.Combine(folder, "descenso-secuencia");
+                Directory.CreateDirectory(clip);
+                var sim = Below(earth, 220, Build("montaje"), .5, .12);
+                var chute = sim.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
+                Need(sim.Vessel.TryDeployParachutes(sim, out _),
+                    "No abre el escenario de la secuencia.");
+                double start = sim.Time, altitude = sim.Altitude;
+                var timeline = new string[frames + 1];
+                timeline[0] = "fotograma;segundos_simulados;altura_sobre_terreno;fase";
+                for (int i = 0; i < frames; i++)
+                {
+                    if (i > 0) sim.AdvancePhysics(1d / framesPerSecond);
+                    Need(WorldRenderer.RecoveryCanopyVisible(sim, chute)
+                        && ParachuteRules.PhaseOf(sim) == ParachutePhase.Full,
+                        "La secuencia dejó el estado de descenso con la lona completa.");
+                    Need(Math.Abs(sim.Time - start - i / (double)framesPerSecond) < 1e-5,
+                        "La secuencia no mantiene el ritmo de tiempo simulado.");
+                    using Image frame = await Take(Path.Combine("descenso-secuencia", i.ToString("D3")));
+                    timeline[i + 1] = FormattableString.Invariant(
+                        $"{i};{sim.Time - start:F6};{sim.Altitude:F3};completa");
+                }
+                Need(sim.Altitude < altitude - 5, "La cápsula no perdió altura durante la secuencia.");
+                File.WriteAllLines(Path.Combine(clip, "tiempos.csv"), timeline);
+                GD.Print($"SECUENCIADESCENSO OK cuadros={frames} fps={framesPerSecond} avance={sim.Time - start:F6}");
             }
 
             bool Material(PartInstance part, Image image, float u, float v)
