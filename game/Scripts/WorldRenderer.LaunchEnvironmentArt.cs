@@ -167,16 +167,18 @@ public partial class WorldRenderer
             return new Color(1, 1, 1, alpha);
         }
         // Vegetación de horizonte, no una textura que cubra la plataforma.
+        _launchUntexturedBatch.Clear();
         for (int i = 3; i < strips; i += 3)
         {
             if (!dry[i] || Mathf.Abs(points[i].X - center.X) < screen.X * .225f) continue;
             float span = Mathf.Lerp(5, 15, GroundHash(i, 2));
             float height = Mathf.Lerp(2, 6, GroundHash(i, 8));
             var x = points[i];
-            DeckPolygon(new[] { x + new Vector2(-span, 0), x + new Vector2(-span * .55f, -height * .69f),
+            AddLaunchFan(new[] { x + new Vector2(-span, 0), x + new Vector2(-span * .55f, -height * .69f),
                 x + new Vector2(-span * .12f, -height), x + new Vector2(span * .33f, -height * .5f),
-                x + new Vector2(span, 0) }, new Color(.26f, .32f, .27f, .74f));
+                x + new Vector2(span, 0) });
         }
+        FlushLaunchFan(new Color(.26f, .32f, .27f, .74f));
     }
 
     private void DrawDistantLaunchMeadow(Vector2[] points, bool[] dry, Vector2 site, Vector2 center,
@@ -192,6 +194,7 @@ public partial class WorldRenderer
             Color haze = layer == 0
                 ? new Color(.27f, .33f, .365f, .65f)
                 : new Color(.255f, .307f, .313f, .84f);
+            _launchUntexturedBatch.Clear();
             haze = haze.Lerp(layer == 0
                 ? new Color(.42f, .48f, .48f, .65f)
                 : new Color(.36f, .42f, .36f, .84f), daylight * .65f);
@@ -201,12 +204,33 @@ public partial class WorldRenderer
                 Vector2 a = points[i], b = points[i + 1];
                 if (b.X - a.X <= .08f) continue;
                 float ha = Ridge(a.X), hb = Ridge(b.X);
-                DeckPolygon(new[] { a + new Vector2(0, -ha), b + new Vector2(0, -hb), b, a }, haze);
+                AddLaunchFan(new[] { a + new Vector2(0, -ha), b + new Vector2(0, -hb), b, a });
             }
+            FlushLaunchFan(haze);
 
             float Ridge(float x) => unit * (3 + (layer == 0 ? 17 : 10) *
                 GroundNoise((x - drift) / screen.X * (layer == 0 ? 6 : 13) + 71, 3 + layer));
         }
+    }
+
+    private readonly System.Collections.Generic.List<Vector2> _launchUntexturedBatch = new(180);
+    private void AddLaunchFan(Vector2[] vertices)
+    {
+        for (int i = 1; i < vertices.Length - 1; i++)
+        {
+            Vector2 a = vertices[0], b = vertices[i], c = vertices[i + 1];
+            if (Mathf.Abs((b - a).Cross(c - a)) < .1f) continue;
+            _launchUntexturedBatch.Add(a);
+            _launchUntexturedBatch.Add(b);
+            _launchUntexturedBatch.Add(c);
+        }
+    }
+
+    private void FlushLaunchFan(Color color)
+    {
+        if (_launchUntexturedBatch.Count == 0) return;
+        RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), Array.Empty<int>(),
+            _launchUntexturedBatch.ToArray(), new[] { color });
     }
 
     private static ImageTexture CreateLayeredLaunchSoilTexture()
