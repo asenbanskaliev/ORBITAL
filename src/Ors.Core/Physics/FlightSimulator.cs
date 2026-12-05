@@ -227,6 +227,9 @@ public sealed class FlightSimulator
     /// <summary>Velocidad y tolerancias del último contacto, antes del daño.</summary>
     public FlightContactReport? LastContact { get; private set; }
 
+    // Piloto privado del banco de pruebas: no se equipa desde el catálogo ni se guarda.
+    internal GroundImpactBag? ImpactBagForAudit { get; set; }
+
     private double? _oceanContactTime;
     private double _oceanContactLongitude;
     private OceanImmersionSample? _oceanImmersion;
@@ -925,7 +928,8 @@ public sealed class FlightSimulator
             // el umbral y el daño de cada pieza (item 562). Medido con la
             // velocidad del cuerpo rigido, un descenso de 10 m/s sobre la
             // Tierra se juzgaba a 47 m/s y destruia la nave.
-            double impactSpeed = SurfaceRelativeVelocity(_rigidBody.WorldCenterOfMass).Magnitude;
+            Vec2d relativeVelocity = SurfaceRelativeVelocity(_rigidBody.WorldCenterOfMass);
+            double impactSpeed = relativeVelocity.Magnitude;
             LastImpactSpeed = impactSpeed;
             double tolerance = isWater ? CrashSpeed * CurrentBody.WaterImpactMultiplier : CrashSpeed;
             var contact = new FlightContactReport(CurrentBody.CodeName, Time, isWater,
@@ -947,7 +951,14 @@ public sealed class FlightSimulator
 
                 // Un golpe brutal destruye la nave entera; un golpe moderado arranca
                 // lo que estaba en el camino y deja volar el resto.
-                ApplyImpactDamage(isWater);
+                Vec2d cushionNormal = Vec2d.Zero;
+                if (!isWater && ImpactBagForAudit is { } bag)
+                {
+                    Vec2d normal = _rigidBody.Position.Normalized;
+                    Vec2d nose = Vec2d.FromAngle(_rigidBody.Angle + Math.PI / 2);
+                    if (bag.TryConsume(false, normal, nose, relativeVelocity)) cushionNormal = normal;
+                }
+                ApplyImpactDamage(isWater, cushionNormal);
 
                 if (catastrophic)
                 {
@@ -1320,7 +1331,7 @@ public sealed class FlightSimulator
     /// El agua perdona mas que el terreno firme, igual que para la nave entera:
     /// la tolerancia de la pieza se multiplica por el factor del cuerpo.
     /// </param>
-    private void ApplyImpactDamage(bool isWater)
+    private void ApplyImpactDamage(bool isWater, Vec2d cushionNormal)
     {
         bool detached = false;
 
@@ -1340,7 +1351,9 @@ public sealed class FlightSimulator
 
             // Mismo marco que el umbral: la velocidad de la pieza relativa a la
             // superficie que recibe el golpe, no la del cuerpo rigido.
-            double speed = SurfaceRelativeVelocity(worldPoint).Magnitude;
+            Vec2d relative = SurfaceRelativeVelocity(worldPoint);
+            double speed = cushionNormal == Vec2d.Zero
+                ? relative.Magnitude : GroundImpactBag.CushionedVelocity(relative, cushionNormal).Magnitude;
 
             // La pata de aterrizaje puede tener la tolerancia escalada por la
             // mejora de aterrizaje de precisión; el resto de las piezas
