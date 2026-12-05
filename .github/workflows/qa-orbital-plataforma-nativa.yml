@@ -151,11 +151,12 @@ jobs:
               ORS_FX_LARGE=$case.English
             } @(
               'PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3',
-              "size=$($case.Size) corte=True disipa=True"
+              "size=$($case.Size) corte=True disipa=True vacio=True"
             ) @(
               'plataforma-antes-encender','plataforma-encendido-anterior','plataforma-encendido-nuevo',
               'plataforma-ascenso-nuevo','plataforma-ascenso-anterior',
-              'plataforma-corte-y-humo','plataforma-corte-control','plataforma-humo-disipado','plataforma-disipado-control'
+              'plataforma-corte-y-humo','plataforma-corte-control','plataforma-humo-disipado','plataforma-disipado-control',
+              'plataforma-vacio-control','plataforma-vacio-sin-nube'
             )
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE

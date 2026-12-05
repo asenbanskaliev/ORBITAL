@@ -14,7 +14,9 @@ public partial class Main
     internal static void PrepareLaunchPlatformAudit()
     {
         bool large = System.Environment.GetEnvironmentVariable("ORS_FX_LARGE") == "1";
-        GameFlow.SaveSettings(GameFlow.Settings with { UiLanguage = large ? Language.English : Language.Spanish });
+        var settings = GameFlow.Settings.Clamped();
+        settings.UiLanguage = large ? Language.English : Language.Spanish;
+        GameFlow.SaveSettings(settings);
         var vessel = new Vessel("Banco de despegue");
         vessel.AddPart(PartCatalog.Require("engine_hawk"), -1, 0);
         vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
@@ -90,8 +92,17 @@ public partial class Main
             // Los tiempos del HUD no avanzan sin el simulador ni deben variar
             // entre estas dos capturas en el mismo estado.
             Need(Difference(clear, clearControl) == 0, "El humo no acabó de disiparse.");
+            _sim.SetOrbit(200_000);
+            _sim.Throttle = 1;
+            _renderer.Zoom = 15_000;
+            Need(_sim.AirDensity == 0, "Falta el control de vacío.");
+            using Image vacuumControl = await Capture("plataforma-vacio-control");
+            _renderer.ShowGroundExhaustVapor = true;
+            using Image vacuum = await Capture("plataforma-vacio-sin-nube");
+            Need(Difference(vacuumControl, vacuum) == 0,
+                "No debe aparecer humo de plataforma en vacío.");
             GD.Print(FormattableString.Invariant(
-                $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True"));
+                $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True vacio=True"));
             tree.Quit(0);
 
             int Jets() => _vessel.Parts.Count(p => WorldRenderer.VisiblePower(_sim, p, _vessel.HasReachableFuel) > 0);

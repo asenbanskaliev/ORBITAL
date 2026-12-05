@@ -27,7 +27,7 @@ public partial class WorldRenderer
 
     private bool DrawLaunchSky(Vector2 size)
     {
-        if (_launchSiteFlight != Sim || Sim.CurrentBody.CodeName != "Earth" || Sim.Altitude > 100)
+        if (_launchSiteFlight != Sim || Sim.CurrentBody.CodeName != "Earth" || Sim.Altitude > 100 || Sim.Time - _launchSiteTime > 30)
             return false;
         float coverage = 1 - Mathf.SmoothStep(38, 100, (float)Sim.Altitude);
         if (coverage < 1) DrawStars(size);
