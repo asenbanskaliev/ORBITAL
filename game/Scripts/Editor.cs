@@ -132,6 +132,7 @@ public partial class Editor : Node2D
             && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
             Localization.SetLanguage(OS.GetEnvironment("ORS_PLANOS_INGLES") == "1"
                 ? Language.English : Language.Spanish);
+        LoadFavorites();
         BuildPalette();
         BuildStatus();
         BuildShop();

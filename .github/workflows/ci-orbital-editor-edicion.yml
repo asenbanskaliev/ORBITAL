@@ -1,7 +1,7 @@
 name: ORBITAL · Edición y búsqueda de naves · Windows
 on:
   push:
-    branches: [candidate/orbital-editor-historial-busqueda-20261205]
+    branches: [candidate/orbital-editor-historial-busqueda-20261205, candidate/orbital-editor-favoritos-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,10 +68,10 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or $trace -notmatch "EDITOREDICION OK size=$($case.Size) espejo=True historial=True teclado=True busqueda=True salida=True guardado=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+            if ($p.ExitCode -ne 0 -or $trace -notmatch "EDITOREDICION OK size=$($case.Size) espejo=True historial=True teclado=True busqueda=True salida=True guardado=True" -or $trace -notmatch 'EDITORFAVORITOS OK persistencia=True filtro=True economia=True borrador=True' -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
               throw "Editor incompleto: $($case.Label)"
             }
-            foreach ($name in @('historial','busqueda','guardado-bloqueado')) {
+            foreach ($name in @('historial','busqueda','guardado-bloqueado','favoritos')) {
               if (!(Test-Path -LiteralPath (Join-Path $folder "$name.png") -PathType Leaf)) { throw "Falta $name" }
             }
           }
