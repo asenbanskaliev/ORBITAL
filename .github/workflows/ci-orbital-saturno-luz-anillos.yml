@@ -12,14 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        banco: [SaturnRingAudit, SaturnOrbitContrastAudit]
+        banco: [SaturnRingAudit, SaturnOrbitContrastAudit, SaturnToneComparison]
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 4
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: '8.0.x'
@@ -33,7 +33,7 @@ jobs:
         run: |
           python -m pip install numpy==2.3.5 Pillow==12.0.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python game/Assets/PlanetMaps/Giants/Saturn/verify_ring_lighting.py HEAD^
+          python game/Assets/PlanetMaps/Giants/Saturn/verify_ring_lighting.py 0d55d381c2c6768c2b0bb530de738e550f945cc1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compilar .NET 8 y probar el núcleo
         shell: pwsh
@@ -48,6 +48,21 @@ jobs:
           $godotDir = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$godotDir/${godotDir}_console.exe"
           if (!(Test-Path -LiteralPath $godot)) { throw "Falta Godot: $godot" }
+          $toneTest = '${{ matrix.banco }}' -eq 'SaturnToneComparison'
+          $priorDir = 'game/Diagnostics/SaturnTonePrior'
+          if ($toneTest) {
+            $null = New-Item -ItemType Directory -Path $priorDir
+            foreach ($file in @('anillo-lejano.webp','anillo-cercano.webp')) {
+              $gitPath = "game/Assets/PlanetMaps/Giants/Saturn/$file"
+              $base = '0d55d381c2c6768c2b0bb530de738e550f945cc1'
+              $dest = "$priorDir/$file"
+              cmd.exe /d /c "git show ${base}:$gitPath > $dest"
+              if ($LASTEXITCODE -ne 0) { throw "No se pudo leer el control $file" }
+              $individual = git hash-object $dest
+              $expected = git rev-parse "${base}:$gitPath"
+              if ($individual -ne $expected) { throw "El control no coincide con la base: $file" }
+            }
+          }
           & $godot --headless --path game --editor --import
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
           $exeDir = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-gigantes')).FullName
@@ -57,7 +72,8 @@ jobs:
           $project = (Resolve-Path 'game/project.godot').Path
           $original = [System.IO.File]::ReadAllBytes($project)
           $source = [System.IO.File]::ReadAllText($project)
-          $diagnostic = $source.Replace('run/main_scene="res://Scenes/Menu.tscn"', ('run/main_scene="res://Diagnostics/{0}.tscn"' -f '${{ matrix.banco }}'))
+          $scene = if ($toneTest) { 'SaturnOrbitContrastAudit' } else { '${{ matrix.banco }}' }
+          $diagnostic = $source.Replace('run/main_scene="res://Scenes/Menu.tscn"', ('run/main_scene="res://Diagnostics/{0}.tscn"' -f $scene))
           if ($diagnostic -eq $source) { throw 'Falta el punto de entrada original' }
           try {
             [System.IO.File]::WriteAllText($project, $diagnostic)
@@ -66,7 +82,9 @@ jobs:
           } finally {
             [System.IO.File]::WriteAllBytes($project, $original)
           }
-          $exeSha = (Get-FileHash -LiteralPath $exe).Hash
+          $manifest = @(Get-ChildItem -LiteralPath $exeDir -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($exeDir.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
           $folder = (New-Item -ItemType Directory -Path 'gigantes-evidencia').FullName
           $log = Join-Path $folder 'renderer.log'
           $env:ORS_GIANT_AUDIT_DIR=$folder
@@ -74,19 +92,26 @@ jobs:
           $isRing = '${{ matrix.banco }}' -eq 'SaturnRingAudit'
           $expected = if ($isRing) { 'SATURNO OK pares=2 fuera=0 cache=1 nave=True global=True fallback=True oclusion=True' } else { 'CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True io=True europa=True' }
           $captures = if ($isRing) { 8 } else { 4 }
+          if ($toneTest) {
+            $env:ORS_SATURNO_TONOS_AUDIT='1'
+            $expected='SATURNO TONOS OK pares=2 mismoBinario=True'
+          }
           $nativeArgs = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',('"{0}"' -f $log))
           $p = Start-Process -FilePath $exe -WorkingDirectory $exeDir -PassThru -ArgumentList $nativeArgs
           if (!$p.WaitForExit(300000)) { $p.Kill($true); throw 'Agotado el banco de contraste de Saturno' }
           $p.Refresh()
           $trace = Get-Content -LiteralPath $log -Raw
           Write-Host $trace
+          $after = @(Get-ChildItem -LiteralPath $exeDir -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($exeDir.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          "BASE_ANTERIOR=0d55d381c2c6768c2b0bb530de738e550f945cc1" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
+          if (Compare-Object $manifest $after) { throw 'La exportación cambió' }
           if ($p.ExitCode -ne 0 -or $trace -notmatch $expected -or
               $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|CONTRASTE SATURNO ERROR|SATURNO FALLÓ)' -or
               (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne $captures) { throw 'Banco de gigantes incompleto' }
-          if ((Get-FileHash -LiteralPath $exe).Hash -ne $exeSha) { throw 'La exportación cambió' }
-          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $folder 'integridad.txt')
-          "PUNTO_ENTRADA=escena de diagnóstico local; mismo WorldRenderer y física" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
-          "EXE_SHA256=$exeSha" | Add-Content -LiteralPath (Join-Path $folder 'integridad.txt')
       - name: Conservar capturas nativas
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

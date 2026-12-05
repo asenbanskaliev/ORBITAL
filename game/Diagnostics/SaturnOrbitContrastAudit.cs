@@ -80,6 +80,11 @@ public partial class SaturnOrbitContrastAudit : Node
             await Draw(3);
             Need(renderer.SaturnRingLoadAttempts == 1, "No se prepararon los anillos antes del A/B.");
             GD.Print($"CONTRASTE SATURNO CACHE {name} solicitadas={renderer.MapPlanetVolumeRequested} listas={renderer.MapPlanetVolumeCompleted}");
+            if (System.Environment.GetEnvironmentVariable("ORS_SATURNO_TONOS_AUDIT") == "1")
+            {
+                await AuditTints(name, size, renderer, Snapshot, Capture, Draw);
+                continue;
+            }
             var baseline = await Capture(name+"-antes", size);
             var view = new Vector2(size.X,size.Y);
             var disc = renderer.MapDiscFor(view);
@@ -204,6 +209,12 @@ public partial class SaturnOrbitContrastAudit : Node
                     "Se aplicó el contorno en " + test);
             }
         }
+        if (System.Environment.GetEnvironmentVariable("ORS_SATURNO_TONOS_AUDIT") == "1")
+        {
+            Need(!_tintCadenceFailed, "La cadencia de tonos no supera la puerta o el control A/A no es comparable.");
+            GD.Print("SATURNO TONOS OK pares=2 mismoBinario=True");
+            return;
+        }
         GD.Print("CONTRASTE SATURNO OK pares=2 fuera=0 ruta=True nave=True rotulos=True lejos=True tierra=True luna=True io=True europa=True");
 
         (CelestialBody, double, Ors.Core.Numerics.Vec2d, Ors.Core.Numerics.Vec2d) Snapshot()
@@ -223,6 +234,91 @@ public partial class SaturnOrbitContrastAudit : Node
             return image.GetData();
         }
     }
+
+    private async Task AuditTints(string name, Vector2I size, WorldRenderer renderer,
+        Func<(CelestialBody, double, Ors.Core.Numerics.Vec2d, Ors.Core.Numerics.Vec2d)> snapshot,
+        Func<string?, Vector2I, Task<byte[]>> capture, Func<int, Task> draw)
+    {
+        const string prefix = "res://Diagnostics/SaturnTonePrior/";
+        var far = ResourceLoader.Load<Texture2D>(prefix + "anillo-lejano.webp");
+        var near = ResourceLoader.Load<Texture2D>(prefix + "anillo-cercano.webp");
+        Need(far is not null && near is not null, "Falta el retrato anterior de diagnóstico.");
+        renderer.MapSkyBenchmark = WorldRenderer.MapSkyMeasureMode.Replace;
+        renderer.SaturnRingOrbitContrastEnabled = true;
+        await draw(12);
+        var state = snapshot();
+        var disc = renderer.MapDiscFor(size);
+        var markers = renderer.MapMarkers.ToArray();
+        var labels = renderer.MapLabels.ToArray();
+        int silhouette = renderer.SaturnRingOrbitContrastDraws;
+        Need(silhouette > 0 && markers.Any(x => x.Active) && labels.Length > 0,
+            "Sin filete, nave o rótulos: no se puede comparar la misma escena.");
+        var replacement = renderer.SwapSaturnRingTintsForAudit(far!, near!);
+        var previous = await capture(name + "-tono-anterior", size);
+        renderer.SwapSaturnRingTintsForAudit(replacement.Far, replacement.Near);
+        var current = await capture(name + "-tono-nuevo", size);
+        renderer.SwapSaturnRingTintsForAudit(far!, near!);
+        var previousAgain = await capture(null, size);
+        Need(previous.AsSpan().SequenceEqual(previousAgain),
+            "Cambiar la textura y volver alteró píxeles de la referencia.");
+        int outside = 0, changed = 0;
+        double tolerance = 3.2 / disc.Radius;
+        for (int y=0;y<size.Y;y++)
+        for (int x=0;x<size.X;x++)
+        {
+            int offset = (y*size.X+x)*4;
+            if (previous.AsSpan(offset,4).SequenceEqual(current.AsSpan(offset,4))) continue;
+            changed++;
+            var point = (new Vector2(x+.5f,y+.5f)-disc.Center)/disc.Radius;
+            var (radius, depth, _, _, _) = WorldRenderer.SaturnRingProjection(point);
+            if (radius < 1.2-tolerance || radius > 2.3+tolerance
+                || (point.Length() < 1-tolerance && depth < -tolerance))
+                outside++;
+        }
+        var ship = markers.First(x=>x.Active).Position;
+        int shipOffset = ((int)ship.Y*size.X+(int)ship.X)*4;
+        Need(changed > 1000 && outside == 0 && state.Equals(snapshot()) && disc == renderer.MapDiscFor(size)
+            && markers.SequenceEqual(renderer.MapMarkers) && labels.SequenceEqual(renderer.MapLabels)
+            && previous.AsSpan(shipOffset,4).SequenceEqual(current.AsSpan(shipOffset,4)),
+            $"Tonos {name}: cambios={changed}, fuera={outside}, o mapa/nave alterados.");
+        GD.Print($"SATURNO TONOS VISUAL {name} cambia={changed} fuera={outside} nave=True geometria=True filete=True");
+        var same = await Measure("A/A", false);
+        var abba = await Measure("A/B", true);
+        renderer.SwapSaturnRingTintsForAudit(replacement.Far, replacement.Near);
+        bool hostComparable = Math.Abs(same.A-same.B) <= 2 && Math.Abs(same.SlowA-same.SlowB) <= 2;
+        bool withinBudget = abba.B <= abba.A+2 && abba.SlowB <= abba.SlowA+2;
+        GD.Print($"SATURNO TONOS PUERTA {name} anfitrion={hostComparable} presupuesto={withinBudget}");
+        if (!hostComparable || !withinBudget)
+            _tintCadenceFailed = true;
+
+        async Task<(double A,double B,int SlowA,int SlowB)> Measure(string mode, bool newTint)
+        {
+            var times = new[] {new List<double>(), new List<double>()};
+            foreach (int side in new[] {0,1,1,0})
+            {
+                bool newSide = side == 1 && newTint;
+                renderer.SwapSaturnRingTintsForAudit(
+                    newSide ? replacement.Far : far!, newSide ? replacement.Near : near!);
+                await draw(12);
+                var w = Stopwatch.StartNew();
+                double prev = 0;
+                for (int i=0;i<76;i++)
+                {
+                    renderer.QueueRedraw();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    double ms = w.Elapsed.TotalMilliseconds;
+                    if (i>0) times[side].Add(ms-prev);
+                    prev = ms;
+                }
+            }
+            var p95 = times.Select(series => series.Order().ElementAt((int)(.95*series.Count))).ToArray();
+            var slow = times.Select(series => series.Count(x=>x>33)).ToArray();
+            GD.Print(FormattableString.Invariant($"SATURNO TONOS CADENCIA {name} {mode} muestras=150 p95A={p95[0]:F2}ms p95B={p95[1]:F2}ms lentosA={slow[0]} lentosB={slow[1]}"));
+            return (p95[0],p95[1],slow[0],slow[1]);
+        }
+    }
+
+    private bool _tintCadenceFailed;
 
     private static void Need(bool condition, string problem)
     {
