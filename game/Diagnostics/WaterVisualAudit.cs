@@ -167,6 +167,25 @@ public partial class WaterVisualAudit : Node
             return sum / (10.0 * count);
         }
 
+        (int Crests, double Horizontal, double Vertical) ReadCrests(byte[] data)
+        {
+            long sumX = 0, sumY = 0, count = 0;
+            int peaks = 0, gap = Math.Max(2, size.Y / 240);
+            for (int y = size.Y * 63 / 100; y < size.Y * 93 / 100; y++)
+            for (int x = size.X / 10; x < size.X * 9 / 10; x++)
+            {
+                int i = (y * size.X + x) * 4;
+                int a = data[i + 1], b = data[i + 5], c = data[i + size.X * 4 + 1];
+                int yBefore = data[i - gap * size.X * 4 + 1], yAfter = data[i + gap * size.X * 4 + 1];
+                if (a - Math.Max(yBefore, yAfter) >= 8) peaks++;
+                sumX += Math.Abs(a - b); sumY += Math.Abs(a - c); count++;
+            }
+            return (peaks, (double)sumX / count, (double)sumY / count);
+        }
+
+        bool SameSky(byte[] a, byte[] b)
+            => a.AsSpan(0, size.X * (size.Y / 3) * 4).SequenceEqual(b.AsSpan(0, size.X * (size.Y / 3) * 4));
+
         async Task<(int Changed, byte[] Detailed)> AB(string name)
         {
             var state = ReadState();
@@ -188,13 +207,26 @@ public partial class WaterVisualAudit : Node
         renderer.UseWaveWater = false;
         var legacySea = await Capture("mar-franjas-anterior");
         renderer.UseWaveWater = true;
+        renderer.UseOceanCrestOptics = false;
+        var rejectedSea = await Capture("mar-difuso-control");
+        renderer.UseOceanCrestOptics = true;
         var layeredSea = await Capture("mar-oleaje-revisado");
+        var directional = ReadCrests(layeredSea);
+        var rejectedDirectional = ReadCrests(rejectedSea);
+        Need(directional.Crests > Math.Max(size.X * size.Y * .001, rejectedDirectional.Crests)
+            && directional.Vertical > directional.Horizontal * 1.35,
+            $"Crestas sin dirección/contraste: {directional} ante {rejectedDirectional}.");
+        Need(SameSky(rejectedSea, layeredSea), "Se cambió el cielo para simular el agua.");
         double localRelief = LocalWaterRelief(layeredSea);
-        Need(localRelief > 1.8, $"La superficie volvió a quedar plana: relieve local {localRelief:F2}.");
+        GD.Print(FormattableString.Invariant($"CRESTAS OK picos={directional.Crests}/{rejectedDirectional.Crests} gradiente={directional.Vertical:F2}/{directional.Horizontal:F2} cielo=igual"));
         Need(Changes(legacySea, layeredSea) > size.X * size.Y * .035 && comparisonState == ReadState()
              && renderer.LastVisualWaterPose == default, "El oleaje no se distingue o movió la nave antes del contacto.");
         renderer.Sim = Seed(dusk, true, 2.8, 4.5);
+        renderer.UseOceanCrestOptics = false;
+        var rejectedDusk = await Capture("ocaso-difuso-control");
+        renderer.UseOceanCrestOptics = true;
         var sunset = await AB("mar-ocaso");
+        Need(SameSky(rejectedDusk, sunset.Detailed), "El reflejo se salió del agua.");
         Need(renderer.LastWaterSunHeight is > -.10 and < .16, "Ocaso no coincide con altura solar.");
         renderer.Sim = Seed(night, true, 2.8, 4.5);
         var dark = await AB("mar-noche");

@@ -91,6 +91,12 @@ public partial class WorldRenderer
         _nearWaterColors[^1] = deep;
         _nearWaterUv[^2] = new Vector2(_nearWaterUv[WaterEdgeSteps].X, .96f);
         _nearWaterUv[^1] = new Vector2(_nearWaterUv[0].X, .96f);
+        if (UseOceanCrestOptics)
+        {
+            PaintOceanCrestOptics(center, bottom, light, radial);
+            return true;
+        }
+
         DrawPolygon(_nearWaterOutline, _nearWaterColors, _nearWaterUv, _waterTexture);
         DrawPolyline(_nearWaterEdge, WithAlpha(teal.Lerp(glint, .36f), .45f), 1.15f, true);
         WaterDrawCalls += 2;

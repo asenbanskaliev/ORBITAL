@@ -1,7 +1,7 @@
-name: ORBITAL · Agua y amerizaje visual en Windows
+name: ORBITAL · Crestas del mar y amerizaje visual en Windows
 on:
   push:
-    branches: [candidate/orbital-agua-oleaje-20261205]
+    branches: [candidate/orbital-agua-crestas-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
               $p.Refresh()
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($p.ExitCode -ne 0 -or $trace -notmatch "AGUA OK modo=$mode raster=$size contacto=1 seco=0" -or $trace -notmatch "OLEAJE OK reducido=True pausa=True movimiento=True seco=0 vacio=0" -or $trace -match 'ERROR:|ObjectDB instances were leaked') {
+              if ($p.ExitCode -ne 0 -or $trace -notmatch "AGUA OK modo=$mode raster=$size contacto=1 seco=0" -or $trace -notmatch "OLEAJE OK reducido=True pausa=True movimiento=True seco=0 vacio=0" -or $trace -notmatch "CRESTAS OK picos=.* gradiente=.* cielo=igual" -or $trace -match 'ERROR:|ObjectDB instances were leaked') {
                 throw "No quedó validada la prueba de agua $mode."
               }
             } finally {
@@ -82,7 +82,7 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 40) { throw 'Faltan capturas exactas A/B de agua' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 44) { throw 'Faltan capturas exactas A/B de agua' }
           $clip = Join-Path $out 'amerizaje-secuencia'
           if (@(Get-ChildItem -LiteralPath $clip -Filter 'cuadro-*.png').Count -ne 36 -or
               @(Get-Content (Join-Path $clip 'tiempos.csv')).Count -ne 37) { throw 'Faltan cuadros o tiempos de amerizaje.' }
