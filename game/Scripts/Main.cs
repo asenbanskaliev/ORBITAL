@@ -1895,14 +1895,16 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void AdvanceChallenge()
     {
+        Challenge previous = _challenge;
         (Challenge challenge, string? notice) =
-            AdvanceChallengeState(_challenge, _challengeProgress, _sim);
+            AdvanceChallengeState(previous, _challengeProgress, _sim);
 
         _challenge = challenge;
 
         if (notice is not null)
         {
-            _hud.ShowMessage(notice);
+            _hud.ShowChallengeProgress(ChallengeLine(previous), ChallengeLine(challenge), notice,
+                _renderer.MapMode && !_renderer.SystemView);
         }
 
         _hud.ChallengeText = ChallengeLine(_challenge);
