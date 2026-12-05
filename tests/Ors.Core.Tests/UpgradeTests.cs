@@ -1,4 +1,5 @@
 using Ors.Core.Career;
+using Ors.Core.Parts;
 using Xunit;
 
 namespace Ors.Core.Tests;
@@ -19,6 +20,28 @@ public class UpgradeTests
 
     // Pieza que viaja dentro de RootUpgrade.
     private const string BundledPart = "rcs_thruster";
+
+    [Fact]
+    public void LaLicenciaSolarAnteriorDesbloqueaElPanelSinRecomprarNiDuplicar()
+    {
+        const string oldUpgrades = """
+            {
+              "Version": 1,
+              "PurchasedUpgrades": ["upgrade_staging", "upgrade_solar"]
+            }
+            """;
+        var career = CareerRules.NewCareer();
+        Assert.False(CareerRules.IsUnlocked(career, FixedSolarPanel.Id));
+        double funds = career.Funds;
+
+        CareerUpgrades.FromJson(oldUpgrades, career);
+        CareerUpgrades.FromJson(oldUpgrades, career);
+
+        Assert.Single(career.UnlockedParts, id => id == FixedSolarPanel.Id);
+        Assert.True(CareerRules.CanBuild(career, new[] { FixedSolarPanel.Id }, out _));
+        Assert.Equal(funds, career.Funds);
+        Assert.Equal(198, CareerRules.MissionReward);
+    }
 
     [Fact]
     public void SinFondos_NoSePuedeComprarUnaMejora()

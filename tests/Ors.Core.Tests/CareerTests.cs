@@ -195,7 +195,7 @@ public class CareerTests
     {
         var starter = CareerRules.NewCareer();
         double[] payable = PartCatalog.All
-            .Where(part => part.Id != CentralRecoveryModule.Id)
+            .Where(part => part.Id != CentralRecoveryModule.Id && part.Id != FixedSolarPanel.Id)
             .Where(part => !CareerRules.IsUnlocked(starter, part.Id))
             .Select(part => (double)CareerRules.PriceOf(part.Id))
             .ToArray();

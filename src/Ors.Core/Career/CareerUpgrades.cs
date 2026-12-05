@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Ors.Core.Persistence;
+using Ors.Core.Parts;
 
 namespace Ors.Core.Career;
 
@@ -161,6 +162,11 @@ public static class CareerUpgrades
         }
 
         Purchased.AddOrUpdate(career, validated);
+
+        // Una licencia solar anterior a esta pieza ya incluye el panel, sin
+        // volver a cobrarla ni agregar otro campo al archivo de Carrera.
+        if (validated.Contains("upgrade_solar", StringComparer.OrdinalIgnoreCase))
+            career.Unlock(FixedSolarPanel.Id);
     }
 
     /// <summary>

@@ -5,3 +5,5 @@
 - La sombra usa el disco del cuerpo local. No incluye penumbra, terreno, eclipses entre cuerpos, actitud del panel ni oclusión por otras piezas. No integra recarga durante saltos de tiempo sobre rieles, reposo sin rodadura ni amerizaje. Son las rutas históricas de energía, que no cambian para sonda ni cápsula.
 - No hay botón de despliegue. El plegado, persistencia de esa maniobra y recarga orbital durante saltos largos son cortes posteriores. El panel fijo no necesita campos nuevos; la carga continúa en la batería y se recalcula la luz al volver.
 - El SVG compartido entre editor y vuelo es original; ningún dato pretende reproducir hardware real.
+
+La licencia de Carrera ya comprada desbloquea el panel al volver a abrirla, sin cobro. La recompensa base por misión sigue en 198 créditos.
