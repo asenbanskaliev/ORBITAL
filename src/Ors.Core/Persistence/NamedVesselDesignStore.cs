@@ -39,6 +39,34 @@ public static class NamedVesselDesignStore
         return new NamedVesselDesign(id, design.Name, design.Parts.Count);
     }
 
+    /// <summary>Importa un plano validado como copia nueva, sin sustituir el borrador.</summary>
+    public static NamedVesselDesign Import(string directory, string source)
+    {
+        string json = FlightArchiveStore.ReadLimited(source);
+        Vessel vessel = VesselDesignStore.FromJson(json);
+        if (!IsValidName(vessel.Name))
+            throw new ArgumentException("El plano importado no tiene un nombre válido.");
+        if (vessel.Parts.Count == 0)
+            throw new ArgumentException("El plano importado no contiene piezas.");
+        Guid id = Guid.NewGuid();
+        string path = PathFor(directory, id);
+        if (File.Exists(path)) throw new IOException("El identificador del plano ya existe.");
+        // Se preserva el documento de origen, incluidos los campos de su versión.
+        PlayerFile.Write(path, json);
+        return new NamedVesselDesign(id, vessel.Name, vessel.Parts.Count);
+    }
+
+    /// <summary>Exporta un plano validado a un archivo nuevo sin sobrescribir.</summary>
+    public static void Export(string directory, Guid id, string destination)
+    {
+        string json = PlayerFile.Read(PathFor(directory, id), text =>
+        {
+            _ = VesselDesignStore.FromJson(text);
+            return text;
+        }, out _);
+        FlightArchiveStore.WriteNewFile(destination, json);
+    }
+
     public static Vessel OpenCopy(string directory, Guid id)
         => VesselDesignStore.LoadFile(PathFor(directory, id));
 

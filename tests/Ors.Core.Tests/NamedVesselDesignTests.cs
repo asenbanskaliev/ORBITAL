@@ -70,6 +70,38 @@ public sealed class NamedVesselDesignTests : IDisposable
         Assert.Equal(original, File.ReadAllText(file));
     }
 
+    [Fact]
+    public void Transferencia_ConservaElOriginalYNoSobrescribeElBorrador()
+    {
+        Directory.CreateDirectory(_root);
+        var original = Build();
+        string draft = Path.Combine(_root, "diseno.json");
+        VesselDesignStore.Save(original, draft);
+        byte[] before = File.ReadAllBytes(draft);
+        var plan = NamedVesselDesignStore.SaveCopy(Library, "Plano compartido", original);
+        string file = Path.Combine(_root, "export.json");
+        NamedVesselDesignStore.Export(Library, plan.Id, file);
+        byte[] bytes = File.ReadAllBytes(file);
+        Assert.ThrowsAny<IOException>(() => NamedVesselDesignStore.Export(Library, plan.Id, file));
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+        var imported = NamedVesselDesignStore.Import(Library, file);
+        Assert.NotEqual(plan.Id, imported.Id);
+        Assert.Equal(plan.Name, imported.Name);
+        Assert.Equal(plan.PartCount, imported.PartCount);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(Library, $"{imported.Id:N}.json")));
+        Assert.Equal(before, File.ReadAllBytes(draft));
+    }
+
+    [Fact]
+    public void ImportacionCorrupta_NoPublicaUnaCopia()
+    {
+        Directory.CreateDirectory(_root);
+        string file = Path.Combine(_root, "bad.json");
+        File.WriteAllText(file, "{ roto");
+        Assert.Throws<DesignException>(() => NamedVesselDesignStore.Import(Library, file));
+        Assert.False(Directory.Exists(Library));
+    }
+
     private static Vessel Build()
     {
         var v = new Vessel("Borrador");
