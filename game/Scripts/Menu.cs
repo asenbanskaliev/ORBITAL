@@ -35,6 +35,7 @@ public partial class Menu : Control
             return;
         }
 
+        CareerScreenAudit.Install(this);
         GameFlow.EnsureKeyBindingsLoaded();
 
         // El menu es la escena de arranque, asi que aca se aplica lo guardado:
