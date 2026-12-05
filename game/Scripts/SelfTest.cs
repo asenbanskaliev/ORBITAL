@@ -43,6 +43,12 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--piel-recuperacion-test"))
+        {
+            StartRecoveryArtAudit();
+            return true;
+        }
+
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-tres-luz-test"))
