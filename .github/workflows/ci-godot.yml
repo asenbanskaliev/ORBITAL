@@ -193,7 +193,7 @@ jobs:
           "codigo_de_salida=$LASTEXITCODE" | Tee-Object -FilePath campana-instrumentacion.txt -Append
 
       - name: Publicar el informe
-        if: always
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: campana-instrumentacion
