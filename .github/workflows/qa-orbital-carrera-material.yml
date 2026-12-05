@@ -1,7 +1,7 @@
 name: ORBITAL · Materiales y jerarquía de Carrera en Windows
 on:
   push:
-    branches: [candidate/orbital-carrera-material-20261205]
+    branches: [candidate/orbital-carrera-ciruela-20261205]
 concurrency:
   group: orbital-carrera-material-${{ github.ref }}
   cancel-in-progress: true
@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   comprobar:
-    if: github.ref == 'refs/heads/candidate/orbital-carrera-material-20261205'
+    if: github.ref == 'refs/heads/candidate/orbital-carrera-ciruela-20261205'
     runs-on: windows-latest
     timeout-minutes: 16
     env:

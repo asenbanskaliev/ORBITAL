@@ -65,7 +65,7 @@ public partial class Hub : Control
     private enum CareerMaterial { Cabin, Flight, Workshop }
 
     private static readonly Color FlightInk = new(.53f, .86f, .78f);
-    private static readonly Color WorkshopInk = new(.96f, .78f, .54f);
+    private static readonly Color WorkshopInk = new(.82f, .74f, .96f);
     private static readonly Color NeutralInk = new(.89f, .93f, .97f);
     private static readonly Color QuietInk = new(.70f, .77f, .81f);
 
@@ -107,7 +107,7 @@ public partial class Hub : Control
         StyleAction(_build, CareerMaterial.Workshop, highlighted: true);
         _top.AddChild(_build);
         var account = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        account.AddThemeStyleboxOverride("panel", Plate(new Color(.088f, .079f, .067f), border: new Color(.44f, .36f, .25f, .65f)));
+        account.AddThemeStyleboxOverride("panel", Plate(new Color(.087f, .091f, .102f), border: new Color(.39f, .40f, .47f, .65f)));
         _balance = Rows();
         _balance.AddThemeConstantOverride("separation", 0);
         account.AddChild(_balance);
@@ -132,19 +132,19 @@ public partial class Hub : Control
         _upgradeCount = Help("CareerUpgradeCount");
         _upgradeCount.AutowrapMode = TextServer.AutowrapMode.Off;
         _upgradeCount.VerticalAlignment = VerticalAlignment.Center;
-        _upgradeCount.AddThemeColorOverride("font_color", new Color(.84f, .77f, .67f));
+        _upgradeCount.AddThemeColorOverride("font_color", new Color(.83f, .80f, .88f));
         heading.AddChild(_upgradeCount);
         _upgradeRows = Rows();
         _upgrades.AddChild(_upgradeRows);
 
         var editorBand = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var editorSurface = Plate(new Color(.109f, .091f, .071f), border: new Color(.47f, .38f, .27f, .66f));
+        var editorSurface = Plate(new Color(.115f, .101f, .132f), border: new Color(.44f, .38f, .54f, .66f));
         editorSurface.ContentMarginTop = editorSurface.ContentMarginBottom = 3;
         editorBand.AddThemeStyleboxOverride("panel", editorSurface);
         var editorRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         editorBand.AddChild(editorRow);
         _editorHint = Help("CareerBuildHint");
-        _editorHint.AddThemeColorOverride("font_color", new Color(.84f, .77f, .67f));
+        _editorHint.AddThemeColorOverride("font_color", new Color(.83f, .80f, .88f));
         _editorHint.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _editorHint.VerticalAlignment = VerticalAlignment.Center;
         editorRow.AddChild(_editorHint);
@@ -263,7 +263,7 @@ public partial class Hub : Control
         {
             var funds = Line(string.Format(Localization.Get("hub.header.funds"), Career.Funds), 15);
             funds.AutowrapMode = TextServer.AutowrapMode.Off;
-            funds.AddThemeColorOverride("font_color", WorkshopInk);
+            funds.AddThemeColorOverride("font_color", new Color(.90f, .91f, .93f));
             funds.AddThemeFontOverride("font", BoldFont);
             _balance.AddChild(funds);
             var missions = Line(string.Format(Localization.Get("hub.header.missions"), Career.CompletedMissions), 11);
@@ -307,7 +307,7 @@ public partial class Hub : Control
             bool isActive = challenge.Name == active;
             string state = Localization.Get(completed ? "hub.challenge.state.completed"
                 : failed ? "hub.challenge.state.failed" : "hub.challenge.state.pending");
-            Color ink = failed ? new Color(1f, .72f, .57f) : completed ? FlightInk
+            Color ink = failed ? new Color(.99f, .68f, .73f) : completed ? FlightInk
                 : isActive ? new Color(.68f, .89f, .84f) : QuietInk;
             string visibleState = failed ? Text("Fallido", "Failed") : completed
                 ? Text("Cumplido", "Done") : isActive ? Text("Activo", "Active") : Text("Pendiente", "Pending");
@@ -411,8 +411,8 @@ public partial class Hub : Control
                     SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore,
                 };
                 tileFrame.AddThemeStyleboxOverride("panel", Plate(
-                    owned ? new Color(.133f, .150f, .105f) : new Color(.130f, .100f, .077f),
-                    border: owned ? new Color(.37f, .48f, .32f, .74f) : new Color(.46f, .36f, .25f, .67f)));
+                    owned ? new Color(.100f, .136f, .132f) : new Color(.125f, .112f, .144f),
+                    border: owned ? new Color(.35f, .48f, .46f, .74f) : new Color(.45f, .39f, .53f, .67f)));
                 var tile = Rows();
                 tile.AddThemeConstantOverride("separation", 3);
                 tileFrame.AddChild(tile);
@@ -420,7 +420,7 @@ public partial class Hub : Control
                 {
                     var arrow = new TextureRect
                     {
-                        Texture = Emblem("next", missing ? new Color(.70f, .59f, .48f) : WorkshopInk),
+                        Texture = Emblem("next", missing ? new Color(.64f, .61f, .70f) : WorkshopInk),
                         CustomMinimumSize = new Vector2(22, 22),
                         ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                         StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
@@ -440,7 +440,7 @@ public partial class Hub : Control
                     "upgrade_solar" => ("Solar", "upgrade5"),
                     _ => (UpgradeText.Name(upgrade), "build"),
                 };
-                var ink = owned ? FlightInk : missing ? WorkshopInk : new Color(.85f, .78f, .68f);
+                var ink = owned ? FlightInk : missing ? WorkshopInk : new Color(.84f, .80f, .89f);
                 var button = DetailButton(tile, $"CareerUpgrade{slot}", label, emblem, ink, detail, CareerMaterial.Workshop);
                 button.AccessibilityName = UpgradeText.Name(upgrade);
                 button.CustomMinimumSize = new Vector2(104, 37);
@@ -647,7 +647,7 @@ public partial class Hub : Control
         var (fill, edge) = material switch
         {
             CareerMaterial.Flight => (new Color(.052f, .096f, .103f, .98f), new Color(.31f, .54f, .51f, .82f)),
-            CareerMaterial.Workshop => (new Color(.110f, .091f, .075f, .98f), new Color(.59f, .44f, .28f, .82f)),
+            CareerMaterial.Workshop => (new Color(.101f, .093f, .122f, .98f), new Color(.53f, .44f, .66f, .82f)),
             _ => (new Color(.073f, .085f, .105f, .98f), new Color(.37f, .43f, .52f, .84f)),
         };
         var surface = Plate(fill, border: edge);
@@ -691,9 +691,9 @@ public partial class Hub : Control
     {
         var panel = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
         bool workshop = material == CareerMaterial.Workshop;
-        panel.AddThemeStyleboxOverride("panel", Plate(workshop ? new Color(.120f, .096f, .073f)
+        panel.AddThemeStyleboxOverride("panel", Plate(workshop ? new Color(.126f, .114f, .146f)
                 : new Color(.073f, .120f, .122f),
-            border: workshop ? new Color(.52f, .40f, .28f) : new Color(.36f, .56f, .53f)));
+            border: workshop ? new Color(.48f, .42f, .57f) : new Color(.36f, .56f, .53f)));
         rows = Rows();
         rows.AddThemeConstantOverride("separation", 3);
         panel.AddChild(rows);
@@ -835,8 +835,8 @@ public partial class Hub : Control
         {
             CareerMaterial.Flight => (new Color(.080f, .125f, .134f), new Color(.119f, .265f, .240f),
                 new Color(.125f, .224f, .212f), new Color(.150f, .308f, .278f), new Color(.35f, .56f, .52f), FlightInk),
-            CareerMaterial.Workshop => (new Color(.153f, .121f, .093f), new Color(.305f, .220f, .126f),
-                new Color(.245f, .182f, .118f), new Color(.338f, .248f, .139f), new Color(.63f, .48f, .30f), WorkshopInk),
+            CareerMaterial.Workshop => (new Color(.145f, .127f, .171f), new Color(.222f, .176f, .278f),
+                new Color(.204f, .167f, .247f), new Color(.270f, .213f, .329f), new Color(.54f, .46f, .66f), WorkshopInk),
             _ => (new Color(.120f, .139f, .171f), new Color(.188f, .221f, .269f), new Color(.17f, .20f, .25f),
                 new Color(.215f, .253f, .302f), new Color(.42f, .49f, .60f), NeutralInk),
         };

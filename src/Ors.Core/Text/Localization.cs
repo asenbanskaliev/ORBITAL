@@ -502,7 +502,7 @@ public static class Localization
         ["hub.title.career"] = "Carrera",
         ["hub.title.challenges"] = "Desafíos",
         ["hub.title.upgrades"] = "Mejoras",
-        ["hub.header.funds"] = "Saldo: {0:0} creditos",
+        ["hub.header.funds"] = "Saldo: {0:0} créditos",
         ["hub.header.missions"] = "Misiones completadas: {0}",
         ["hub.noCareer"] = "Sin carrera iniciada",
         ["hub.noCareer.body"] = "Desafios y mejoras se muestran sin progreso guardado.",

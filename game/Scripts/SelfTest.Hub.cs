@@ -487,7 +487,7 @@ public static partial class SelfTest
     /// </summary>
     private static readonly (string Key, string Spanish)[] HubLanguagePhoto =
     {
-        ("hub.header.funds", "Saldo: {0:0} creditos"),
+        ("hub.header.funds", "Saldo: {0:0} créditos"),
         ("hub.header.missions", "Misiones completadas: {0}"),
         ("hub.noCareer", "Sin carrera iniciada"),
         ("hub.noCareer.body", "Desafios y mejoras se muestran sin progreso guardado."),
@@ -625,7 +625,7 @@ public static partial class SelfTest
             List<string> afterSettings = TextsOf(hub);
             settingsOk = ajustes is not null && panel is not null
                          && HubBodyLines(hub).All(afterSettings.Contains)
-                         && !afterSettings.Contains("Saldo: 4321 creditos");
+                         && !afterSettings.Contains("Saldo: 4321 créditos");
         }
         finally
         {

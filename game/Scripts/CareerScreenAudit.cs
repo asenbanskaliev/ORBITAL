@@ -161,7 +161,12 @@ public partial class CareerScreenAudit : Node
                     && careerHeading.GetThemeFontSize("font_size") > shopHeading.GetThemeFontSize("font_size")
                     && flightHeading.Text == (_english ? "Challenges" : "Desafíos")
                     && shopHeading.Text == (_english ? "Upgrades" : "Mejoras")
-                    && flightSkin.BgColor.G > flightSkin.BgColor.R && shopSkin.BgColor.R > shopSkin.BgColor.G
+                    && flightSkin.BgColor.G > flightSkin.BgColor.R
+                    && shopSkin.BgColor.B > shopSkin.BgColor.R && shopSkin.BgColor.R > shopSkin.BgColor.G
+                    && shopSkin.BgColor.B - shopSkin.BgColor.G <= .05f
+                    && editorSkin.BgColor.B > editorSkin.BgColor.R
+                    && Controls<Label>(header).Any(label => label.Text.Contains(
+                        _english ? "credits" : "créditos", StringComparison.Ordinal))
                     && minimum >= 4.5,
                     $"No se preservó jerarquía, color o contraste de secciones ({minimum:F2}:1).");
                 Need(details.All(b => !string.IsNullOrWhiteSpace(b.AccessibilityName)
