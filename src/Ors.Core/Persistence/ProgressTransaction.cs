@@ -60,7 +60,7 @@ public static class ProgressTransaction
             // El archivo publicado es la confirmación. No se toca ningún
             // miembro antes de tener toda la intención escrita y comprobada.
             PlayerFile.WriteCore(journalPath, envelope);
-            Apply(root, payload);
+            Apply(root, payload, recovering: false);
             File.Delete(journalPath);
             return true;
         });
@@ -105,7 +105,7 @@ public static class ProgressTransaction
             throw new IOException("No se puede recuperar el progreso pendiente; se conserva el diario.", error);
         }
 
-        Apply(root, payload);
+        Apply(root, payload, recovering: true);
         File.Delete(path);
         return true;
     }
@@ -122,19 +122,20 @@ public static class ProgressTransaction
         _ = ChallengeProgress.FromJson(payload.Challenges);
     }
 
-    private static void Apply(string root, Payload payload)
+    private static void Apply(string root, Payload payload, bool recovering)
     {
         string[] contents = { payload.Career, payload.Upgrades, payload.Challenges };
         AppliedHook?.Invoke(0);
         for (int i = 0; i < Members.Length; i++)
         {
             string target = Path.Combine(root, Members[i]);
+            // La compra normal conserva la rotación histórica de los tres.
             // Repetir tras un cierre no rota otra vez un respaldo ya aplicado.
             string? existing = null;
             try { existing = ReadLimited(target); }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            if (!string.Equals(existing, contents[i], StringComparison.Ordinal))
+            if (!recovering || !string.Equals(existing, contents[i], StringComparison.Ordinal))
                 PlayerFile.WriteCore(target, contents[i]);
             AppliedHook?.Invoke(i + 1);
         }
