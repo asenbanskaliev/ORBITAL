@@ -156,6 +156,7 @@ public class GameSettingsTests
         Assert.Equal(
             new[]
             {
+                "AutoSaveIntervalSeconds",
                 "Difficulty",
                 "Fullscreen",
                 "HeatDifficulty",

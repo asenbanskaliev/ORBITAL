@@ -244,6 +244,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         Vessel? built = GameFlow.TakeVessel();
         bool wantsSave = GameFlow.TakeStartFromSave();
+        PreparedArchive? archive = GameFlow.TakeArchive();
 
         // El mundo y el progreso de tutoriales que dicta la partida solo se leen
         // al continuar. Una partida nueva arranca con los ajustes vigentes y el
@@ -251,17 +252,25 @@ public partial class Main : Node2D, IFixedKeySink
         WorldSettings factoryWorld = FactoryWorld(wantsSave, GameFlow.Settings.Difficulty);
 
         string? systemError = null;
-        _world = WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
-        _system = LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
+        _world = archive?.Loaded.World ?? WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
+        _system = archive?.Loaded.SolarSystem ?? LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
 
-        GameFlow.BeginTutorials(GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
+        GameFlow.BeginTutorials(archive?.Tutorials ?? GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
 
         List<FlightSimulator> loadedVessels = new();
         string? loadError = null;
         string? backupNotice = null;
         int? careerMissionsAtSave = null;
 
-        if (built is null && wantsSave)
+        if (archive is not null)
+        {
+            built = null;
+            loadedVessels = archive.Loaded.Vessels;
+            careerMissionsAtSave = archive.Loaded.CareerMissions;
+            if (archive.FromBackup)
+                backupNotice = Localization.Current == Language.English ? "Backup loaded." : "Copia de respaldo cargada.";
+        }
+        else if (built is null && wantsSave)
         {
             try
             {
@@ -332,6 +341,7 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.ResumeRequested += ResumeGame;
         _pause.SaveRequested += SaveGame;
         _pause.LoadRequested += LoadGame;
+        _pause.ArchivesRequested += OpenFlightArchives;
         _pause.EditorRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
 
@@ -1106,6 +1116,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _renderer.MapGiantWarpSpeed = Warp.Speed;
         _renderer.QueueRedraw();
+        TickAutoSave(delta);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -4714,6 +4725,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (loaded is not null)
         {
             ApplyLoadedFlight(loaded);
+            _autoSaveClock.Reset();
 
             // La economia no se relee al cargar: el saldo ya pago el aterrizaje
             // que este vuelo repite si la carrera tiene mas misiones que la foto
