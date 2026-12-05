@@ -852,14 +852,10 @@ public partial class Main : Node2D, IFixedKeySink
     {
         notice = null;
 
-        if (!System.IO.File.Exists(careerPath))
-        {
-            return CareerRules.NewCareer();
-        }
-
         CareerState career;
         try
         {
+            if (!PlayerFile.Exists(careerPath)) return CareerRules.NewCareer();
             // El lector del nucleo es el unico que abre el respaldo cuando el
             // archivo vivo no valida (items 709 y 716); la escena solo recoge si
             // hubo que usarlo para avisarlo.
@@ -875,13 +871,9 @@ public partial class Main : Node2D, IFixedKeySink
             return CareerRules.NewCareer();
         }
 
-        if (!System.IO.File.Exists(upgradePath))
-        {
-            return career;
-        }
-
         try
         {
+            if (!PlayerFile.Exists(upgradePath)) return career;
             CareerUpgrades.LoadFile(upgradePath, career, out bool fromBackup);
             string? upgradeNotice = BackupNoticeFor(fromBackup, upgradePath, localizeNotice);
 
@@ -4618,18 +4610,18 @@ public partial class Main : Node2D, IFixedKeySink
         notice = null;
         var progress = new ChallengeProgress();
 
-        if (System.IO.File.Exists(challengePath))
+        try
         {
-            try
+            if (PlayerFile.Exists(challengePath))
             {
                 progress = ChallengeProgress.LoadFile(challengePath, out bool fromBackup);
                 notice = BackupNoticeFor(fromBackup, challengePath);
             }
-            catch (System.Exception error) when (error is ChallengeException or System.IO.IOException)
-            {
-                progress = new ChallengeProgress();
-                notice = $"No se pudo leer el progreso de desafios ({error.Message}). Se empieza sin progreso.";
-            }
+        }
+        catch (System.Exception error) when (error is ChallengeException or System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            progress = new ChallengeProgress();
+            notice = $"No se pudo leer el progreso de desafios ({error.Message}). Se empieza sin progreso.";
         }
 
         return progress;
