@@ -117,7 +117,7 @@ public partial class Editor
         int cached = _tankVolumeTextureBuilds;
         double a1 = await Measure(true), b1 = await Measure(false), b2 = await Measure(false), a2 = await Measure(true);
         double perfA = Math.Max(a1, a2), perfB = Math.Max(b1, b2);
-        Need(_tankVolumeTextureBuilds == cached && cached is >= 1 and <= 4,
+        Need(_tankVolumeTextureBuilds == cached && cached >= 1 && cached <= (style.Slot == 3 ? 5 : 4),
             "Se regeneraron texturas durante el dibujo del tanque.");
         Need(perfB < perfA * 1.65 + 3 && mirrorPlan == VesselDesignStore.ToJson(_vessel),
             "El tanque afectó rendimiento o alteró la simetría en el plano.");

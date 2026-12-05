@@ -24,6 +24,7 @@ public partial class Editor
             "tank_2x4" => new(0, 192, 384, 1, 1, 1, true, .70f),
             "tank_1x2" => new(1, 128, 256, 1.16f, .84f, .38f, false, .70f),
             "tank_2x8" => new(2, 192, 640, .60f, .92f, .46f, false, .54f),
+            "tank_4x8" => new(3, 224, 448, .78f, .88f, .24f, true, .64f),
             _ => default
         };
         return style.WidthPx > 0;
@@ -121,6 +122,7 @@ public partial class Editor
                 float collar = Mathf.SmoothStep(.038f, .048f, wrapped) * (1 - Mathf.SmoothStep(.080f, .091f, wrapped));
                 float seal = 1 - Mathf.SmoothStep(.0007f, .0045f, Mathf.Abs(wrapped - .087f));
                 float weld = 1 - Mathf.SmoothStep(.0007f, .0031f, Mathf.Abs(v - (style.WeldAt + curved * .75f)));
+                if (style.Slot == 3) weld = Mathf.Max(weld, .50f * (1 - Mathf.SmoothStep(.0007f, .0033f, Mathf.Abs(v - (.30f + curved)))));
                 float brushed = Mathf.Sin(lateral * 51.4f + Mathf.Sin(v * 11.6f) * .16f) * .009f;
                 float raw = Grain(ix, iy) * .022f + Grain(ix / 5, iy / 22) * .016f;
                 float contactVariation = collar * Mathf.Sin(lateral * 18 + .9f) * .013f;
@@ -154,6 +156,7 @@ public partial class Editor
             float rim = Mathf.SmoothStep(.039f, .051f, d) * (1 - Mathf.SmoothStep(.077f, .089f, d)) * .014f;
             float weldCenter = style.WeldAt + (1 - front) * .012f;
             float weld = (1 - Mathf.SmoothStep(0, .0045f, Mathf.Abs(v - weldCenter))) * .0049f;
+            if (style.Slot == 3) weld += (1 - Mathf.SmoothStep(0, .0035f, Mathf.Abs(v - (.30f + (1 - front) * .012f)))) * .0024f;
             float plate = style.HasHatch ? (1 - Mathf.SmoothStep(.73f, 1f, PlateDistance(s, v))) * .009f : 0;
             return (rim + weld + plate) * style.Relief;
         }
