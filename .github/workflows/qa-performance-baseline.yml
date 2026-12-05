@@ -1,0 +1,129 @@
+name: ORBITAL · Rendimiento comparativo
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/qa-performance-baseline.yml'
+      - 'game/Scripts/SelfTest.Fps.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guardado:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Comparar el cambio aislado en el mismo agente
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force evidencia-rendimiento).FullName
+          $refs = @{ antes='8faf068c0da92a275c5126cb99dd4100ead654b7'; despues='4d7c65930e2b6e48904ba733785a1dcc3ca0eec1' }
+          foreach ($kind in @('antes','despues')) {
+            $dir = Join-Path $env:RUNNER_TEMP "ors-$kind"
+            git worktree add --detach $dir $refs[$kind]
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener la versión' }
+            dotnet build (Join-Path $dir 'tools/Ors.Persistence.Probe/Ors.Persistence.Probe.csproj') -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar la sonda' }
+          }
+          $rows = @()
+          $round = 0
+          foreach ($kind in @('antes','despues','despues','antes')) {
+            $round++
+            $dll = Join-Path $env:RUNNER_TEMP "ors-$kind/tools/Ors.Persistence.Probe/bin/Release/net8.0/Ors.Persistence.Probe.dll"
+            $log = Join-Path $out "$round-$kind.log"
+            dotnet $dll --benchmark | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { throw 'Medición fallida' }
+            $trace = Get-Content $log -Raw
+            if ($trace -notmatch 'PERSISTENCIA_RENDIMIENTO OK naves=25 piezas=525 muestras=12') { throw 'Faltan datos válidos' }
+            $matchesData = [regex]::Matches($trace,'RENDIMIENTO (guardar|cargar|autoguardar|abrir_ranura) p50_ms=([0-9.]+) p95_ms=([0-9.]+)')
+            if ($matchesData.Count -ne 4) { throw 'Medición incompleta' }
+            foreach ($m in $matchesData) {
+              $rows += [pscustomobject]@{ ronda=$round; version=$kind; sha=$refs[$kind]; operacion=$m.Groups[1].Value; p50_ms=$m.Groups[2].Value; p95_ms=$m.Groups[3].Value }
+            }
+          }
+          $rows | Export-Csv (Join-Path $out 'guardado.csv') -NoTypeInformation
+          $rows | Format-Table | Out-String | Write-Host
+      - name: Conservar comparación
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: rendimiento-comparacion-guardado
+          path: evidencia-rendimiento/
+          retention-days: 7
+
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar juego exportado
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'ors-rendimiento-export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Falló la exportación' }
+          "ORS_FPS_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Medir ocho escenarios sin límite artificial
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force evidencia-fps).FullName
+          $rows = @()
+          foreach ($scenario in @('vuelo','lanzamiento','mapa','warp','flota','menu','editor','rieles-max')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-fps-" + [guid]::NewGuid()))).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $log = Join-Path $out "$scenario.log"
+            $p = Start-Process -FilePath $env:ORS_FPS_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_FPS_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--log-file',('"{0}"' -f $log),'--','--fps-instrument',"--fps-escenario=$scenario",'--fps-ventana-s=10')
+            $peak = 0L
+            try {
+              $timer = [Diagnostics.Stopwatch]::StartNew()
+              while (!$p.WaitForExit(250)) {
+                $p.Refresh()
+                $peak = [Math]::Max($peak,$p.PeakWorkingSet64)
+                if ($timer.Elapsed.TotalSeconds -gt 120) { throw "Tiempo agotado: $scenario" }
+              }
+              $p.Refresh()
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch "FPSTEST escenario=$scenario .*ok=True") { throw "Medición no acreditada: $scenario" }
+              $matchData = [regex]::Match($trace,"FPSTEST escenario=$scenario fps_medios=([0-9.]+) fps_minimo=([0-9.]+) fps_p99=([0-9.]+)")
+              if (!$matchData.Success) { throw "Faltan estadísticas: $scenario" }
+              $rows += [pscustomobject]@{ escenario=$scenario; fps_medios=$matchData.Groups[1].Value; fps_minimo=$matchData.Groups[2].Value; fps_p99=$matchData.Groups[3].Value; pico_memoria_proceso_bytes=$peak }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+              Remove-Item -LiteralPath $profile -Recurse -Force
+            }
+          }
+          $rows | Export-Csv (Join-Path $out 'fps.csv') -NoTypeInformation
+          $rows | Format-Table | Out-String | Write-Host
+      - name: Conservar medidas por escenario
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: rendimiento-ventana
+          path: evidencia-fps/
+          retention-days: 7
