@@ -750,21 +750,6 @@ public static class PlayerFile
         stream.Flush(flushToDisk: true);
     }
 
-    /// <summary>
-    /// Pone el temporal en la ruta viva. Con archivo anterior usa reemplazo
-    /// atomico; sin archivo anterior el renombre alcanza porque no hay nada que
-    /// perder.
-    ///
-    /// <paramref name="apartarDanado"/> cambia el primer caso: el anterior no se
-    /// guarda como respaldo, que ya es la copia buena que se acaba de cargar,
-    /// sino que se aparta como archivo danado. Si el temporal no llega a su
-    /// lugar, el danado vuelve a la ruta viva y la excepcion sale: el estado
-    /// queda como estaba antes del intento.
-    ///
-    /// Quien llama sostiene el handle del archivo vivo (item 724) durante toda
-    /// esta operacion: el renombre que hace cada rama —al respaldo, al danado—
-    /// mueve ese mismo archivo, que nadie mas puede cambiar mientras dura.
-    /// </summary>
     // La versión de una flota vive en sus naves, no en la raíz histórica
     // del sobre. Se toma la mayor para no perder una nave de versión futura.
     private static int? SchemaVersion(string text)
@@ -826,7 +811,8 @@ public static class PlayerFile
             throw new IOException("No se puede conservar la versión futura: el destino es una carpeta.");
         if (File.Exists(archive))
         {
-            if (!File.ReadAllBytes(archive).AsSpan().SequenceEqual(bytes))
+            if (new FileInfo(archive).Length != bytes.Length
+                || !File.ReadAllBytes(archive).AsSpan().SequenceEqual(bytes))
                 throw new IOException("La copia de versión futura no coincide; no se sobrescribe.");
             return;
         }
@@ -850,6 +836,21 @@ public static class PlayerFile
         }
     }
 
+    /// <summary>
+    /// Pone el temporal en la ruta viva. Con archivo anterior usa reemplazo
+    /// atomico; sin archivo anterior el renombre alcanza porque no hay nada que
+    /// perder.
+    ///
+    /// <paramref name="apartarDanado"/> cambia el primer caso: el anterior no se
+    /// guarda como respaldo, que ya es la copia buena que se acaba de cargar,
+    /// sino que se aparta como archivo danado. Si el temporal no llega a su
+    /// lugar, el danado vuelve a la ruta viva y la excepcion sale: el estado
+    /// queda como estaba antes del intento.
+    ///
+    /// Quien llama sostiene el handle del archivo vivo (item 724) durante toda
+    /// esta operacion: el renombre que hace cada rama —al respaldo, al danado—
+    /// mueve ese mismo archivo, que nadie mas puede cambiar mientras dura.
+    /// </summary>
     private static void Swap(string temp, string target, bool apartarDanado)
     {
         if (!File.Exists(target))
