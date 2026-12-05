@@ -1345,7 +1345,23 @@ public static partial class SelfTest
             Key.H, evaKeySim, evaKeyVessel, out bool evaBackExited, out string evaBackMessage);
         bool evaInside = evaKeyRoster.Outside is null;
         bool evaOtherKey = !Main.ApplyEvaKey(Key.G, evaKeySim, evaKeyVessel, out _, out _);
-
+        // Mismo mando tras reabrir el vuelo: salir en H, guardar la EVA
+        // y comprobar que el viaje de vuelta sólo se produce en su escotilla.
+        bool evaSecondExit = Main.ApplyEvaKey(Key.H, evaKeySim, evaKeyVessel,
+            out bool evaSecondExited, out _);
+        var evaSavedMember = evaKeyRoster.Outside;
+        if (evaSavedMember is not null)
+        {
+            evaSavedMember.ConsumeOxygen(7);
+            evaSavedMember.ConsumePropellant(5);
+        }
+        var reopenedEva = SaveGameService.Load(
+            SaveGameService.ToJson(SaveGameService.Capture(evaKeySim)), system);
+        var reopenedRoster = CrewRoster.Of(reopenedEva.Vessel);
+        var reopenedMember = reopenedRoster.Outside;
+        bool evaReopened = evaSecondExit && evaSecondExited && reopenedMember is not null
+            && reopenedMember.OxygenSeconds == evaSavedMember?.OxygenSeconds
+            && reopenedMember.Propellant == evaSavedMember?.Propellant;
         var emptyCrewVessel = new Vessel("Sin tripulacion");
         emptyCrewVessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         var emptyCrewSim = new FlightSimulator(
@@ -1360,16 +1376,33 @@ public static partial class SelfTest
         bool emptyEvaHandled = Main.ApplyEvaKey(
             Key.H, emptyCrewSim, emptyCrewVessel, out bool emptyEvaExited, out string emptyEvaMessage);
 
+        var reopenedFleet = new VesselFleet(system);
+        reopenedFleet.Adopt(reopenedEva);
+        reopenedFleet.Adopt(emptyCrewSim);
+        var focusedNeighbor = Main.CycleFleetToNext(reopenedFleet, reopenedEva);
+        bool evaNeighborHandled = Main.ApplyEvaKey(Key.H, focusedNeighbor, focusedNeighbor.Vessel,
+            out bool evaNeighborExited, out _);
+        var focusedOwner = Main.CycleFleetToNext(reopenedFleet, focusedNeighbor);
+        bool evaFocusIsolated = focusedNeighbor == emptyCrewSim && focusedOwner == reopenedEva
+            && evaNeighborHandled && !evaNeighborExited && reopenedRoster.Outside == reopenedMember;
+        bool evaReopenedHandled = Main.ApplyEvaKey(Key.H, focusedOwner, focusedOwner.Vessel,
+            out bool evaReopenedExited, out string evaReopenedMessage);
+        bool evaReopenedBack = evaReopenedHandled && !evaReopenedExited
+            && reopenedRoster.Outside is null && reopenedMember?.State == CrewState.Inside
+            && evaReopenedMessage == "Tripulante 1 volvio a bordo.";
+
         bool evaOk = evaHandled && evaExited && evaOutside
                      && evaExitMessage == "Tripulante 1 salio de la nave."
                      && evaBackHandled && !evaBackExited && evaInside
                      && evaBackMessage == "Tripulante 1 volvio a bordo."
                      && evaOtherKey
+                     && evaReopened && evaFocusIsolated && evaReopenedBack
                      && emptyEvaHandled && !emptyEvaExited
                      && emptyEvaMessage == "No queda tripulacion a bordo.";
 
         bool keysOk = pauseOk && targetOk && nodeOk && transferOk && evaOk;
 
+        GD.Print($"MIXEDTEST EVA GUARDADA reapertura={evaReopened} foco={evaFocusIsolated} regreso={evaReopenedBack}");
         GD.Print($"MIXEDTEST 11 teclas pausa={pauseOk} destino={targetOk} " +
                  $"ejecutar={nodeOk} transferir={transferOk} eva={evaOk} ok={keysOk}");
         GD.Print($"MIXEDTEST 11a destino={firstTarget?.CodeName}->{secondTarget?.CodeName}->" +
