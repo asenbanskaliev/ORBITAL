@@ -71,7 +71,7 @@ jobs:
               $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
               $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
               $info.Environment['ORS_EDITOR_ART_ASSEMBLY_CIVIL'] = '1'
-              $marker = "EDITORGEOMETRIA CIVIL OK size=$($case.Size) huecoAntes=1 huecoDespues=0 materiales=True planos=True"
+              $marker = "EDITORGEOMETRIA CIVIL OK size=$($case.Size) huecoAntes=1 huecoDespues=0 materiales=True planos=True operacion=True"
               foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
                 $info.ArgumentList.Add($arg)
               }

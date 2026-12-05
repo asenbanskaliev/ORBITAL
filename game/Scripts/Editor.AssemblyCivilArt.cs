@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Ors.Core.Orbital;
 using Ors.Core.Parts;
+using Ors.Core.Physics;
+using Ors.Core.World;
 using Ors.Core.Persistence;
 using Ors.Core.Text;
 
@@ -116,7 +119,8 @@ public partial class Editor
                 && Changed(oldIcon, civilIcon, bounds.Intersection(_paletteScroll.GetGlobalRect())) >= 12,
                 "No se ve la miniatura civil con tamaño estable: " + id);
             using Image profile = CivilAssemblyPieceArt(id)!.GetImage();
-            int lip = part.Definition.Width * 2;
+            // La imagen ya se contrastó con la huella; sus índices son enteros.
+            int lip = profile.GetWidth() / 32;
             int right = profile.GetWidth() - lip;
             foreach (int y in new[] { 0, profile.GetHeight() - 1 })
                 Require(profile.GetPixel(lip - 1, y).A <= .05f && profile.GetPixel(lip, y).A >= .95f
@@ -124,7 +128,8 @@ public partial class Editor
                     "La brida de depósito no comparte el receso de piel: " + id);
         }
 
-        GD.Print($"EDITORGEOMETRIA CIVIL OK size={size.X}x{size.Y} huecoAntes=1 huecoDespues=0 materiales=True planos=True");
+        RunCivilPropulsionAudit(design);
+        GD.Print($"EDITORGEOMETRIA CIVIL OK size={size.X}x{size.Y} huecoAntes=1 huecoDespues=0 materiales=True planos=True operacion=True");
 
         void SetCivil(bool show)
         {
@@ -173,6 +178,49 @@ public partial class Editor
         static void Require(bool ok, string detail)
         {
             if (!ok) throw new InvalidOperationException(detail);
+        }
+    }
+
+    // Prueba del mismo plano compacto en el simulador, sin alterar su escena ni preferencias.
+    private static void RunCivilPropulsionAudit(string design)
+    {
+        Vessel flightVessel = VesselDesignStore.FromJson(design);
+        var system = DefaultSolarSystem.Create();
+        var body = system.Require("Earth");
+        var state = ConicOrbit.Circular(body.Radius + 200_000, body.Mass, 0).Origin;
+        var sim = new FlightSimulator(system, flightVessel, body, state) { Throttle = .35 };
+        var engines = flightVessel.Parts.Where(p => p.IsEngine && p.StageIndex == 0).ToArray();
+        Need(!flightVessel.Sandbox.InfiniteFuel && engines.Length == 3 && flightVessel.Stages.Count == 2,
+            "El banco requiere combustible finito, tres motores y dos etapas.");
+        flightVessel.SetEngines(false);
+        double initial = flightVessel.FuelMass;
+        Need(initial > 0 && flightVessel.ActiveThrust == 0, "Falta combustible o hay empuje inicial.");
+        sim.AdvancePhysics(.25);
+        Need(System.Math.Abs(flightVessel.FuelMass - initial) < 1e-9,
+            "Con los motores apagados no se debe consumir combustible.");
+        flightVessel.SetEngines(true);
+        Need(engines.All(p => p.EngineOn) && flightVessel.ActiveThrust > 0,
+            "No encendieron los tres motores de la etapa.");
+        sim.AdvancePhysics(.25);
+        double after = flightVessel.FuelMass;
+        Need(after < initial && after > 0, "No se registró consumo real durante el encendido.");
+        flightVessel.SetEngines(false);
+        sim.AdvancePhysics(.25);
+        Need(flightVessel.ActiveThrust == 0 && System.Math.Abs(flightVessel.FuelMass - after) < 1e-9,
+            "Se mantuvo empuje o consumo tras apagar.");
+        var separation = sim.SeparateStage(igniteNextStage: false);
+        Need(separation.Separated && separation.Parts.Count == 9 && sim.Debris.Count == 9
+            && engines.All(p => !p.Attached && !p.EngineOn)
+            && flightVessel.Parts.Count(p => p.Attached) == 2
+            && flightVessel.Parts.Single(p => p.Definition.Id == "capsule_small").Attached,
+            "No se separó la etapa completa conservando el módulo superior.");
+        Need(flightVessel.ActiveThrust == 0 && !flightVessel.Parts.Any(p => p.Attached && p.IsEngine),
+            "El montaje no lleva motor en el módulo superior y no debe fingir encendido.");
+        GD.Print("EDITORGEOMETRIA OPERACION OK motores=3 apagadosSinConsumo=True encendidosConsumen=True etapaInferior=9 superior=2");
+
+        static void Need(bool condition, string reason)
+        {
+            if (!condition) throw new InvalidOperationException(reason);
         }
     }
 
