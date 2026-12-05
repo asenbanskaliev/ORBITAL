@@ -173,6 +173,7 @@ public partial class Hud : CanvasLayer
     /// <summary>Muestra un aviso temporal debajo de la telemetria.</summary>
     public void ShowMessage(string text)
     {
+        _messageIsChallengeProgress = false;
         SetText(_message, text);
         _messageAge = 0;
         PlaceMessage();

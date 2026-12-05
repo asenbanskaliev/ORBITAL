@@ -19,6 +19,12 @@ public partial class Main
     {
         try
         {
+            if (System.Environment.GetEnvironmentVariable("ORS_QA_MAP_OBJECTIVES") is not null)
+            {
+                await AuditMapObjectives();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_RUN") is not null)
             {
                 await TestNavigableSystem();
