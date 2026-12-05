@@ -138,6 +138,9 @@ jobs:
             throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
           }
 
+      - name: Adjuntar los créditos de los mapas
+        run: pwsh -File tools/copiar-creditos-mapa.ps1 -CarpetaExportacion export
+
       - name: Publicar el ejecutable
         uses: actions/upload-artifact@v4
         with:
