@@ -1,7 +1,7 @@
 name: ORBITAL · Piel civil en vuelo y etapas en Windows
 on:
   push:
-    branches: [candidate/orbital-piel-civil-vuelo-20261205]
+    branches: [candidate/orbital-piel-civil-vuelo-20261205, candidate/orbital-piel-civil-piezas-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -78,6 +78,12 @@ jobs:
               Write-Host $trace
               if ($proc.ExitCode -ne 0 -or ($trace -notmatch "EFECTOSVUELO OK size=$($case.Size)" -or $trace -notmatch "PIELVUELO OK size=$($case.Size)") -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
+              }
+              foreach ($id in @('capsule_small','tank_2x4','tank_1x2','decoupler_2x1','engine_hawk','engine_kolibri')) {
+                if ($trace -notmatch "PIELVUELO PIEZA id=$id soporte=[012] huella=True ok=True") { throw "Falta la prueba individual $id" }
+                foreach ($appearance in @('bloques','perfil')) {
+                  if (!(Test-Path -LiteralPath (Join-Path $folder ("pieza-$id-$appearance.png")) -PathType Leaf)) { throw "Falta imagen individual $id $appearance" }
+                }
               }
               foreach ($file in @('deposito-girado-piel','deposito-girado-bloques','motor-unico-bloques-anteriores','compacto-bloques-anteriores','motor-unico-apagado','motor-unico-encendido','motor-unico-acelerador-cero','compacto-apagado','compacto-encendido','compacto-acelerador-cero','compacto-separacion-inmediata','compacto-etapa-separada')) {
                 if (!(Test-Path -LiteralPath (Join-Path $folder ($file + '.png')) -PathType Leaf)) { throw "Falta $file" }

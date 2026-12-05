@@ -108,6 +108,49 @@ public static partial class SelfTest
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
             }
 
+            // Escenas individuales: las piezas pasivas no necesitan motor;
+            // los motores se muestran con el menor montaje alimentado del banco.
+            foreach (string id in new[] {
+                "capsule_small", "tank_2x4", "tank_1x2",
+                "decoupler_2x1", "engine_hawk", "engine_kolibri"
+            })
+            {
+                var isolated = new Vessel("Banco individual " + id);
+                PartInstance target;
+                if (id == "capsule_small")
+                    target = Add(id, -1, 0);
+                else if (id.StartsWith("tank_", StringComparison.Ordinal))
+                {
+                    target = Add(id, -1, 0);
+                    Add("capsule_small", -1, target.Definition.Height);
+                }
+                else if (id == "decoupler_2x1")
+                {
+                    Add("tank_1x2", -1, 0);
+                    target = Add(id, -1, 2);
+                    Add("capsule_small", -1, 3);
+                }
+                else
+                {
+                    target = Add(id, -1, 0);
+                    var tank = Add(id == "engine_hawk" ? "tank_2x4" : "tank_1x2", -1, target.Definition.Height);
+                    Add("capsule_small", -1, target.Definition.Height + tank.Definition.Height);
+                }
+                Need(isolated.Validate().IsValid, "Montaje individual inválido: " + id);
+                renderer.Sim = new FlightSimulator(system, isolated, earth, orbit);
+                renderer.Sim.RigidBody.Angle = Math.PI / -2;
+                renderer.ShowCivilFlightArt = false;
+                using Image soloFlat = await Capture("pieza-" + id + "-bloques");
+                var soloMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+                renderer.ShowCivilFlightArt = true;
+                using Image soloCivil = await Capture("pieza-" + id + "-perfil");
+                Need(SameMarks(soloMarks) && PiecePixelsChanged(soloFlat, soloCivil, soloMarks[target.Id]) > 25,
+                    "No se conserva un perfil individual con la misma huella: " + id);
+                GD.Print($"PIELVUELO PIEZA id={id} soporte={isolated.Parts.Count - 1} huella=True ok=True");
+
+                PartInstance Add(string part, double x, double y) => isolated.AddPart(PartCatalog.Require(part), x, y);
+            }
+
             var rotated = new Vessel("Banco de giro de piel");
             var rotatedTank = rotated.AddPart(PartCatalog.Require("tank_2x4"), -2, 0, rotation: 1);
             rotated.AddPart(PartCatalog.Require("capsule_small"), -1, 2);
