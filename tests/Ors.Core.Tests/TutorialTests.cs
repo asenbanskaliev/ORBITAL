@@ -242,7 +242,7 @@ public class TutorialTests
 
         // El archivo declara la versión del formato que esta compilación escribe
         // y el progreso viaja en su bloque.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains("\"Version\": 7", json, System.StringComparison.Ordinal);
         Assert.Contains("\"Tutorials\"", json, System.StringComparison.Ordinal);
         Assert.Contains("\"CompletedTutorials\"", json, System.StringComparison.Ordinal);
 

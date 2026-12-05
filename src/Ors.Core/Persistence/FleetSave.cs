@@ -56,6 +56,12 @@ public sealed class FleetSaveFile
     /// <summary>Naves guardadas, en el orden en que estaban en la flota.</summary>
     public List<SaveGame> Vessels { get; set; } = new();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ActiveIndex { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AlarmTime { get; set; }
+
     /// <summary>
     /// Progreso de tutoriales de la flota guardada, con el mismo bloque que una
     /// partida individual.
@@ -130,6 +136,7 @@ public static class FleetSaveService
         var file = new FleetSaveFile
         {
             Tutorials = SaveGameService.CaptureTutorials(tutorials),
+            AlarmTime = fleet.AlarmTime,
         };
 
         foreach (var simulator in fleet.Vessels)
@@ -139,6 +146,7 @@ public static class FleetSaveService
             file.World ??= save.World;
             save.World = null;
 
+            if (ReferenceEquals(simulator, fleet.Active)) file.ActiveIndex = file.Vessels.Count;
             file.Vessels.Add(save);
         }
 
@@ -224,6 +232,7 @@ public static class FleetSaveService
             throw new FleetSaveException("La flota guardada no tiene naves.");
         }
 
+        ValidateFleetMetadata(file);
         var simulators = new List<FlightSimulator>(file.Vessels.Count);
 
         foreach (SaveGame? save in file.Vessels)
@@ -290,21 +299,42 @@ public static class FleetSaveService
         SolarSystem system,
         out bool fromBackup,
         out int? careerMissions)
+        => LoadFile(path, system, out fromBackup, out careerMissions, out _, out _);
+
+    public static List<FlightSimulator> LoadFile(string path, SolarSystem system,
+        out bool fromBackup, out int? careerMissions, out int activeIndex, out double? alarmTime)
     {
         int? missions = null;
+        int selected = 0;
+        double? alarm = null;
 
         List<FlightSimulator> vessels = PlayerFile.Read(
             path,
             json =>
             {
                 FleetSaveFile file = FromJson(json);
-                missions = file.Vessels.Count > 0 ? file.Vessels[0].CareerMissions : null;
-                return Restore(file, system);
+                var restored = Restore(file, system);
+                selected = file.ActiveIndex;
+                missions = file.Vessels[selected].CareerMissions;
+                alarm = file.AlarmTime;
+                return restored;
             },
             out fromBackup);
 
         careerMissions = missions;
+        activeIndex = selected;
+        alarmTime = alarm;
         return vessels;
+    }
+
+    private static void ValidateFleetMetadata(FleetSaveFile file)
+    {
+        if (file.ActiveIndex < 0 || file.ActiveIndex >= file.Vessels.Count)
+            throw new FleetSaveException("El índice de la nave activa está fuera de rango.");
+        if (file.AlarmTime is double alarm && (!double.IsFinite(alarm) || alarm < 0))
+            throw new FleetSaveException("La alarma guardada no tiene un instante válido.");
+        if (file.Vessels.Any(vessel => vessel is not null && vessel.AlarmTime is not null))
+            throw new FleetSaveException("La alarma de una flota debe estar en su sobre.");
     }
 
     private static FleetSaveFile ReadFleetFile(string json)
@@ -357,7 +387,9 @@ public static class FleetSaveService
         }
 
         MigrateWorldToEnvelope(file);
-
+        // El sobre tiene un solo dueño para la alarma. Los documentos antiguos
+        // no traen ninguno de los dos metadatos.
+        ValidateFleetMetadata(file);
         return file;
     }
 
@@ -414,9 +446,11 @@ public static class FleetSaveService
                 $"{SaveGameService.FirstSupportedVersion} y {SaveGameService.CurrentVersion}).");
         }
 
-        var file = new FleetSaveFile { World = save.World };
+        var file = new FleetSaveFile { World = save.World, AlarmTime = save.AlarmTime, Tutorials = save.Tutorials };
         save.World = null;
+        save.AlarmTime = null;
         file.Vessels.Add(save);
+        ValidateFleetMetadata(file);
         return file;
     }
 

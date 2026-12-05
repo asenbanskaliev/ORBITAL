@@ -173,8 +173,8 @@ public class FleetSaveTests
 
         var unknownVersion = Assert.Throws<FleetSaveException>(
             () => FleetSaveService.FromJson(
-                """{ "Version": 2, "Vessels": [ { "Version": 7, "BodyCodeName": "Earth" } ] }"""));
-        Assert.Contains("7", unknownVersion.Message);
+                """{ "Version": 2, "Vessels": [ { "Version": 999, "BodyCodeName": "Earth" } ] }"""));
+        Assert.Contains("999", unknownVersion.Message);
 
         var nullElement = Assert.Throws<FleetSaveException>(
             () => FleetSaveService.FromJson("""{ "Version": 2, "Vessels": [ null ] }"""));
@@ -622,10 +622,10 @@ public class FleetSaveTests
         // Se prueban los dos bordes, igual que en la partida suelta.
         var alta = Assert.Throws<FleetSaveException>(
             () => FleetSaveService.FromJson(
-                """{ "Version": 2, "Vessels": [ { "Version": 7, "BodyCodeName": "Earth" } ] }"""));
+                """{ "Version": 2, "Vessels": [ { "Version": 999, "BodyCodeName": "Earth" } ] }"""));
 
         Assert.Contains("flota", alta.Message);
-        Assert.Contains("7", alta.Message);
+        Assert.Contains("999", alta.Message);
         Assert.Contains(
             $"se aceptan de {SaveGameService.FirstSupportedVersion} a {SaveGameService.CurrentVersion}",
             alta.Message);

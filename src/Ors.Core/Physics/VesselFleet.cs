@@ -30,7 +30,7 @@ public sealed class VesselFleet
     public WarpStopReason LastWarpStop { get; private set; }
     public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm, ClockMismatch }
 
-    /// <summary>Instante de la alarma de esta sesión, en segundos de misión.</summary>
+    /// <summary>Instante absoluto de la alarma, en segundos de misión.</summary>
     public double? AlarmTime { get; private set; }
 
     public bool TrySetAlarm(double delaySeconds)
@@ -44,6 +44,14 @@ public sealed class VesselFleet
     }
 
     public void CancelAlarm() => AlarmTime = null;
+
+    /// <summary>Restaura el instante absoluto; una alarma vencida se resolverá en el siguiente avance.</summary>
+    public void RestoreAlarm(double? time)
+    {
+        if (time is double value && (!double.IsFinite(value) || value < 0))
+            throw new ArgumentOutOfRangeException(nameof(time));
+        AlarmTime = time;
+    }
 
     private void FinishAlarm()
     {

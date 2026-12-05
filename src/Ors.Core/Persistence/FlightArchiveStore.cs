@@ -35,9 +35,7 @@ public static class FlightArchiveStore
     {
         if (!IsValidName(name)) throw new ArgumentException("El nombre de la partida no es válido.", nameof(name));
         ArgumentNullException.ThrowIfNull(simulator);
-        string flight = SaveSlotService.WritesFleetEnvelope(fleet)
-            ? FleetSaveService.ToJson(FleetSaveService.Capture(fleet!, tutorials, careerMissions))
-            : SaveGameService.ToJson(SaveGameService.Capture(simulator, tutorials, careerMissions));
+        string flight = SaveSlotService.CaptureJson(simulator, fleet, tutorials, careerMissions);
         _ = FleetSaveService.Restore(FleetSaveService.FromJson(flight), simulator.World);
         using var document = JsonDocument.Parse(flight);
         string body = JsonSerializer.Serialize(new
@@ -161,7 +159,7 @@ public static class FlightArchiveStore
                 throw new IOException("Los metadatos de la ranura no son válidos.");
             string flightJson = flight.GetRawText();
             var file = FleetSaveService.FromJson(flightJson);
-            var first = file.Vessels[0];
+            var first = file.Vessels[file.ActiveIndex];
             if (!double.IsFinite(first.Time) || first.Time < 0 || string.IsNullOrWhiteSpace(first.BodyCodeName))
                 throw new IOException("La ranura no tiene un resumen de vuelo válido.");
             return new(new(id, name.GetString()!, savedAt, file.Vessels.Count,

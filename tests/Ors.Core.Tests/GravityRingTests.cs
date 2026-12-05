@@ -337,7 +337,7 @@ public class GravityRingTests
 
         // El archivo declara la versión del formato que esta compilación escribe
         // y el bloque del anillo viaja con el giro.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains($"\"Version\": {SaveGameService.CurrentVersion}", json, System.StringComparison.Ordinal);
         Assert.Contains("\"GravityRing\"", json, System.StringComparison.Ordinal);
 
         FlightSimulator loaded = SaveGameService.Load(json, system);

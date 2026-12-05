@@ -220,7 +220,7 @@ public class VersionDatosPorPiezaTests
         string partida = SaveGameService.ToJson(SaveGameService.Capture(sim));
         string plano = VesselDesignStore.ToJson(sim.Vessel);
 
-        Assert.Contains("\"Version\": 6", partida, System.StringComparison.Ordinal);
+        Assert.Contains("\"Version\": 7", partida, System.StringComparison.Ordinal);
         Assert.Contains("\"Version\": 2", plano, System.StringComparison.Ordinal);
     }
 

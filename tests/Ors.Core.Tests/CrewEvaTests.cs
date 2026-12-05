@@ -302,7 +302,7 @@ public class CrewEvaTests
 
         // El archivo declara la versión del formato que esta compilación escribe
         // y el bloque viaja con los tripulantes.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains($"\"Version\": {SaveGameService.CurrentVersion}", json, System.StringComparison.Ordinal);
         Assert.Contains("\"Crew\"", json, System.StringComparison.Ordinal);
         Assert.Contains("OnEva", json, System.StringComparison.Ordinal);
 
