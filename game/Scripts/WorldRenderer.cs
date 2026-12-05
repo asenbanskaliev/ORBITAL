@@ -186,6 +186,7 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
+        _recoveryBagMarks.Clear();
         Vector2 size = GetViewportRect().Size;
         if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || (!DrawSystemBackdrop(size) && !DrawMapBackdrop(size))))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
@@ -546,6 +547,7 @@ public partial class WorldRenderer : Node2D
                 DrawColoredPolygon(corners, color);
             else
                 DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            DrawRecoveryFloatBags(simulator, part, corners, active, tint ?? Colors.White);
 
             if (active)
             {

@@ -53,6 +53,42 @@ public sealed class WaveWaterTests
     }
 
     [Fact]
+    public void Flotadores_SeInflanSoloDespuesDelContactoYNoRepetirAlCargar()
+    {
+        var sim = Drop(Capsule());
+        var part = sim.Vessel.Parts.Single();
+        double F(int i) => RecoveryFloatBags.Inflation(sim, part, i);
+        Assert.All(Enumerable.Range(0, RecoveryFloatBags.Count), i => Assert.Equal(0, F(i)));
+        UntilContact(sim);
+        Assert.Equal(0, F(0));
+        sim.AdvancePhysics(.25);
+        Assert.Equal(0, F(0));
+        for (int i = 0; i < 10; i++) sim.AdvancePhysics(.05);
+        Assert.InRange(F(0), .001, .99);
+        Assert.True(F(0) > F(4));
+        double stopped = F(0);
+        Assert.Equal(stopped, F(0));
+        for (int i = 0; i < 60; i++) sim.AdvancePhysics(.05);
+        Assert.All(Enumerable.Range(0, RecoveryFloatBags.Count), i => Assert.Equal(1, F(i)));
+        sim.RestoreState(sim.Time, sim.RigidBody.Position, sim.RigidBody.Velocity,
+            sim.RigidBody.Angle, FlightMode.Splashed, 0);
+        Assert.Null(sim.OceanContactTime);
+        Assert.Equal(1, F(0));
+        Assert.Equal(0, F(-1));
+        Assert.Equal(0, F(RecoveryFloatBags.Count));
+        part.Attached = false;
+        Assert.Equal(0, F(0));
+    }
+
+    [Fact]
+    public void Flotadores_NoAparecenEnOtroCuerpo()
+    {
+        var sim = Drop(Capsule(), "MarCalmo");
+        UntilContact(sim);
+        Assert.Equal(0, RecoveryFloatBags.Inflation(sim, sim.Vessel.Parts.Single(), 0));
+    }
+
+    [Fact]
     public void LaOlaComparteRelojCosturaYLímite()
     {
         var (_, earth, sea) = World();

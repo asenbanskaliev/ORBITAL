@@ -380,5 +380,47 @@ public partial class WaterVisualAudit : Node
                 "La secuencia no conservó la transición antes/después y la disipación real.");
             GD.Print("OLEAJE CLIP OK cuadros=36 fps=12 sinInterpolar=True");
         }
+
+        // Banco independiente de flotadores: no se altera la trayectoria
+        // durante las capturas del agua anteriores.
+        renderer.Sim = Seed(day, true, 1.2, 2.8);
+        await Capture("flotadores-aire");
+        Need(renderer.RecoveryBagMarks.Count == 0, "Flotadores desplegados antes del agua.");
+        for (int i = 0; i < 140 && renderer.Sim.Mode == FlightMode.Physics; i++)
+            renderer.Sim.AdvancePhysics(.02);
+        Need(renderer.Sim.Mode == FlightMode.Splashed, "No se alcanzó el agua.");
+        await Draw();
+        Need(renderer.RecoveryBagMarks.Count == 0, "No se respetó la demora de inflado.");
+        for (int i = 0; i < 16; i++) renderer.Sim.AdvancePhysics(.05);
+        var inflating = await Capture("flotadores-inflando");
+        Need(renderer.RecoveryBagMarks.Any(m => m.Inflation is > 0 and < 1)
+            && PoseMatchesPhysics(), "No se ve la apertura gradual sobre la pose real.");
+        await Draw();
+        using var frozenBags = viewport.GetTexture().GetImage();
+        frozenBags.Convert(Image.Format.Rgba8);
+        var inflatingAgain = frozenBags.GetData();
+        Need(Changes(inflating, inflatingAgain) == 0, "El inflado avanzó sin reloj de simulación.");
+
+        // Guardado ya amerizado: pose de diagnóstico en tres orientaciones.
+        var floating = renderer.Sim;
+        var state = floating.RigidBody;
+        double theta = state.Position.AngleRadians;
+        int contacts = renderer.WaterContactEvents;
+        foreach (var (label, offset) in new[] { ("vertical", 0d), ("lateral", Math.PI / 2), ("invertida", Math.PI) })
+        {
+            floating.RestoreState(floating.Time, state.Position, state.Velocity, theta - Math.PI / 2 + offset,
+                FlightMode.Splashed, 0);
+            var snapshot = ReadState();
+            await Capture("flotadores-" + label);
+            Need(renderer.RecoveryBagMarks.Count == 5 && renderer.RecoveryBagMarks.All(m => m.Inflation == 1)
+                && PoseMatchesPhysics() && snapshot == ReadState() && renderer.WaterContactEvents == contacts,
+                "No se conservan cinco bolsas sin alterar la pose o se recreó el contacto.");
+            var frame = WorldRenderer.RecoveryFlightFrame(0, renderer.PartMarks[0].Corners);
+            Vector2 nose = Vector2.Up.Rotated(frame.Angle);
+            Need(renderer.RecoveryBagMarks.All(m => (m.Center - m.Anchor).Dot(nose) > 0
+                && (m.Anchor - frame.Center).Dot(nose) > 0),
+                "Los flotadores no siguen los anclajes del morro al girar.");
+        }
+        GD.Print("FLOTADORES OK cinco=True demora=True pausa=True vertical=True lateral=True invertida=True carga=True poseFisica=True");
     }
 }

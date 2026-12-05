@@ -1,0 +1,68 @@
+using System.Collections.Generic;
+using Godot;
+using Ors.Core.Parts;
+using Ors.Core.Physics;
+
+namespace Ors.Game;
+
+public partial class WorldRenderer
+{
+    internal readonly record struct RecoveryBagMark(int PartId, int Index, Vector2 Anchor, Vector2 Center, double Inflation);
+    private readonly List<RecoveryBagMark> _recoveryBagMarks = new();
+    internal IReadOnlyList<RecoveryBagMark> RecoveryBagMarks => _recoveryBagMarks;
+    private static readonly int[] RecoveryBagOrder = { 1, 3, 0, 4, 2 };
+    private static readonly float[] RecoveryBagSide = { -.70f, -.34f, 0f, .34f, .70f };
+    private readonly Vector2[] _recoveryBagOutline = new Vector2[25];
+    private readonly Vector2[] _recoveryBagSeam = new Vector2[13];
+
+    // Cinco flotadores de autoría propia, dos detrás y tres delante en la
+    // proyección 2D. La orientación pertenece a la pieza, nunca al horizonte.
+    private void DrawRecoveryFloatBags(FlightSimulator sim, PartInstance part,
+        Vector2[] corners, bool active, Color tint)
+    {
+        if (part.Definition.Id != "capsule_small" || ShortSideOf(corners) < 9
+            || sim.Mode != FlightMode.Splashed) return;
+        var frame = RecoveryFlightFrame(part.Rotation, corners);
+        Vector2 right = Vector2.Right.Rotated(frame.Angle);
+        Vector2 nose = Vector2.Up.Rotated(frame.Angle);
+        foreach (int i in RecoveryBagOrder)
+        {
+            double fraction = RecoveryFloatBags.Inflation(sim, part, i);
+            if (!(fraction > .001)) continue;
+            bool rear = i is 1 or 3;
+            float f = (float)fraction;
+            float width = frame.Size.X;
+            float side = RecoveryBagSide[i];
+            var anchor = frame.Center + nose * frame.Size.Y * .43f + right * (side * width * .27f);
+            var balloon = anchor + nose * width * (.12f + (rear ? .60f : .45f) * f)
+                + right * side * width * .52f * f;
+            float rx = width * (rear ? .23f : .25f) * f;
+            float ry = width * (rear ? .31f : .27f) * f;
+            float slope = side * .25f;
+            Vector2 xAxis = right.Rotated(slope), yAxis = nose.Rotated(slope);
+            var ink = rear ? new Color(.70f, .27f, .055f) : new Color(.98f, .44f, .085f);
+            DrawLine(anchor, balloon - yAxis * ry * .68f, new Color(.32f, .24f, .17f) * tint,
+                Mathf.Max(1f, width * .026f), true);
+            for (int j = 0; j < _recoveryBagOutline.Length; j++)
+            {
+                float a = Mathf.Tau * j / (_recoveryBagOutline.Length - 1);
+                _recoveryBagOutline[j] = balloon + xAxis * (Mathf.Cos(a) * rx)
+                    + yAxis * (Mathf.Sin(a) * ry);
+            }
+            // El polígono no incluye dos vértices iguales; la línea sí cierra.
+            var fill = new Vector2[_recoveryBagOutline.Length - 1];
+            System.Array.Copy(_recoveryBagOutline, fill, fill.Length);
+            DrawColoredPolygon(fill, ink * tint);
+            DrawPolyline(_recoveryBagOutline, new Color(.36f, .18f, .08f) * tint, Mathf.Max(1f, width * .016f), true);
+            for (int j = 0; j < _recoveryBagSeam.Length; j++)
+            {
+                float a = Mathf.Pi * j / (_recoveryBagSeam.Length - 1);
+                _recoveryBagSeam[j] = balloon + yAxis * (Mathf.Cos(a) * ry * .92f)
+                    - xAxis * (Mathf.Sin(a) * rx * .34f);
+            }
+            DrawPolyline(_recoveryBagSeam, new Color(1f, .77f, .37f, .8f) * tint,
+                Mathf.Max(1f, width * .018f), true);
+            if (active) _recoveryBagMarks.Add(new(part.Id, i, anchor, balloon, fraction));
+        }
+    }
+}

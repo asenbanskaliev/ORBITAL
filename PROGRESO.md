@@ -1529,3 +1529,8 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
 ## 05/12/2026 — Integración aislada de agua física y visual
 
 Se porta el arte `1e0330ce` sobre la física `74540958` basada en main `6d25a202`. Se elimina el doble movimiento visual, se usa el mismo campo de altura y se conecta el volumen desplazado al pulso mediante una muestra de pico del núcleo. El banco anterior comprueba las esquinas pintadas contra la posición y el giro reales; no se afirma aceptación hasta superar Windows y revisar capturas. Bolsas de recuperación pendientes.
+
+
+## 05/12/2026 — Flotadores de recuperación visuales
+
+El candidato de agua 416e07fc superó Windows: 1362 pruebas de núcleo, 720p y 1080p, volumen 6,9041 m³. Sobre él se añade el despliegue de cinco bolsas originales inspirado en Orion, con reloj de simulación y anclaje al morro. Es una unidad visual, no adrizamiento físico. Se exige el banco de tres orientaciones, pausa y carga antes de integrar.
