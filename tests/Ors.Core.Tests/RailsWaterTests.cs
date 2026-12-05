@@ -31,36 +31,68 @@ public class RailsWaterTests
         return system;
     }
 
-    [Fact]
-    public void UnSaltoQueTerminaBajoElMar_SeCorta()
+    [Theory]
+    [InlineData(1.37)]
+    [InlineData(3.43)]
+    [InlineData(8.13)]
+    public void PasoRasanteSobreElMar_NoSaltaLaPrimeraEntrada(double revolutions)
     {
         var system = SeaWorld();
         var body = system.Require("Mundo");
-
-        // La nave entra en rieles por encima del mar y el salto la llevaria por
-        // debajo de la superficie del agua en algún momento.
-        var sim = new FlightSimulator(
-            system,
-            TestVessels.SingleStage(),
-            body,
-            new OrbitalState(0, new Vec2d(body.Radius + SeaLevel + 50_000, 0), new Vec2d(0, 0)));
-
-        sim.SetOrbit(50_000.0);
-
+        body.TimewarpHeight = 0;
+        body.MaxTerrainHeight = 0;
         double waterRadius = body.Radius + SeaLevel;
+        double apoapsis = body.Radius + 2_000_000;
+        double periapsis = waterRadius - 1;
+        double semiMajor = (apoapsis + periapsis) * 0.5;
+        double speed = System.Math.Sqrt(body.Mass * (2.0 / apoapsis - 1.0 / semiMajor));
+        var sim = new FlightSimulator(system, TestVessels.SingleStage(), body,
+            new OrbitalState(0, new Vec2d(apoapsis, 0), new Vec2d(0, speed)));
         double period = sim.CurrentOrbit!.Period;
 
         sim.Warp.SetIndex(sim.Warp.MaxIndex);
-        Assert.False(sim.Warp.IsPhysicsMode);
+        sim.Advance(period * revolutions / sim.Warp.Speed);
 
-        // Un salto de medio período pasa por el lado opuesto; con la órbita
-        // circular no baja del agua, así que el corte debe venir por la
-        // atmósfera ausente y no bloquear.
-        sim.Advance(period * 0.25);
+        // Debe cortar antes del primer periapsis, aunque el salto abarque varias vueltas.
+        Assert.Equal(FlightMode.Physics, sim.Mode);
+        Assert.Equal(0, sim.Warp.Index);
+        Assert.InRange(sim.Time, 0, period * .5);
+        Assert.InRange(sim.RigidBody.Position.Magnitude, waterRadius - .1, waterRadius + .1);
+        Assert.True(sim.VerticalSpeed < 0);
+    }
 
-        Assert.True(
-            sim.RigidBody.Position.Magnitude >= waterRadius,
-            "la nave quedo por debajo de la superficie del mar");
+    [Fact]
+    public void OrbitaCircularSobreElMar_NoSeFrena()
+    {
+        var system = SeaWorld();
+        var body = system.Require("Mundo");
+        body.TimewarpHeight = 0;
+        body.MaxTerrainHeight = 0;
+        var orbit = ConicOrbit.Circular(body.Radius + SeaLevel + 50_000, body.Mass);
+        var sim = new FlightSimulator(system, TestVessels.SingleStage(), body,
+            new OrbitalState(0, orbit.PositionAt(0), orbit.VelocityAt(0)));
+        sim.Warp.SetIndex(sim.Warp.MaxIndex);
+        double duration = orbit.Period * 3.25;
+        sim.Advance(duration / sim.Warp.Speed);
+
+        Assert.Equal(FlightMode.OnRails, sim.Mode);
+        Assert.InRange(sim.Time, duration - 1e-6, duration + 1e-6);
+        Assert.InRange((sim.RigidBody.Position - orbit.PositionAt(duration)).Magnitude, 0, .01);
+    }
+
+    [Fact]
+    public void RadioDeDescenso_IncluyeElMarSinReducirOtrosLimites()
+    {
+        var body = SeaWorld().Require("Mundo");
+        body.TimewarpHeight = 0;
+        body.MaxTerrainHeight = 0;
+        Assert.Equal(body.Radius + SeaLevel, body.TimewarpRadiusDescend);
+        body.MaxTerrainHeight = 800;
+        Assert.Equal(body.Radius + 800, body.TimewarpRadiusDescend);
+        body.TimewarpHeight = 1200;
+        Assert.Equal(body.Radius + 1200, body.TimewarpRadiusDescend);
+        body.SeaLevel = null;
+        Assert.Equal(body.Radius + 1200, body.TimewarpRadiusDescend);
     }
 
     /// <summary>
