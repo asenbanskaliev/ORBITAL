@@ -28,7 +28,7 @@ public sealed class VesselFleet
     public const double RailsProximityMargin = 100.0;
     /// <summary>Motivo del último corte automático, válido hasta el siguiente avance.</summary>
     public WarpStopReason LastWarpStop { get; private set; }
-    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm }
+    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm, ClockMismatch }
 
     /// <summary>Instante de la alarma de esta sesión, en segundos de misión.</summary>
     public double? AlarmTime { get; private set; }
@@ -202,6 +202,14 @@ public sealed class VesselFleet
                 simulator.Warp.SetMaxPhysicsIndex(Warp.MaxPhysicsIndex);
         }
 
+        // No se propaga en rieles una flota cuyos relojes ya divergen:
+        // el salto independiente no puede reparar la diferencia existente.
+        if (!Warp.IsPhysicsMode && !IsSynchronized)
+        {
+            Warp.Reset();
+            LastWarpStop = WarpStopReason.ClockMismatch;
+        }
+
         // Antes de mover ninguna nave, una negativa inmediata a los rieles
         // obliga a toda la flota viva a usar el mismo tiempo real.
         if (!Warp.IsPhysicsMode && _simulators.Count(s => s.Mode != FlightMode.Destroyed) > 1
@@ -369,19 +377,21 @@ public sealed class VesselFleet
         }
     }
 
-    /// <summary>Todas las naves comparten el mismo instante de mision.</summary>
+    /// <summary>Las naves vivas comparten el mismo instante de misión.</summary>
     /// <remarks>Se queda: la comprueban las pruebas de flota; el HUD de flota deberia avisar si se desincronizan.</remarks>
     public bool IsSynchronized
     {
         get
         {
-            if (_simulators.Count <= 1)
+            double? first = null;
+            foreach (var simulator in _simulators)
             {
-                return true;
+                if (simulator.Mode == FlightMode.Destroyed) continue;
+                if (!double.IsFinite(simulator.Time)) return false;
+                first ??= simulator.Time;
+                if (System.Math.Abs(simulator.Time - first.Value) >= 1e-6) return false;
             }
-
-            double first = _simulators[0].Time;
-            return _simulators.All(s => System.Math.Abs(s.Time - first) < 1e-6);
+            return true;
         }
     }
 }
