@@ -11,6 +11,8 @@ Texturas equirectangulares optimizadas para ORBITAL. La representación, el encu
 
 Uso conforme a las [directrices de imágenes y recursos 3D de NASA](https://www.nasa.gov/nasa-brand-center/images-and-media/) y la [política de reutilización de NASA Earth Science](https://science.nasa.gov/earth/faq/). No se emplean insignias ni logotipos; el proyecto no está patrocinado ni aprobado por NASA.
 
+La pantalla Carrera reutiliza `earth-surface.jpg` y `earth-detail.jpg` para un limbo fijo de la Tierra. La luz, la atmósfera y las estrellas se dibujan en el juego. No son una imagen meteorológica o astronómica en vivo.
+
 ## Marte
 
 - Archivo: `mars-surface.jpg`, JPEG equirectangular de 1440 × 720, recodificado para el juego sin metadatos de origen.

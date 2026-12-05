@@ -62,6 +62,18 @@ public partial class CareerScreenAudit : Node
                 "ventana o idioma inicial incorrectos");
             await Click("menu.career");
             var hub = await Screen<Hub>();
+            bool backdropCheck = System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_CHECK") == "1";
+            bool legacyBackdrop = System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_BEFORE") == "1";
+            if (backdropCheck)
+            {
+                var plane = hub.FindChild(legacyBackdrop ? "CareerLegacyBackdrop" : "CareerEarthBackdrop",
+                    true, false) as Control;
+                Need(plane is not null && plane.IsVisibleInTree()
+                    && (legacyBackdrop ? plane is TextureRect
+                        : plane.Material is ShaderMaterial { Shader.ResourcePath: "res://Shaders/career-earth-limb.gdshader" }),
+                    "El fondo nativo no es el que corresponde al caso de comparación.");
+                GD.Print($"CAREERBACKDROP variante={(legacyBackdrop ? "antes" : "despues")}");
+            }
             var resume = hub.FindChild("CareerResume", true, false) as Button
                 ?? throw new InvalidOperationException("Falta Reanudar en la escena real.");
             var build = FindNamed<Button>("CareerBuild");
@@ -126,6 +138,16 @@ public partial class CareerScreenAudit : Node
                 .Any(label => label.Text.Contains("250", StringComparison.Ordinal)),
                 $"la vista plegada vuelve a mostrar texto de detalle: {rows} líneas, {chars} caracteres");
             GD.Print($"CAREERCARDS visibleLabelLines={rows} visibleChars={chars} targets={details.Length} minTarget={details.Min(b => b.Size.X):0}x{details.Min(b => b.Size.Y):0}");
+            if (backdropCheck)
+            {
+                var fields = Controls<Control>(hub)
+                    .Where(c => c is Button or Label || c.Name == "Header" || c.Name == "Challenges" || c.Name == "Upgrades")
+                    .Select(c => $"{c.Name}|{c.GetGlobalRect()}|{(c as Label)?.Text}|{(c as Button)?.Text}")
+                    .OrderBy(row => row, StringComparer.Ordinal);
+                string hudSnapshot = string.Join("\n", fields);
+                GD.Print("CAREERHUD sha=" + Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(hudSnapshot))));
+            }
             await Capture("05-carrera-con-progreso", $"Guardado real de vuelo; progreso y 4321 créditos sembrados. {rows} líneas de etiqueta, {chars} caracteres en tarjetas.");
             await KeyPress(Key.Tab);
             Need(GetViewport().GuiGetFocusOwner() == FindNamed<Button>("CareerChallenge0"), "el teclado no alcanza la primera tarjeta");
@@ -259,6 +281,23 @@ public partial class CareerScreenAudit : Node
         string file = key + ".png";
         Need(image is not null && image.GetSize() == (actual ?? _expected) && image.SavePng(Path.Combine(_out!, file)) == Error.Ok,
             $"No se pudo guardar la captura nativa de {key}");
+        if (key == "05-carrera-con-progreso"
+            && System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_CHECK") == "1")
+        {
+            var colours = new HashSet<(int R, int G, int B)>();
+            int width = image!.GetWidth();
+            int height = image.GetHeight();
+            for (int y = 0; y < 24; y++)
+            for (int x = 0; x < 42; x++)
+            {
+                Color pixel = image.GetPixel((int)(width * (.30 + x * .40 / 41)),
+                    (int)(height * (.72 + y * .265 / 23)));
+                colours.Add(((int)(pixel.R * 255), (int)(pixel.G * 255), (int)(pixel.B * 255)));
+            }
+            bool before = System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_BEFORE") == "1";
+            Need(before || colours.Count >= 60, "El limbo no muestra variación de superficie visible.");
+            GD.Print($"CAREERLIMB tonos={colours.Count}");
+        }
         Vector2I seen = actual ?? _expected;
         _manifest.Add($"{file}\t{seen.X}x{seen.Y}\t{Current.SceneFilePath}\t{observation}");
         File.WriteAllLines(Path.Combine(_out!, Path.ChangeExtension("casos", "tsv")), new[] { "archivo\tresolución\tescena\tcondición" }.Concat(_manifest));

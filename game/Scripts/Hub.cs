@@ -53,7 +53,7 @@ public partial class Hub : Control
     private Button _resume = null!;
     private Button _settings = null!;
     private Button _back = null!;
-    private TextureRect _background = null!;
+    private Control _background = null!;
     private PanelContainer _headerCard = null!, _challengeCard = null!, _upgradeCard = null!;
     private Label _resumeHint = null!, _editorHint = null!;
     private SettingsPanel? _openSettings;
@@ -79,13 +79,7 @@ public partial class Hub : Control
             SelfTest.PrepareHubTestDataDir();
         }
 
-        _background = new TextureRect
-        {
-            Texture = BuildBackdrop(),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        _background = CreateCareerBackdrop();
         AddChild(_background);
 
         _headerCard = Card("Header", out _header);
@@ -642,6 +636,41 @@ public partial class Hub : Control
         panel.AddChild(rows);
         area.AddChild(panel);
         return panel;
+    }
+
+    private static Control CreateCareerBackdrop()
+    {
+        bool legacyQa = OS.GetCmdlineUserArgs().Contains("--career-screen-audit")
+            && System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_BEFORE") == "1";
+        if (!legacyQa)
+        {
+            var shader = GD.Load<Shader>("res://Shaders/career-earth-limb.gdshader");
+            var earth = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-surface.jpg");
+            var clouds = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-detail.jpg");
+            if (shader is not null && earth is not null && clouds is not null)
+            {
+                var material = new ShaderMaterial { Shader = shader };
+                material.SetShaderParameter("earth_albedo", earth);
+                material.SetShaderParameter("earth_clouds", clouds);
+                return new ColorRect
+                {
+                    Name = "CareerEarthBackdrop",
+                    Color = Colors.White,
+                    Material = material,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+            }
+        }
+
+        // Testigo de comparación nativa y respaldo sin recursos gráficos.
+        return new TextureRect
+        {
+            Name = "CareerLegacyBackdrop",
+            Texture = BuildBackdrop(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
     }
 
     private static Texture2D BuildBackdrop()
