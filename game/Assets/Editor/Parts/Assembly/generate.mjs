@@ -79,4 +79,13 @@ for (const [part, profile] of Object.entries(profiles)) {
   else if (readFileSync(path, 'utf8').replaceAll('\r\n', '\n') !== output)
     throw new Error(`El perfil versionado de ${part} no corresponde al generador.`);
 }
+// El catálogo usa el mismo perfil de depósito con un encuadre cuadrado.
+const tankIcon = templates['tank-2x4'].replace('__PROFILE__', lathe(profiles['tank-2x4']))
+  .replace('width="128" height="256" viewBox="0 0 128 256"',
+    'width="128" height="128" viewBox="-64 0 256 256"');
+const iconPath = new URL('tank-2x4-icon.svg', import.meta.url);
+if (process.argv.includes('--write'))
+  writeFileSync(iconPath, tankIcon);
+else if (readFileSync(iconPath, 'utf8').replaceAll('\r\n', '\n') !== tankIcon)
+  throw new Error('El encuadre de catálogo no corresponde al perfil de depósito.');
 console.log('GEOMETRIA SVG OK piezas=4 eje=64 plano=108');

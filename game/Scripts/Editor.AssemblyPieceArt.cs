@@ -21,6 +21,10 @@ public partial class Editor
     };
 
     private static readonly Dictionary<string, Texture2D> AssemblyArtCache = new();
+    private static Texture2D? _assemblyTankIcon;
+
+    private static Texture2D? AssemblyTankCatalogArt()
+        => _assemblyTankIcon ??= GD.Load<Texture2D>("res://Assets/Editor/Parts/Assembly/tank-2x4-icon.svg");
     // Cambia solo en la prueba para comparar las dos versiones en el mismo ejecutable.
     private bool _showPreviousAssemblyArt;
 
@@ -103,11 +107,13 @@ public partial class Editor
             var previousIcon = button.Icon;
             SetArtPreview(false);
             using Image after = await CaptureEditorPieceArt("despues-" + id);
+            int iconChanged = Changed(before, after, buttonBounds.Intersection(_paletteScroll.GetGlobalRect()));
+            GD.Print($"EDITORGEOMETRIA ICONO id={id} cambiado={iconChanged} tamañoAntes={buttonBounds.Size} tamañoDespues={button.GetGlobalRect().Size}");
             Require(before.GetSize() == size && after.GetSize() == size
                 && buttonBounds == button.GetGlobalRect()
                 && _paletteScroll.GetGlobalRect().Intersects(buttonBounds)
                 && previousIcon is not null && button.Icon is not null && !ReferenceEquals(previousIcon, button.Icon)
-                && Changed(before, after, buttonBounds.Intersection(_paletteScroll.GetGlobalRect())) >= 12,
+                && iconChanged >= 12,
                 "No se verificó la miniatura en el catálogo: " + id);
 
             foreach (var part in stack)

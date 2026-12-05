@@ -80,6 +80,10 @@ public partial class Editor
     private void ApplyEditorPieceIcon(Button button, string id)
     {
         button.Icon = EditorPieceArt(id);
+        // El tanque conserva su perfil alto al montarse. En el catálogo usa
+        // el mismo perfil con encuadre cuadrado para no estirar la fila.
+        if (id == "tank_2x4" && UsesAssemblyProfile(id))
+            button.Icon = AssemblyTankCatalogArt() ?? button.Icon;
         if (button.Icon is not null)
             button.AddThemeConstantOverride("icon_max_width", 16);
     }

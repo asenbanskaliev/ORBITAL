@@ -29,3 +29,5 @@ comprueba que los SVG versionados corresponden exactamente al generador.
 Con `--write` se regeneran. Node solo se usa en producción de arte y CI.
 
 - Referencia de proceso: [CadQuery, perfiles y revolución](https://github.com/CadQuery/cadquery/blob/master/doc/examples.rst) y [demo 3D en 2D de Godot](https://godotengine.org/asset-library/asset/2804). Se usa el perfil plano equivalente exportado, no se incorpora un motor CAD ni un segundo renderer.
+
+El tanque monta el perfil de 128×256; su icono del catálogo usa el mismo perfil con márgenes transparentes y encuadre 128×128, para mantener el alto de la fila.
