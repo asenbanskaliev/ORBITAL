@@ -94,12 +94,14 @@ public partial class MenuScreenAudit : Node
                 Need(language.GetThemeStylebox("focus") is StyleBoxFlat { BorderWidthLeft: >= 2 }, "No hay contorno de foco visible.");
             }
             await Capture("ajustes");
+            if (!_before) await VerifyControls(panel);
+
             Need(File.ReadAllText(_settingsPath) == original, "Consultar Ajustes modificó sus datos.");
             await Click(back);
             Need(!GodotObject.IsInstanceValid(panel) && File.ReadAllText(_settingsPath) == original, "No volvió a Inicio o cambió los ajustes.");
             if (!_before) Need(GetViewport().GuiGetFocusOwner() == settings, "No devuelve el foco al cerrar Ajustes.");
             Need(!File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath), "El menú escribió archivos de juego.");
-            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas=2");
+            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas={(_before ? 2 : 5)}");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -107,6 +109,105 @@ public partial class MenuScreenAudit : Node
             GD.PushError($"MENUNATIVO FALLO: {ex}");
             GetTree().Quit(1);
         }
+    }
+
+    private async Task VerifyControls(SettingsPanel panel)
+    {
+        var option = Require<OptionButton>(panel, "Resolution");
+        PopupMenu popup = option.GetPopup();
+        int initial = option.Selected;
+        var originalResolution = GameFlow.Settings.Resolution;
+
+        await Click(option);
+        Need(popup.Visible && popup.IsItemChecked(initial) && popup.ItemCount == VideoModes.Supported.Count,
+            "El desplegable no abre por ratón o no muestra todas las opciones y su selección.");
+        var nativeWindow = new Rect2I(Vector2I.Zero, _size);
+        Need(nativeWindow.Encloses(new Rect2I(popup.Position, popup.Size)), "El desplegable de resolución se recorta.");
+        await Capture("resolucion-abierta");
+        await Press(Key.Escape);
+        Need(!popup.Visible && option.Selected == initial, "Escape cambió la resolución.");
+
+        option.GrabFocus();
+        await Press(Key.Enter);
+        Need(popup.Visible, "Enter no abrió la resolución.");
+        int proposed = initial + 1 < popup.ItemCount ? initial + 1 : initial - 1;
+        await MovePopupFocus(popup, proposed);
+        await Press(Key.Enter);
+        Need(!popup.Visible && option.Selected == proposed && GameFlow.Settings.Resolution == VideoModes.Supported[proposed],
+            "Teclado no aplicó la resolución elegida.");
+
+        option.GrabFocus();
+        await Press(Key.Enter);
+        await MovePopupFocus(popup, initial);
+        await Press(Key.Enter);
+        Need(!popup.Visible && option.Selected == initial && GameFlow.Settings.Resolution == originalResolution,
+            "No se pudo restaurar por teclado la resolución original.");
+        GetTree().Root.Size = _size;
+        await Frames(8);
+
+        var slider = Require<HSlider>(panel, "SettingsVolume");
+        double originalVolume = slider.Value;
+        Vector2 start = slider.GetGlobalRect().Position + new Vector2((float)(slider.Ratio * slider.Size.X), slider.Size.Y / 2);
+        Vector2 end = slider.GetGlobalRect().Position + new Vector2(slider.Size.X * .47f, slider.Size.Y / 2);
+        await MotionAt(start, 0);
+        await MouseAt(start, MouseButton.Left, true);
+        await MotionAt(end, MouseButtonMask.Left);
+        await MouseAt(end, MouseButton.Left, false);
+        Need(slider.Value < originalVolume - 12 && Math.Abs(GameFlow.Settings.MasterVolume * 100 - slider.Value) < 1e-5,
+            "El arrastre del asa no cambió y guardó Volumen.");
+        await Capture("deslizador");
+        slider.GrabFocus();
+        for (int i = 0; i < 100 && slider.Value < originalVolume; i++) await Press(Key.Right);
+        Need(slider.Value == originalVolume, "No se pudo restaurar Volumen con teclas.");
+
+        var scroll = Require<ScrollContainer>(panel, "SettingsKeysScroll");
+        var bar = scroll.GetVScrollBar();
+        double startScroll = bar.Value;
+        await MotionAt(scroll.GetGlobalRect().GetCenter(), 0);
+        await MouseAt(scroll.GetGlobalRect().GetCenter(), MouseButton.WheelDown, true);
+        Need(bar.Value > startScroll, "La rueda no desplaza la lista de teclas.");
+        bar.GrabFocus();
+        double afterWheel = bar.Value;
+        await Press(Key.Down);
+        Need(bar.Value > afterWheel, "El asidero no admite teclado.");
+        await Capture("teclas-desplazadas");
+        GD.Print("AJUSTESCONTROLES desplegable=True seleccion=True restaurado=True arrastre=True rueda=True teclas=True");
+    }
+
+    private async Task MovePopupFocus(PopupMenu popup, int to)
+    {
+        for (int i = 0; i <= popup.ItemCount && popup.GetFocusedItem() != to; i++)
+            await Press(popup.GetFocusedItem() > to ? Key.Up : Key.Down);
+        Need(popup.GetFocusedItem() == to, "El teclado no alcanzó la opción de resolución.");
+    }
+
+    private static T Require<T>(Node root, string name) where T : Control =>
+        root.FindChild(name, true, false) as T ?? throw new InvalidOperationException($"Falta {name}.");
+
+    private async Task Press(Key key)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed });
+            Input.FlushBufferedEvents();
+            await Frames(2);
+        }
+    }
+
+    private async Task MouseAt(Vector2 point, MouseButton button, bool pressed)
+    {
+        Vector2 p = GetViewport().GetFinalTransform() * point;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = button, Pressed = pressed, Position = p, GlobalPosition = p });
+        Input.FlushBufferedEvents();
+        await Frames(3);
+    }
+
+    private async Task MotionAt(Vector2 point, MouseButtonMask mask)
+    {
+        Vector2 p = GetViewport().GetFinalTransform() * point;
+        Input.ParseInputEvent(new InputEventMouseMotion { Position = p, GlobalPosition = p, ButtonMask = mask });
+        Input.FlushBufferedEvents();
+        await Frames(3);
     }
 
     private static void Need(bool condition, string message)

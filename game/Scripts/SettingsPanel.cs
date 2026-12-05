@@ -253,6 +253,7 @@ public partial class SettingsPanel : CanvasLayer
         // boton de volver se saldrian de la pantalla.
         var scroll = new ScrollContainer
         {
+            Name = "SettingsKeysScroll",
             CustomMinimumSize = new Vector2(0, 236),
             FollowFocus = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
@@ -260,6 +261,7 @@ public partial class SettingsPanel : CanvasLayer
         var keysColumn = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(keysColumn);
         right.AddChild(scroll);
+        SettingsControlStyle.Apply(scroll);
 
         foreach (KeyAction action in System.Enum.GetValues<KeyAction>())
         {
@@ -360,7 +362,8 @@ public partial class SettingsPanel : CanvasLayer
         void Activate() { _focusedHelp = id; RenderExplanation(); }
         control.FocusEntered += Activate;
         control.MouseEntered += Activate;
-        if (control is Button button) MenuTheme.ApplyButton(button, MenuButtonRole.Selector);
+        if (control is OptionButton option) SettingsControlStyle.Apply(option);
+        else if (control is Button button) MenuTheme.ApplyButton(button, MenuButtonRole.Selector);
         else MenuTheme.ApplyControlFocus(control);
     }
 
@@ -480,15 +483,20 @@ public partial class SettingsPanel : CanvasLayer
 
         var slider = new HSlider
         {
+            Name = labelKey switch { "settings.volume" => "SettingsVolume", "settings.warp" => "SettingsWarp", _ => "SettingsHeat" },
             MinValue = min,
             MaxValue = max,
             Step = 1,
             CustomMinimumSize = new Vector2(240, 24),
         };
+        SettingsControlStyle.Apply(slider, markRealSteps: labelKey == "settings.warp");
         row.AddChild(slider);
 
         valueLabel = new Label { Text = "0", CustomMinimumSize = new Vector2(70, 0) };
-        valueLabel.AddThemeFontSizeOverride("font_size", 15);
+        MenuTheme.Text(valueLabel, 15);
+        valueLabel.AddThemeFontOverride("font", MenuTheme.Bold);
+        valueLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        valueLabel.VerticalAlignment = VerticalAlignment.Center;
         row.AddChild(valueLabel);
 
         parent.AddChild(row);
