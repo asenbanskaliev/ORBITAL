@@ -89,6 +89,57 @@ public sealed class WaveWaterTests
     }
 
     [Fact]
+    public void Flotadores_FuerzaFisicaSoloSiEstanInfladosYSumergidos()
+    {
+        var sim = Drop(Capsule());
+        var rigid = sim.RigidBody;
+        double sea = sim.CurrentBody.Radius + sim.CurrentBody.SeaLevel!.Value;
+        Assert.Equal(0, RecoveryFloatBags.Apply(sim, sea, 9.8).Volume);
+        UntilContact(sim);
+        Assert.Equal(0, RecoveryFloatBags.Apply(sim, sea, 9.8).Volume);
+        Assert.Equal(Vec2d.Zero, rigid.AccumulatedForce);
+        var position = new Vec2d(sea - .3, 0);
+        // Carga amerizada: bolsas abiertas sin repetir el impacto.
+        sim.RestoreState(sim.Time, position, CoRotation.VelocityAt(sim.CurrentBody, position),
+            Math.PI / 2 - .40, FlightMode.Splashed, 0);
+        rigid.ClearForces();
+        var wet = RecoveryFloatBags.Apply(sim, sea, 9.8);
+        Assert.True(wet.Volume > 0);
+        Assert.True(Vec2d.Dot(rigid.AccumulatedForce, rigid.Position.Normalized) > 0);
+        Assert.True(rigid.AccumulatedTorque < 0); // gira alejándose de invertida
+        rigid.ClearForces();
+        sim.RestoreState(sim.Time, position, CoRotation.VelocityAt(sim.CurrentBody, position),
+            Math.PI / 2 + .40, FlightMode.Splashed, 0);
+        RecoveryFloatBags.Apply(sim, sea, 9.8);
+        Assert.True(rigid.AccumulatedTorque > 0);
+        rigid.ClearForces();
+        var dry = new Vec2d(sea + 5, 0);
+        sim.RestoreState(sim.Time, dry, CoRotation.VelocityAt(sim.CurrentBody, dry),
+            -Math.PI / 2, FlightMode.Splashed, 0);
+        Assert.Equal(0, RecoveryFloatBags.Apply(sim, sea, 9.8).Volume);
+        Assert.Equal(Vec2d.Zero, rigid.AccumulatedForce);
+    }
+
+    [Fact]
+    public void Flotadores_VolumenMonotonoYRecorteContinuo()
+    {
+        var part = Capsule().Parts.Single();
+        for (int i = 0; i < RecoveryFloatBags.Count; i++)
+        {
+            double previous = 0;
+            for (int k = 0; k <= 100; k++)
+            {
+                var shape = RecoveryFloatBags.Shape(part, i, k / 100.0);
+                Assert.True(shape.Volume >= previous && double.IsFinite(shape.Volume));
+                previous = shape.Volume;
+            }
+        }
+        Assert.Equal(0, RecoveryFloatBags.WetFraction(-2, 1));
+        Assert.Equal(.5, RecoveryFloatBags.WetFraction(0, 1));
+        Assert.Equal(1, RecoveryFloatBags.WetFraction(2, 1));
+    }
+
+    [Fact]
     public void LaOlaComparteRelojCosturaYLímite()
     {
         var (_, earth, sea) = World();

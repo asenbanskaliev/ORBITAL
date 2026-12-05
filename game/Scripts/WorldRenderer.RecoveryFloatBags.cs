@@ -11,7 +11,6 @@ public partial class WorldRenderer
     private readonly List<RecoveryBagMark> _recoveryBagMarks = new();
     internal IReadOnlyList<RecoveryBagMark> RecoveryBagMarks => _recoveryBagMarks;
     private static readonly int[] RecoveryBagOrder = { 1, 3, 0, 4, 2 };
-    private static readonly float[] RecoveryBagSide = { -.70f, -.34f, 0f, .34f, .70f };
     private readonly Vector2[] _recoveryBagOutline = new Vector2[25];
     private readonly Vector2[] _recoveryBagSeam = new Vector2[13];
 
@@ -30,15 +29,13 @@ public partial class WorldRenderer
             double fraction = RecoveryFloatBags.Inflation(sim, part, i);
             if (!(fraction > .001)) continue;
             bool rear = i is 1 or 3;
-            float f = (float)fraction;
             float width = frame.Size.X;
-            float side = RecoveryBagSide[i];
-            var anchor = frame.Center + nose * frame.Size.Y * .43f + right * (side * width * .27f);
-            var balloon = anchor + nose * width * (.12f + (rear ? .60f : .45f) * f)
-                + right * side * width * .52f * f;
-            float rx = width * (rear ? .23f : .25f) * f;
-            float ry = width * (rear ? .31f : .27f) * f;
-            float slope = side * .25f;
+            var shape = RecoveryFloatBags.Shape(part, i, fraction);
+            float sx = width / part.Definition.Width, sy = frame.Size.Y / part.Definition.Height;
+            var anchor = frame.Center + right * ((float)shape.AnchorX * sx) + nose * ((float)shape.AnchorY * sy);
+            var balloon = frame.Center + right * ((float)shape.X * sx) + nose * ((float)shape.Y * sy);
+            float rx = (float)shape.RadiusX * sx, ry = (float)shape.RadiusY * sy;
+            float slope = (float)shape.Slope;
             Vector2 xAxis = right.Rotated(slope), yAxis = nose.Rotated(slope);
             var ink = rear ? new Color(.70f, .27f, .055f) : new Color(.98f, .44f, .085f);
             DrawLine(anchor, balloon - yAxis * ry * .68f, new Color(.32f, .24f, .17f) * tint,
