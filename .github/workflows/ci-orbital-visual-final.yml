@@ -1,7 +1,7 @@
 name: ORBITAL · Verificación visual conjunta de Windows
 on:
   push:
-    branches: [candidate/orbital-editor-main-20261204]
+    branches: [candidate/orbital-editor-main-20261204, candidate/orbital-editor-analisis-etapas-20261205]
   workflow_dispatch:
 permissions:
   contents: read

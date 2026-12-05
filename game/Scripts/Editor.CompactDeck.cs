@@ -140,11 +140,22 @@ public partial class Editor
         RefreshEditorUtilityText();
         UpdateEditorReadiness(report, details);
 
-        var stages = _vessel.Stages.Where(stage => !stage.Jettisoned && stage.Parts.Any(part => part.Attached));
-        string header = DeckText("Etapas automáticas", "Automatic stages");
+        var stages = DesignStageAnalysis.Evaluate(_vessel);
+        string header = DeckText("Etapas · Δv ideal · E/P a 1 g", "Stages · ideal Δv · T/W at 1 g");
         string[] lines = stages.Select(stage =>
-            string.Format(DeckText("Etapa {0} · {1} piezas · {2:0.##} t", "Stage {0} · {1} parts · {2:0.##} t"),
-                stage.Index + 1, stage.Parts.Count(part => part.Attached), stage.WetMass)).ToArray();
+            string.Format(DeckText("E{0} · {1:0} m/s · {2:0.00}×{3}", "S{0} · {1:0} m/s · {2:0.00}×{3}"),
+                stage.Index + 1, stage.DeltaV, stage.ThrustToWeightAtOneG,
+                stage.NeedsUpperLiquid || stage.CoveredEngines > 0 ? " !" : "")).ToArray();
+        _editorStageList.MouseFilter = Control.MouseFilterEnum.Pass;
+        _editorStageList.TooltipText = DeckText(
+            "Estimación ideal reservando el combustible de cada etapa; no incluye pérdidas ni impulso de separación. ! Motor tapado o alimentación desde etapa superior.",
+            "Ideal estimate reserving each stage's fuel; excludes losses and separation impulse. ! Covered engine or upper-stage fuel.")
+            + "\n" + string.Join("\n", stages.Select(s =>
+                string.Format(DeckText("E{0}: {1} piezas · {2:0.##} t al encender · {3:0.#} s · desalineación {4}",
+                    "S{0}: {1} parts · {2:0.##} t at ignition · {3:0.#} s · offset {4}"),
+                    s.Index + 1, s.Parts, s.MassAtIgnition, s.BurnSeconds,
+                    s.ThrustOffset is double offset ? $"{offset:0.##} m" : "—")));
+        _editorStageList.AccessibilityName = _editorStageList.TooltipText;
         _visibleStageRows = 1 + Mathf.Max(1, lines.Length);
         _editorStageList.Text = header + "\n" + (lines.Length == 0
             ? DeckText("Sin etapas para mostrar.", "No stages to show.")
@@ -203,6 +214,11 @@ public partial class Editor
         bool stagesImage = await CaptureEditorDeck("etapas");
         var detailsScroll = (ScrollContainer)_editorDetails.GetChild(0);
         bool stageFit = _visibleStageRows != 3 || (_editorStageList.GetLineCount() == 3 && !detailsScroll.GetVScrollBar().IsVisibleInTree());
+        var estimates = DesignStageAnalysis.Evaluate(_vessel);
+        stageFit &= estimates.Count == 0 || (_editorStageList.Text.Contains("m/s")
+            && _editorStageList.Text.Contains("×") && _editorStageList.TooltipText.Contains("1") 
+            && estimates.All(s => _editorStageList.Text.Contains($"{s.DeltaV:0} m/s")));
+        GD.Print($"EDITORSTAGEBUDGET OK rows={estimates.Count} visible={stageFit}");
         Click(_editorMenu.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool menu = EditorMenuFits() && _utilityItems.Visible && !_utilityHelp.Visible
