@@ -85,6 +85,59 @@ public partial class WorldRenderer
         }
     }
 
+    // El revestimiento solo cubre la holgura visual del perfil cónico cuando
+    // el soporte, la cápsula y el paquete ya comparten las caras correctas.
+    internal static int RecoverySupportSide(PartInstance support, PartInstance capsule, PartInstance pack)
+    {
+        if (support.Definition.Id != "strut_1x1" || capsule.Definition.Id != "capsule_small"
+            || pack.Definition.Id != "parachute_2x1" || !support.Attached || !capsule.Attached
+            || !pack.Attached || support.Rotation != 0 || capsule.Rotation != 0 || pack.Rotation != 0
+            || support.CustomColor is not null || capsule.CustomColor is not null || pack.CustomColor is not null
+            || support.GridY != capsule.GridY + 1 || pack.GridY != support.GridY + 1)
+            return 0;
+        if (support.GridX == capsule.GridX - 1 && pack.GridX == capsule.GridX - 2)
+            return 1;
+        if (support.GridX == capsule.GridX + 2 && pack.GridX == capsule.GridX + 2)
+            return -1;
+        return 0;
+    }
+
+    private bool DrawRecoverySupport(Vessel vessel, PartInstance support, Vector2[] corners, Color tint)
+    {
+        if (!ShowRecoveryArt || !ShowRecoveryExterior || support.Definition.Id != "strut_1x1"
+            || ShortSideOf(corners) < 9)
+            return false;
+        int direction = 0;
+        foreach (var capsule in vessel.Parts)
+        {
+            if (capsule.Definition.Id != "capsule_small") continue;
+            foreach (var pack in vessel.Parts)
+            {
+                direction = RecoverySupportSide(support, capsule, pack);
+                if (direction != 0) break;
+            }
+            if (direction != 0) break;
+        }
+        if (direction == 0) return false;
+
+        Vector2 center = (corners[0] + corners[2]) * .5f;
+        Vector2 inside = (corners[1] - corners[0]) * direction;
+        Vector2 up = corners[3] - corners[0];
+        Vector2 P(float x, float y) => center + inside * x + up * y;
+        DrawColoredPolygon(
+            [P(-.49f,.50f), P(.10f,.50f), P(.99f,.12f), P(1.05f,-.20f),
+             P(.29f,-.40f), P(-.37f,-.35f), P(-.49f,-.16f)],
+            new Color(.40f,.43f,.40f) * tint);
+        DrawColoredPolygon(
+            [P(-.46f,.48f), P(.09f,.48f), P(.93f,.11f), P(.79f,.01f), P(.04f,.29f), P(-.46f,.30f)],
+            new Color(.69f,.70f,.63f) * tint);
+        DrawLine(P(-.35f,-.29f), P(.30f,-.31f), new Color(.25f,.28f,.26f) * tint, 1f, true);
+        DrawLine(P(.29f,-.31f), P(.98f,-.16f), new Color(.25f,.28f,.26f) * tint, 1f, true);
+        DrawCircle(P(-.21f,.09f), Mathf.Max(1f, inside.Length()*.036f), new Color(.24f,.27f,.24f) * tint);
+        DrawCircle(P(.13f,.06f), Mathf.Max(1f, inside.Length()*.032f), new Color(.28f,.30f,.27f) * tint);
+        return true;
+    }
+
     internal bool ShowLegacyRecoveryCanvasForAudit { get; set; }
     private Texture2D? _legacyRecoveryCanvasTexture;
 

@@ -203,6 +203,20 @@ public static partial class SelfTest
                 Need(renderer.RecoveryCanopyMarks.Count == 1, "Aparecieron velas sin desplegar.");
                 packs[1].ParachuteDeployed = packs[2].ParachuteDeployed = true;
                 using Image full = await Take("lona-tres");
+                var capsule = triple.Parts.Single(p => p.Definition.Id == "capsule_small");
+                foreach (var support in triple.Parts.Where(p => p.Definition.Id == "strut_1x1"))
+                {
+                    var pack = packs.Single(p => WorldRenderer.RecoverySupportSide(support, capsule, p) != 0);
+                    var corners = renderer.PartMarks.Single(m => m.PartId == support.Id).Corners;
+                    int direction = WorldRenderer.RecoverySupportSide(support, capsule, pack);
+                    Vector2 sample = (corners[0] + corners[2]) * .5f
+                        + (corners[1] - corners[0]) * (.79f * direction);
+                    Color bridge = full.GetPixel((int)sample.X, (int)sample.Y);
+                    Need(bridge.R > .28f && bridge.G > .30f, "El soporte conserva un hueco visible.");
+                    pack.Attached = false;
+                    Need(WorldRenderer.RecoverySupportSide(support, capsule, pack) == 0, "Aparece una unión falsa.");
+                    pack.Attached = true;
+                }
                 var basis = renderer.RecoveryCanopyMarks.OrderBy(p => p.Anchor.X).ToArray();
                 Need(basis.Length == 3, "No aparecen tres velas diferentes.");
                 var lateral = basis.OrderBy(p => p.Skirt.X).ToArray();
@@ -217,7 +231,7 @@ public static partial class SelfTest
                     await TresSobreElAgua(triple);
                 }
                 GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
-                GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True capsulas=1 area={deployedArea:F3}");
+                GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True capsulas=1 soportes=True area={deployedArea:F3}");
 
                 async Task TresSobreElAgua(Vessel rig)
                 {
