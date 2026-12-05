@@ -31,7 +31,7 @@ public class SaveAllPartsTests
     /// crece, la prueba falla a propósito: el alcance verificado fue "todas las
     /// piezas", así que una pieza nueva obliga a revisar este archivo.
     /// </summary>
-    private const int CatalogSize = 31;
+    private const int CatalogSize = 32;
 
     private static PartInstance PartOf(Vessel vessel, string definitionId)
         => vessel.Parts.First(part => part.Definition.Id == definitionId);

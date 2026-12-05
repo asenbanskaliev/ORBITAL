@@ -13,7 +13,17 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private const int VisualMatrixCatalogSize = 31;
+    private static readonly string[] VisualMatrixExpectedIds =
+    {
+        "capsule_small", "probe_core", "tank_1x2", "tank_2x4",
+        "tank_2x8", "tank_4x8", "engine_kolibri", "engine_hawk",
+        "engine_valiant", "engine_frontier", "engine_titan", "rcs_thruster",
+        "booster_solid_1x2", "strut_1x1", "strut_1x4", "gravity_ring_4x2",
+        "fuel_pipe_1x1", "wheel_1x1", "escape_tower_1x2", "decoupler_2x1",
+        "fairing_2x2", "nose_cone_2x2", "fin_small", "parachute_2x1",
+        "balloon_2x2", "heat_shield_2x1", "landing_leg", "battery_1x1",
+        "base_core_2x2", "docking_port_1x1", CentralRecoveryModule.Id, FixedSolarPanel.Id,
+    };
 
     internal async Task RunNativePartsMatrix(string output, bool english)
     {
@@ -27,9 +37,9 @@ public partial class Editor
         var logical = new Vector2I(1280, 720);
         float scale = (float)native.X / logical.X;
         var definitions = PartCatalog.All.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray();
-        Check(definitions.Length == VisualMatrixCatalogSize
-            && definitions.Select(p => p.Id).Distinct().Count() == VisualMatrixCatalogSize
-            && definitions.Any(p => p.Id == CentralRecoveryModule.Id), "Cambió la cobertura del catálogo.");
+        Check(definitions.Select(p => p.Id)
+            .SequenceEqual(VisualMatrixExpectedIds.OrderBy(id => id, StringComparer.Ordinal)),
+            "No coincide el conjunto exacto de IDs históricos más el panel fijo.");
         Check(_editorPartLabels.Values.Select(p => p.Id).OrderBy(x => x, StringComparer.Ordinal)
             .SequenceEqual(definitions.Select(p => p.Id)), "El editor no expone todas las piezas del catálogo.");
         var evidence = new List<object>();
@@ -102,6 +112,24 @@ public partial class Editor
             using var repeated = Crop(repeat, mountBox);
             Check(mountDigest == Digest(repeated) && plan == VesselDesignStore.ToJson(_vessel)
                 && _career.Funds == funds, "Captura inestable o cambió el montaje: " + id);
+            if (id == FixedSolarPanel.Id)
+            {
+                Check(button.Icon is not null && mountedRect.MinX == peerRect.MinX
+                    && mountedRect.MaxX == peerRect.MaxX && mountedRect.MinY == peerRect.MaxY,
+                    "El panel solar no se muestra en el catálogo o no está a ras con la cápsula.");
+                _editorPieceArtPreview = false;
+                try
+                {
+                    using var legacyPanel = await Frame();
+                    using var outlineOnly = Crop(legacyPanel, Area(mounted));
+                    using var painted = Crop(assembled, Area(mounted));
+                    Check(Digest(outlineOnly) != Digest(painted), "El panel montado no muestra su arte.");
+                }
+                finally
+                {
+                    _editorPieceArtPreview = true;
+                }
+            }
             Check(assembled.SavePng(Path.Combine(folder, "editor.png")) == Error.Ok, "No se guardó editor.png.");
 
             evidence.Add(new

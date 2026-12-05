@@ -359,6 +359,21 @@ public partial class Hud : CanvasLayer
                     "   " + TelemetryLine("hud.telemetry.generation", Vessel.PowerGeneration);
         }
 
+        var solarPanel = Sim.SolarPanel;
+        if (solarPanel.State != SolarPanelState.Absent)
+        {
+            string solarKey = solarPanel.State switch
+            {
+                SolarPanelState.Lit => "hud.telemetry.solar.lit",
+                SolarPanelState.Shadow => "hud.telemetry.solar.shadow",
+                SolarPanelState.Disconnected => "hud.telemetry.solar.disconnected",
+                SolarPanelState.NoBattery => "hud.telemetry.solar.noBattery",
+                SolarPanelState.Full => "hud.telemetry.solar.full",
+                _ => "hud.telemetry.solar.idle",
+            };
+            text += "\n" + TelemetryLine(solarKey, solarPanel.Rate);
+        }
+
         // Ruedas: la bateria es lo que las mueve y el estado dice si estan
         // empujando. Los rechazos son los mismos que aplica
         // Vessel.ApplyTraction, en el mismo orden de importancia.

@@ -137,7 +137,7 @@ public static class UpgradeTree
                 Description = "Habilita baterías, núcleos de sonda y la operación de etapas superiores no tripuladas.",
                 Cost = 650,
                 Requires = "upgrade_staging",
-                UnlockedParts = new[] { "battery_1x1", "probe_core" },
+                UnlockedParts = new[] { "battery_1x1", "probe_core", FixedSolarPanel.Id },
                 Feature = UpgradeFeature.SolarPower,
             },
         };

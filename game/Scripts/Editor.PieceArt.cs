@@ -23,7 +23,7 @@ public partial class Editor
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> TankArtCache = new();
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> PropulsionArtCache = new();
     private static readonly System.Collections.Generic.Dictionary<string, Texture2D> UtilityArtCache = new();
-    private static readonly string[] UtilityArtIds = { "balloon_2x2", "wheel_1x1", "landing_leg", "docking_port_1x1", "battery_1x1", "base_core_2x2", "escape_tower_1x2" };
+    private static readonly string[] UtilityArtIds = { "balloon_2x2", "wheel_1x1", "landing_leg", "docking_port_1x1", "battery_1x1", "base_core_2x2", "escape_tower_1x2", FixedSolarPanel.Id };
     private static readonly string[] PropulsionArtIds = { "engine_kolibri", "engine_hawk", "engine_valiant", "engine_frontier", "engine_titan", "rcs_thruster", "booster_solid_1x2" };
 
     private Texture2D? EditorPieceArt(string id)
