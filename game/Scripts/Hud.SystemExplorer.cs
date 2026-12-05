@@ -160,8 +160,9 @@ public partial class Hud
         _systemTarget.Visible = !reference;
         if (reference)
         {
-            _systemContext.Text = (es ? "Referencia JPL aprox. · " : "Approx. JPL reference · ") + _systemRenderer.SystemChartDateLabel;
-            _systemScale.Text = es ? "No es el mapa de vuelo · escala esquemática" : "Not the flight map · schematic scale";
+            _systemContext.Text = (es ? "JPL aprox. · 8 planetas · " : "Approx. JPL · 8 planets · ") + _systemRenderer.SystemChartDateLabel;
+            _systemReference.TooltipText = es ? "Volver al mapa de vuelo para fijar destinos" : "Return to the flight map to set destinations";
+            _systemScale.Text = es ? "Escala esquemática · resto de cuerpos del juego" : "Schematic scale · other bodies from the game";
         }
         _systemTarget.Text = fixedTarget
             ? (es ? "Quitar destino" : "Clear destination") : (es ? "Fijar destino" : "Set destination");
