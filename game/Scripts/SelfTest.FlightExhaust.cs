@@ -1,0 +1,121 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Orbital;
+using Ors.Core.Parts;
+using Ors.Core.Physics;
+using Ors.Core.World;
+
+namespace Ors.Game;
+
+public static partial class SelfTest
+{
+    private static async void StartFlightExhaustAudit()
+    {
+        if (Engine.GetMainLoop() is not SceneTree tree) return;
+        try
+        {
+            if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("Hace falta una ventana real.");
+            string folder = System.Environment.GetEnvironmentVariable("ORS_FX_EVIDENCE")
+                ?? throw new InvalidOperationException("Falta la carpeta de evidencias.");
+            bool large = System.Environment.GetEnvironmentVariable("ORS_FX_LARGE") == "1";
+            var size = large ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            tree.Root.ContentScaleSize = tree.Root.Size = size;
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            var system = DefaultSolarSystem.Create();
+            var earth = system.Require("Earth");
+            var orbit = ConicOrbit.Circular(earth.Radius + 200_000, earth.Mass, 0).Origin;
+            var renderer = new WorldRenderer { Zoom = 15_000 };
+            tree.Root.AddChild(renderer);
+
+            foreach (bool compact in new[] { false, true })
+            {
+                var vessel = new Vessel("Banco civil");
+                vessel.AddPart(PartCatalog.Require("engine_hawk"), -1, 0);
+                vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
+                if (compact)
+                {
+                    vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 6);
+                    vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 7);
+                    foreach (int x in new[] { -2, 1 })
+                    {
+                        vessel.AddPart(PartCatalog.Require("engine_kolibri"), x, 0);
+                        vessel.AddPart(PartCatalog.Require("tank_1x2"), x, 1);
+                        vessel.AddPart(PartCatalog.Require("tank_1x2"), x, 3);
+                    }
+                }
+                vessel.AddPart(PartCatalog.Require("capsule_small"), -1, compact ? 11 : 6);
+                Need(vessel.Validate().IsValid, "Montaje inválido.");
+                var sim = new FlightSimulator(system, vessel, earth, orbit) { Throttle = .35, };
+                sim.RigidBody.Angle = Math.PI / -2;
+                renderer.Sim = sim;
+
+                string label = compact ? "compacto" : "motor-unico";
+                vessel.SetEngines(false);
+                Need(Count(sim) == 0, "Motor activo antes de encender.");
+                using Image off = await Capture(label + "-apagado");
+                vessel.SetEngines(true);
+                int active = compact ? 3 : 1;
+                Need(Count(sim) == active, "No se ven todos los motores encendidos.");
+                using Image on = await Capture(label + "-encendido");
+                int changed = Difference(off, on);
+                Need(changed > 100 && changed < 60000, "El penacho no apareció o cambió demasiados píxeles.");
+                sim.Throttle = 0;
+                Need(Count(sim) == 0, "La llama líquida no debe quedar con acelerador cero.");
+                using Image zero = await Capture(label + "-acelerador-cero");
+                Need(Difference(off, zero) == 0, "El efecto no desapareció al cortar empuje.");
+                sim.Throttle = .35;
+                double before = vessel.FuelMass;
+                sim.AdvancePhysics(.25);
+                Need(vessel.FuelMass < before, "No hubo consumo con el motor encendido.");
+
+                vessel.SetEngines(false);
+                Need(Count(sim) == 0, "Llama residual tras apagar el motor.");
+                if (compact)
+                {
+                    var separated = sim.SeparateStage(igniteNextStage: false);
+                    Need(separated.Separated && separated.Parts.Count == 9
+                        && vessel.Parts.Count(p => p.Attached) == 2 && Count(sim) == 0
+                        && separated.Parts.All(p => !p.EngineOn),
+                        "La etapa separada siguió mostrando motor o la nave perdió la cápsula.");
+                    using Image coast = await Capture(label + "-etapa-separada");
+                }
+                GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
+            }
+
+            GD.Print($"EFECTOSVUELO OK size={size.X}x{size.Y}");
+            tree.Quit(0);
+
+            async Task<Image> Capture(string name)
+            {
+                renderer.QueueRedraw();
+                await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                Image image = tree.Root.GetTexture().GetImage();
+                Need(image.GetSize() == size, "La captura no tiene el tamaño esperado.");
+                Need(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se pudo conservar la captura.");
+                return image;
+            }
+
+            static int Count(FlightSimulator sim) => sim.Vessel.Parts.Count(p =>
+                WorldRenderer.VisiblePower(sim, p, sim.Vessel.HasReachableFuel) > 0);
+            static int Difference(Image a, Image b)
+            {
+                byte[] left = a.GetData();
+                byte[] right = b.GetData();
+                Need(left.Length == right.Length && a.GetFormat() == b.GetFormat(), "Formato de fotograma distinto.");
+                return left.Where((value, i) => value != right[i]).Count();
+            }
+            static void Need(bool condition, string message)
+            {
+                if (!condition) throw new InvalidOperationException(message);
+            }
+        }
+        catch (Exception error)
+        {
+            GD.PushError(error.ToString());
+            tree.Quit(1);
+        }
+    }
+}

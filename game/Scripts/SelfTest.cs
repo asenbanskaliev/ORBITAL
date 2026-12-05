@@ -43,6 +43,12 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--efectos-propulsion-test"))
+        {
+            StartFlightExhaustAudit();
+            return true;
+        }
+
         if (HasFlag("--escombros-proyeccion-test"))
         {
             bool ok = RunDebrisProjectionAudit();
