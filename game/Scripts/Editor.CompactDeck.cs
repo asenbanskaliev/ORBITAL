@@ -58,6 +58,7 @@ public partial class Editor
         _editorStageList = DeckReadout();
         _editorStageList.AddThemeFontSizeOverride("font_size", 12);
         rows.AddChild(_status);
+        BuildAerodynamicReadout(rows);
         rows.AddChild(_editorStageList);
         BuildQuickReview();
         BuildEditorUtility();
@@ -129,6 +130,9 @@ public partial class Editor
         bool open = !_editorDetails.Visible || _editorShowsStages != stages;
         _editorShowsStages = stages;
         _editorReason.Visible = _status.Visible = !stages;
+        _editorAeroReadout.Visible = !stages;
+        if (open && !stages)
+            _editorAeroReadout.Text = FormatAerodynamicReadout(_vessel);
         _editorStageList.Visible = stages;
         _editorDetails.Visible = open;
         LayoutCompactDeck();
@@ -140,6 +144,8 @@ public partial class Editor
         _editorLaunch.TooltipText = report.IsValid ? details : DeckText("Revisa la estructura", "Check the structure");
         RefreshEditorUtilityText();
         UpdateEditorReadiness(report, details);
+        if (_editorDetails.Visible && !_editorShowsStages)
+            _editorAeroReadout.Text = FormatAerodynamicReadout(_vessel);
 
         var stages = DesignStageAnalysis.Evaluate(_vessel);
         _firstStageBalance = stages.FirstOrDefault(s => s.Index == 0) is { MassAtIgnition: > 0 } initial
@@ -211,11 +217,13 @@ public partial class Editor
         Rect2 screen = GetViewportRect();
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         bool closed = !_editorDetails.Visible && _editorLaunch.IsVisibleInTree()
+            && !_editorAeroReadout.IsVisibleInTree()
             && screen.Encloses(_editorDeck.GetGlobalRect()) && _editorDeck.Position.X > gridRight;
         bool foldedImage = await CaptureEditorDeck("plegado");
         Click(_editorStages.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool stages = _editorStageList.IsVisibleInTree() && !_status.IsVisibleInTree()
+            && !_editorAeroReadout.IsVisibleInTree()
             && screen.Encloses(_editorDetails.GetGlobalRect()) && _editorDetails.Position.X > gridRight;
         bool stagesImage = await CaptureEditorDeck("etapas");
         if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_SPATIAL_EVIDENCE") == "1")
@@ -248,7 +256,8 @@ public partial class Editor
         menu &= EditorMenuFits() && _utilityItems.Visible;
         Click(_utilityDetails.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        bool details = !_editorUtility.Visible && _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree();
+        bool details = !_editorUtility.Visible && _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree()
+            && _editorAeroReadout.IsVisibleInTree() && AerodynamicReadoutIsValid();
         bool detailsImage = await CaptureEditorDeck("datos-diseno");
         if (_editorDetails.Visible)
             PressKey(Key.Escape);
