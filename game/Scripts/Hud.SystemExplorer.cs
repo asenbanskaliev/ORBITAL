@@ -251,7 +251,7 @@ public partial class Hud
         SetSystemFocusStyle(b);
         b.Pressed += () => _selectSystemBody!(body);
         _systemExplorer!.AddChild(b);
-        _systemExplorer.MoveChild(b, 0);
+        _systemExplorer.MoveChild(b, _systemCard.GetIndex());
         return b;
     }
 }

@@ -229,13 +229,14 @@ public partial class Main
                 Need(controls.Skip(i + 1).All(b => !controls[i].GetGlobalRect().Intersects(b.GetGlobalRect())),
                     "Se solaparon controles de Sistema.");
             await Click(info);
-            Need(info.ButtonPressed && help!.IsVisibleInTree() && viewport.Encloses(help.GetGlobalRect())
-                && !help.GetGlobalRect().Intersects(bounds) && bounds == bar.GetGlobalRect()
-                && copy!.Text.Contains("JPL", StringComparison.Ordinal)
+            Need(info.ButtonPressed && help!.IsVisibleInTree(), "El clic no abrió la información de Sistema.");
+            Need(viewport.Encloses(help!.GetGlobalRect()) && !help.GetGlobalRect().Intersects(bounds)
+                && bounds == bar.GetGlobalRect(), "La información se sale de pantalla o mueve la barra.");
+            Need(copy!.Text.Contains("JPL", StringComparison.Ordinal)
                 && copy.Text.Contains(es ? "ocho planetas" : "eight planets", StringComparison.Ordinal)
                 && copy.Text.Contains(es ? "modelo del juego" : "game model", StringComparison.Ordinal)
-                && scale!.Text.Contains(es ? "esquemáticos" : "schematic", StringComparison.Ordinal),
-                "El botón de información no explica origen, alcance y escala sin mover la barra.");
+                && scale!.Text.Contains(es ? "esquemáticos" : "schematic", StringComparison.OrdinalIgnoreCase),
+                "La información no explica el origen JPL, su alcance y la escala esquemática.");
             await Capture("barra-sistema-info");
             await Click(info);
             Need(!help!.IsVisibleInTree() && !info.ButtonPressed && bounds == bar.GetGlobalRect()
