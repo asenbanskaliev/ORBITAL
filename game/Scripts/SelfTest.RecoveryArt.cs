@@ -185,12 +185,15 @@ public static partial class SelfTest
                     "El banco no tiene dos unidades visibles y en uso.");
                 using Image dual = await Take("lona-doble");
                 var triple = Build("montaje");
-                for (int x = 1; x <= 3; x += 2)
+                // Una sola cápsula: dos soportes alojan los paquetes laterales.
+                // Todas son piezas existentes unidas, sin velas decorativas extra.
+                foreach (int side in new[] { -1, 1 })
                 {
-                    triple.AddPart(PartCatalog.Require("capsule_small"), x, 0);
-                    triple.AddPart(PartCatalog.Require("parachute_2x1"), x, 2);
+                    triple.AddPart(PartCatalog.Require("strut_1x1"), side < 0 ? -2 : 1, 1);
+                    triple.AddPart(PartCatalog.Require("parachute_2x1"), side < 0 ? -3 : 1, 2);
                 }
-                Need(triple.Validate().IsValid, "El montaje visual de tres unidades no es válido.");
+                Need(triple.Validate().IsValid && triple.Parts.Count(p => p.Definition.Id == "capsule_small") == 1,
+                    "El montaje de una cápsula con tres paquetes no es válido.");
                 sim = Below(earth, 250, triple, .6);
                 Need(triple.TryDeployParachutes(sim, out _), "No abre el conjunto de tres.");
                 var packs = triple.Parts.Where(p => p.ParachuteDeployed).ToArray();
@@ -214,7 +217,7 @@ public static partial class SelfTest
                     await TresSobreElAgua(triple);
                 }
                 GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
-                GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True area={deployedArea:F3}");
+                GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True capsulas=1 area={deployedArea:F3}");
 
                 async Task TresSobreElAgua(Vessel rig)
                 {
@@ -223,7 +226,6 @@ public static partial class SelfTest
                         .First(a => system.IsWaterAt(earth, a));
                     Vec2d position = Vec2d.FromAngle(water, system.SurfaceRadiusAt(earth, water) + 35);
                     Vec2d fall = Vec2d.FromAngle(water, -20);
-                    rig.Parts.Single(p => p.Definition.Id == "heat_shield_2x1").GridX = 1;
                     foreach (var pack in rig.Parts) pack.ParachuteDeployed = false;
                     var flight = new FlightSimulator(system, rig, earth,
                         new OrbitalState(0, position, CoRotation.VelocityAt(earth, position) + fall));
