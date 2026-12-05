@@ -14,3 +14,7 @@ El simulador usa radios y atmósferas de juego escalados; no se comparan directa
 - Viento, ablación, mejora del paso de integración y colisiones continuas: separar propuestas y medir convergencia antes de cambiar física.
 - Efectos de plasma, sonido, colores por mundo y diseño de avisos; comprobar capturas en ambos idiomas.
 - Validación con jugadores: no se ha ejecutado.
+
+## Corte de tiempo acelerado
+
+El descenso por el radio de seguridad de rieles se resuelve con la cónica, antes del muestreo de colisiones e influencias. Para órbitas cerradas se calcula la anomalía de entrada; para abiertas se acota el tramo descendente. Así un paso atmosférico rasante de duración inferior a un intervalo de la rejilla no se salta por acelerar varias vueltas. Se conserva la búsqueda de otros eventos anteriores. El corte no sustituye la resolución continua de terreno ni certifica una trayectoria de entrada.

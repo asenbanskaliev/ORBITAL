@@ -33,6 +33,46 @@ public class RailsSafetyTests
             new OrbitalState(0, new Vec2d(apoapsisRadius, 0), new Vec2d(0, speed)));
     }
 
+    [Theory]
+    [InlineData(1.37)]
+    [InlineData(3.43)]
+    [InlineData(8.13)]
+    public void PasoRasanteConWarp_NoSaltaLaPrimeraEntrada(double revolutions)
+    {
+        var system = new SolarSystem();
+        var body = system.Add("Prueba", 100_000, 9.8);
+        body.Atmosphere = new AtmosphereModel { Height = 30_000, SurfaceDensity = .001, Curve = 6 };
+        body.MaxTerrainHeight = 0;
+        body.TimewarpHeight = 25_000;
+        system.Seal();
+        double boundary = body.TimewarpRadiusDescend;
+        var sim = EccentricAround(system, body, body.Radius + 2_000_000, boundary - 1);
+        double period = sim.CurrentOrbit!.Period;
+        sim.Warp.SetIndex(sim.Warp.MaxIndex);
+        sim.Advance(period * revolutions / sim.Warp.Speed);
+        Assert.True(sim.Warp.IsPhysicsMode);
+        Assert.Equal(FlightMode.Physics, sim.Mode);
+        Assert.InRange(sim.Time, 0, period * .5);
+        Assert.InRange(sim.RigidBody.Position.Magnitude, boundary - .1, boundary + .1);
+        Assert.True(sim.VerticalSpeed < 0);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void CorteRadial_FuncionaEnAmbosSentidosYNoFrenaOrbitasSeguras(int direction)
+    {
+        const double mu = 1e12, radius = 130_000;
+        var orbit = ConicOrbit.FromElements(500_000, .8, 0, Math.PI, mu, 0, direction);
+        double crossing = RailsRadialBoundary.FirstDescendingCrossing(orbit, radius, 0, orbit.Period * 4);
+        Assert.InRange(crossing, 0, orbit.Period * .5);
+        var state = orbit.StateAt(crossing);
+        Assert.InRange(state.Radius, radius - .01, radius + .01);
+        Assert.True(Vec2d.Dot(state.Position, state.Velocity) < 0);
+        Assert.Equal(double.PositiveInfinity, RailsRadialBoundary.FirstDescendingCrossing(orbit, 50_000, 0, orbit.Period));
+        Assert.Equal(double.PositiveInfinity, RailsRadialBoundary.FirstDescendingCrossing(orbit, radius, 0, crossing * .5));
+    }
+
     [Fact]
     public void ElSaltoEnRieles_NoAtraviesaLaAtmosfera()
     {

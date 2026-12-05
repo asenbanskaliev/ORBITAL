@@ -50,7 +50,27 @@ public sealed class AtmosphericPassTests
         Assert.True(final.PeakDynamicPressureKPa > 0);
         Assert.True(final.PeakDragAcceleration > 0);
         Assert.True(final.DragDissipationKJ > 0);
+        Assert.Equal(AtmosphericExitKind.OpenToOpen, final.ExitKind);
+        Assert.True(final.EntryOrbit.HasValue && final.ExitOrbit.HasValue);
+        Assert.True(final.ExitOrbit!.Value.SpecificEnergy < final.EntryOrbit!.Value.SpecificEnergy);
         Assert.Equal(FlightMode.Physics, sim.Mode);
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, 0, AtmosphericExitKind.OpenToOpen)]
+    [InlineData(false, true, 0, 20000, AtmosphericExitKind.OpenToClosed)]
+    [InlineData(true, false, 20000, 0, AtmosphericExitKind.ClosedToOpen)]
+    [InlineData(true, true, 20000, 18000, AtmosphericExitKind.ClosedLowerApoapsis)]
+    [InlineData(true, true, 20000, 20000, AtmosphericExitKind.ClosedWithoutLowerApoapsis)]
+    [InlineData(true, true, 20000, 19999.5, AtmosphericExitKind.ClosedWithoutLowerApoapsis)]
+    public void CambioDeOrbita_ClasificaElResultadoSinAtribuirLaCausa(
+        bool boundBefore, bool boundAfter, double apoBefore, double apoAfter, AtmosphericExitKind expected)
+    {
+        var before = new AtmosphericOrbitSnapshot(boundBefore, boundBefore ? -100 : 100, 1000, boundBefore ? apoBefore : null);
+        var after = new AtmosphericOrbitSnapshot(boundAfter, boundAfter ? -120 : 80, 1000, boundAfter ? apoAfter : null);
+        Assert.Equal(expected, AtmosphericOrbitSnapshot.Compare(before, after, false));
+        Assert.Equal(AtmosphericExitKind.StartedInside, AtmosphericOrbitSnapshot.Compare(before, after, true));
+        Assert.Equal(AtmosphericExitKind.Unknown, AtmosphericOrbitSnapshot.Compare(null, after, false));
     }
 
     [Fact]
