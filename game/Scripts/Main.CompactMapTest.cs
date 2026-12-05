@@ -1036,6 +1036,21 @@ public partial class Main
                 var increase = Find<Button>("MapWarpIncrease");
                 var clock = Find<Label>("MapClock");
                 var plain = Find<Label>("MapApsidesExplanation");
+                var mode = Find<Label>("MapWarpMode");
+                Need(mode.Text == (english ? "Physics" : "Física"), "el modo físico no está visible");
+                var body = _sim.CurrentBody;
+                double apo = body.Radius + 500_000;
+                double pe = body.TimewarpRadiusDescend - 1;
+                double axis = (apo + pe) / 2;
+                var descent = ConicOrbit.FromElements(axis, (apo - pe) / (apo + pe),
+                    0, Math.PI, body.Mass, 0);
+                var cut = WorldRenderer.PredictWarpTransition(descent, body, 0, descent.Period);
+                Need(cut is { } mark && mark.Time > 0 && mark.Time < descent.Period / 2
+                    && Math.Abs(mark.Position.Magnitude - body.TimewarpRadiusDescend) < .1,
+                    "el aviso de retorno a física no coincide con el cruce radial");
+                Need(WorldRenderer.PredictWarpTransition(
+                    ConicOrbit.Circular(apo, body.Mass), body, 0, descent.Period) is null,
+                    "una órbita segura muestra una transición falsa");
                 Need(clock.Text == "×1" && decrease.Disabled && !increase.Disabled
                     && decrease.GetGlobalRect().End.X <= clock.GetGlobalRect().Position.X
                     && clock.GetGlobalRect().End.X <= increase.GetGlobalRect().Position.X,
@@ -1073,6 +1088,7 @@ public partial class Main
                 await Click(increase);
                 Need(_sim.Warp.Index == Warp.MaxPhysicsIndex + 1 && !_sim.Warp.IsPhysicsMode
                     && clock.Text == "×5", "se confundió el ×5 físico con el ×5 en rieles");
+                Need(mode.Text == (english ? "Rails" : "Rieles"), "el modo en rieles no está visible");
                 await Click(decrease);
                 Need(_sim.Warp.IsPhysicsMode && clock.Text == "×5", "no se recuperó ×5 físico");
                 await Click(decrease);

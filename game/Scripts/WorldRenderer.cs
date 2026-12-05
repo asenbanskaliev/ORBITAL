@@ -1137,6 +1137,7 @@ public partial class WorldRenderer : Node2D
                 AddApsisLabel(forecast.Pe, false, disc, size, preview: true);
         }
 
+        AddWarpTransitionLabel(disc, size);
         return _mapLabels;
     }
 
@@ -1429,6 +1430,8 @@ public partial class WorldRenderer : Node2D
             if (MapApsides(Node?.ResultingOrbit, body.Radius) is { } forecast)
                 DrawApsisMark(forecast.Pe, disc, size, false, preview: true);
         }
+
+        DrawWarpTransition(disc, size);
 
         // Naves: la flota entera, con la activa al frente.
         DrawMapVessels(disc);
