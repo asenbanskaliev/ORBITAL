@@ -186,6 +186,70 @@ public sealed class WaveWaterTests
         Assert.InRange(sim.RigidBody.Position.Magnitude - sea, -2.5, 1.5);
     }
 
+    [Theory]
+    [InlineData(false, -1.0, .18)]
+    [InlineData(false, -1.0, .41)]
+    [InlineData(false, 1.0, .18)]
+    [InlineData(false, 1.0, .41)]
+    [InlineData(false, -2.7, .18)]
+    [InlineData(false, -2.7, .41)]
+    [InlineData(false, 2.7, .18)]
+    [InlineData(false, 2.7, .41)]
+    [InlineData(true, -1.0, .18)]
+    [InlineData(true, -1.0, .41)]
+    [InlineData(true, 1.0, .18)]
+    [InlineData(true, 1.0, .41)]
+    [InlineData(true, -2.7, .18)]
+    [InlineData(true, -2.7, .41)]
+    [InlineData(true, 2.7, .18)]
+    [InlineData(true, 2.7, .41)]
+    public void Recuperacion_SeEstabilizaDesdeImpactoConInfladoEnVuelo(bool central, double tilt, double angle)
+    {
+        var vessel = Capsule();
+        var capsule = vessel.Parts.Single();
+        if (central)
+        {
+            var module = vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id),
+                capsule.GridX, capsule.GridY + capsule.Definition.Height);
+            Assert.True(CentralRecoveryModule.Fits(module, capsule));
+        }
+        var (world, body, sea) = World();
+        var position = Vec2d.FromAngle(angle, sea + 1.35);
+        var velocity = CoRotation.VelocityAt(body, position) - position.Normalized * 2.4;
+        var sim = new FlightSimulator(world, vessel, body, new OrbitalState(0, position, velocity));
+        sim.RigidBody.Angle = angle - Math.PI / 2 + tilt;
+
+        Assert.Equal(0, RecoveryFloatBags.Inflation(sim, capsule, 0));
+        UntilContact(sim);
+        var contact = Assert.IsType<double>(sim.OceanContactTime);
+        var impact = sim.LastImpactSpeed;
+        Assert.True(impact > 0);
+        Assert.Equal(0, RecoveryFloatBags.Inflation(sim, capsule, 0));
+        Assert.False(sim.AdvancePhysics(.9).Splashed);
+        double first = RecoveryFloatBags.Inflation(sim, capsule, 0);
+        double last = RecoveryFloatBags.Inflation(sim, capsule, RecoveryFloatBags.Count - 1);
+        Assert.True(first > last && first < 1);
+
+        double error = 0;
+        for (int step = 0; step < 1600; step++)
+        {
+            Assert.False(sim.AdvancePhysics(.05).Splashed);
+            Assert.Equal(FlightMode.Splashed, sim.Mode);
+            Assert.True(double.IsFinite(sim.RigidBody.Angle));
+            Assert.True(MathUtil.IsFinite(sim.RigidBody.Position));
+            if (step >= 1200)
+                error += Math.Abs(MathUtil.AngleDifference(
+                    sim.RigidBody.Position.AngleRadians - Math.PI / 2, sim.RigidBody.Angle));
+        }
+        double mean = error / 400;
+        Assert.True(mean < .75 && mean < Math.Abs(tilt) * .75,
+            $"central={central} giro={tilt:F2} fase inicial={angle:F2} error medio final={mean:F3} rad");
+        Assert.Equal(1, RecoveryFloatBags.Inflation(sim, capsule, RecoveryFloatBags.Count - 1));
+        Assert.Equal(contact, sim.OceanContactTime);
+        Assert.Equal(impact, sim.LastImpactSpeed);
+        Assert.InRange(sim.RigidBody.Position.Magnitude - sea, -2.5, 1.5);
+    }
+
     [Fact]
     public void Flotadores_AumentanBrazoLateralSinCambiarVolumenNiAnclaje()
     {
