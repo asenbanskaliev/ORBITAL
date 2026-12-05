@@ -20,7 +20,7 @@ public partial class WorldRenderer
     }
 
     private void DrawFlightExhaust(FlightSimulator sim, Vec2d reference, Vector2 center,
-        double scale, double referenceAngle)
+        double scale, double referenceAngle, Vec2d visualPosition)
     {
         if (scale < 3 || sim.Mode != FlightMode.Physics || !sim.Vessel.HasControl)
             return;
@@ -32,7 +32,7 @@ public partial class WorldRenderer
         bool inAir = !UseLegacyFlightExhaust && sim.AirDensity > 0;
         float viewportScale = Mathf.Clamp(GetViewportRect().Size.Y / 720f, .55f, 2f);
         if (inAir && ShowGroundExhaustVapor && UseLaunchPlume)
-            DrawLaunchPlume(sim, reference, center, scale, referenceAngle, viewportScale, hasReachableFuel);
+            DrawLaunchPlume(sim, reference, center, scale, referenceAngle, viewportScale, hasReachableFuel, visualPosition);
         if (inAir && ShowGroundExhaustVapor && !UseLaunchPlume)
         {
             if (_groundVaporFlight != sim || _groundVaporBody != sim.CurrentBody || sim.Time < _groundVaporTime)
@@ -141,7 +141,7 @@ public partial class WorldRenderer
         {
             Vec2d d = local - body.LocalCenterOfMass;
             var rotated = new Vec2d(d.X * cos - d.Y * sin, d.X * sin + d.Y * cos);
-            return ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+            return ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
         }
     }
 

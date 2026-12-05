@@ -57,6 +57,15 @@ public partial class Main
             Need(_renderer.LaunchSiteVisible, "No se dibujó la plataforma al inicio.");
             double start = _sim.Altitude;
             double initialFuel = _vessel.FuelMass;
+            double integrityBefore = _vessel.Parts.Min(p => p.Integrity);
+            double visualLift = _renderer.LaunchDeckLift;
+            Need(visualLift > .5, "El casco sigue atravesando la plataforma del arranque.");
+            string clip = Path.Combine(folder, "plataforma-secuencia");
+            if (!large) Directory.CreateDirectory(clip);
+            using StreamWriter? timeline = large ? null : new StreamWriter(Path.Combine(folder, "plataforma-tiempos.csv"));
+            timeline?.WriteLine("cuadro,tiempo_s");
+            const double frameDt = 1.0 / 12;
+            const int poweredFrames = 20, finalFrame = 62;
             Need(ApplyLaunchKey(Key.Enter, _sim, _vessel, _revert), "Falló el mando de lanzamiento de Main.");
             _sim.Throttle = 1;
             Need(_sim.Mode == FlightMode.Physics && Jets() == 3, "No arrancaron los tres motores de la escena.");
@@ -64,10 +73,12 @@ public partial class Main
             _renderer.UseLaunchPlume = true;
             using Image newStart = await Capture("plataforma-encendido-nuevo");
             Need(Difference(oldStart, newStart) > 400, "El nuevo encendido no se distingue.");
-            for (int step = 0; step < 13; step++)
+            Record(0, newStart);
+            for (int step = 1; step <= poweredFrames; step++)
             {
-                _sim.AdvancePhysics(.125);
+                _sim.AdvancePhysics(frameDt);
                 await DrawFrame();
+                Record(step);
             }
             double gained = _sim.Altitude - start;
             int samples = _renderer.LaunchPlumeSamples;
@@ -85,7 +96,13 @@ public partial class Main
             int residual = Difference(cut, cutControl);
             Need(Jets() == 0 && residual > 700, "Al cortar quedó llama o se perdió el humo residual.");
             _renderer.ShowGroundExhaustVapor = true;
-            for (int step = 0; step < 14; step++) _sim.AdvancePhysics(.25);
+            for (int step = poweredFrames + 1; step <= finalFrame; step++)
+            {
+                _sim.AdvancePhysics(frameDt);
+                await DrawFrame();
+                Record(step);
+            }
+            timeline?.Flush();
             using Image clear = await Capture("plataforma-humo-disipado");
             _renderer.ShowGroundExhaustVapor = false;
             using Image clearControl = await Capture("plataforma-disipado-control");
@@ -101,9 +118,20 @@ public partial class Main
             using Image vacuum = await Capture("plataforma-vacio-sin-nube");
             Need(Difference(vacuumControl, vacuum) == 0,
                 "No debe aparecer humo de plataforma en vacío.");
+            if (!large) GD.Print("PLATAFORMACLIP OK cuadros=63 fps=12 sinInterpolar=True");
             GD.Print(FormattableString.Invariant(
-                $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True vacio=True"));
+                $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True vacio=True liftVisual={visualLift:F3} integridadPrevia={integrityBefore:F3}"));
             tree.Quit(0);
+
+            void Record(int number, Image? existing = null)
+            {
+                if (large) return;
+                using Image? frame = existing is null ? tree.Root.GetTexture().GetImage() : null;
+                Image image = existing ?? frame!;
+                Need(image.SavePng(Path.Combine(clip, $"cuadro-{number:D3}.png")) == Error.Ok,
+                    "No se pudo conservar un cuadro nativo.");
+                timeline!.WriteLine(FormattableString.Invariant($"{number},{_sim.Time:F6}"));
+            }
 
             int Jets() => _vessel.Parts.Count(p => WorldRenderer.VisiblePower(_sim, p, _vessel.HasReachableFuel) > 0);
             async Task DrawFrame()

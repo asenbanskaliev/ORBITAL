@@ -23,7 +23,7 @@ public partial class WorldRenderer
     internal Vec2d LaunchPlumeAnchor => _launchGroundAnchor;
 
     private void DrawLaunchPlume(FlightSimulator sim, Vec2d reference, Vector2 center, double scale,
-        double referenceAngle, float viewportScale, bool hasReachableFuel)
+        double referenceAngle, float viewportScale, bool hasReachableFuel, Vec2d visualPosition)
     {
         if (_launchPlumeFlight != sim || _launchPlumeBody != sim.CurrentBody || sim.Time < _launchLastTime)
         {
@@ -74,7 +74,7 @@ public partial class WorldRenderer
         {
             // Una sola semilla ambiental por muestra y como máximo ocho; va
             // detrás del montaje y queda en el mundo cuando la nave se mueve.
-            Vec2d trailingPoint = position - shipUp * Math.Min(Math.Max(height - .4, 0), 5 + height * .21);
+            Vec2d trailingPoint = visualPosition - shipUp * Math.Min(Math.Max(height - .4, 0), 5 + height * .21);
             _launchTrail[_launchTrailNext] = (trailingPoint, sim.Time, power);
             _launchTrailNext = (_launchTrailNext + 1) % TrailMax;
             _launchTrailCount = Math.Min(TrailMax, _launchTrailCount + 1);

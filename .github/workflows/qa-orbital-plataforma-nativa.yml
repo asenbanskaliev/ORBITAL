@@ -158,6 +158,15 @@ jobs:
               'plataforma-corte-y-humo','plataforma-corte-control','plataforma-humo-disipado','plataforma-disipado-control',
               'plataforma-vacio-control','plataforma-vacio-sin-nube'
             )
+            if ($case.Label -eq '720-es') {
+              $pad = Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/plataforma"
+              if (!(Select-String -Quiet -SimpleMatch 'PLATAFORMACLIP OK cuadros=63 fps=12 sinInterpolar=True' -LiteralPath (Join-Path $pad 'escenario.log'))) {
+                throw 'No se verificó la secuencia de despegue'
+              }
+              $frames = @(Get-ChildItem -LiteralPath (Join-Path $pad 'plataforma-secuencia') -Filter '*.png')
+              $times = @(Get-Content -LiteralPath (Join-Path $pad 'plataforma-tiempos.csv'))
+              if ($frames.Count -ne 63 -or $times.Count -ne 64) { throw 'Faltan cuadros o tiempos del despegue' }
+            }
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE
           $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {

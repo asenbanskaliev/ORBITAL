@@ -85,4 +85,36 @@ public partial class WorldRenderer
         }
         DrawSetTransform(Vector2.Zero);
     }
+    internal double LaunchDeckLift { get; private set; }
+
+    private Vec2d DisplayLaunchDeckLift(FlightSimulator sim)
+    {
+        LaunchDeckLift = 0;
+        if (!LaunchSiteVisible || _launchSiteFlight != sim || sim.CurrentBody.CodeName != "Earth"
+            || sim.Altitude > 18 || sim.Time - _launchSiteTime > 12)
+            return Vec2d.Zero;
+        var body = sim.RigidBody;
+        Vec2d radial = body.Position.Normalized;
+        Vec2d localUp = radial.Rotate(-body.Angle);
+        if (localUp.Y < .88) return Vec2d.Zero;
+        double lowest = 0;
+        foreach (var piece in sim.Vessel.Parts)
+        {
+            if (!piece.Attached) continue;
+            bool turned = piece.Rotation % 2 != 0;
+            double width = turned ? piece.Definition.Height : piece.Definition.Width;
+            double height = turned ? piece.Definition.Width : piece.Definition.Height;
+            var corner = new Vec2d(piece.GridX + (localUp.X < 0 ? width : 0),
+                piece.GridY + (localUp.Y < 0 ? height : 0));
+            lowest = Math.Min(lowest, Vec2d.Dot(corner - body.LocalCenterOfMass, localUp));
+        }
+
+        // Al nacer, el simulador expresa la altura del centro de masa frente
+        // al terreno. Ajusta solo el dibujo de la silueta y sus marcas para
+        // que no atraviesen el basamento decorativo durante el primer encendido.
+        // No toca posición, velocidad, contacto, daño ni telemetría.
+        LaunchDeckLift = Math.Clamp(.13 - sim.Altitude - lowest, 0, 18);
+        return radial * LaunchDeckLift;
+    }
+
 }

@@ -489,8 +489,10 @@ public partial class WorldRenderer : Node2D
             _vesselDots.Clear();
         }
 
+        Vec2d visualLift = active ? DisplayLaunchDeckLift(simulator) : Vec2d.Zero;
+        Vec2d visualPosition = body.Position + visualLift;
         if (active)
-            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
+            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle, visualPosition);
 
         foreach (PartInstance part in simulator.Vessel.Parts)
         {
@@ -524,7 +526,7 @@ public partial class WorldRenderer : Node2D
                     fromCom.X * cos - fromCom.Y * sin,
                     fromCom.X * sin + fromCom.Y * cos);
 
-                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+                corners[i] = ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
             }
 
             Color color = PartColorOf(part);
@@ -552,7 +554,7 @@ public partial class WorldRenderer : Node2D
         }
 
         // Marcador del centro de masa: ayuda a entender por que la nave gira.
-        Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        Vector2 comScreen = ToScreen(visualPosition, reference, center, scale, referenceAngle);
         DrawCircle(comScreen, 2.0f, ShipColor);
 
         if (shrunk)
