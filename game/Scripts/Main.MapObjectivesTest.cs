@@ -79,13 +79,14 @@ public partial class Main
             "El aviso breve se dibujó sobre la órbita o la nave.");
         await Click(options);
         Need(menu.Visible && objective.IsVisibleInTree() && !notice.Visible
-            && options.Text == (es ? "⋯ Mapa" : "⋯ Map") && options.AccessibilityName.Contains(objective.Text, StringComparison.OrdinalIgnoreCase),
+            && options.Text == (es ? "⋯ Mapa" : "⋯ Map") && options.AccessibilityName == (es ? "Mapa" : "Map")
+            && options.AccessibilityDescription.Contains(objective.Text, StringComparison.OrdinalIgnoreCase),
             "No se puede consultar el detalle cuando queda sólo la marca.");
         await Capture("marca-con-menu");
         await Click(objective);
         Need(card.Visible && !menu.Visible && !unread.Visible && back.HasFocus()
             && Find<Label>("MapObjectivesMilestone").Text == done && Find<Label>("MapObjectivesNext").Text == next,
-            "El detalle no separa hito y siguiente objetivo o perdió el foco.");
+            $"El detalle no separa hito y siguiente objetivo o perdió el foco: tarjeta={card.Visible} menú={menu.Visible} novedad={unread.Visible} foco={back.HasFocus()} hito={Find<Label>("MapObjectivesMilestone").Text} siguiente={Find<Label>("MapObjectivesNext").Text}");
         Need(GetViewport().GetVisibleRect().Encloses(card.GetGlobalRect())
             && !card.GetGlobalRect().Intersects(options.GetGlobalRect())
             && !card.GetGlobalRect().Intersects(Find<Button>("MapClose").GetGlobalRect())

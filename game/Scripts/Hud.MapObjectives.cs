@@ -11,6 +11,7 @@ public partial class Hud
     private (string Milestone, string Next)? _objectiveProgress;
     private ulong _objectiveNoticeUntil;
     private bool _objectiveUnread;
+    internal bool ObjectivePreviewPending => _objectiveUnread && Time.GetTicksMsec() <= _objectiveNoticeUntil;
     private bool _objectivesOpen;
     private bool _objectiveReturnFocus;
     private Button _objectiveNotice = null!;
@@ -49,6 +50,9 @@ public partial class Hud
         _objectiveNotice.AddThemeFontSizeOverride("font_size", 13);
         foreach (var key in new[] { "normal", "hover", "pressed" })
             _objectiveNotice.AddThemeStyleboxOverride(key, MapSurface(new Color(.07f, .16f, .22f, .98f)));
+        SetSystemFocusStyle(_objectiveNotice);
+        SetSystemFocusStyle(_compactMapOptions);
+        _compactMapOptions.FocusMode = Control.FocusModeEnum.Click; // no ocupa Tab de selección de destino
         _objectiveNotice.Pressed += OpenMapObjectives;
         _compactMapControls.AddChild(_objectiveNotice);
         _objectiveDot = new Panel { Name = "MapObjectiveUnread", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore, Size = new Vector2(5, 5) };
@@ -58,6 +62,7 @@ public partial class Hud
         _compactMapOptions.AddChild(_objectiveDot);
 
         _objectivesMenu = MapButton(detail, "MapObjectives", OpenMapObjectives);
+        SetSystemFocusStyle(_objectivesMenu);
         detail.MoveChild(_objectivesMenu, 2);
         _objectivesCard = new PanelContainer { Name = "MapObjectivesCard", Visible = false, CustomMinimumSize = new Vector2(246, 0) };
         _objectivesCard.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .99f)));
@@ -71,6 +76,7 @@ public partial class Hud
         _objectivesNextTitle = AddLabel("MapObjectivesNextTitle", 12, new Color(.61f, .79f, .93f));
         _objectivesNext = AddLabel("MapObjectivesNext", 13, new Color(.84f, .92f, .95f));
         _objectivesBack = MapButton(items, "MapObjectivesBack", () => CloseMapObjectives(keepMenu: true));
+        SetSystemFocusStyle(_objectivesBack);
 
         Label AddLabel(string name, int size, Color ink)
         {
@@ -109,6 +115,7 @@ public partial class Hud
             CloseMapObjectives(keepMenu: false);
             _objectivesMenu.Hide();
             _compactMapOptions.AccessibilityName = spanish ? "Mapa" : "Map";
+            _compactMapOptions.AccessibilityDescription = "";
             return;
         }
 
@@ -122,8 +129,8 @@ public partial class Hud
         string unread = spanish ? "Objetivos actualizados" : "Objectives updated";
         _objectiveDot.Position = new Vector2(_compactMapOptions.Size.X - 7, 2);
         _objectiveDot.Visible = _objectiveUnread;
-        _compactMapOptions.AccessibilityName = _objectiveUnread
-            ? (spanish ? "Mapa. " : "Map. ") + unread : (spanish ? "Mapa" : "Map");
+        _compactMapOptions.AccessibilityName = spanish ? "Mapa" : "Map";
+        _compactMapOptions.AccessibilityDescription = _objectiveUnread ? unread : "";
         _objectivesMenu.Text = title;
         _objectivesMenu.AccessibilityName = _objectiveUnread ? unread : title;
         _objectivesMenu.Visible = _mapMenuOpen && !_objectivesOpen && _objectiveProgress.HasValue;
@@ -153,12 +160,11 @@ public partial class Hud
         _objectiveNotice.AccessibilityName = unread;
         float y = _compactMapReadout.GetGlobalRect().End.Y + 7;
         var slot = new Rect2(new Vector2(16, y), _objectiveNotice.GetCombinedMinimumSize().Max(new Vector2(132, 29)));
-        bool unobstructed = viewport.X >= 720 && !full && !_compactMapStatus.Visible && !LogOpen
+        bool showNotice = ObjectivePreviewPending && viewport.X >= 720 && !full && !_compactMapStatus.Visible && !LogOpen
             && _message.Text.Length == 0 && !_objectivesCard.Visible
             && (!_compactMapMenu.Visible || !_compactMapMenu.GetGlobalRect().Grow(6).Intersects(slot))
             && new Rect2(Vector2.Zero, viewport).Encloses(slot)
             && CanPlaceObjectiveNotice?.Invoke(slot, viewport) == true;
-        bool showNotice = _objectiveUnread && Time.GetTicksMsec() <= _objectiveNoticeUntil && unobstructed;
         if (!showNotice && _objectiveNotice.HasFocus()) _compactMapOptions.GrabFocus();
         _objectiveNotice.Visible = showNotice;
         _objectiveNotice.Position = slot.Position;

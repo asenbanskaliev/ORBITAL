@@ -11,6 +11,7 @@ public partial class Main
         _renderer.ReadableOrbitalMap = true;
         _renderer.MapLabelReservations = _hud.CopyMapLabelReservations;
         _hud.CanPlaceObjectiveNotice = _renderer.MapObjectiveSlotClear;
+        _renderer.ObjectiveGeometryWanted = () => _hud.ObjectivePreviewPending;
         _hud.ConnectCompactMap(
             () => (_paused ? Hud.MapHudView.Flight
                 : _renderer.MapMode ? Hud.MapHudView.Orbital

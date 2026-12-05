@@ -8,17 +8,19 @@ namespace Ors.Game;
 // del juego. No modifica la cámara, la proyección ni la física.
 public partial class WorldRenderer
 {
+    internal System.Func<bool>? ObjectiveGeometryWanted { get; set; }
     private readonly List<Rect2> _objectivePathBounds = new();
     private (Vector2 Size, double Zoom, CelestialBody? Body) _objectiveGeometry;
 
     private void BeginObjectiveSlotFrame(Vector2 size)
     {
-        _objectiveGeometry = (size, Zoom, Sim.CurrentBody);
+        _objectiveGeometry = ObjectiveGeometryWanted?.Invoke() == true ? (size, Zoom, Sim.CurrentBody) : default;
         _objectivePathBounds.Clear();
     }
 
     private void RecordObjectivePath(Vector2[] points)
     {
+        if (_objectiveGeometry.Body is null) return;
         for (int i = 1; i < points.Length; i++)
         {
             Vector2 a = points[i - 1], b = points[i];
