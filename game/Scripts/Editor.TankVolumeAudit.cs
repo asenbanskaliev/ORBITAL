@@ -80,6 +80,52 @@ public partial class Editor
         SaveCrop(b, "detalle-volumen");
         GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={center - shadow:F3} extremos={center - nearTop:F3}/{center - nearBottom:F3} capsula=True hawk=True icono=True plano=True"));
 
+        _vessel = new Vessel(DeckText("Muestra · espejos", "Sample · mirrored tanks"));
+        _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 8);
+        _vessel.AddPart(PartCatalog.Require("tank_4x8"), -2, 0);
+        var pair = _vessel.AddMirrored(PartCatalog.Require("tank_2x4"), 2, 3, 1, 0);
+        UpdateStatus();
+        _geometryPreview.Refresh(_vessel);
+        Need(pair.First.Rotation == 1 && pair.Second.Rotation == 3 && TankAssemblyContacts(pair.First) == 1
+            && TankAssemblyContacts(pair.Second) == 1, "La prueba no montó simetría y sombra de contacto con ambos giros.");
+        var mirrorPlan = VesselDesignStore.ToJson(_vessel);
+        _tankVolumeClassicForAudit = true;
+        using var mirrorA = await CaptureEditorPieceArt("espejos-anterior");
+        _tankVolumeClassicForAudit = false;
+        using var mirrorB = await CaptureEditorPieceArt("espejos-volumen");
+        foreach (var piece in new[] { pair.First, pair.Second })
+        {
+            Rect2 zone = At(Area(piece));
+            int x = (int)zone.GetCenter().X;
+            float upper = Tone(mirrorB.GetPixel(x, (int)(zone.Position.Y + zone.Size.Y * .23f)));
+            float lower = Tone(mirrorB.GetPixel(x, (int)(zone.Position.Y + zone.Size.Y * .80f)));
+            Need(Changed(mirrorA, mirrorB, zone) > 500 && upper - lower > .06f,
+                "Al girar o reflejar, la luz dejó de venir del taller.");
+        }
+        int cached = _tankVolumeTextureBuilds;
+        double a1 = await Measure(true), b1 = await Measure(false), b2 = await Measure(false), a2 = await Measure(true);
+        double perfA = Math.Max(a1, a2), perfB = Math.Max(b1, b2);
+        Need(_tankVolumeTextureBuilds == cached && cached is >= 1 and <= 3,
+            "Se regeneraron texturas durante el dibujo del tanque.");
+        Need(perfB < perfA * 1.65 + 3 && mirrorPlan == VesselDesignStore.ToJson(_vessel),
+            "El tanque afectó rendimiento o alteró la simetría en el plano.");
+        GD.Print(FormattableString.Invariant($"TANQUEJUNTAS OK giro=True espejo=True texturas={cached} p95={perfA:F2}/{perfB:F2}"));
+
+        async Task<double> Measure(bool classic)
+        {
+            _tankVolumeClassicForAudit = classic;
+            for (int i = 0; i < 7; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            double[] elapsed = new double[42];
+            for (int i = 0; i < elapsed.Length; i++)
+            {
+                long t = System.Diagnostics.Stopwatch.GetTimestamp();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                elapsed[i] = System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+            }
+            Array.Sort(elapsed);
+            return elapsed[39];
+        }
+
         void SaveCrop(Image source, string name)
         {
             var r = footprint.Grow(16 * scale);

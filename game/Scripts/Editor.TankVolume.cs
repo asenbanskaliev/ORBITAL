@@ -11,6 +11,7 @@ public partial class Editor
 {
     private bool _tankVolumeClassicForAudit;
     private static readonly ImageTexture?[] MountedTankTints = new ImageTexture?[16];
+    private int _tankVolumeTextureBuilds;
     private const int MountedTankWidthPx = 192;
     private const int MountedTankHeightPx = 384;
 
@@ -19,7 +20,12 @@ public partial class Editor
         int rotation = part.Rotation & 3;
         var contacts = TankAssemblyContacts(part);
         int index = rotation * 4 + contacts;
-        var art = MountedTankTints[index] ??= MakeMountedTankVolume(rotation, contacts);
+        var art = MountedTankTints[index];
+        if (art is null)
+        {
+            art = MountedTankTints[index] = MakeMountedTankVolume(rotation, contacts);
+            _tankVolumeTextureBuilds++;
+        }
         DrawTextureRect(art, target, false);
     }
 
@@ -82,12 +88,21 @@ public partial class Editor
                 // Sólo difusión amplia y oclusión de contacto. No hay brillo
                 // cromado ni una línea blanca artificial marcando el borde.
                 float ao = 1 - nearTop * .18f - nearBottom * .21f;
-                float curved = (1 - forward) * .0070f;
-                float join = 1 - Mathf.SmoothStep(.0004f, .0030f, Mathf.Abs(edge - (.058f + curved)));
-                float weld = 1 - Mathf.SmoothStep(.0005f, .0022f, Mathf.Abs(v - (.72f + curved * 1.4f)));
-                float panelGrain = Grain(ix, iy) * .010f;
-                float value = irradiance * ao * (1 - joint * .107f - join * .117f) - weld * .026f + panelGrain;
-                Color ceramic = new Color(.90f, .897f, .844f).Lerp(new Color(.79f, .81f, .79f), joint * .64f + (1 - forward) * .11f);
+                float curved = (1 - forward) * .016f;
+                float wrapped = edge + curved;
+                // Un corto collar mate separa los extremos del paño, visible
+                // a escala de montaje. El arco sigue la cara del cilindro,
+                // no una línea recta dibujada encima de la silueta.
+                float collar = Mathf.SmoothStep(.038f, .048f, wrapped) * (1 - Mathf.SmoothStep(.080f, .091f, wrapped));
+                float seal = 1 - Mathf.SmoothStep(.0007f, .0045f, Mathf.Abs(wrapped - .087f));
+                float weld = 1 - Mathf.SmoothStep(.0007f, .0031f, Mathf.Abs(v - (.70f + curved * .75f)));
+                float brushed = Mathf.Sin(lateral * 51.4f + Mathf.Sin(v * 11.6f) * .16f) * .009f;
+                float raw = Grain(ix, iy) * .022f + Grain(ix / 5, iy / 22) * .016f;
+                float contactVariation = collar * Mathf.Sin(lateral * 18 + .9f) * .013f;
+                float value = irradiance * ao * (1 - joint * .048f - collar * .13f - seal * .13f)
+                    - weld * (.024f + .029f * forward) + (raw + brushed) * (.63f + .37f * forward) + contactVariation;
+                Color ceramic = new Color(.90f, .885f, .834f).Lerp(new Color(.73f, .76f, .74f),
+                    collar * .57f + joint * .23f + (1 - forward) * .09f);
                 int p = (iy * MountedTankWidthPx + ix) * 4;
                 pixels[p] = Channel(ceramic.R * value);
                 pixels[p + 1] = Channel(ceramic.G * value);
