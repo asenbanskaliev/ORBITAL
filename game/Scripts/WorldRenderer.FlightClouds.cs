@@ -19,7 +19,7 @@ public partial class WorldRenderer
     private readonly Vector2[] _flightCloudUvs = new Vector2[FlightCloudMaxQuads * 4];
     private readonly Color[] _flightCloudColors = new Color[FlightCloudMaxQuads * 4];
     private FlightCloudAtlas? _flightCloudFar, _flightCloudNear;
-    private sealed record FlightCloudAtlas(ImageTexture Texture, Vector2[] Bounds);
+    private sealed record FlightCloudAtlas(ImageTexture Texture, Vector2[] Bounds, byte[] Pixels);
     internal bool FlightCloudsDisabledForTest { get; set; }
     internal int FlightCloudDrawsForTest { get; private set; }
     internal int FlightCloudTexturesForTest { get; private set; }
@@ -173,7 +173,7 @@ public partial class WorldRenderer
                 bounds[strip] = new Vector2(Math.Max(0, first - 2f) / FlightCloudHeight,
                     Math.Min(FlightCloudHeight, last + 3f) / FlightCloudHeight);
         }
-        return new FlightCloudAtlas(ImageTexture.CreateFromImage(bitmap), bounds);
+        return new FlightCloudAtlas(ImageTexture.CreateFromImage(bitmap), bounds, bytes);
     }
 
     private static float FlightCloudField(float u, float v, bool near, uint seed)
