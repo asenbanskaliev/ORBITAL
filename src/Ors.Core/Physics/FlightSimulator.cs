@@ -1700,9 +1700,9 @@ public sealed class FlightSimulator
             return new StepResult(true, false, false, 0);
         }
 
-        // Impacto con el terreno durante el salto.
+        // Contacto con tierra o agua al final del salto: misma superficie que la rejilla.
         double angle = MathUtil.PositiveAngle(_rigidBody.Position.AngleRadians);
-        double surfaceRadius = CurrentBody.Radius + _system.TerrainHeightAt(CurrentBody, angle);
+        double surfaceRadius = _system.SurfaceRadiusAt(CurrentBody, angle);
         if (_rigidBody.Position.Magnitude <= surfaceRadius)
         {
             // Se vuelve a fisica para resolver el impacto con precision.
