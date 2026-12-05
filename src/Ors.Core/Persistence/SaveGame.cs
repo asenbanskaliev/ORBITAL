@@ -244,6 +244,11 @@ public sealed class SaveGame
 
     public int WarpIndex { get; set; }
 
+    /// <summary>Instante absoluto de la alarma de la flota de una nave, en segundos de misión.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AlarmTime { get; set; }
+
+
     /// <summary>
     /// Indica si la carrera ya acreditó el aterrizaje de este vuelo.
     ///
@@ -510,7 +515,8 @@ public static class SaveGameService
 {
     /// <summary>Version de formato que escribe esta compilacion.</summary>
     /// <remarks>
-    /// Es 6 desde que la marca del aterrizaje ya cobrado viaja con el vuelo
+    /// La versión 7 conserva la alarma temporal y la selección de nave de la flota.
+    /// La 6 incorporó la marca del aterrizaje ya cobrado viaja con el vuelo
     /// (<see cref="SaveGame.LandingPaid"/>, item 712). La 5 la subieron las
     /// casillas de sandbox del bloque de mundo (<see cref="WorldSave.Sandbox"/>,
     /// item 536): son estado de la partida y viajan con ella.
@@ -547,7 +553,7 @@ public static class SaveGameService
     /// no pierde nada al ser rechazada por la compilacion anterior, que es el
     /// unico lector que la borraria.
     /// </remarks>
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
 
     /// <summary>
     /// Version mas vieja que se puede leer: la que existia antes del mapa de
@@ -1135,6 +1141,8 @@ public static class SaveGameService
         }
 
         RequireSupportedVersion(save.Version);
+        if (save.AlarmTime is double alarm && (!double.IsFinite(alarm) || alarm < 0))
+            throw new SaveGameException("La alarma guardada no tiene un instante válido.");
 
         CelestialBody body = system.Find(save.BodyCodeName)
                              ?? throw new SaveGameException($"La partida referencia el cuerpo '{save.BodyCodeName}', que no existe.");
