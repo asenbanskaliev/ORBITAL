@@ -65,7 +65,7 @@ public partial class WorldRenderer
         {
             if (_launchGroundPower == 0)
             {
-                double surface = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+                double surface = sim.World.SurfaceRadiusAt(sim.CurrentBody, MathUtil.PositiveAngle(radial.AngleRadians));
                 _launchGroundRadial = radial;
                 _launchOriginTime = sim.Time;
                 _launchGroundAnchor = radial * (surface + .08);

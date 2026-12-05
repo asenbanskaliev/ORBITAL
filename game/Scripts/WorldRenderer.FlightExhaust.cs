@@ -123,7 +123,7 @@ public partial class WorldRenderer
                     if (LaunchSiteVisible && sim.Altitude < 65)
                     {
                         Vec2d radial = body.Position.Normalized;
-                        double groundRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+                        double groundRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, MathUtil.PositiveAngle(radial.AngleRadians));
                         Vector2 ground = ToScreen(radial * groundRadius, reference, center, scale, referenceAngle);
                         float gap = (ground - origin).Dot(axis);
                         // No se pinta la llama atravesando el hormigón: en su
@@ -231,7 +231,7 @@ public partial class WorldRenderer
     private void DrawGroundExhaustVapor(FlightSimulator sim, Vec2d radial, Vec2d reference, Vector2 center,
         double scale, double referenceAngle, float strength, float viewportScale, float life)
     {
-        double surfaceRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+        double surfaceRadius = sim.World.SurfaceRadiusAt(sim.CurrentBody, MathUtil.PositiveAngle(radial.AngleRadians));
         Vector2 anchor = ToScreen(radial * (surfaceRadius + .08), reference, center, scale, referenceAngle);
         Vector2 up = (ToScreen(radial * (surfaceRadius + 1), reference, center, scale, referenceAngle)
             - anchor).Normalized();

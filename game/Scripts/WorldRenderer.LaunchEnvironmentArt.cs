@@ -127,8 +127,8 @@ public partial class WorldRenderer
         for (int i = 0; i <= strips; i++)
         {
             double angle = siteAngle + (i * 2.0 / strips - 1) * halfAngle;
-            dry[i] = !Sim.World.IsWaterAt(Sim.CurrentBody, angle);
-            points[i] = ToScreen(Vec2d.FromAngle(angle, Sim.World.SurfaceRadiusAt(Sim.CurrentBody, angle)),
+            dry[i] = !Sim.World.IsWaterAt(Sim.CurrentBody, MathUtil.PositiveAngle(angle));
+            points[i] = ToScreen(Vec2d.FromAngle(angle, Sim.World.SurfaceRadiusAt(Sim.CurrentBody, MathUtil.PositiveAngle(angle))),
                 reference, center, scale, offset);
             points[i].Y += 1.2f;
         }

@@ -295,7 +295,7 @@ public partial class WorldRenderer : Node2D
 
         // La geometria sale de SampleSurface: la misma cuenta que prueba
         // `--mar-test`, sin pasar por pantalla.
-        SurfaceProfile profile = SampleSurface(Sim.World, body, shipAngle, span, samples);
+        SurfaceProfile profile = SampleRenderedFlightSurface(Sim.World, body, shipAngle, span, samples);
 
         var surface = new Vector2[samples];
         for (int i = 0; i < samples; i++)
@@ -426,6 +426,27 @@ public partial class WorldRenderer : Node2D
     /// No dibuja nada: por eso `--mar-test` puede comprobar el orden del mar y la
     /// cota del agua sin una ventana ni un solo pixel.
     /// </summary>
+    // Contacto y altímetro usan [0, 2π). El ruido procedural no es
+    // periódico: consultar -159,5° no equivale a consultar 200,5°.
+    // Reutiliza el tramo cacheado salvo en la costura, donde cada muestra
+    // debe escoger explícitamente el mismo lado que el contacto físico.
+    internal static SurfaceProfile SampleRenderedFlightSurface(
+        SolarSystem system, CelestialBody body, double angle, double span, int samples)
+    {
+        double center = MathUtil.PositiveAngle(angle);
+        if (center - span >= 0 && center + span < System.Math.Tau)
+            return SampleSurface(system, body, center, span, samples);
+        var angles = new double[samples];
+        var ground = new double[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            double sample = center - span + 2 * span * i / (samples - 1);
+            angles[i] = sample;
+            ground[i] = body.Radius + system.TerrainHeightAt(body, MathUtil.PositiveAngle(sample));
+        }
+        return new SurfaceProfile(angles, ground, WaterRadius(body));
+    }
+
     internal static SurfaceProfile SampleSurface(
         SolarSystem system,
         CelestialBody body,

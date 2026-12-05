@@ -83,6 +83,17 @@ public partial class Main
                 Require(_renderer.LaunchSiteVisible && _renderer.UseLaunchEnvironmentDetail,
                     "la cabina de vuelo no muestra la plataforma y el suelo combinados");
                 var position = _sim.RigidBody.Position;
+                var world = _sim.World;
+                var earth = _sim.CurrentBody;
+                var seam = WorldRenderer.SampleRenderedFlightSurface(world, earth, 0, .002, 5);
+                Require(seam.Angles.Zip(seam.GroundRadius).All(sample => Math.Abs(sample.Second
+                    - (earth.Radius + world.TerrainHeightAt(earth, MathUtil.PositiveAngle(sample.First)))) < 1e-8),
+                    "el horizonte de vuelo consultó el lado opuesto de la costura");
+                double longitude = MathUtil.PositiveAngle(position.AngleRadians);
+                var signedProfile = WorldRenderer.SampleRenderedFlightSurface(world, earth, position.AngleRadians, .002, 5);
+                var canonicalProfile = WorldRenderer.SampleRenderedFlightSurface(world, earth, longitude, .002, 5);
+                Require(signedProfile.GroundRadius.SequenceEqual(canonicalProfile.GroundRadius), "la forma del terreno dependió del signo de longitud");
+                GD.Print($"DESPEGUE MERIDIANO OK costura=True hemisferioFirmado={position.AngleRadians < 0}");
                 var sky = WorldRenderer.ResolveFlightSky(_sim.CurrentBody, position, _sim.AltitudeAboveSeaLevel, _sim.Time);
                 var light = WorldRenderer.LaunchSiteSun(_sim, position.AngleRadians);
                 bool sunlit = OS.GetEnvironment("ORS_LAUNCH_DAY_FIXTURE") == "1";

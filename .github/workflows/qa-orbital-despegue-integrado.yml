@@ -114,6 +114,7 @@ jobs:
               ORS_LAUNCH_DAY_FIXTURE='1'
             } @(
               'DESPEGUE SOL sitio=prueba',
+              'DESPEGUE MERIDIANO OK costura=True hemisferioFirmado=True',
               'DESPEGUE LUZ OK cieloRampa=True capas=2',
               "CABINA VUELO PASS $($case.Label) ventana=$($case.Size)",
               "DESPEGUE INTEGRADO OK $($case.Label) rampa=True humo=True corte=True HUDPlegado=True"

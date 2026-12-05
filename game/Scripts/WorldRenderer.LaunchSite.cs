@@ -22,11 +22,11 @@ public partial class WorldRenderer
         if (_launchSiteFlight == sim && sim.Time >= _launchSiteTime) return;
         _launchSiteFlight = null;
         if (sim.CurrentBody.CodeName != "Earth" || sim.Time > 3 || sim.AirDensity <= 0
-            || sim.Altitude > 18 || sim.World.IsWaterAt(sim.CurrentBody, sim.RigidBody.Position.AngleRadians))
+            || sim.Altitude > 18 || sim.World.IsWaterAt(sim.CurrentBody, MathUtil.PositiveAngle(sim.RigidBody.Position.AngleRadians)))
             return;
         Vec2d radial = sim.RigidBody.Position.Normalized;
         _launchSiteTime = sim.Time;
-        _launchSiteOrigin = radial * sim.World.SurfaceRadiusAt(sim.CurrentBody, radial.AngleRadians);
+        _launchSiteOrigin = radial * sim.World.SurfaceRadiusAt(sim.CurrentBody, MathUtil.PositiveAngle(radial.AngleRadians));
         _launchFootprint = MeasureLaunchFootprint(sim.Vessel, sim.RigidBody.Angle, radial);
         _launchSiteFlight = sim;
     }
@@ -65,7 +65,7 @@ public partial class WorldRenderer
         // Solo se desplaza el basamento pintado respecto del centro de masa
         // para cubrir un montaje asimétrico; el terreno no cambia.
         Vec2d board = Vec2d.FromAngle(deckAngle,
-            Sim.World.SurfaceRadiusAt(Sim.CurrentBody, deckAngle));
+            Sim.World.SurfaceRadiusAt(Sim.CurrentBody, MathUtil.PositiveAngle(deckAngle)));
         Vector2 pad = ToScreen(board, reference, center, scale, offset);
         Vector2 up = (ToScreen(board + board.Normalized, reference, center, scale, offset) - pad).Normalized();
         if (up == Vector2.Zero) return;
