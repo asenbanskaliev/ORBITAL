@@ -4072,11 +4072,13 @@ public static partial class SelfTest
                 () => Hud.LandedPaidNotice(450.0, 1200.0),
                 () => System.Array.Empty<string>(),
                 "Aterrizaje completo: +450 creditos. Fondos: 1200."),
+            // La pausa usa Distance también después del refactor de altura:
+            // a 1505 m debe conservar la unidad km y dos decimales.
             (
                 "pausa_sin_orbita",
                 () => Hud.PauseStatusLine(1505.0, 0.0, null, 0.0),
                 () => System.Array.Empty<string>(),
-                "Altura 1505 m   velocidad 0 m/s   sin orbita"),
+                $"Altura 1{decimalMark}51 km   velocidad 0 m/s   sin orbita"),
             (
                 "pausa_con_orbita",
                 () => Hud.PauseStatusLine(
@@ -4085,7 +4087,7 @@ public static partial class SelfTest
                     ascent.CurrentOrbit,
                     ascent.CurrentBody.Radius),
                 () => System.Array.Empty<string>(),
-                $"Altura 1505 m   velocidad 0 m/s   apoapsis " +
+                $"Altura 1{decimalMark}51 km   velocidad 0 m/s   apoapsis " +
                 $"{(int)(ascent.CurrentOrbit!.Apoapsis - ascent.CurrentBody.Radius)} m"),
             (
                 "bitacora_cabecera",
