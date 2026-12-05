@@ -245,6 +245,7 @@ public partial class Editor
                 && pair.Key.Text == DeckText("Cápsula pequeña", "Small capsule"));
         GD.Print($"EDITORMENUS menu={menu} controls={controls} details={details} upgrades={upgrades && !_shop.IsOpen} locale={locale} compactStages={stageFit} outsideSafe={outsideWithoutBuild}");
         bool spatial = await ReportEditorSpatialPreview();
+        bool cornerReview = await ReportCornerReview();
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");
         if (restore is not null)
         {
@@ -259,7 +260,7 @@ public partial class Editor
                 return false;
         }
         return closed && stages && details && restored && foldedImage && stagesImage && spatial && menu && controls && upgrades && !_shop.IsOpen && stageFit
-            && locale && outsideWithoutBuild && menuImage && helpImage && detailsImage;
+            && locale && outsideWithoutBuild && menuImage && helpImage && detailsImage && cornerReview;
     }
 
     private async System.Threading.Tasks.Task<bool> CaptureEditorDeck(string label)

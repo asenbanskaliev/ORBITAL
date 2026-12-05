@@ -353,9 +353,15 @@ public partial class Editor : Node2D
         if (!colorOk) { failures.Add("color por pieza: C no pinta, el editor no lee el color propio o el diseno no lo conserva"); }
         if (!difficultyOk) { failures.Add("dificultad de la pieza: no se escala con la del vuelo que abre el editor"); }
 
+        var tree = GetTree();
+        if (ok && CornerAuditEnabled && !ReportCornerLaunch())
+        {
+            failures.Add("unión por esquina: el aviso cambió o impidió el lanzamiento");
+            ok = false;
+        }
         GD.Print(ok ? "EDITORTEST OK" : $"EDITORTEST FALLIDO: {string.Join("; ", failures)}");
 
-        GetTree().Quit(ok ? 0 : 1);
+        tree.Quit(ok ? 0 : 1);
     }
 
     /// <summary>
@@ -2802,6 +2808,7 @@ public partial class Editor : Node2D
             Vec2d grid = ToGrid(GetViewport().GetMousePosition());
             DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
         }
+        DrawQuickReviewCornerMarkers();
     }
 
     private void DrawGrid() => DrawIntegratedBuildGrid();

@@ -1524,3 +1524,7 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+- Editor: aviso informativo para uniones únicamente por vértice, con marca en
+  el punto de contacto. Si existe un camino por aristas no aparece el aviso.
+  No cambia validación, lanzamiento, guardados ni reglas de vuelo.

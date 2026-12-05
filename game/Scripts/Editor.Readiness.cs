@@ -11,9 +11,12 @@ public partial class Editor
         string rejected = report.IsValid ? CareerLaunchRejection() : string.Empty;
         bool blocked = !report.IsValid || rejected.Length != 0;
         bool attention = blocked || !_vessel.IsFlyable || _vessel.HasDryLiquidEngine;
+        // Se renueva con la estructura y no durante el dibujo del editor.
+        _reviewWeakCorners = report.IsValid ? EditorCornerAdvisory.Find(_vessel.Parts) : [];
+        bool weakCorner = _reviewWeakCorners.Length > 0;
         bool notice = _notice.Length != 0;
         string label = attention ? DeckText("Revisar", "Review")
-            : notice ? DeckText("Aviso", "Notice") : DeckText("Listo", "Ready");
+            : notice || weakCorner ? DeckText("Aviso", "Notice") : DeckText("Listo", "Ready");
         string reason = rejected.Length > 0
             ? string.Format(Ors.Core.Text.Localization.Get("editor.notice.launchRejected"), rejected)
             : details;
@@ -21,7 +24,7 @@ public partial class Editor
         _editorBrief.TooltipText = DeckText("Abrir motivo", "Open reason");
         _editorBrief.AccessibilityName = label;
         _editorBrief.AccessibilityDescription = _editorBrief.TooltipText;
-        var color = attention ? new Color("#ffd299") : new Color("#ede6d9");
+        var color = attention || weakCorner ? new Color("#ffd299") : new Color("#ede6d9");
         foreach (string key in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color" })
             _editorBrief.AddThemeColorOverride(key, color);
         _editorReason.Text = reason + (notice && _notice != reason ? "\n" + _notice : string.Empty);

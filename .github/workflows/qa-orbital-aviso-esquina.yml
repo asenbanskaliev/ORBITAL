@@ -1,0 +1,127 @@
+name: ORBITAL · Aviso de unión por esquina · Windows
+on:
+  push:
+    branches: [candidate/orbital-aviso-esquina-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: orbital-aviso-esquina-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-final-visual')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-aviso-esquina-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Verificar unión por esquina, realce, guardado previo y lanzamiento
+        shell: pwsh
+        run: |
+          function Invoke-Scenario([string]$name, [string]$flag, [string]$size, [hashtable]$variables, [int]$timeout) {
+            $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT $name)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($key in @('ORS_DIAG_MAP_PLANET_LEGACY_LOOK','ORS_DIAG_MAP_PLANET_VOLUME_OFF','ORS_MAIN_MAP_WARP_STEPS')) {
+              $null = $info.Environment.Remove($key)
+            }
+            foreach ($item in $variables.GetEnumerator()) {
+              $info.Environment[$item.Key] = $item.Value.Replace('@EVIDENCE@', $folder)
+            }
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log)) {
+              $info.ArgumentList.Add($arg)
+            }
+            if ($size) { $info.ArgumentList.Add('--resolution'); $info.ArgumentList.Add($size) }
+            $info.ArgumentList.Add('--')
+            $info.ArgumentList.Add($flag)
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit($timeout)) { throw "Tiempo agotado: $name" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló el escenario $name"
+              }
+              return @{Text=$trace; Folder=$folder}
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+            $editor = Invoke-Scenario "editor/$($case.Label)" '--editor-test' $case.Size @{
+              ORS_EDITOR_VISUAL_EVIDENCE='@EVIDENCE@'; ORS_EDITOR_VISUAL_SIZE=$case.Size; ORS_EDITOR_SPATIAL_EVIDENCE='1'; ORS_EDITOR_CORNER_EVIDENCE='1'
+            } 160000
+            if ($editor.Text -notmatch 'EDITORTEST OK' -or
+                $editor.Text -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
+                $editor.Text -notmatch 'EDITORMENUS menu=True controls=True details=True upgrades=True locale=True compactStages=True outsideSafe=True' -or
+                $editor.Text -notmatch 'EDITORMENUS_REDUCED menu=True palette=True' -or
+                $editor.Text -notmatch 'EDITORSPATIAL ready=True blocked=True guard=True placement=True reduced=True softField=True' -or
+                $editor.Text -notmatch 'EDITORREVIEW multiple=True career=True lockedClick=True warning=True' -or
+                $editor.Text -notmatch 'EDITORCORNER corner=True closes=True face=True alternate=True reopen=True narrow=True' -or
+                $editor.Text -notmatch 'EDITORCORNER_LAUNCH launch=True optional=True' -or
+                @(Get-ChildItem -LiteralPath (Join-Path $editor.Folder 'esquinas') -Filter '*.png').Count -ne 2 -or
+                $editor.Text -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
+                @(Get-ChildItem -LiteralPath $editor.Folder -Filter '*.png').Count -ne 14 -or
+                !(Test-Path -LiteralPath (Join-Path $editor.Folder 'atlas-960x540-menu-reducido.png'))) {
+              throw "Evidencia incompleta del editor en $($case.Label)"
+            }
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')
+          $after = @(Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'Una prueba modificó el ejecutable, PCK o bibliotecas' }
+          'Exportación intacta al acabar los dos perfiles del editor.' | Add-Content (Join-Path $env:ORS_VISUAL_OUT 'manifiesto.txt')
+      - name: Conservar capturas del editor y el manifiesto común
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-aviso-esquina-windows
+          path: |
+            orbital-aviso-esquina-evidence/editor/
+            orbital-aviso-esquina-evidence/manifiesto.txt
+          if-no-files-found: warn
+          retention-days: 7

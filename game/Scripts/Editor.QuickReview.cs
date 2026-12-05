@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using Ors.Core.Numerics;
 using Ors.Core.Parts;
 
 namespace Ors.Game;
@@ -14,6 +15,7 @@ public partial class Editor
     private Button _reviewPrevious = null!, _reviewNext = null!;
     private List<ReviewStep> _reviewSteps = [];
     private int _reviewIndex;
+    private Vec2d[] _reviewWeakCorners = [];
 
     private void BuildQuickReview()
     {
@@ -26,6 +28,7 @@ public partial class Editor
             ClipContents = true,
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
+        _editorReview.VisibilityChanged += QueueRedraw;
         _editorReview.AddThemeStyleboxOverride("panel", _editorDetails.GetThemeStylebox("panel"));
         AddChild(_editorReview);
         var stack = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -85,6 +88,9 @@ public partial class Editor
         if (steps.Count == 0 && (!_vessel.IsFlyable || _vessel.HasDryLiquidEngine))
             steps.Add(new("fuel", DeckText("Falta combustible para un motor.", "An engine needs fuel."),
                 DeckText("Une un depósito al motor.", "Connect a fuel tank to the engine.")));
+        if (_reviewWeakCorners.Length > 0)
+            steps.Add(new("corner", DeckText("Unión por esquina.", "Corner-only joint."),
+                DeckText("Une las caras marcadas.", "Join the marked edges.")));
         if (steps.Count == 0)
             steps.Add(_notice.Length > 0
                 ? new("notice", DeckText("Hay un aviso del editor.", "There is an editor notice."),
@@ -117,6 +123,7 @@ public partial class Editor
     {
         _reviewIndex = System.Math.Clamp(_reviewIndex + offset, 0, _reviewSteps.Count - 1);
         RefreshReviewStep();
+        QueueRedraw();
     }
 
     private void RefreshReviewStep()
@@ -132,6 +139,23 @@ public partial class Editor
         _reviewNext.AccessibilityName = _reviewNext.TooltipText = DeckText("Motivo siguiente", "Next reason");
         _reviewPosition.Text = string.Format(DeckText("{0} de {1}", "{0} of {1}"), _reviewIndex + 1, _reviewSteps.Count);
         LayoutQuickReview();
+    }
+
+    private void DrawQuickReviewCornerMarkers()
+    {
+        if (_editorReview is null || !_editorReview.Visible || _reviewSteps.Count == 0
+            || _reviewSteps[_reviewIndex].Code != "corner")
+            return;
+
+        foreach (var corner in _reviewWeakCorners)
+        {
+            Vector2 point = ToScreen(corner.X, corner.Y);
+            if (!GetViewportRect().HasPoint(point))
+                continue;
+            DrawCircle(point, 8, new Color("#17202a"));
+            DrawArc(point, 7, 0, Mathf.Tau, 24, new Color("#ffc66b"), 2, antialiased: true);
+            DrawCircle(point, 2, new Color("#ffc66b"));
+        }
     }
 
     private void LayoutQuickReview()
