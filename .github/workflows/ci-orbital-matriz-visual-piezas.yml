@@ -107,6 +107,13 @@ jobs:
                 }
               }
               if (!(Test-Path -LiteralPath (Join-Path $folder $matrix.conjunto) -PathType Leaf)) { throw 'Falta el conjunto' }
+              $scale = if ($case.English -eq '1') { 1.5 } else { 1.0 }
+              if ($matrix.escalaRaster -ne $scale -or $matrix.juntasPiloto.Count -ne 3) { throw 'Falta la evidencia nativa de juntas' }
+              foreach ($joint in $matrix.juntasPiloto) {
+                if ($joint.revisionesHumanasPendientes.Count -ne 3 -or !(Test-Path -LiteralPath (Join-Path $folder $joint.archivo) -PathType Leaf)) {
+                  throw 'No se documentó la junta ni el alcance de su inspección humana'
+                }
+              }
               $manifests += ,@($matrix.piezas.id | Sort-Object)
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }

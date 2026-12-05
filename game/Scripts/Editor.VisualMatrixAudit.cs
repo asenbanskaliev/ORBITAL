@@ -108,9 +108,9 @@ public partial class Editor
             {
                 id,
                 familia = definition.Category.ToString(),
-                catalogo = new { visible = true, tieneIcono = button.Icon is not null, archivo = id + "/catalogo.png", sha256Rgba = paletteDigest },
-                aislada = new { archivo = id + "/aislada.png", sha256Rgba = isolatedDigest, montajeFuncional = "no aplicable" },
-                montada = new { archivo = id + "/montada.png", ventana = id + "/editor.png", sha256Rgba = mountDigest,
+                catalogo = new { visible = true, tieneIcono = button.Icon is not null, archivo = id + "/catalogo.png", sha256Raster = paletteDigest },
+                aislada = new { archivo = id + "/aislada.png", sha256Raster = isolatedDigest, montajeFuncional = "no aplicable" },
+                montada = new { archivo = id + "/montada.png", ventana = id + "/editor.png", sha256Raster = mountDigest,
                     repetible = true, referencia = peer.Definition.Id, fixtureLanzable = _vessel.Validate().IsValid,
                     contacto = joined.ToString(), separacionDeControl = Math.Abs(gap.MinY - mountedRect.MinY),
                     controlHueco = "Unjoined", controlSolape = "OverlapExisting" },
@@ -120,19 +120,41 @@ public partial class Editor
 
         // La misma nave de referencia en los dos tamaños. No simula vuelo.
         _vessel = new Vessel(Text("Conjunto civil de referencia", "Civil reference assembly"));
-        _vessel.AddPart(PartCatalog.Require("engine_hawk"), -1, 0);
-        _vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
-        _vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 6);
-        _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 7);
+        var engine = _vessel.AddPart(PartCatalog.Require("engine_hawk"), -1, 0);
+        var pilotTank = _vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
+        var separator = _vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 6);
+        var capsule = _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 7);
         UpdateStatus(allowTutorialRecord: false);
         using var group = await Frame();
         Check(group.SavePng(Path.Combine(output, "conjunto.png")) == Error.Ok, "No se guardó el conjunto.");
+        var seamEvidence = new[]
+        {
+            SaveJoint(engine, pilotTank, "conjunto-union-motor-tanque.png"),
+            SaveJoint(pilotTank, separator, "conjunto-union-tanque-separador.png"),
+            SaveJoint(separator, capsule, "conjunto-union-separador-capsula.png")
+        };
         File.WriteAllText(Path.Combine(output, "matriz.json"), JsonSerializer.Serialize(new
         {
             commit = OS.GetEnvironment("ORS_MATRIZ_VISUAL_SHA"), ancho = native.X, alto = native.Y,
-            idioma = Text("es", "en"), ids = evidence.Count, conjunto = "conjunto.png", piezas = evidence
+            idioma = Text("es", "en"), ids = evidence.Count, conjunto = "conjunto.png",
+            escalaRaster = scale, juntasPiloto = seamEvidence, piezas = evidence
         }, new JsonSerializerOptions { WriteIndented = true }));
         GD.Print($"MATRIZARTES OK ids={evidence.Count} size={native.X}x{native.Y}");
+
+        object SaveJoint(PartInstance a, PartInstance b, string name)
+        {
+            var contact = DesignPlacement.Contact(GridRect.Of(a), GridRect.Of(b))
+                ?? throw new InvalidOperationException("Falta la junta en el conjunto piloto.");
+            var center = ToScreen(contact.X, contact.Y);
+            return new
+            {
+                piezas = new[] { a.Definition.Id, b.Definition.Id },
+                archivo = name,
+                huellas = "contacto registrado",
+                sha256Raster = SaveCrop(group, new Rect2(center - new Vector2(48, 23), new Vector2(96, 46)), output, name),
+                revisionesHumanasPendientes = new[] { "continuidad de microgeometría", "sombras de contacto", "microtextura y material" }
+            };
+        }
 
         async Task<Image> Frame()
         {
