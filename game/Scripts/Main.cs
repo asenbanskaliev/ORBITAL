@@ -1190,7 +1190,7 @@ public partial class Main : Node2D, IFixedKeySink
         // la prueba de escena. Decrease ya existia en el nucleo y no tenia
         // llamador: el jugador podia subir y volver a x1, pero no bajar un
         // escalon sin reiniciar la escala.
-        if (ApplyTimeWarpKey(Warp, key.Keycode))
+        if (HandleManualWarpKey(key.Keycode))
         {
             return;
         }
