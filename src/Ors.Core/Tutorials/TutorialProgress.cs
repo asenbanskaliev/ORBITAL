@@ -27,7 +27,7 @@ public sealed class TutorialException : Exception
 public sealed class TutorialProgress
 {
     /// <summary>Versión del formato. Cambia cuando el formato deja de ser compatible.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -46,6 +46,64 @@ public sealed class TutorialProgress
     /// como lista para que el archivo se lea y se edite a mano.
     /// </summary>
     public List<string> CompletedTutorials { get; set; } = new();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, List<string>>? PartialSteps { get; set; }
+
+    /// <summary>Recupera únicamente un prefijo ordenado de pasos conocidos.</summary>
+    public Tutorial Resume(string tutorialId)
+    {
+        string id = CanonicalId(tutorialId);
+        Tutorial tutorial = id == BuildTutorial.TutorialId ? BuildTutorial.Create() : FlightTutorial.Create();
+        if (IsCompleted(id))
+        {
+            foreach (var step in tutorial.Steps) tutorial.TryComplete(step.Id);
+        }
+        else if (PartialSteps?.TryGetValue(id, out var steps) == true)
+        {
+            if (steps is null) throw new TutorialException("El progreso parcial está vacío.");
+            foreach (var step in steps)
+                if (!tutorial.TryComplete(step)) throw new TutorialException("Los pasos parciales no respetan el orden del tutorial.");
+            if (tutorial.IsComplete) throw new TutorialException("Un tutorial completo no puede quedar como parcial.");
+        }
+        return tutorial;
+    }
+
+    /// <summary>Conserva el progreso de la guía activa sin marcar logros falsos.</summary>
+    public void Track(string tutorialId, Tutorial tutorial)
+    {
+        ArgumentNullException.ThrowIfNull(tutorial);
+        string id = CanonicalId(tutorialId);
+        if (IsCompleted(id)) return;
+        var expected = id == BuildTutorial.TutorialId ? BuildTutorial.Create() : FlightTutorial.Create();
+        if (!tutorial.Steps.Select(s => s.Id).SequenceEqual(expected.Steps.Select(s => s.Id)))
+            throw new TutorialException("Los pasos no corresponden al tutorial.");
+        if (tutorial.IsComplete) { Complete(id); return; }
+        var steps = expected.Steps.Where(s => tutorial.IsCompleted(s.Id)).Select(s => s.Id).ToList();
+        if (steps.Count == 0) { PartialSteps?.Remove(id); return; }
+        (PartialSteps ??= new(StringComparer.Ordinal))[id] = steps;
+    }
+
+    /// <summary>Reinicia sólo la guía solicitada, sin tocar otros logros.</summary>
+    public void Restart(string tutorialId)
+    {
+        string id = CanonicalId(tutorialId);
+        CompletedTutorials.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        PartialSteps?.Remove(id);
+    }
+
+    internal void ImportPartial(Dictionary<string, List<string>>? partial)
+    {
+        if (partial is null) return;
+        foreach (var (key, steps) in partial)
+        {
+            string id = CanonicalId(key);
+            if (key != id || IsCompleted(id) || steps is null || steps.Count == 0)
+                throw new TutorialException("Progreso parcial incompatible.");
+            (PartialSteps ??= new(StringComparer.Ordinal)).Add(id, new(steps));
+            _ = Resume(id);
+        }
+    }
 
     /// <summary>Serializa el progreso completo a JSON indentado.</summary>
     public string ToJson() => JsonSerializer.Serialize(this, Options);
@@ -73,7 +131,7 @@ public sealed class TutorialProgress
             throw new TutorialException("El progreso de tutoriales está vacío.");
         }
 
-        if (stored.Version != CurrentVersion)
+        if (stored.Version is not (1 or CurrentVersion))
         {
             throw new TutorialException(
                 $"Versión de progreso de tutoriales {stored.Version} no soportada (se esperaba {CurrentVersion}).");
@@ -107,6 +165,7 @@ public sealed class TutorialProgress
             }
         }
 
+        progress.ImportPartial(stored.PartialSteps);
         return progress;
     }
 
@@ -135,6 +194,7 @@ public sealed class TutorialProgress
         }
 
         CompletedTutorials.Add(canonical);
+        PartialSteps?.Remove(canonical);
         return true;
     }
 
