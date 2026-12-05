@@ -1,0 +1,155 @@
+name: ORBITAL · Piel civil y pruebas conjuntas de piezas
+on:
+  push:
+    branches: [candidate/orbital-piezas-piel-integrada-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-piezas-piel-integrada-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Comprobar el origen reproducible de la piel civil
+        run: node game/Assets/Editor/Parts/Assembly/Civil/generate.mjs --check
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=conjunto-piezas.trx"
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-arte-piezas')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-piezas-piel-integrada-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          Copy-Item 'tests/Ors.Core.Tests/TestResults/conjunto-piezas.trx' -Destination $out
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Ejecutar los tres bancos en 720 ES y 1080 EN
+        shell: pwsh
+        run: |
+          function Test-Render($case, [string]$name, [string]$flag, [hashtable]$variables, [string[]]$markers, [string[]]$captures) {
+            $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/$name")).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($item in $variables.GetEnumerator()) {
+              $info.Environment[$item.Key] = $item.Value.Replace('@EVIDENCIA@', $folder)
+            }
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--',$flag)) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(120000)) { throw "Tiempo agotado: $($case.Label)/$name" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Label)/$name"
+              }
+              foreach ($marker in $markers) {
+                if (!$trace.Contains($marker)) { throw "Falta el testigo de $($case.Label)/${name}: $marker" }
+              }
+              $png = @(Get-ChildItem -LiteralPath $folder -Filter '*.png')
+              if ($png.Count -ne $captures.Count) { throw "Número de capturas inesperado para $($case.Label)/$name" }
+              foreach ($file in $captures) {
+                if (!(Test-Path -LiteralPath (Join-Path $folder ($file + '.png')) -PathType Leaf)) { throw "Falta $file" }
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          foreach ($case in @(@{Size='1280x720'; Label='720-es'; Language='es'; English='0'},@{Size='1920x1080'; Label='1080-en'; Language='en'; English='1'})) {
+            Test-Render $case 'editor' '--editor-pieza-arte-test' @{
+              ORS_EDITOR_VISUAL_EVIDENCE='@EVIDENCIA@'
+              ORS_EDITOR_ART_ENGLISH=$case.English
+              ORS_EDITOR_ART_ASSEMBLY_CIVIL='1'
+            } @(
+              "EDITORGEOMETRIA CIVIL OK size=$($case.Size) huecoAntes=1 huecoDespues=0 materiales=True planos=True operacion=True"
+              'EDITORGEOMETRIA OPERACION OK motores=3 apagadosSinConsumo=True encendidosConsumen=True etapaInferior=9 superior=2'
+            ) @(
+              '01-separado-anterior', '02-compacto-anterior', '03-compacto-civil',
+              'icono-anterior-tank_2x4', 'icono-civil-tank_2x4',
+              'icono-anterior-tank_1x2', 'icono-civil-tank_1x2'
+            )
+            $effectMarkers = @(
+              "EFECTOSVUELO OK size=$($case.Size) lang=$($case.Language)"
+              "PIELVUELO OK size=$($case.Size) arte=6 huellas=True planos=True giro=True"
+              'EFECTOSVUELO CONTINUIDAD OK tiempo='
+              'EFECTOSVUELO ENCUADRE OK tiempo='
+              'EFECTOSVUELO motor-unico OK motores=1'
+              'EFECTOSVUELO compacto OK motores=3'
+            )
+            $effectCaptures = @(
+              'motor-unico-bloques-anteriores','compacto-bloques-anteriores',
+              'motor-unico-apagado','motor-unico-encendido','motor-unico-acelerador-cero',
+              'compacto-apagado','compacto-encendido','compacto-acelerador-cero',
+              'compacto-antes-de-separar','compacto-separacion-inmediata','compacto-etapa-separada',
+              'deposito-girado-piel','deposito-girado-bloques'
+            )
+            foreach ($id in @('capsule_small','tank_2x4','tank_1x2','decoupler_2x1','engine_hawk','engine_kolibri')) {
+              $effectMarkers += "PIELVUELO PIEZA id=$id soporte="
+              $effectCaptures += @("pieza-$id-bloques","pieza-$id-perfil")
+            }
+            Test-Render $case 'efectos' '--efectos-propulsion-test' @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+            } $effectMarkers $effectCaptures
+            Test-Render $case 'carenado' '--manual-flight-staging-test' @{
+              ORS_STAGE_FAIRING_AUDIT='1'
+              ORS_STAGE_EVIDENCE='@EVIDENCIA@'
+              ORS_STAGE_ENGLISH=$case.English
+            } @(
+              "CARENADO VISUAL OK size=$($case.Size) lang=$($case.Language) aislado=True conjunto=True vecinos=True restos=True"
+            ) @(
+              'aislado-antes','aislado-despues','conjunto-antes','conjunto-despues'
+            )
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación entre capturas' }
+      - name: Conservar capturas nativas, pruebas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-piezas-piel-integrada-windows
+          path: orbital-piezas-piel-integrada-evidence/
+          if-no-files-found: warn
+          retention-days: 7

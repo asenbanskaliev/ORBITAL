@@ -6,6 +6,7 @@ using Godot;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
+using Ors.Core.Persistence;
 using Ors.Core.Physics;
 using Ors.Core.Text;
 using Ors.Core.World;
@@ -59,7 +60,19 @@ public static partial class SelfTest
                 string label = compact ? "compacto" : "motor-unico";
                 vessel.SetEngines(false);
                 Need(Count(sim) == 0, "Motor activo antes de encender.");
+                string originalPlan = VesselDesignStore.ToJson(vessel);
+                double originalMass = vessel.TotalMass;
+                renderer.ShowCivilFlightArt = false;
+                using Image flat = await Capture(label + "-bloques-anteriores");
+                var originalMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+                renderer.ShowCivilFlightArt = true;
                 using Image off = await Capture(label + "-apagado");
+                Need(Difference(flat, off) > 500 && SameMarks(originalMarks), "La piel no cambió o cambió las huellas.");
+                foreach (PartInstance part in vessel.Parts)
+                    Need(PiecePixelsChanged(flat, off, originalMarks[part.Id]) > 25,
+                        $"No se ve la piel de {part.Definition.Id} en {label}.");
+                Need(vessel.TotalMass == originalMass && VesselDesignStore.ToJson(vessel) == originalPlan,
+                    "Aplicar el arte cambió los datos del plano.");
                 vessel.SetEngines(true);
                 int active = compact ? 3 : 1;
                 Need(Count(sim) == active, "No se ven todos los motores encendidos.");
@@ -106,7 +119,33 @@ public static partial class SelfTest
                     double finalDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
                     Need(finalDistance > startDistance + .3 && Count(sim) == 0,
                         "La captura final requiere separación visible y etapa superior sin encender.");
+                    // Abrir el encuadre solo después de comprobar el estado
+                    // inmediato y avanzar los seis pasos reales. No cambia la nave.
+                    const double border = 36;
+                    double radius = StageCenters(sim).Max(p =>
+                        (p.World - sim.RigidBody.Position).Magnitude + p.Radius);
+                    double pixelsAtZoomOne = size.Y * .45 / Math.Max(sim.Altitude + 14, 14);
+                    double previousZoom = renderer.Zoom;
+                    renderer.Zoom = Math.Min(previousZoom,
+                        (Math.Min(size.X, size.Y) * .5 - border) / (radius * pixelsAtZoomOne));
                     using Image coast = await Capture(label + "-etapa-separada");
+                    Need(renderer.TryToWorld(Vector2.Zero, out Vec2d p0)
+                        & renderer.TryToWorld(new Vector2(100, 0), out Vec2d px)
+                        & renderer.TryToWorld(new Vector2(0, 100), out Vec2d py),
+                        "Falta la proyección dibujada del desacople.");
+                    Vec2d across = px - p0, down = py - p0;
+                    double pixelsPerMeter = 100.0 / across.Magnitude;
+                    double minimumMargin = StageCenters(sim).Min(p =>
+                    {
+                        Vec2d translated = p.World - p0;
+                        double x = 100 * Vec2d.Dot(translated, across) / across.SqrMagnitude;
+                        double y = 100 * Vec2d.Dot(translated, down) / down.SqrMagnitude;
+                        return Math.Min(Math.Min(x, size.X - x), Math.Min(y, size.Y - y)) - p.Radius * pixelsPerMeter;
+                    });
+                    Need(minimumMargin >= 24, "Quedó recortada alguna pieza de las dos etapas.");
+                    GD.Print(FormattableString.Invariant(
+                        $"EFECTOSVUELO ENCUADRE OK tiempo={sim.Time:F6} zoom={renderer.Zoom:F2} margenMinPx={minimumMargin:F2}"));
+                    renderer.Zoom = previousZoom;
                     Need(Difference(immediate, coast) > 100 && HasSkyBetweenStages(coast),
                         "La captura no muestra ambos cuerpos separados por un hueco visible.");
                     GD.Print($"EFECTOSVUELO separación distancia={startDistance:F2}->{finalDistance:F2}");
@@ -114,6 +153,68 @@ public static partial class SelfTest
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
             }
 
+            // Escenas individuales: las piezas pasivas no necesitan motor;
+            // los motores se muestran con el menor montaje alimentado del banco.
+            foreach (string id in new[] {
+                "capsule_small", "tank_2x4", "tank_1x2",
+                "decoupler_2x1", "engine_hawk", "engine_kolibri"
+            })
+            {
+                var isolated = new Vessel("Banco individual " + id);
+                PartInstance target;
+                if (id == "capsule_small")
+                    target = Add(id, -1, 0);
+                else if (id.StartsWith("tank_", StringComparison.Ordinal))
+                {
+                    target = Add(id, -1, 0);
+                    Add("capsule_small", -1, target.Definition.Height);
+                }
+                else if (id == "decoupler_2x1")
+                {
+                    Add("tank_1x2", -1, 0);
+                    target = Add(id, -1, 2);
+                    Add("capsule_small", -1, 3);
+                }
+                else
+                {
+                    target = Add(id, -1, 0);
+                    var tank = Add(id == "engine_hawk" ? "tank_2x4" : "tank_1x2", -1, target.Definition.Height);
+                    Add("capsule_small", -1, target.Definition.Height + tank.Definition.Height);
+                }
+                Need(isolated.Validate().IsValid, "Montaje individual inválido: " + id);
+                renderer.Sim = new FlightSimulator(system, isolated, earth, orbit);
+                renderer.Sim.RigidBody.Angle = Math.PI / -2;
+                renderer.ShowCivilFlightArt = false;
+                using Image soloFlat = await Capture("pieza-" + id + "-bloques");
+                var soloMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+                renderer.ShowCivilFlightArt = true;
+                using Image soloCivil = await Capture("pieza-" + id + "-perfil");
+                Need(SameMarks(soloMarks) && PiecePixelsChanged(soloFlat, soloCivil, soloMarks[target.Id]) > 25,
+                    "No se conserva un perfil individual con la misma huella: " + id);
+                AssertUprightProfile(soloCivil, soloMarks[target.Id], id);
+                GD.Print($"PIELVUELO PIEZA id={id} soporte={isolated.Parts.Count - 1} huella=True ok=True");
+
+                PartInstance Add(string part, double x, double y) => isolated.AddPart(PartCatalog.Require(part), x, y);
+            }
+
+            var rotated = new Vessel("Banco de giro de piel");
+            var rotatedTank = rotated.AddPart(PartCatalog.Require("tank_2x4"), -2, 0, rotation: 1);
+            rotated.AddPart(PartCatalog.Require("capsule_small"), -1, 2);
+            Need(rotated.Validate().IsValid, "Acople del depósito girado inválido.");
+            renderer.Sim = new FlightSimulator(system, rotated, earth, orbit);
+            renderer.Sim.RigidBody.Angle = -.86;
+            renderer.ShowCivilFlightArt = false;
+            using Image turnedFlat = await Capture("deposito-girado-bloques");
+            var rotatedMarks = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
+            renderer.ShowCivilFlightArt = true;
+            using Image turnedCivil = await Capture("deposito-girado-piel");
+            var tankCorners = rotatedMarks[rotatedTank.Id];
+            var frame = WorldRenderer.CivilFlightFrame(rotatedTank.Rotation, tankCorners);
+            Need(Difference(turnedFlat, turnedCivil) > 500 && SameMarks(rotatedMarks)
+                && Mathf.IsEqualApprox(frame.Size.Y / frame.Size.X, 2),
+                "La piel estiró la pieza girada o alteró la huella.");
+
+            GD.Print($"PIELVUELO OK size={size.X}x{size.Y} arte=6 huellas=True planos=True giro=True");
             GD.Print($"EFECTOSVUELO OK size={size.X}x{size.Y} lang={locale}");
             tree.Quit(0);
 
@@ -125,6 +226,54 @@ public static partial class SelfTest
                 Need(image.GetSize() == size, "La captura no tiene el tamaño esperado.");
                 Need(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se pudo conservar la captura.");
                 return image;
+            }
+
+            static void AssertUprightProfile(Image frame, Vector2[] corners, string id)
+            {
+                if (id is not ("capsule_small" or "engine_hawk" or "engine_kolibri")) return;
+                // Referencia independiente del acople del dibujo: el punto se
+                // mide entre las caras de la huella, no desde CivilFlightFrame.
+                Vector2 across = corners[2] - corners[3], toTail = corners[0] - corners[3];
+                bool HasMaterial(float x, float y)
+                {
+                    Vector2 p = corners[3] + x * across + y * toTail;
+                    Color c = frame.GetPixel((int)p.X, (int)p.Y);
+                    return c.R > .14f && c.G > .14f;
+                }
+                if (id == "capsule_small")
+                    Need(!HasMaterial(.22f, .20f) && HasMaterial(.22f, .88f),
+                        "La cápsula no muestra la base ancha detrás y el morro estrecho delante.");
+                else
+                    Need(!HasMaterial(.20f, .44f) && HasMaterial(.24f, .945f),
+                        "El perfil no muestra la gola estrecha y la boca de tobera en la cola: " + id);
+            }
+
+            static int PiecePixelsChanged(Image a, Image b, Vector2[] corners)
+            {
+                int minX = Math.Max(0, (int)Math.Ceiling(corners.Min(p => p.X)) + 2);
+                int maxX = Math.Min(a.GetWidth(), (int)Math.Floor(corners.Max(p => p.X)) - 2);
+                int minY = Math.Max(0, (int)Math.Ceiling(corners.Min(p => p.Y)) + 2);
+                int maxY = Math.Min(a.GetHeight(), (int)Math.Floor(corners.Max(p => p.Y)) - 2);
+                int count = 0;
+                for (int y = minY; y < maxY; y++)
+                    for (int x = minX; x < maxX; x++)
+                        if (a.GetPixel(x, y) != b.GetPixel(x, y)) count++;
+                return count;
+            }
+
+            bool SameMarks(System.Collections.Generic.Dictionary<int, Vector2[]> before)
+                => before.Count == renderer.PartMarks.Count
+                    && renderer.PartMarks.All(mark => before.TryGetValue(mark.PartId, out Vector2[]? corners)
+                        && corners.SequenceEqual(mark.Corners));
+
+            static System.Collections.Generic.IEnumerable<(Vec2d World, double Radius)> StageCenters(FlightSimulator s)
+            {
+                static double Radius(PartInstance p) =>
+                    .5 * Math.Sqrt(Math.Pow(p.Definition.Width, 2) + Math.Pow(p.Definition.Height, 2));
+                foreach (PartInstance p in s.Vessel.Parts.Where(p => p.Attached))
+                    yield return (s.RigidBody.LocalPointToWorld(p.LocalCenter - s.RigidBody.LocalCenterOfMass), Radius(p));
+                foreach (var debris in s.Debris)
+                    yield return (debris.Body.Position, Radius(debris.Part));
             }
 
             static int Count(FlightSimulator sim) => sim.Vessel.Parts.Count(p =>
