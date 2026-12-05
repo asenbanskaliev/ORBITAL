@@ -146,6 +146,7 @@ public static partial class SelfTest
                 using Image soloCivil = await Capture("pieza-" + id + "-perfil");
                 Need(SameMarks(soloMarks) && PiecePixelsChanged(soloFlat, soloCivil, soloMarks[target.Id]) > 25,
                     "No se conserva un perfil individual con la misma huella: " + id);
+                AssertUprightProfile(soloCivil, soloMarks[target.Id], id);
                 GD.Print($"PIELVUELO PIEZA id={id} soporte={isolated.Parts.Count - 1} huella=True ok=True");
 
                 PartInstance Add(string part, double x, double y) => isolated.AddPart(PartCatalog.Require(part), x, y);
@@ -180,6 +181,26 @@ public static partial class SelfTest
                 Need(image.GetSize() == size, "La captura no tiene el tamaño esperado.");
                 Need(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se pudo conservar la captura.");
                 return image;
+            }
+
+            static void AssertUprightProfile(Image frame, Vector2[] corners, string id)
+            {
+                if (id is not ("capsule_small" or "engine_hawk" or "engine_kolibri")) return;
+                // Referencia independiente del acople del dibujo: el punto se
+                // mide entre las caras de la huella, no desde CivilFlightFrame.
+                Vector2 across = corners[2] - corners[3], toTail = corners[0] - corners[3];
+                bool HasMaterial(float x, float y)
+                {
+                    Vector2 p = corners[3] + x * across + y * toTail;
+                    Color c = frame.GetPixel((int)p.X, (int)p.Y);
+                    return c.R > .14f && c.G > .14f;
+                }
+                if (id == "capsule_small")
+                    Need(!HasMaterial(.22f, .20f) && HasMaterial(.22f, .88f),
+                        "La cápsula no muestra la base ancha detrás y el morro estrecho delante.");
+                else
+                    Need(!HasMaterial(.20f, .44f) && HasMaterial(.24f, .945f),
+                        "El perfil no muestra la gola estrecha y la boca de tobera en la cola: " + id);
             }
 
             static int PiecePixelsChanged(Image a, Image b, Vector2[] corners)

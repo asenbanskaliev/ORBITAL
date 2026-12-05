@@ -1,7 +1,7 @@
 name: ORBITAL · Piel civil en vuelo y etapas en Windows
 on:
   push:
-    branches: [candidate/orbital-piel-civil-vuelo-20261205, candidate/orbital-piel-civil-piezas-20261205]
+    branches: [candidate/orbital-piel-civil-vuelo-20261205, candidate/orbital-piel-civil-piezas-20261205, candidate/orbital-piel-civil-morro-20261205]
   workflow_dispatch:
 permissions:
   contents: read

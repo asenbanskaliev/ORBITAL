@@ -49,11 +49,13 @@ public partial class WorldRenderer
         return true;
     }
 
-    // corners: +X en 0→1, +Y en 0→3. El signo del giro local
-    // coincide con el editor porque Y de pantalla apunta hacia abajo.
+    // La proyección de vuelo invierte la orientación lateral respecto al
+    // dibujo de la cuadrícula. La vertical del perfil se ancla de los
+    // vértices superiores (3, 2) a los inferiores (0, 1): la punta siempre
+    // está hacia el morro y la tobera hacia la cola.
     internal static (Vector2 Center, Vector2 Size, float Angle) CivilFlightFrame(int rotation, Vector2[] corners)
     {
-        Vector2 axis = corners[1] - corners[0];
+        Vector2 axis = corners[0] - corners[1];
         Vector2 size = new(axis.Length(), (corners[3] - corners[0]).Length());
         if ((rotation & 1) != 0) size = new(size.Y, size.X);
         return ((corners[0] + corners[2]) * .5f, size, axis.Angle() - Mathf.Pi * .5f * rotation);
