@@ -1,0 +1,147 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Career;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+using Ors.Core.Text;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    private async void RunEditorEditingTest()
+    {
+        try
+        {
+            bool english = OS.GetEnvironment("ORS_EDITOR_EDIT_ENGLISH") == "1";
+            Localization.SetLanguage(english ? Language.English : Language.Spanish);
+            var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+            GetWindow().ContentScaleSize = expectedSize;
+            GetWindow().Size = expectedSize;
+            _vessel = new Vessel("Banco");
+            _designHistory.Clear();
+            _savedDesignJson = VesselDesignStore.ToJson(_vessel);
+            _career = CareerRules.NewCareer();
+            CareerRules.Award(_career, 10_000_000);
+            foreach (var part in PartCatalog.All) CareerRules.Buy(_career, part.Id);
+            _shop.Initialize(_career);
+            _symmetry = true; _rotation = 0;
+            _selected = PartCatalog.Require("tank_1x2");
+            UpdateStatus(allowTutorialRecord: false);
+            await Frames();
+            Need(GetWindow().Size == expectedSize, "resolución inesperada");
+
+            Click(ToScreen(2.5, 2.5));
+            await Frames();
+            Need(_vessel.Parts.Count == 2 && !_editorUndo.Disabled, "colocación simétrica");
+            string pair = VesselDesignStore.ToJson(_vessel);
+            Click(_editorUndo.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(_vessel.Parts.Count == 0 && !_editorRedo.Disabled, "deshacer simetría");
+            Click(_editorRedo.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(VesselDesignStore.ToJson(_vessel) == pair, "rehacer simetría");
+            PressKey(Key.C, ToScreen(2.5, 2.5));
+            await Frames();
+            Need(VesselDesignStore.ToJson(_vessel) != pair, "pintura");
+            _UnhandledInput(new InputEventKey { Keycode = Key.Z, CtrlPressed = true, Pressed = true });
+            await Frames();
+            Need(VesselDesignStore.ToJson(_vessel) == pair, "deshacer con teclado");
+            PressKey(Key.Delete);
+            await Frames();
+            Need(_vessel.Parts.Count == 0 && _editorRedo.Disabled, "edición nueva invalida rehacer");
+            Click(_editorUndo.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(VesselDesignStore.ToJson(_vessel) == pair, "recuperar borrador borrado");
+            await Capture("historial");
+
+            Click(_catalogSearch.GetGlobalRect().GetCenter());
+            await Frames();
+            Need(_catalogSearch.HasFocus(), "foco de búsqueda");
+            foreach (var letter in new[] { Key.H, Key.A, Key.W, Key.K })
+            {
+                Input.ParseInputEvent(new InputEventKey { Keycode = letter, Unicode = (uint)letter, Pressed = true });
+                Input.ParseInputEvent(new InputEventKey { Keycode = letter, Pressed = false });
+                Input.FlushBufferedEvents();
+            }
+            await Frames();
+            Need(_editorPartLabels.Count(p => p.Key.Visible) == 1
+                && _editorPartLabels.Single(p => p.Key.Visible).Value.Id == "engine_hawk",
+                "búsqueda por teclado");
+            _UnhandledInput(new InputEventKey { Keycode = Key.Enter, Pressed = true });
+            Need(VesselDesignStore.ToJson(_vessel) == pair, "escribir no modifica el borrador");
+            await Capture("busqueda");
+            _catalogSearch.Text = "zzzzzz";
+            RefreshEditorSearch();
+            await Frames();
+            Need(_catalogEmpty.Visible && !_editorPartLabels.Any(p => p.Key.Visible), "sin resultados");
+            _catalogSearch.Text = ""; RefreshEditorSearch(); _catalogSearch.ReleaseFocus();
+            Need(_editorPartLabels.All(p => p.Key.Visible), "restaurar catálogo");
+
+            PressKey(Key.Escape);
+            await Frames();
+            Need(_editorExit.Visible && VesselDesignStore.ToJson(_vessel) == pair, "salida protegida");
+            _editorExit.Hide();
+
+            _vessel = new Vessel("Lanzamiento");
+            _vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
+            _vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
+            _vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
+            Need(_vessel.Validate().IsValid && CareerLaunchRejection().Length == 0, "preparación de nave válida");
+            UpdateStatus(allowTutorialRecord: false);
+            string scratch = Path.Combine(Path.GetTempPath(), "ors-edicion-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            string previousPath = _designPath;
+            try
+            {
+                _designPath = scratch; // una carpeta no puede ser el archivo del plano
+                var previous = GameFlow.PendingVessel;
+                Click(_editorLaunch.GetGlobalRect().GetCenter());
+                await Frames();
+                Need(GameFlow.PendingVessel == previous && GetTree().CurrentScene == this
+                    && _editorDetails.Visible && _notice.Contains(Localization.Get("editor.notice.designSaveFailed").Split('{')[0]),
+                    "fallo de guardado no debe iniciar vuelo");
+                await Capture("guardado-bloqueado");
+                _designPath = Path.Combine(scratch, "valido.json");
+                Need(SaveDesign() && File.Exists(_designPath), "guardado válido");
+                Need(VesselDesignStore.ToJson(VesselDesignStore.LoadFile(_designPath)) == _savedDesignJson, "ida y vuelta");
+            }
+            finally
+            {
+                _designPath = previousPath;
+                Directory.Delete(scratch, true);
+            }
+
+            GD.Print($"EDITOREDICION OK size={expectedSize.X}x{expectedSize.Y} espejo=True historial=True teclado=True busqueda=True salida=True guardado=True");
+            GetTree().Quit();
+        }
+        catch (Exception error)
+        {
+            GD.Print($"EDITOREDICION FALLIDO {error}");
+            GetTree().Quit(1);
+        }
+    }
+
+    private static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private async Task Frames()
+    {
+        for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task Capture(string name)
+    {
+        string path = OS.GetEnvironment("ORS_EDITOR_EDIT_EVIDENCE");
+        if (string.IsNullOrEmpty(path)) return;
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        Directory.CreateDirectory(path);
+        using var img = GetViewport().GetTexture().GetImage();
+        Need(img.SavePng(Path.Combine(path, name + ".png")) == Error.Ok, "captura " + name);
+    }
+}

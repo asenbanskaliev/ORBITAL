@@ -248,7 +248,9 @@ public partial class Editor
         }
         try
         {
-            _vessel = NamedVesselDesignStore.OpenCopy(NamedPlansDirectory, plan.Id);
+            Vessel loaded = NamedVesselDesignStore.OpenCopy(NamedPlansDirectory, plan.Id);
+            RecordEditorEdit();
+            _vessel = loaded;
             _namedPlanPending = null;
             _buildTutorial = BuildTutorial.Create();
             _namedPlansOverlay.Hide();
