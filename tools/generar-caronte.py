@@ -34,13 +34,22 @@ u = ((lon / (2*np.pi) + .5) % 1.) * w - .5
 v = (.5 - lat / np.pi) * h - .5
 coords = (v,u)
 safe = ndimage.map_coordinates(safe_distance, coords, order=1, mode='grid-wrap')
-colour_weight = np.clip((safe - 30.) / 10., 0., 1.)
+# Borde cromático corto y suave: no induce un salto de color.
+def suave(t):
+    t = np.clip(t, 0., 1.)
+    return t * t * (3. - 2. * t)
+colour_weight = suave((safe - 30.) / 20.)
 mono = ndimage.map_coordinates(safe_mono, coords, order=1, mode='grid-wrap')
-mono_weight = np.clip((mono - 30.) / 10., 0., 1.)
-mask_weight = np.maximum(mono_weight, colour_weight)
+coverage_distance = np.maximum(mono, safe)
 # Factor ilustrativo suave para dar forma al albedo; no es solar/medido.
 light = np.array([-.48,.67,.56]); light /= np.linalg.norm(light)
-angle = np.maximum(0., x*light[0]+y*light[1]+z*light[2])
+signed_angle = x*light[0]+y*light[1]+z*light[2]
+angle = np.maximum(0., signed_angle)
+# Se funde sólo hacia el interior observado, no se añade color ni terreno.
+# La transición es más ancha en la zona inferior en penumbra, donde un
+# corte duro parecía dibujar un creciente negro donde faltan datos.
+blend_width = 28. + 48. * suave((-signed_angle + .06) / .34)
+mask_weight = suave((coverage_distance - 30.) / blend_width)
 illumination = np.sqrt(.015 + .985 * angle)
 rgb = np.stack([ndimage.map_coordinates(tex[:,:,i],coords, order=1,mode='grid-wrap') for i in range(3)],axis=-1)
 gray = rgb @ np.array([.2126,.7152,.0722])
@@ -49,10 +58,10 @@ rgba = np.concatenate((rgb * illumination[:,:,None], (mask_weight * np.clip((1-r
 rgba8 = np.round(np.clip(rgba,0,1)*255).astype('uint8')
 rgba8[rgba8[:,:,3] == 0, :3] = 0  # También borra los píxeles no representados del archivo.
 img = Image.fromarray(rgba8)
-img.save('caronte-observado.webp', lossless=True, quality=80)
+img.save('caronte-observado.webp', lossless=True, quality=80, exact=True)
 preview = Image.new('RGBA', img.size,(7,9,16,255))
 preview.alpha_composite(img)
 preview.convert('RGB').resize((512,512)).save('caronte-estudio.png')
 print(f'Cobertura RAW equirectangular {verified.mean():.5f}; fracción útil del disco {(rgba8[:,:,3]>0).sum()/(r<1).sum():.5f}; zonas excluidas {( (r<1)&(rgba8[:,:,3]==0)).sum()}')
-for f in ('fuente-charon.webp','mvic-charon.img','caronte-observado.webp'):
+for f in ('fuente-charon.webp','mvic-charon.img','lorri-charon.img','caronte-observado.webp'):
     print(hashlib.sha256(Path(f).read_bytes()).hexdigest(),f)

@@ -29,7 +29,7 @@ jobs:
           $retrato = 'game/Assets/PlanetMaps/caronte-observado.webp'
           $credito = 'game/Assets/PlanetMaps/CARONTE-CREDITO.md'
           $sha = (Get-FileHash -LiteralPath $retrato).Hash.ToLowerInvariant()
-          if ($sha -ne '967d178f9e7ba57d8cb802f831aa62571b42bf9af0c453e28d9e11cebb5c9640') { throw 'El retrato no coincide con la adaptación acreditada' }
+          if ($sha -ne '229bdfd9d09d84d10f28a6b20f4f3fb885e1da43c8aa54319506bb0a8b5d7f7b') { throw 'El retrato no coincide con la adaptación acreditada' }
           $nota = Get-Content -LiteralPath $credito -Raw
           if ($nota -notmatch 'Space Radar' -or $nota -notmatch 'creativecommons\.org/publicdomain/zero/1\.0' -or $nota -notmatch 'MVIC' -or $nota -notmatch 'LORRI' -or $nota -notmatch $sha) {
             throw 'Faltan datos de atribución del retrato'
