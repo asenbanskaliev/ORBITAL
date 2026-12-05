@@ -126,6 +126,7 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
+        _buildTutorial = GameFlow.Tutorials.Resume(BuildTutorial.TutorialId);
         GetViewport().SizeChanged += QueueRedraw;
         _selected = PartCatalog.Require("tank_1x2");
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0
@@ -2349,7 +2350,10 @@ public partial class Editor : Node2D
 
         // El tutorial de construccion avanza solo: se reevalua sobre la nave
         // actual cada vez que cambia algo, y muestra unicamente el paso que toca.
+        TutorialStep? before = _buildTutorial.Current;
         _buildTutorial = BuildTutorial.Evaluate(_buildTutorial, _vessel);
+        if (allowTutorialRecord && !ReferenceEquals(before, _buildTutorial.Current))
+            GameFlow.Tutorials.Track(BuildTutorial.TutorialId, _buildTutorial);
 
         // El progreso completado viaja en la partida: se marca una sola vez, al
         // cerrar el ultimo paso, y una partida que ya lo trae no lo vuelve a
