@@ -181,9 +181,46 @@ public sealed class VesselFleet
             simulator.Warp.SetIndex(Warp.Index);
         }
 
-        foreach (var simulator in _simulators)
+        var live = _simulators.Where(s => s.Mode != FlightMode.Destroyed).ToArray();
+        // Sólo se recorta un horizonte común cuando los relojes ya coinciden.
+        // No se oculta una desincronización previa moviendo una nave en el tiempo.
+        if (!Warp.IsPhysicsMode && live.Length > 1
+            && live.All(s => System.Math.Abs(s.Time - live[0].Time) < 1e-6))
         {
-            simulator.Advance(realDeltaSeconds);
+            double target = live[0].Time + realDeltaSeconds * Warp.Speed;
+            var cuts = live.Select(s => s.PreviewRailsBlockingTime(target)).ToArray();
+            double first = target;
+            bool blocked = false;
+            foreach (double cut in cuts)
+            {
+                if (double.IsFinite(cut) && cut <= first)
+                {
+                    first = cut;
+                    blocked = true;
+                }
+            }
+
+            for (int i = 0; i < live.Length; i++)
+            {
+                double cut = cuts[i];
+                live[i].AdvanceFleetRailsTo(first,
+                    double.IsFinite(cut) && cut <= first ? cut : double.NaN);
+            }
+
+            // Incluso un cambio de esfera de influencia es una pausa común:
+            // el siguiente paso vuelve a evaluar el cuerpo y la altura.
+            if (blocked || live.Any(s => s.Warp.IsPhysicsMode))
+            {
+                Warp.Reset();
+                foreach (var simulator in live) simulator.StopFleetRails();
+            }
+        }
+        else
+        {
+            foreach (var simulator in _simulators)
+            {
+                simulator.Advance(realDeltaSeconds);
+            }
         }
 
         ResolveCollisions();
