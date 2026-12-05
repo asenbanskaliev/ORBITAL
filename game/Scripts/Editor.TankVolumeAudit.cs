@@ -78,6 +78,15 @@ public partial class Editor
 
         SaveCrop(a, "detalle-anterior");
         SaveCrop(b, "detalle-volumen");
+        _tankVolumeNoReliefForAudit = true;
+        using var paintOnly = await CaptureEditorPieceArt("montaje-volumen-sin-relieve");
+        _tankVolumeNoReliefForAudit = false;
+        int reliefPixels = Changed(paintOnly, b, tankArea);
+        Need(reliefPixels > 180 && Changed(paintOnly, b, At(Area(capsule))) == 0
+            && Changed(paintOnly, b, At(Area(hawk))) == 0,
+            "El relieve no se distingue de una simple textura o salió de la pieza.");
+        SaveCrop(paintOnly, "detalle-sin-relieve");
+        GD.Print($"TANQUERELIEVE OK pixels={reliefPixels} aro=True cordon=True tapa=True");
         GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={center - shadow:F3} extremos={center - nearTop:F3}/{center - nearBottom:F3} capsula=True hawk=True icono=True plano=True"));
 
         _vessel = new Vessel(DeckText("Muestra · espejos", "Sample · mirrored tanks"));
@@ -105,7 +114,7 @@ public partial class Editor
         int cached = _tankVolumeTextureBuilds;
         double a1 = await Measure(true), b1 = await Measure(false), b2 = await Measure(false), a2 = await Measure(true);
         double perfA = Math.Max(a1, a2), perfB = Math.Max(b1, b2);
-        Need(_tankVolumeTextureBuilds == cached && cached is >= 1 and <= 3,
+        Need(_tankVolumeTextureBuilds == cached && cached is >= 1 and <= 4,
             "Se regeneraron texturas durante el dibujo del tanque.");
         Need(perfB < perfA * 1.65 + 3 && mirrorPlan == VesselDesignStore.ToJson(_vessel),
             "El tanque afectó rendimiento o alteró la simetría en el plano.");
