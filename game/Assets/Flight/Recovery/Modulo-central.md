@@ -43,3 +43,24 @@ un segundo cuerpo ni un collar exterior. Un borrador descentrado se puede conser
 presentar como recuperación central válida. El banco compara también el contorno
 cerrado contra la tapa baja anterior y verifica el punto de salida en el
 morro. El paracaídas estándar no se altera.
+
+## Revisión de proporciones y acabado
+
+- [NASA · Crew Module](https://www.nasa.gov/reference/crew-module/): se observan
+  ventanas, escotilla, división de superficies y escudo como vocabulario visual.
+  La malla y los grabados son propios; no hay reproducciones ni planos de construcción.
+- [NASA · Orion’s Parachute System](https://www.nasa.gov/wp-content/uploads/2017/12/orion_parachutes.pdf#page=2):
+  las velas principales dominan el conjunto visual. El diámetro nominal no es el
+  diámetro proyectado en 2D ni una equivalencia para el área del simulador.
+- [Spaceflight Simulator 2 · Team Curiosity](https://teamcuriosity.com/): la
+  imagen promocional del descenso sugiere leer las capas de tela, líneas y nave
+  como un conjunto, no agrandar la nave a costa de esconder una vela.
+- [Juno: New Origins · Parachutes](https://www.simplerockets.com/Blog/View/605/Parachutes):
+  la publicación del equipo distingue tamaño del dosel y de su base. ORBITAL
+  conserva su módulo, sus reglas y una única argolla.
+
+El render nuevo reserva área para el abanico y acorta el tramo visual de cordón
+en lugar de alargarlo con la tela. Los bordes decorativos y las marcas ficticias
+no ensanchan el casco. El escudo sólo varía su tono mientras su propio estado
+térmico lo justifica; no se añade desgaste persistente inventado. El banco A/B
+usa la misma posición, instante, masa y área en apertura parcial, total y agua.

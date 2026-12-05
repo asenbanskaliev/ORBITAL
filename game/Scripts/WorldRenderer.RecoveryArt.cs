@@ -23,7 +23,9 @@ public partial class WorldRenderer
 
         string? profile = part.Definition.Id switch
         {
-            "capsule_small" => flushCentralCabin ? "capsule-small-tapa-ras" : "capsule-small",
+            "capsule_small" => flushCentralCabin
+                ? (UseCatalogScaleForAudit ? "capsule-small-tapa-ras" : "capsule-small-tapa-ras-detalle")
+                : "capsule-small",
             "heat_shield_2x1" => "heat-shield-2x1",
             "parachute_2x1" => "parachute-2x1",
             CentralRecoveryModule.Id => UsePriorClusterForAudit ? "cluster-central-anterior" : "cluster-central",
@@ -41,6 +43,13 @@ public partial class WorldRenderer
         }
         if (art is null) return false;
 
+        if (moduleSun is not null && !UseCatalogScaleForAudit && part.Definition.Id == "heat_shield_2x1")
+        {
+            // Solo una variación térmica mientras la propia pieza está caliente;
+            // no se dibujan daños permanentes que el simulador no haya registrado.
+            float glow = (float)System.Math.Clamp((part.Temperature - 120d) / 420d, 0d, 1d);
+            tint *= Colors.White.Lerp(new Color(1f, .84f, .69f), glow * .32f);
+        }
         if (flushCentralCabin && part.CustomColor is not null)
             tint *= PartColorOf(part).Lerp(Colors.White, .30f);
 

@@ -169,6 +169,8 @@ public static partial class SelfTest
                     new OrbitalState(0, pos, CoRotation.VelocityAt(earth, pos) + Vec2d.FromAngle(sea, -825)));
                 sim.RigidBody.Angle = sea - Math.PI / 2;
                 bool hot = false, partial = false, full = false;
+                string[] abStages = ["parcial", "completa", "agua"];
+                var ab = abStages.ToDictionary(k => k, _ => false);
                 for (int step = 0; step < 10_000 && sim.Mode == FlightMode.Physics; step++)
                 {
                     if (!pack.ParachuteDeployed) vessel.TryDeployParachutes(sim, out _);
@@ -182,6 +184,7 @@ public static partial class SelfTest
                     {
                         using Image opening = await Capture(sim, "catalogo-apertura-parcial");
                         Need(hot && renderer.RecoveryClusterMarks.Count == 3, "Falta alguna vela o hito anterior.");
+                        await CompareLook(sim, "parcial");
                         partial = true;
                     }
                     if (!full && pack.ParachuteDeployed && ParachuteRules.PhaseOf(sim) == ParachutePhase.Full)
@@ -189,7 +192,8 @@ public static partial class SelfTest
                         using Image opening = await Capture(sim, "catalogo-apertura-completa");
                         Need(partial, "Falta apertura parcial.");
                         AssertCentral(sim, opening, renderer.RecoveryClusterMarks.ToArray());
-                        using Image detail = await Capture(sim, "catalogo-detalle-argolla", 2.5);
+                        await CompareLook(sim, "completa");
+                        using Image detail = await Capture(sim, "catalogo-detalle-argolla", 1.35);
                         var marks = renderer.RecoveryClusterMarks;
                         Need(marks.Count == 3 && marks.All(m => m.Anchor.DistanceTo(marks[0].Anchor) < .001f),
                             "El primer plano separa los anclajes.");
@@ -223,9 +227,42 @@ public static partial class SelfTest
                     Need(marks.Length > 0 && marks.All(m => m.Anchor.DistanceTo(marks[0].Anchor) < .001f),
                         "Los cordones se separaron durante el pliegue.");
                     fold = Math.Max(fold, marks.Max(m => m.FoldDepth));
+                    if (i == 13) await CompareLook(sim, "agua");
                 }
+                Need(ab.Values.All(ok => ok), "Falta una comparación A/B del montaje.");
                 Need(fold > .19f, "El primer plano no registró un pliegue real.");
                 GD.Print($"CENTRALCATALOGOVUELO OK tresVelas=True unaArgolla=True mismoDiseno=True entradaPreparada=True pliegue={fold:F3} impacto={sim.LastImpactSpeed:F3}");
+
+                async Task CompareLook(FlightSimulator state, string phase)
+                {
+                    string Stamp()
+                        => FormattableString.Invariant(
+                            $"{state.Time:R};{state.RigidBody.Position.X:R};{state.RigidBody.Position.Y:R};{state.RigidBody.Velocity.X:R};{state.RigidBody.Velocity.Y:R};{vessel.TotalMass:R};{ParachuteRules.EffectiveDeployedArea(state):R}");
+                    string start = Stamp();
+                    renderer.UseCatalogScaleForAudit = true;
+                    using Image baseline = await Capture(state, "arte-anterior-" + phase);
+                    var prior = renderer.RecoveryClusterMarks.ToArray();
+                    renderer.UseCatalogScaleForAudit = false;
+                    using Image chosen = await Capture(state, "arte-nuevo-" + phase);
+                    var now = renderer.RecoveryClusterMarks.ToArray();
+                    var cabin = vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
+                    Vector2[] outline = renderer.PartMarks.Single(m => m.PartId == cabin.Id).Corners;
+                    float capsuleWidth = (outline[0] - outline[1]).Length();
+                    float beforeRatio = prior.Average(m => m.Width) / capsuleWidth;
+                    float afterRatio = now.Average(m => m.Width) / capsuleWidth;
+                    var screen = new Rect2(7, 7, size.X - 14, size.Y - 14);
+                    float beforeCord = prior.Average(m => m.Skirt.DistanceTo(m.Anchor));
+                    float afterCord = now.Average(m => m.Skirt.DistanceTo(m.Anchor));
+                    Need(start == Stamp() && prior.Length == 3 && now.Length == 3
+                        && now.All(m => screen.Encloses(m.Bounds) && m.Anchor.DistanceTo(prior[0].Anchor) < .001f),
+                        $"La comparación alteró el estado, el anclaje o recortó tela ({phase}).");
+                    if (phase == "completa")
+                        Need(afterRatio is >= 1.8f and <= 2.45f && afterRatio > beforeRatio * 1.07
+                            && afterCord <= beforeCord * 1.015f,
+                            $"Proporción sin mejora o cordón alargado: {beforeRatio:F2}→{afterRatio:F2}; {beforeCord:F1}→{afterCord:F1}.");
+                    GD.Print($"CENTRALARTEAB OK fase={phase} antes={beforeRatio:F3} ahora={afterRatio:F3} cuerdaAntes={beforeCord:F1} cuerdaAhora={afterCord:F1} dentro=True estadoIdentico=True");
+                    ab[phase] = true;
+                }
             }
 
             async Task Waterline()

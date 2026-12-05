@@ -10,12 +10,13 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     internal readonly record struct RecoveryClusterMark(Vector2 Anchor, Vector2 Skirt, float Height,
-        float Width, float Angle, float Slack, float Alpha, float FoldDepth, bool HemReversed);
+        float Width, float Angle, float Slack, float Alpha, float FoldDepth, bool HemReversed, Rect2 Bounds);
 
     internal readonly record struct RecoverySunLight(Vector2 Direction, float Day);
     internal RecoverySunLight RecoveryClusterSun { get; private set; }
     internal bool UsePriorClusterForAudit { get; set; }
     internal bool ShowSeparateLowClusterForAudit { get; set; }
+    internal bool UseCatalogScaleForAudit { get; set; }
 
     private readonly List<RecoveryClusterMark> _clusterMarks = new();
     private readonly Dictionary<int, Vector2> _clusterAirAxes = new();
@@ -83,11 +84,19 @@ public partial class WorldRenderer
             : packCenter + new Vector2(0f,
                 packSize.Y * (UsePriorClusterForAudit ? -.17f : .155f)).Rotated(packAngle);
         bool full = inWater || ParachuteRules.PhaseOf(sim) == ParachutePhase.Full;
-        float cap = AvailableRecoveryRoom(root, axis, GetViewportRect().Size);
-        float baseWidth = Mathf.Max(11f, Mathf.Min(
-            Mathf.Clamp((float)scale * (full ? 6.1f : 2.85f), 18f, full ? 258f : 116f),
-            cap / (full ? 1.94f : 2.20f)));
-        float baseCord = baseWidth * (full ? 1.47f : 1.72f);
+        bool legacyScale = UsePriorClusterForAudit || UseCatalogScaleForAudit;
+        Vector2 view = GetViewportRect().Size;
+        float cap = AvailableRecoveryRoom(root, axis, view);
+        float baseWidth = legacyScale
+            ? Mathf.Max(11f, Mathf.Min(
+                Mathf.Clamp((float)scale * (full ? 6.1f : 2.85f), 18f, full ? 258f : 116f),
+                cap / (full ? 1.94f : 2.20f)))
+            : Mathf.Max(11f, Mathf.Min(
+                Mathf.Clamp((float)scale * (full ? 4.62f : 3.40f), 18f, full ? 330f : 138f),
+                CentralFanFit(root, axis, view, full)));
+        // La vela gana ancho, no longitud artificial de cuerda.
+        float baseCord = legacyScale ? baseWidth * (full ? 1.47f : 1.72f)
+            : baseWidth * (full ? .97f : 1.20f);
 
         // Se dibuja cada ramal completo. El orden permanece estable para que
         // un cambio de inclinación no provoque saltos al invertir dos velas.
@@ -99,7 +108,7 @@ public partial class WorldRenderer
             float phase = (float)((sim.Time % (System.Math.Tau * 10 / frequency)) * frequency) + i * 2.03f;
             float drift = .078f * Mathf.Sin(phase * .7f + .2f);
             float roll = rank * .28f + .145f * Mathf.Sin(phase - .23f);
-            float fan = rank * .57f + drift;
+            float fan = rank * (legacyScale ? .57f : .91f) + drift;
             Vector2 cordAxis = axis.Rotated(fan);
             Vector2 sailUp = axis.Rotated(roll);
             float width = baseWidth * (1f + .045f * Mathf.Sin(phase * .8f));
@@ -212,7 +221,11 @@ public partial class WorldRenderer
             float probeEdge = foldSide > 0 ? .96f : .04f;
             float depth = Point(probeEdge, .93f).DistanceTo(Unfolded(probeEdge, .93f)) / width;
             bool reversed = (Point(probeEdge, .93f) - Point(probeInside, .93f)).Dot(across) * foldSide < 0f;
-            _clusterMarks.Add(new RecoveryClusterMark(root, skirt, height, width, sailUp.Angle(), slack, alpha, depth, reversed));
+            Rect2 bounds = new(_clothPoints[0], Vector2.Zero);
+            for (int vertex = 1; vertex < _clothPoints.Length; vertex++)
+                bounds = bounds.Expand(_clothPoints[vertex]);
+            _clusterMarks.Add(new RecoveryClusterMark(root, skirt, height, width,
+                sailUp.Angle(), slack, alpha, depth, reversed, bounds));
 
             float FoldAngle(float u, float v)
             {
@@ -254,6 +267,39 @@ public partial class WorldRenderer
             }
         }
     }
+    // Ajuste sobre recorridos de escala unitaria. Cada gajo conserva proporción
+    // con su falda y su raíz; se encuadra el abanico, no se deforma por separado.
+    internal static float CentralFanFit(Vector2 root, Vector2 axis, Vector2 view, bool full)
+    {
+        float left = view.X * .045f, right = view.X * .955f;
+        float top = view.Y * .055f, bottom = view.Y * .92f;
+        float limit = float.PositiveInfinity;
+        for (int i = 0; i < CentralRecoveryModule.Canopies; i++)
+        {
+            float rank = i - 1f;
+            float length = (full ? .97f : 1.20f) * 1.08f * (i == 1 ? 1.13f : 1f);
+            // Extremos posibles de la deriva y del giro. No se lee el reloj
+            // para el límite: el ancho no palpita con el movimiento de tela.
+            for (int driftSide = -1; driftSide <= 1; driftSide++)
+            for (int rollSide = -1; rollSide <= 1; rollSide++)
+            {
+                Vector2 cord = axis.Rotated(rank * .91f + .079f * driftSide) * length;
+                Vector2 up = axis.Rotated(rank * .28f + .146f * rollSide);
+                Vector2 rightward = new(-up.Y, up.X);
+                for (int side = -1; side <= 1; side += 2)
+                for (int vertical = 0; vertical <= 1; vertical++)
+                {
+                    Vector2 ray = cord + rightward * (.575f * side) + up * (vertical == 0 ? -.06f : .57f);
+                    if (Mathf.Abs(ray.X) > .0001f)
+                        limit = Mathf.Min(limit, ((ray.X > 0 ? right : left) - root.X) / ray.X);
+                    if (Mathf.Abs(ray.Y) > .0001f)
+                        limit = Mathf.Min(limit, ((ray.Y > 0 ? bottom : top) - root.Y) / ray.Y);
+                }
+            }
+        }
+        return Mathf.Max(11f, limit);
+    }
+
     private bool DrawFlushCentralPackage(Vessel vessel, PartInstance pack)
     {
         if (!ShowRecoveryExterior || UsePriorClusterForAudit || ShowSeparateLowClusterForAudit || pack.Definition.Id != CentralRecoveryModule.Id)
