@@ -536,6 +536,8 @@ public partial class WorldRenderer : Node2D
                 continue;
             }
 
+            if (active && ShowCivilFlightArt && part.ParachuteDeployed)
+                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
             if (!DrawCivilFlightProfile(part, corners, tint ?? Colors.White))
                 DrawColoredPolygon(corners, color);
 
