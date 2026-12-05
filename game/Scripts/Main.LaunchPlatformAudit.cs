@@ -148,11 +148,6 @@ public partial class Main
             // Los tiempos del HUD no avanzan sin el simulador ni deben variar
             // entre estas dos capturas en el mismo estado.
             Need(Difference(clear, clearControl) == 0, "El humo no acabó de disiparse.");
-            var separated = _sim.SeparateStage();
-            await DrawFrame();
-            Need(separated.Separated && _renderer.LaunchDeckFootprint == launchFootprint,
-                "El basamento cambió su huella al separar una etapa.");
-            GD.Print("PLATAFORMAESTABLE OK ascenso=True separacion=True");
             _sim.SetOrbit(200_000);
             _sim.Throttle = 1;
             _renderer.Zoom = 15_000;
@@ -162,6 +157,15 @@ public partial class Main
             using Image vacuum = await Capture("plataforma-vacio-sin-nube");
             Need(Difference(vacuumControl, vacuum) == 0,
                 "No debe aparecer humo de plataforma en vacío.");
+
+            // No transportar escombros del suelo al vacío en un salto de QA:
+            // el desacople real se ejecuta después del control de vacío, sin
+            // saltos de coordenadas entre el cuerpo principal y los restos.
+            var separated = _sim.SeparateStage();
+            await DrawFrame();
+            Need(separated.Separated && _renderer.LaunchDeckFootprint == launchFootprint,
+                "El basamento cambió su huella al separar una etapa.");
+            GD.Print("PLATAFORMAESTABLE OK ascenso=True separacion=True");
             if (!large) GD.Print("PLATAFORMACLIP OK cuadros=63 fps=12 sinInterpolar=True");
             GD.Print(FormattableString.Invariant(
                 $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True vacio=True liftVisual={visualLift:F3} integridadPrevia={integrityBefore:F3}"));
@@ -221,6 +225,9 @@ public partial class Main
         normal.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
         normal.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
         var original = WorldRenderer.MeasureLaunchFootprint(normal, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        var reloaded = Ors.Core.Persistence.VesselDesignStore.FromJson(
+            Ors.Core.Persistence.VesselDesignStore.ToJson(normal));
+        var copied = WorldRenderer.MeasureLaunchFootprint(reloaded, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
         normal.AddPart(PartCatalog.Require("tank_1x2"), -8, 24);
         normal.AddPart(PartCatalog.Require("tank_1x2"), 8, 24);
         var high = WorldRenderer.MeasureLaunchFootprint(normal, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
@@ -235,11 +242,13 @@ public partial class Main
             extreme.AddPart(PartCatalog.Require("tank_1x2"), x, 0);
         extreme.AddPart(PartCatalog.Require("capsule_small"), 0, 2);
         var wide = WorldRenderer.MeasureLaunchFootprint(extreme, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
-        if (Math.Abs(original.BaseWidth - high.BaseWidth) > 1e-8 || Math.Abs(rigid.BaseWidth - 2) > 1e-8
+        if (Math.Abs(original.BaseWidth - copied.BaseWidth) > 1e-8
+            || Math.Abs(original.Center - copied.Center) > 1e-8
+            || Math.Abs(original.BaseWidth - high.BaseWidth) > 1e-8 || Math.Abs(rigid.BaseWidth - 2) > 1e-8
             || without.BaseWidth < 1 || Math.Abs(wide.BaseWidth - 72) > 1e-8
             || wide.DeckWidth < 170)
             throw new InvalidOperationException("La huella incluye salientes altos, ignora el giro o recorta un montaje ancho.");
-        GD.Print("PLATAFORMAHUELLA CASOS OK salienteAlto=True pataGiratoria=True sinMotor=True ancho72=True");
+        GD.Print("PLATAFORMAHUELLA CASOS OK salienteAlto=True pataGiratoria=True sinMotor=True ancho72=True planoRecargado=True");
     }
 
 }

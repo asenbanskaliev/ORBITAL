@@ -146,6 +146,21 @@ jobs:
               if (@(Get-ChildItem -LiteralPath $clip -Filter '*.png').Count -ne 24) { throw 'Faltan fotogramas del descenso' }
               if (@(Get-Content -LiteralPath (Join-Path $clip 'descenso-tiempos.csv')).Count -ne 25) { throw 'La secuencia no conserva sus tiempos' }
             }
+            if ($case.Label -eq '720-es') {
+              foreach ($width in @('estrecho','normal','ancho','asimetrico')) {
+                Test-Render $case "huella-$width" '--plataforma-nativa-test' @{
+                  ORS_FX_EVIDENCE='@EVIDENCIA@'
+                  ORS_FX_LARGE=$case.English
+                  ORS_PAD_CASE=$width
+                } @(
+                  "PLATAFORMAHUELLA OK caso=$width",
+                  'zoom=0.72 pisoFisicoIgual=True',
+                  'PLATAFORMAHUELLA CASOS OK salienteAlto=True pataGiratoria=True sinMotor=True ancho72=True planoRecargado=True'
+                ) @(
+                  'plataforma-antes-encender','huella-dimensionada'
+                )
+              }
+            }
             Test-Render $case 'plataforma' '--plataforma-nativa-test' @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'
               ORS_FX_LARGE=$case.English
@@ -169,19 +184,7 @@ jobs:
               $times = @(Get-Content -LiteralPath (Join-Path $pad 'plataforma-tiempos.csv'))
               if ($frames.Count -ne 63 -or $times.Count -ne 64) { throw 'Faltan cuadros o tiempos del despegue' }
 
-              foreach ($width in @('estrecho','normal','ancho','asimetrico')) {
-                Test-Render $case "huella-$width" '--plataforma-nativa-test' @{
-                  ORS_FX_EVIDENCE='@EVIDENCIA@'
-                  ORS_FX_LARGE=$case.English
-                  ORS_PAD_CASE=$width
-                } @(
-                  "PLATAFORMAHUELLA OK caso=$width",
-                  'zoom=0.72 pisoFisicoIgual=True',
-                  'PLATAFORMAHUELLA CASOS OK salienteAlto=True pataGiratoria=True sinMotor=True ancho72=True'
-                ) @(
-                  'plataforma-antes-encender','huella-dimensionada'
-                )
-              }
+
             }
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE
