@@ -23,7 +23,6 @@ public partial class Hud
         rows.AddChild(_mapExecuteControls);
         _mapExecuteNotice = MapLabel("MapExecuteNotice");
         _mapExecuteNotice.AddThemeFontSizeOverride("font_size", 12);
-        _mapExecuteNotice.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _mapExecuteControls.AddChild(_mapExecuteNotice);
         var buttons = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         _mapExecuteControls.AddChild(buttons);
@@ -80,8 +79,34 @@ public partial class Hud
         _mapExecuteConfirm.Text = es ? "Confirmar ejecución" : "Confirm execution";
         _mapExecuteCancel.Text = es ? "Cancelar" : "Cancel";
         _mapExecuteNotice.Visible = confirming || blocked is not null;
-        _mapExecuteNotice.Text = confirming
+        _mapExecuteNotice.Text = WrapMapExecutionMessage(confirming
             ? (es ? "Enciende los motores y cede el mando al piloto." : "Starts the engines and gives the pilot control.")
-            : blocked ?? "";
+            : blocked ?? "");
+    }
+
+    private string WrapMapExecutionMessage(string text)
+    {
+        if (text.Length == 0) return text;
+        // La ficha se dimensiona antes de mostrarse. Autowrap mediría contra
+        // su ancho anterior (hasta un píxel si estaba oculta) y escondería
+        // toda la ficha por una altura ficticia. Medimos un ancho estable.
+        const float width = 228;
+        var font = _mapExecuteNotice.GetThemeFont("font");
+        int size = _mapExecuteNotice.GetThemeFontSize("font_size");
+        var lines = new System.Collections.Generic.List<string>();
+        string line = "";
+        foreach (string word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string candidate = line.Length == 0 ? word : line + " " + word;
+            if (line.Length > 0 && font.GetStringSize(candidate, HorizontalAlignment.Left, -1, size).X > width)
+            {
+                lines.Add(line);
+                line = word;
+            }
+            else
+                line = candidate;
+        }
+        if (line.Length > 0) lines.Add(line);
+        return string.Join("\n", lines);
     }
 }
