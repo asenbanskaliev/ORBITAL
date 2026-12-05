@@ -225,7 +225,8 @@ public static class Localization
         ["hud.controls.eva"] = "EVA",
         ["hud.controls.evaHint"] = "EVA afuera: W/S empujar   A/D girar; la nave no responde",
         ["hud.telemetry.altitude"] = "Altura {0}",
-        ["hud.telemetry.speed"] = "Velocidad {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
+        ["hud.telemetry.speed"] = "Velocidad orbital {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
+        ["hud.telemetry.speed.surface"] = "Velocidad superficie {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
         ["hud.telemetry.orbit"] = "apoapsis {0}   periapsis {1}",
         ["hud.telemetry.orbit.none"] = "sin orbita",
         ["hud.telemetry.node"] = "Nodo en {0:0} s: prograde {1:+0;-0;0}   radial {2:+0;-0;0}   " +
@@ -696,7 +697,8 @@ public static class Localization
         ["hud.controls.eva"] = "EVA",
         ["hud.controls.evaHint"] = "EVA outside: W/S push   A/D turn; the ship does not respond",
         ["hud.telemetry.altitude"] = "Altitude {0}",
-        ["hud.telemetry.speed"] = "Speed {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
+        ["hud.telemetry.speed"] = "Orbital speed {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
+        ["hud.telemetry.speed.surface"] = "Surface speed {0:0} m/s   (vertical {1:0}   horizontal {2:0})",
         ["hud.telemetry.orbit"] = "apoapsis {0}   periapsis {1}",
         ["hud.telemetry.orbit.none"] = "no orbit",
         ["hud.telemetry.node"] = "Node in {0:0} s: prograde {1:+0;-0;0}   radial {2:+0;-0;0}   " +

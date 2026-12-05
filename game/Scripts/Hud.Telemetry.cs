@@ -157,9 +157,11 @@ public partial class Hud : CanvasLayer
             ? "\n" + TelemetryLine("sandbox.line", SandboxFlags.ActiveNames(Sim.Sandbox))
             : string.Empty;
 
+        var speed = ReadSpeedFrame(Sim);
         return
             $"{AltitudeLine(Sim.Altitude)}\n" +
-            TelemetryLine("hud.telemetry.speed", Sim.Speed, Sim.VerticalSpeed, Sim.HorizontalSpeed) + "\n" +
+            TelemetryLine(speed.Surface ? "hud.telemetry.speed.surface" : "hud.telemetry.speed",
+                speed.Speed, speed.Vertical, speed.Horizontal) + "\n" +
             descent +
             $"{orbit}\n" +
             TelemetryLine("hud.telemetry.fuel", Vessel.FuelMass, Vessel.TotalMass, Vessel.DeltaV) + "\n" +

@@ -182,8 +182,15 @@ public partial class Hud
 
         double height = Sim.Altitude;
         string alt = Math.Abs(height) < 1_000 ? $"{N(height)} m" : $"{N(height / 1_000, "0.#")} km";
-        _flightKinematics.Text = T($"Altura {alt}     Velocidad {N(Sim.Speed)} m/s",
-            $"Height {alt}     Speed {N(Sim.Speed)} m/s");
+        var speed = ReadSpeedFrame(Sim);
+        string frame = speed.Surface ? T("Vel. superficie", "Surface speed") : T("Vel. orbital", "Orbital speed");
+        _flightKinematics.Text = T($"Altura {alt}     {frame} {N(speed.Speed)} m/s",
+            $"Height {alt}     {frame} {N(speed.Speed)} m/s");
+        _flightKinematics.TooltipText = speed.Surface
+            ? T("Velocidad actual respecto al suelo o al agua, no velocidad de impacto.",
+                "Current speed relative to the ground or water, not impact speed.")
+            : T("Velocidad respecto al cuerpo central, sin descontar el giro del suelo.",
+                "Speed relative to the central body, without subtracting surface rotation.");
         double degrees = ((Sim.RigidBody.Angle * 180 / Math.PI + 90) % 360 + 360) % 360;
         string fuel = Vessel.FuelMass >= .1 ? $"{N(Vessel.FuelMass, "0.#")} t" : $"{N(Vessel.FuelMass * 1000)} kg";
         _flightPropulsion.Text = T($"Morro {N(degrees)}°     Etapa {Vessel.ActiveStageIndex + 1}/{Vessel.Stages.Count}     {fuel} comb.",
@@ -272,11 +279,12 @@ public partial class Hud
         string T(string es, string en) => spanish ? es : en;
         string N(double n, string pattern = "0") => double.IsFinite(n) ? n.ToString(pattern, culture) : "—";
         string Join(params string[] rows) => string.Join("\n", rows.Select(row => row.Trim()).Where(row => row.Length > 0));
+        var speed = ReadSpeedFrame(Sim);
+        string frame = speed.Surface ? T("superficie", "surface") : T("orbital", "orbital");
         return group switch
         {
             DataGroup.Flight => Join(
-                T($"Vertical {N(Sim.VerticalSpeed)} m/s   ·   Horizontal {N(Sim.HorizontalSpeed)} m/s",
-                    $"Vertical {N(Sim.VerticalSpeed)} m/s   ·   Horizontal {N(Sim.HorizontalSpeed)} m/s"),
+                $"Vertical {N(speed.Vertical)} m/s · Horizontal {N(speed.Horizontal)} m/s ({frame})",
                 OrbitLine(Sim.CurrentOrbit, Sim.CurrentBody.Radius),
                 DescentText(), DockingText(),
                 Node is { } node ? NodeLine(node.TimeUntil(Sim.Time), node.ProgradeDeltaV, node.RadialDeltaV,

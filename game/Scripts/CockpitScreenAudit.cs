@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -99,6 +100,7 @@ public partial class CockpitScreenAudit : Node
                 && Math.Abs(flight.AuditGroundHeight) <= 8, "Partida rápida no se apoyó en la plataforma");
             string padText = _english ? "On launch pad" : "En plataforma";
             Need(CabinaShows(padText), "La cabina no identifica la plataforma inicial");
+            await CheckSpeed(flight, surface: true, "plataforma", still: true);
             await Capture("06-cabina-en-base", "Nave de lanzamiento de Partida rápida apoyada en plataforma.");
             KeyEvent(Key.W, true);
             await Frames(90);
@@ -118,6 +120,7 @@ public partial class CockpitScreenAudit : Node
             Need(!flight.AuditPaused, "no se reanudó desde la pausa");
             await KeyPress(Enum.Parse<Key>(KeyBindings.Fixed.OrbitJump));
             Need(flight.AuditAltitude > 90_000 && !flight.AuditMap, "no se preparó la cabina orbital");
+            await CheckSpeed(flight, surface: false, "órbita");
             await Capture("09-cabina-orbital", "Órbita por atajo de escenario F6, no por una misión completada.");
             var readings = Controls<PanelContainer>(Current).Single(p => p.Name == "FlightReadings");
             var meaningful = Controls<Label>(Current).Single(p => p.Name == "FlightPropulsion");
@@ -134,6 +137,7 @@ public partial class CockpitScreenAudit : Node
             var data = Controls<Label>(Current).Single(p => p.Name == "FlightReadoutText");
             var scroll = Controls<ScrollContainer>(Current).Single(p => p.Name == "FlightReadoutScroll");
             Need(data.Text.Contains("Vertical", StringComparison.Ordinal)
+                && data.Text.Contains("(orbital)", StringComparison.Ordinal)
                 && !data.Text.Contains("Tutorial", StringComparison.Ordinal)
                 && !data.Text.StartsWith(_english ? "Height " : "Altura ", StringComparison.Ordinal)
                 && data.GetCombinedMinimumSize().Y <= scroll.Size.Y + 1,
@@ -174,6 +178,7 @@ public partial class CockpitScreenAudit : Node
                     && flight.AuditBody == (water ? "Earth" : "Moon") && flight.AuditImpact > 0
                     && CabinaShows(status) && !CabinaShows(padText),
                     $"La cabina no distingue el contacto {status}: modo={flight.AuditMode} cuerpo={flight.AuditBody} impacto={flight.AuditImpact:0.00}");
+                await CheckSpeed(flight, surface: true, water ? "agua" : "suelo");
                 await Capture(water ? "16-cabina-agua" : "15-cabina-suelo",
                     $"Descenso corto de prueba desde un archivo aislado. Contacto físico {status}, impacto {flight.AuditImpact:0.00} m/s; mapa cerrado.");
             }
@@ -181,6 +186,7 @@ public partial class CockpitScreenAudit : Node
             bool CabinaShows(string value) => Controls<Label>(Current).Any(label => label.Name == "FlightPriority"
                 && label.IsVisibleInTree() && label.Text.Contains(value, StringComparison.Ordinal));
 
+            GD.Print("SPEEDFRAME OK plataforma=True orbita=True suelo=True agua=True estrecha=True impactoSeparado=True");
             GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True");
             GetTree().Quit();
         }
@@ -261,6 +267,60 @@ public partial class CockpitScreenAudit : Node
         await Frames();
         KeyEvent(key, false);
         await Frames();
+    }
+
+    private async Task CheckSpeed(Main flight, bool surface, string state, bool still = false)
+    {
+        await Frames(3);
+        Check();
+        var root = GetTree().Root;
+        var reduced = new Vector2I(960, 540);
+        root.ContentScaleSize = reduced;
+        root.Size = reduced;
+        await Frames(12);
+        Need(GetViewport().GetVisibleRect().Size == (Vector2)reduced, "no se redujo la cabina a 960×540");
+        Check();
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using (var reducedCapture = root.GetTexture().GetImage())
+        {
+            string folder = Path.Combine(_out!, "marco-960");
+            Directory.CreateDirectory(folder);
+            Need(reducedCapture.GetSize() == reduced
+                && reducedCapture.SavePng(Path.Combine(folder, $"{state}.png")) == Error.Ok,
+                "No se guardó la captura física a 960×540: " + state);
+        }
+        root.ContentScaleSize = _expected;
+        root.Size = _expected;
+        await Frames(12);
+        Check();
+
+        void Check()
+        {
+            var label = Controls<Label>(Current).Single(p => p.Name == "FlightKinematics");
+            var panel = Controls<PanelContainer>(Current).Single(p => p.Name == "FlightReadings");
+            string frame = surface ? (_english ? "Surface speed " : "Vel. superficie ")
+                : (_english ? "Orbital speed " : "Vel. orbital ");
+            int start = label.Text.IndexOf(frame, StringComparison.Ordinal);
+            var expected = surface ? flight.AuditSurfaceSpeed : flight.AuditOrbitalSpeed;
+            Need(start >= 0 && label.Text.EndsWith(" m/s", StringComparison.Ordinal),
+                $"{state}: marco no explícito: {label.Text}");
+            string reading = label.Text[(start + frame.Length)..^4];
+            var culture = CultureInfo.GetCultureInfo(_english ? "en-US" : "es-ES");
+            Need(double.TryParse(reading, NumberStyles.Number, culture, out double visible)
+                && Math.Abs(visible - expected) <= 1.5,
+                $"{state}: marcador {visible:0.000} m/s; esperado {expected:0.000} m/s");
+            if (still)
+                Need(visible <= 1 && flight.AuditOrbitalSpeed > 25,
+                    "La plataforma sigue mostrando la velocidad de rotación terrestre o la nave no está quieta.");
+            if (state == "agua")
+                Need(flight.AuditOrbitalSpeed > 25 && Math.Abs(visible - flight.AuditOrbitalSpeed) > 20,
+                    "El caso de contacto con agua no distingue la rotación terrestre de la velocidad local.");
+            Need(GetViewport().GetVisibleRect().Encloses(panel.GetGlobalRect())
+                && panel.GetGlobalRect().Encloses(label.GetGlobalRect()), "Velocidad recortada: " + state);
+            GD.Print($"SPEEDFRAME {state} {GetViewport().GetVisibleRect().Size} visible={visible:0.000} " +
+                $"marco={frame.Trim()} local={flight.AuditSurfaceSpeed:0.000} " +
+                $"inercial={flight.AuditOrbitalSpeed:0.000} impacto={flight.AuditImpact:0.000}");
+        }
     }
 
     private async Task Capture(string key, string observation)

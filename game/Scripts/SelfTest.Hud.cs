@@ -244,6 +244,7 @@ public static partial class SelfTest
         {
             "hud.telemetry.altitude",
             "hud.telemetry.speed",
+            "hud.telemetry.speed.surface",
             "hud.telemetry.orbit.none",
             "hud.telemetry.node",
             "hud.telemetry.target",
@@ -2106,11 +2107,15 @@ public static partial class SelfTest
         // horizontal en el parentesis. Tampoco tenia asercion. Se mide sobre el
         // descenso real en la atmosfera, que trae los tres numeros no nulos.
         string speedLine = TaggedLine(flyingText.Text, "Velocidad ") ?? string.Empty;
+        var upForSpeed = bare.Sim.RigidBody.Position.Normalized;
+        var relativeForSpeed = bare.Sim.RigidBody.Velocity - CoRotation.VelocityAt(
+            bare.Sim.CurrentBody, bare.Sim.RigidBody.Position);
         string expectedSpeedLine =
-            $"Velocidad {bare.Sim.Speed:0} m/s   " +
-            $"(vertical {bare.Sim.VerticalSpeed:0}   horizontal {bare.Sim.HorizontalSpeed:0})";
-        bool speedLineOk = bare.Sim.Speed > 0
-                           && speedLine == expectedSpeedLine;
+            $"Velocidad superficie {relativeForSpeed.Magnitude:0} m/s   " +
+            $"(vertical {Vec2d.Dot(relativeForSpeed, upForSpeed):0}   " +
+            $"horizontal {Vec2d.Dot(relativeForSpeed, upForSpeed.Perpendicular):0})";
+        bool speedLineOk = bare.Sim.AirDensity > ParachuteRules.MinDensity
+                           && relativeForSpeed.Magnitude > 0 && speedLine == expectedSpeedLine;
 
         // Aviso termico: la linea aparece solo con calor y el sufijo de alarma
         // solo por encima del 70 % de la tolerancia. Se mide una capsula sola

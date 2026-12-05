@@ -19,6 +19,9 @@ public partial class Main
         _sim.Altitude, _sim.Speed, _sim.CurrentOrbit, _sim.CurrentBody.Radius);
     internal string AuditBody => _sim.CurrentBody.CodeName;
     internal double AuditImpact => _sim.LastImpactSpeed;
+    internal double AuditOrbitalSpeed => _sim.Speed;
+    internal double AuditSurfaceSpeed => (_sim.RigidBody.Velocity
+        - CoRotation.VelocityAt(_sim.CurrentBody, _sim.RigidBody.Position)).Magnitude;
 
     // Prepara un escenario de caída corta para probar presentación, no una
     // misión. F9 usa después la carga normal y la física hace el contacto.

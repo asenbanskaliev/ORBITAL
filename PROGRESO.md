@@ -1524,3 +1524,7 @@ reescribió: lo que sigue es el estado vivo medido hoy, con su comando.
   los identificadores quedan en `analisis/REGISTRO-COMMITS.md`.
 - **Traspaso.** Se prepara un historial limpio para GitHub bajo la identidad ORBITAL ROCKET
   SIMULATOR, conservando íntegro este repositorio como archivo local.
+
+- Cabina: candidato de marco de velocidad explícito. La lectura cerca de una
+  superficie usa la velocidad relativa al terreno o al agua; fuera de ella
+  mantiene la lectura orbital. Impacto y física no cambian.
