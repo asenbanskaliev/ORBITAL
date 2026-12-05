@@ -45,6 +45,8 @@ public static partial class SelfTest
         }
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
+        if (HasFlag("--gigantes-tres-luz-test"))
+            return EnsureScene("res://Diagnostics/GiantLiveAudit.tscn", static scene => scene is GiantLiveAudit);
         if (HasFlag("--gigantes-estaticos-test"))
             return EnsureScene("res://Diagnostics/GiantPlanetAudit.tscn", static scene => scene is GiantPlanetAudit);
         if (HasFlag("--saturno-anillos-estaticos-test"))
