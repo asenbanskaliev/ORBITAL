@@ -299,7 +299,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
-        _hud.InstallCompactFlight(startsOnPad: loaded is null);
+        _hud.InstallCompactFlight(startsOnPad: loaded is null,
+            openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
+            canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
+                && !_renderer.MapMode && !_renderer.SystemView);
         InstallCompactMapHud();
         InstallMapPilot();
         InstallSystemExplorer();

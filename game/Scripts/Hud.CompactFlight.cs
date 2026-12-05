@@ -14,7 +14,8 @@ public partial class Hud
 {
     private PanelContainer? _flightReadings;
     private Label _flightKinematics = null!, _flightPropulsion = null!, _flightPriority = null!, _flightClock = null!;
-    private Button _flightData = null!, _flightKeys = null!;
+    private Button _flightData = null!, _flightKeys = null!, _flightOpenMap = null!;
+    private Func<bool>? _canOpenFlightMap;
     private Panel? _flightInfo;
     private ScrollContainer _flightScroll = null!;
     private HBoxContainer _flightDataGroups = null!;
@@ -28,9 +29,10 @@ public partial class Hud
     private FlightSimulator? _initialPadFlight;
     private bool _initialPadSettled;
 
-    internal void InstallCompactFlight(bool startsOnPad)
+    internal void InstallCompactFlight(bool startsOnPad, Action openMap, Func<bool> canOpenMap)
     {
         _initialPadFlight = startsOnPad ? Sim : null;
+        _canOpenFlightMap = canOpenMap;
         _initialPadSettled = false;
         if (_flightReadings is not null) return;
         _flightReadings = new PanelContainer { Name = "FlightReadings", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -46,6 +48,12 @@ public partial class Hud
         buttons.AddThemeConstantOverride("separation", 5);
         _flightData = FlightReadoutButton(buttons, "FlightData", FlightReadout.Data);
         _flightKeys = FlightReadoutButton(buttons, "FlightKeys", FlightReadout.Keys);
+        _flightOpenMap = MapButton(buttons, "FlightOpenMap", () =>
+        {
+            if (_canOpenFlightMap?.Invoke() == true)
+                openMap();
+        });
+        _flightOpenMap.CustomMinimumSize = new Vector2(62, 34);
         _flightClock = FlightReadoutLabel(buttons, "FlightClock", 13);
         _flightClock.VerticalAlignment = VerticalAlignment.Center;
 
@@ -127,6 +135,7 @@ public partial class Hud
         }
         bool active = !_mapHudActive;
         _flightReadings.Visible = active;
+        _flightOpenMap.Visible = active && _canOpenFlightMap?.Invoke() == true;
         _flightInfo.Visible = active && _flightReadout != FlightReadout.Closed;
         if (!active)
         {
@@ -152,6 +161,8 @@ public partial class Hud
         _flightPropulsion.TooltipText = T("Morro: hacia dónde apunta la nave, no hacia dónde se mueve.", "Nose: where the vessel points, not where it moves.");
         _flightData.Text = _flightReadout == FlightReadout.Data ? T("Ocultar datos", "Hide data") : T("Datos", "Data");
         _flightKeys.Text = _flightReadout == FlightReadout.Keys ? T("Ocultar atajos", "Hide controls") : T("Atajos", "Controls");
+        _flightOpenMap.Text = T("Mapa", "Map");
+        _flightOpenMap.TooltipText = T("Abre el mapa orbital. El vuelo sigue.", "Open the orbital map. Flight continues.");
         _flightClock.Text = Math.Abs(Sim.Warp.Speed - 1) < .001
             ? T("Tiempo real", "Real time") : T($"Tiempo ×{N(Sim.Warp.Speed, "0.#")}", $"Time ×{N(Sim.Warp.Speed, "0.#")}");
         _flightReadings.Position = new Vector2(12, 12);
