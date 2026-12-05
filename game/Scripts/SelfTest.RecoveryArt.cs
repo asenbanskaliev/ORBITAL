@@ -229,7 +229,7 @@ public static partial class SelfTest
                         $"{i};{sim.Time - start:F6};{sim.Altitude:F3};completa");
                 }
                 Need(sim.Altitude < altitude - 5, "La cápsula no perdió altura durante la secuencia.");
-                File.WriteAllLines(Path.Combine(clip, "tiempos.csv"), timeline);
+                File.WriteAllLines(Path.Combine(clip, "descenso-tiempos.csv"), timeline);
                 GD.Print($"SECUENCIADESCENSO OK cuadros={frames} fps={framesPerSecond} avance={sim.Time - start:F6}");
             }
 

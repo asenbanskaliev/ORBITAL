@@ -161,7 +161,7 @@ jobs:
               }
               $clip = Join-Path $recuperacion 'descenso-secuencia'
               if (@(Get-ChildItem -LiteralPath $clip -Filter '*.png').Count -ne 24) { throw 'Faltan fotogramas del descenso' }
-              if (@(Get-Content -LiteralPath (Join-Path $clip 'tiempos.csv')).Count -ne 25) { throw 'La secuencia no conserva sus tiempos' }
+              if (@(Get-Content -LiteralPath (Join-Path $clip 'descenso-tiempos.csv')).Count -ne 25) { throw 'La secuencia no conserva sus tiempos' }
             }
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE
