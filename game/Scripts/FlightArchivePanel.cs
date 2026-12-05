@@ -23,7 +23,7 @@ public partial class FlightArchivePanel : AcceptDialog
     private Guid? _confirm;
     private static string L(string es, string en) => Localization.Current == Language.English ? en : es;
 
-    public static void ShowFor(Node parent, Action<Guid> load,
+    public static FlightArchivePanel ShowFor(Node parent, Action<Guid> load,
         Func<WorldSettings, SolarSystem> worldFactory, Func<string, FlightArchiveSummary>? save = null)
     {
         var dialog = new FlightArchivePanel
@@ -33,6 +33,7 @@ public partial class FlightArchivePanel : AcceptDialog
         };
         parent.AddChild(dialog);
         dialog.PopupCentered(new Vector2I(600, 440));
+        return dialog;
     }
 
     public override void _Ready()
@@ -64,19 +65,23 @@ public partial class FlightArchivePanel : AcceptDialog
             stack.AddChild(row);
             _name = new LineEdit
             {
+                Name = "FlightArchiveName",
                 PlaceholderText = L("Nombre de la partida", "Flight name"),
                 MaxLength = 48, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             };
             _name.TextChanged += _ => RefreshActions();
             row.AddChild(_name);
             _saveButton = AddButton(row, L("Guardar copia", "Save copy"), SaveCopy);
+            _saveButton.Name = "FlightArchiveSave";
         }
 
         var actions = new HBoxContainer();
         stack.AddChild(actions);
         _loadButton = AddButton(actions, L("Abrir", "Open"), LoadCopy);
+        _loadButton.Name = "FlightArchiveOpen";
         _exportButton = AddButton(actions, L("Exportar", "Export"), () => ChooseFile(export: true));
-        AddButton(actions, L("Importar", "Import"), () => ChooseFile(export: false));
+        _exportButton.Name = "FlightArchiveExport";
+        AddButton(actions, L("Importar", "Import"), () => ChooseFile(export: false)).Name = "FlightArchiveImport";
 
         var autoRow = new HBoxContainer();
         stack.AddChild(autoRow);
@@ -108,6 +113,7 @@ public partial class FlightArchivePanel : AcceptDialog
         autoRow.AddChild(interval);
         _notice = new Label
         {
+            Name = "FlightArchiveNotice",
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             CustomMinimumSize = new Vector2(0, 38),
         };
