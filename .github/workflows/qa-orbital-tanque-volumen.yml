@@ -1,7 +1,7 @@
 name: ORBITAL · Volumen del tanque montado en Windows
 on:
   push:
-    branches: [candidate/orbital-tanque-1x2-volumen-20261205]
+    branches: [candidate/orbital-tanque-2x8-volumen-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,7 +68,7 @@ jobs:
             $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
             $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
             $info.Environment['ORS_EDITOR_TANK_VOLUME_AB'] = '1'
-            $info.Environment['ORS_EDITOR_TANK_VARIANT'] = 'tank_1x2'
+            $info.Environment['ORS_EDITOR_TANK_VARIANT'] = 'tank_2x8'
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
               $info.ArgumentList.Add($arg)
             }
@@ -77,7 +77,7 @@ jobs:
               if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "TANQUEVOLUMEN OK size=$($case.Size) escala=.* curvatura=.* extremos=.* capsula=True hawk=True icono=True plano=True" -or $trace -notmatch 'TANQUERELIEVE OK id=tank_1x2 pixels=.* aro=True cordon=True tapa=False' -or $trace -notmatch 'TANQUEJUNTAS OK giro=True espejo=True texturas=.* p95=' -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "TANQUEVOLUMEN OK size=$($case.Size) escala=.* curvatura=.* extremos=.* capsula=True hawk=True icono=True plano=True" -or $trace -notmatch 'TANQUERELIEVE OK id=tank_2x8 pixels=.* aro=True cordon=True tapa=False' -or $trace -notmatch 'TANQUEJUNTAS OK giro=True espejo=True texturas=.* p95=' -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
               if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw 'Faltan capturas de montaje y detalle' }

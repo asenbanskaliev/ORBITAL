@@ -4,7 +4,7 @@ using Ors.Core.Parts;
 
 namespace Ors.Game;
 
-// Sólo el tanque 2×4 ensamblado. El icono de catálogo, la huella y la
+// Sólo los perfiles de tanque ensamblado habilitados explícitamente. El icono de catálogo, la huella y la
 // geometría de edición permanecen en la ruta anterior. Pintura explícita y
 // piezas desconectadas conservan sus propios avisos y colores.
 public partial class Editor
@@ -15,14 +15,15 @@ public partial class Editor
     private int _tankVolumeTextureBuilds;
 
     private readonly record struct MountedTankStyle(int Slot, int WidthPx, int HeightPx,
-        float JointLength, float Relief, float MatteGrain, bool HasHatch);
+        float JointLength, float Relief, float MatteGrain, bool HasHatch, float WeldAt);
 
     private static bool TryMountedTankStyle(string id, out MountedTankStyle style)
     {
         style = id switch
         {
-            "tank_2x4" => new(0, 192, 384, 1, 1, 1, true),
-            "tank_1x2" => new(1, 128, 256, 1.16f, .84f, .38f, false),
+            "tank_2x4" => new(0, 192, 384, 1, 1, 1, true, .70f),
+            "tank_1x2" => new(1, 128, 256, 1.16f, .84f, .38f, false, .70f),
+            "tank_2x8" => new(2, 192, 640, .60f, .92f, .46f, false, .54f),
             _ => default
         };
         return style.WidthPx > 0;
@@ -119,7 +120,7 @@ public partial class Editor
                 // no una línea recta dibujada encima de la silueta.
                 float collar = Mathf.SmoothStep(.038f, .048f, wrapped) * (1 - Mathf.SmoothStep(.080f, .091f, wrapped));
                 float seal = 1 - Mathf.SmoothStep(.0007f, .0045f, Mathf.Abs(wrapped - .087f));
-                float weld = 1 - Mathf.SmoothStep(.0007f, .0031f, Mathf.Abs(v - (.70f + curved * .75f)));
+                float weld = 1 - Mathf.SmoothStep(.0007f, .0031f, Mathf.Abs(v - (style.WeldAt + curved * .75f)));
                 float brushed = Mathf.Sin(lateral * 51.4f + Mathf.Sin(v * 11.6f) * .16f) * .009f;
                 float raw = Grain(ix, iy) * .022f + Grain(ix / 5, iy / 22) * .016f;
                 float contactVariation = collar * Mathf.Sin(lateral * 18 + .9f) * .013f;
@@ -151,7 +152,7 @@ public partial class Editor
             float front = Mathf.Sqrt(Mathf.Max(0, 1 - s * s));
             float d = Mathf.Min(v, 1 - v) / style.JointLength + (1 - front) * .016f;
             float rim = Mathf.SmoothStep(.039f, .051f, d) * (1 - Mathf.SmoothStep(.077f, .089f, d)) * .014f;
-            float weldCenter = .70f + (1 - front) * .012f;
+            float weldCenter = style.WeldAt + (1 - front) * .012f;
             float weld = (1 - Mathf.SmoothStep(0, .0045f, Mathf.Abs(v - weldCenter))) * .0049f;
             float plate = style.HasHatch ? (1 - Mathf.SmoothStep(.73f, 1f, PlateDistance(s, v))) * .009f : 0;
             return (rim + weld + plate) * style.Relief;
