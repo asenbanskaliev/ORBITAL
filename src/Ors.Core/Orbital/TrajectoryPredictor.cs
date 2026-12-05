@@ -142,7 +142,8 @@ public static class TrajectoryPredictor
                 continue;
             }
 
-            double entry = FindEntryTime(system, body, orbit, child, from, horizon);
+            double childHorizon = double.IsNaN(best.Time) ? horizon : Math.Min(horizon, best.Time - from);
+            double entry = FindEntryTime(system, body, orbit, child, from, childHorizon);
             if (double.IsNaN(entry))
             {
                 continue;
@@ -180,9 +181,9 @@ public static class TrajectoryPredictor
     }
 
     /// <summary>
-    /// Instante en el que la nave entra en la esfera de un hijo. El horizonte se
-    /// recorta al tiempo que tardaria en recorrer la distancia actual, que es la
-    /// escala real del encuentro.
+    /// Busca hasta el final de la órbita o el horizonte de escape. Se evita
+    /// recortar un viaje interplanetario por la distancia y velocidad actuales:
+    /// la nave y el destino pueden tardar media órbita en encontrarse.
     /// </summary>
     private static double FindEntryTime(
         SolarSystem system,
@@ -192,41 +193,49 @@ public static class TrajectoryPredictor
         double from,
         double horizon)
     {
-        const int childSamples = 400;
-
-        Vec2d absoluteNow = body.SolarSystemPosition(from) + orbit.PositionAt(from);
-        double distance = (absoluteNow - child.SolarSystemPosition(from)).Magnitude;
-        double relativeSpeed = orbit.VelocityAt(from).Magnitude + child.SolarSystemVelocity(from).Magnitude;
-
-        double childHorizon = System.Math.Min(horizon, 4.0 * distance / System.Math.Max(relativeSpeed, 1.0));
-        if (childHorizon <= 0)
-        {
+        _ = system;
+        if (!(horizon > 0) || !MathUtil.IsFinite(horizon) || child.Orbit is not { } target)
             return double.NaN;
-        }
 
         double limit = child.SphereOfInfluence * CelestialBody.SphereOfInfluenceEntryMargin;
+        if (!(limit > 0) || !MathUtil.IsFinite(limit)) return double.NaN;
 
-        bool Inside(double time)
-        {
-            Vec2d absolute = body.SolarSystemPosition(time) + orbit.PositionAt(time);
-            return (absolute - child.SolarSystemPosition(time)).Magnitude < limit;
-        }
+        // Si las bandas radiales nunca se tocan, ningún ángulo puede crear
+        // un encuentro. Evita recorrer cada planeta en una órbita baja.
+        if (orbit.Periapsis > target.Apoapsis + limit
+            || target.Periapsis > orbit.Apoapsis + limit)
+            return double.NaN;
 
-        double step = childHorizon / childSamples;
+        // Cota de velocidad en periapsis para cada cónica. Su suma acota
+        // cuánto puede reducirse la distancia relativa en cualquier intervalo.
+        static double MaxSpeed(ConicOrbit o)
+            => Math.Sqrt(o.GravitationalParameter * (1 + o.Eccentricity) / o.Periapsis);
+        double speed = MaxSpeed(orbit) + MaxSpeed(target);
+        if (!(speed > 0) || !MathUtil.IsFinite(speed)) return double.NaN;
+
+        double Distance(double t)
+            => (body.SolarSystemPosition(t) + orbit.PositionAt(t) - child.SolarSystemPosition(t)).Magnitude;
+        bool Inside(double t) => Distance(t) < limit;
+
+        double end = from + horizon;
         double previous = from;
-
-        for (int i = 1; i <= childSamples; i++)
+        double distance = Distance(previous);
+        // Lejos de la esfera no hacen falta pasos pequeños. Cerca se acorta
+        // el intervalo; el mínimo permite cruzar el borde sin aproximarse
+        // asintóticamente. Los encuentros rasantes siguen siendo aproximados.
+        double maxStep = horizon / 400;
+        double minStep = Math.Min(maxStep, limit / (16 * speed));
+        for (int i = 0; i < 16000 && previous < end; i++)
         {
-            double time = from + step * i;
-
-            if (Inside(time))
-            {
+            if (!MathUtil.IsFinite(distance)) return double.NaN;
+            double safeStep = Math.Max(minStep, .8 * (distance - limit) / speed);
+            double time = Math.Min(end, previous + Math.Min(maxStep, safeStep));
+            if (!(time > previous)) return double.NaN;
+            distance = Distance(time);
+            if (distance < limit)
                 return BisectOn(body, orbit, previous, time, Inside);
-            }
-
             previous = time;
         }
-
         return double.NaN;
     }
 
