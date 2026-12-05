@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Physics;
+using Ors.Core.Settings;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -72,6 +73,8 @@ public partial class Main
         if (expectAccess)
         {
             await VerifyAccess();
+            if (System.Environment.GetEnvironmentVariable("ORS_MISSION_MOUSE_EXPECT_ASCENT") == "1")
+                await VerifyAscent();
             return;
         }
 
@@ -141,6 +144,79 @@ public partial class Main
                 + "pausaOculto=True pilotajeVisible=True soloRaton=True recarga=False viajeCompleto=False");
         }
 
+        async Task VerifyAscent()
+        {
+            var assist = _hud.FindChild("FlightAscentAssist", true, false) as Button
+                ?? throw new InvalidOperationException("No se encontró el mando de ascenso.");
+            var pane = _hud.FindChild("FlightReadings", true, false) as Control
+                ?? throw new InvalidOperationException("No se encontró la cabina del ascenso.");
+            var mapButton = _hud.FindChild("FlightOpenMap", true, false) as Button
+                ?? throw new InvalidOperationException("No se encontró el acceso al mapa.");
+            string ready = english ? "Ascent assist" : "Ascenso asistido";
+            string cancel = english ? "Cancel ascent" : "Cancelar ascenso";
+            var target = _target;
+            C22RequireFlight(_guidance is null && _hud.Guidance is null && assist.IsVisibleInTree()
+                && !assist.Disabled && assist.Text == ready && pane.GetGlobalRect().Encloses(assist.GetGlobalRect())
+                && !assist.GetGlobalRect().Intersects(mapButton.GetGlobalRect()),
+                "La asistencia ya arrancó o se mostró fuera de la cabina.");
+            await Capture("ascenso-opcional", output!);
+
+            await ClickVisible(_stageShelfToggle);
+            await ClickVisible(_stageManualChoice);
+            C22RequireFlight(ManualStageCommandsActive && assist.Disabled && assist.IsVisibleInTree()
+                && assist.TooltipText == StageAssistanceBlock(),
+                "El botón no explicó el bloqueo por etapa manual.");
+            await ClickVisible(assist, allowDisabled: true);
+            await UseAscentKey();
+            C22RequireFlight(_guidance is null && _hud.Guidance is null && ManualStageCommandsActive
+                && vessel.ActiveStageIndex == 0 && !_stageAwaitingIgnition,
+                "El ratón o P saltaron la etapa manual.");
+            await Capture("ascenso-etapas-manuales", output!);
+            await ClickVisible(_stageManualChoice);
+            await ClickVisible(_stageShelfToggle);
+            C22RequireFlight(!assist.Disabled && _guidance is null, "Quitar el bloqueo encendió el piloto por defecto.");
+
+            await ClickVisible(assist);
+            var active = _guidance;
+            C22RequireFlight(active is not null && ReferenceEquals(active, _hud.Guidance) && assist.Text == cancel
+                && _sim == flight && _vessel == vessel && ReferenceEquals(_target, target) && !File.Exists(GameFlow.SavePath),
+                "El clic no activó la asistencia del propio vuelo.");
+            await Capture("ascenso-al-mando", output!);
+
+            // Pausa sólo como prueba de presentación, no como entrada del
+            // recorrido. El piloto no se cancela ni reinicia por este panel.
+            PauseGame();
+            await C22Wait(tree, 3);
+            C22RequireFlight(!assist.IsVisibleInTree() && ReferenceEquals(_guidance, active),
+                "El mando sigue visible en pausa o perdió el piloto.");
+            ResumeGame();
+            await C22Wait(tree, 6);
+            C22RequireFlight(assist.IsVisibleInTree() && assist.Text == cancel && ReferenceEquals(_guidance, active),
+                "Volver de pausa duplicó el piloto.");
+            await ClickVisible(assist);
+            C22RequireFlight(_guidance is null && _hud.Guidance is null && _throttle == 0
+                && flight.Throttle == 0 && assist.Text == ready,
+                "Cancelar con ratón no devolvió el mando con acelerador a cero.");
+            await UseAscentKey();
+            C22RequireFlight(_guidance is not null && assist.Text == cancel,
+                "P dejó de compartir la puerta de ascenso.");
+            await UseAscentKey();
+            C22RequireFlight(_guidance is null && _hud.Guidance is null && flight.Throttle == 0
+                && vessel.ActiveStageIndex == 0 && ReferenceEquals(_sim, flight) && ReferenceEquals(_target, target),
+                "P no devolvió el mando a la misma nave.");
+            GD.Print($"MISIONRATON ASCENSO OK size={size.X}x{size.Y} opcional=True raton=True teclado=True "
+                + "manualBloqueado=True pausaOculto=True mismaNave=True objetivoOrbitalNoProbado=True");
+
+            async Task UseAscentKey()
+            {
+                var key = FixedKey(KeyBindings.Fixed.Ascent);
+                foreach (bool pressed in new[] { true, false })
+                    Input.ParseInputEvent(new InputEventKey { Pressed = pressed, Keycode = key });
+                Input.FlushBufferedEvents();
+                await C22Wait(tree, 6);
+            }
+        }
+
         async Task ClickWithReadOnlyGuard(Button button, bool expectMap)
         {
             double time = flight.Time, fuel = vessel.FuelMass, throttle = _throttle;
@@ -161,10 +237,11 @@ public partial class Main
                     "Pulsar el cambio de vista alteró vuelo, reloj, destino o motor."));
         }
 
-        async Task ClickVisible(Button button, Action? checkBeforeFrame = null)
+        async Task ClickVisible(Button button, Action? checkBeforeFrame = null, bool allowDisabled = false)
         {
             Rect2 bounds = button.GetGlobalRect();
-            C22RequireFlight(button.IsVisibleInTree() && !button.Disabled && GetViewport().GetVisibleRect().Encloses(bounds),
+            C22RequireFlight(button.IsVisibleInTree() && (allowDisabled || !button.Disabled)
+                && GetViewport().GetVisibleRect().Encloses(bounds),
                 $"Mando no accionable: {button.Name}");
             Vector2 point = GetViewport().GetFinalTransform() * bounds.GetCenter();
             Input.ParseInputEvent(new InputEventMouseMotion { Position = point, GlobalPosition = point });

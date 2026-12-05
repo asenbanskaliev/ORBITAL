@@ -1,7 +1,7 @@
-name: ORBITAL · Primer acceso a mapa desde cabina con ratón
+name: ORBITAL · Ascenso asistido opcional desde cabina
 on:
   push:
-    branches: [candidate/orbital-mapa-desde-cabina-20261205]
+    branches: [candidate/orbital-ascenso-asistido-cabina-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
             @{ RelativePath = [IO.Path]::GetRelativePath($scratch, $_.FullName)
                SHA256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
           } | ConvertTo-Json | Set-Content (Join-Path $logRoot 'exportacion.json')
-      - name: Abrir y cerrar el mapa sin cambiar de nave con el ratón
+      - name: Comprobar el ascenso opcional con ratón y teclado
         shell: pwsh
         run: |
           foreach ($case in @(@{Id='720es'; Size='1280x720'; English='0'; Small='0'}, @{Id='1080en'; Size='1920x1080'; English='1'; Small='0'}, @{Id='540es'; Size='960x540'; English='0'; Small='1'})) {
@@ -62,9 +62,10 @@ jobs:
             $info.Environment['ORS_MISSION_PROFILE'] = $profile
             $info.Environment['ORS_MISSION_MOUSE_OUT'] = $output
             $info.Environment['ORS_MISSION_MOUSE_EXPECT_ACCESS'] = '1'
+            $info.Environment['ORS_MISSION_MOUSE_EXPECT_ASCENT'] = '1'
             $info.Environment['ORS_MISSION_MOUSE_ENGLISH'] = $case.English
             $info.Environment['ORS_MISSION_MOUSE_SMALL'] = $case.Small
-            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--mision-lunar-raton-auditoria')) {
+            foreach ($arg in @('--verbose','--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--mision-lunar-raton-auditoria')) {
               $info.ArgumentList.Add($arg)
             }
             $proc = [Diagnostics.Process]::Start($info)
@@ -73,8 +74,9 @@ jobs:
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
               $expected = "MISIONRATON ACCESO OK size=$($case.Size) mismaNave=True destinoIntacto=True pausaOculto=True pilotajeVisible=True soloRaton=True recarga=False viajeCompleto=False"
-              if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or
-                  @(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 5) {
+              $expectedAscent = "MISIONRATON ASCENSO OK size=$($case.Size) opcional=True raton=True teclado=True manualBloqueado=True pausaOculto=True mismaNave=True objetivoOrbitalNoProbado=True"
+              if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or !$trace.Contains($expectedAscent) -or
+                  @(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 8) {
                 throw "No se verificó la entrada y el retorno por clics para $($case.Id)."
               }
             } finally {

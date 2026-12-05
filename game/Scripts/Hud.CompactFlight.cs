@@ -16,6 +16,10 @@ public partial class Hud
     private Label _flightKinematics = null!, _flightPropulsion = null!, _flightPriority = null!, _flightClock = null!;
     private Button _flightData = null!, _flightKeys = null!, _flightOpenMap = null!;
     private Func<bool>? _canOpenFlightMap;
+    private Button _flightAscent = null!;
+    private Func<FlightAscentChoice>? _readFlightAscent;
+    internal readonly record struct FlightAscentChoice(bool Visible, bool Active, string? BlockedReason);
+
     private Panel? _flightInfo;
     private ScrollContainer _flightScroll = null!;
     private HBoxContainer _flightDataGroups = null!;
@@ -29,10 +33,12 @@ public partial class Hud
     private FlightSimulator? _initialPadFlight;
     private bool _initialPadSettled;
 
-    internal void InstallCompactFlight(bool startsOnPad, Action openMap, Func<bool> canOpenMap)
+    internal void InstallCompactFlight(bool startsOnPad, Action openMap, Func<bool> canOpenMap,
+        Func<FlightAscentChoice> readAscent, Action toggleAscent)
     {
         _initialPadFlight = startsOnPad ? Sim : null;
         _canOpenFlightMap = canOpenMap;
+        _readFlightAscent = readAscent;
         _initialPadSettled = false;
         if (_flightReadings is not null) return;
         _flightReadings = new PanelContainer { Name = "FlightReadings", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -56,6 +62,9 @@ public partial class Hud
         _flightOpenMap.CustomMinimumSize = new Vector2(62, 34);
         _flightClock = FlightReadoutLabel(buttons, "FlightClock", 13);
         _flightClock.VerticalAlignment = VerticalAlignment.Center;
+        _flightAscent = MapButton(rows, "FlightAscentAssist", toggleAscent);
+        _flightAscent.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _flightAscent.Visible = false;
 
         _flightPriority = FlightReadoutLabel(this, "FlightPriority", 14);
         _flightPriority.Visible = false;
@@ -136,6 +145,9 @@ public partial class Hud
         bool active = !_mapHudActive;
         _flightReadings.Visible = active;
         _flightOpenMap.Visible = active && _canOpenFlightMap?.Invoke() == true;
+        var ascent = _readFlightAscent?.Invoke() ?? default;
+        _flightAscent.Visible = active && ascent.Visible;
+        _flightAscent.Disabled = ascent.BlockedReason is not null;
         _flightInfo.Visible = active && _flightReadout != FlightReadout.Closed;
         if (!active)
         {
@@ -163,6 +175,10 @@ public partial class Hud
         _flightKeys.Text = _flightReadout == FlightReadout.Keys ? T("Ocultar atajos", "Hide controls") : T("Atajos", "Controls");
         _flightOpenMap.Text = T("Mapa", "Map");
         _flightOpenMap.TooltipText = T("Abre el mapa orbital. El vuelo sigue.", "Open the orbital map. Flight continues.");
+        _flightAscent.Text = ascent.Active ? T("Cancelar ascenso", "Cancel ascent") : T("Ascenso asistido", "Ascent assist");
+        _flightAscent.TooltipText = ascent.BlockedReason ?? (ascent.Active
+            ? T("Devuelve el mando y baja el acelerador a cero.", "Return control and lower the throttle to zero.")
+            : T("Opcional. Cede el giro y el acelerador al piloto de ascenso.", "Optional. Give turn and throttle to the ascent pilot."));
         _flightClock.Text = Math.Abs(Sim.Warp.Speed - 1) < .001
             ? T("Tiempo real", "Real time") : T($"Tiempo ×{N(Sim.Warp.Speed, "0.#")}", $"Time ×{N(Sim.Warp.Speed, "0.#")}");
         _flightReadings.Position = new Vector2(12, 12);

@@ -302,7 +302,8 @@ public partial class Main : Node2D, IFixedKeySink
         _hud.InstallCompactFlight(startsOnPad: loaded is null,
             openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
             canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
-                && !_renderer.MapMode && !_renderer.SystemView);
+                && !_renderer.MapMode && !_renderer.SystemView,
+            readAscent: ReadFlightAscent, toggleAscent: UseFlightAscent);
         InstallCompactMapHud();
         InstallMapPilot();
         InstallSystemExplorer();
@@ -1603,14 +1604,22 @@ public partial class Main : Node2D, IFixedKeySink
             _hud.ShowMessage(stageBlock);
             return;
         }
-        _guidance = _guidance is null ? new AscentGuidance() : null;
-        _hud.Guidance = _guidance;
-
         if (_guidance is not null)
         {
-            _sim.Launch();
-            _vessel.SetEngines(true);
+            ReleaseAscentControl();
+            return;
         }
+        // Una asistencia no desplaza silenciosamente otra ya en curso.
+        if (_transferPilot is not null || _burnPilot is not null)
+        {
+            _hud.ShowMessage(StageText("Ya hay un piloto asistido al mando.", "Another autopilot is already in control."));
+            return;
+        }
+
+        _guidance = new AscentGuidance();
+        _hud.Guidance = _guidance;
+        _sim.Launch();
+        _vessel.SetEngines(true);
     }
 
     /// <summary>
