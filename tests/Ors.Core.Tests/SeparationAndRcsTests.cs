@@ -57,6 +57,24 @@ public class SeparationAndRcsTests
     }
 
     [Fact]
+    public void PrevisionDeEtapa_NoMutaYCoincideConElImpulsoReal()
+    {
+        var vessel = TestVessels.TwoStage();
+        var sim = InOrbit(vessel, out _);
+        var before = vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel)).ToArray();
+        int stage = vessel.ActiveStageIndex;
+        var predicted = vessel.PreviewStageSeparation();
+        Assert.Equal(before, vessel.Parts.Select(p => (p.Id, p.Attached, p.EngineOn, p.Fuel)).ToArray());
+        Assert.Equal(stage, vessel.ActiveStageIndex);
+        Assert.Empty(sim.Debris);
+        var actual = sim.SeparateStage();
+        Assert.Equal(actual.SeparatedMass, predicted.SeparatedMass, 9);
+        Assert.Equal(actual.RemainingMass, predicted.RemainingMass, 9);
+        Assert.Equal(actual.SeparationSpeed, predicted.SeparationSpeed, 9);
+        Assert.Equal(actual.DeltaV, predicted.DeltaV, 9);
+    }
+
+    [Fact]
     public void SepararEtapa_EmpujaLaNaveHaciaAdelante()
     {
         var vessel = TestVessels.TwoStage();

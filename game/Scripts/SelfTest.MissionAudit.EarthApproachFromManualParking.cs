@@ -90,7 +90,20 @@ public partial class Main
 
         const double goalAltitude = 18_000;
         double PeriAltitude() => (flight.CurrentOrbit?.Periapsis ?? double.NaN) - earth.Radius;
-        if (PeriAltitude() is not (>= 13_000 and <= 23_000))
+        // La cápsula se desacoplará con el morro radial hacia fuera. La
+        // corrección se dirige al periapsis posterior, no al de la etapa llena.
+        // Es una previsión de impulso instantáneo: el contacto real sigue
+        // comprobándose con la cápsula separada, sin alterar su estado.
+        double AfterSeparationPeri(Vec2d position, Vec2d velocity)
+        {
+            double dv = flight.Vessel.PreviewStageSeparation().DeltaV;
+            var fit = ConicOrbit.TryCreate(new OrbitalState(flight.Time, position,
+                velocity + position.Normalized * dv), earth.Mass);
+            return fit is null || !fit.IsClosed ? double.NaN : fit.Periapsis - earth.Radius;
+        }
+
+        double ProjectedPeri() => AfterSeparationPeri(flight.RigidBody.Position, flight.RigidBody.Velocity);
+        if (ProjectedPeri() is not (>= 13_000 and <= 23_000))
         {
             // Una sola correccion transversal (otra entrada normal W/S/A/D).
             // Para ese radio/velocidad radial, ajusta la componente tangencial
@@ -106,8 +119,8 @@ public partial class Main
             for (int i = 0; i < 48; i++)
             {
                 double trial = (lo + hi) / 2;
-                var fit = ConicOrbit.TryCreate(new OrbitalState(flight.Time, p, up * radial + sideways * (sign * trial)), earth.Mass);
-                if (fit is not null && fit.Periapsis > earth.Radius + goalAltitude) hi = trial;
+                double predicted = AfterSeparationPeri(p, up * radial + sideways * (sign * trial));
+                if (predicted > goalAltitude) hi = trial;
                 else lo = trial;
             }
             Vec2d trim = sideways * (sign * (lo + hi) * 0.5 - cross);
@@ -120,11 +133,12 @@ public partial class Main
         double actualPeri = PeriAltitude();
         C22RequireFlight(flight.CurrentBody == earth && flight.CurrentOrbit is { IsClosed: true }
             && flight.AltitudeAboveSeaLevel > earth.AtmosphereHeight && flight.VerticalSpeed < 0
-            && actualPeri is >= 10_000 and <= 25_000 && actualPeri < earth.AtmosphereHeight
+            && actualPeri >= 0 && actualPeri < earth.AtmosphereHeight
+            && ProjectedPeri() is >= 9_000 and < 26_000
             && flight.Vessel.FuelMass > 0 && flight.Vessel.FuelMass < startingFuel,
-            $"No se fijo un periapsis seguro de aproximacion atmosferica (aun sin entrada): peri={actualPeri:F3}; {C22RepeatState(flight)}");
+            $"No se fijo un periapsis seguro de aproximacion atmosferica (aun sin entrada): peri={actualPeri:F3} previstoTrasSeparacion={ProjectedPeri():F3}; {C22RepeatState(flight)}");
         GD.Print(FormattableString.Invariant(
-            $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts={expectedAttached} fuel={flight.Vessel.FuelMass:F3}"));
+            $"MOONRETURNTST EARTH APPROACH OK body=Earth peri={actualPeri:F3} previstoTrasSeparacion={ProjectedPeri():F3} atmosphere={earth.AtmosphereHeight:F3} height={flight.AltitudeAboveSeaLevel:F3} parts={expectedAttached} fuel={flight.Vessel.FuelMass:F3}"));
 
         if (System.Environment.GetEnvironmentVariable("ORS_CI_MOON_EARTH_TOUCHDOWN") == "1")
             await C22ProbeEarthTouchdown(tree, flight, earth, crewStack);
