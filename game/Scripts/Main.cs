@@ -98,6 +98,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _ExitTree()
     {
+        CompleteAutoSave(wait: true);
         if (_interfaceStudy is null || !_interfaceStudyClock.IsRunning) return;
         // Sólo diagnóstico solicitado expresamente; sin nombres, teclas,
         // archivos de partida ni transmisión de datos.
