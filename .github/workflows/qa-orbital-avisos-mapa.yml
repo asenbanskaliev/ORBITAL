@@ -71,7 +71,8 @@ jobs:
               Write-Host $trace
               $expected = if ($focus -eq '720legacy') { 'MAPOBJECTIVES LEGACY 720es sameFixture=True concatenated=True' }
                           else { "MAPOBJECTIVES OK $focus size=$size double=True marker=True orbit=True zoom=True menu=True mouse=True keyboard=True alert=True flightUnchanged=True" }
-              if ($p.ExitCode -ne 0 -or !$trace.Contains($expected)) {
+              if ($p.ExitCode -ne 0 -or !$trace.Contains($expected) -or
+                  ($focus -ne '720legacy' -and !$trace.Contains("MAPOBJECTIVES LABELS $focus card=True noOverlap=True"))) {
                 throw "No se verificó la captura real con foco $focus."
               }
             } finally {

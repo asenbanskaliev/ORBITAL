@@ -7,6 +7,7 @@ namespace Ors.Game;
 public partial class Hud
 {
     internal Func<Rect2, Vector2, bool>? CanPlaceObjectiveNotice { get; set; }
+    internal Action? MapObjectivesLayoutChanged { get; set; }
     private bool _messageIsChallengeProgress;
     private (string Milestone, string Next)? _objectiveProgress;
     private ulong _objectiveNoticeUntil;
@@ -67,6 +68,7 @@ public partial class Hud
         _objectivesCard = new PanelContainer { Name = "MapObjectivesCard", Visible = false, CustomMinimumSize = new Vector2(246, 0) };
         _objectivesCard.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .99f)));
         actions.AddChild(_objectivesCard);
+        _objectivesCard.Resized += () => MapObjectivesLayoutChanged?.Invoke();
         var items = new VBoxContainer { CustomMinimumSize = new Vector2(226, 0) };
         items.AddThemeConstantOverride("separation", 5);
         _objectivesCard.AddChild(items);
@@ -103,9 +105,11 @@ public partial class Hud
         if (_objectivesCard is null) return;
         _objectiveReturnFocus = keepMenu && _objectivesOpen;
         _objectivesOpen = false;
+        bool occupied = _objectivesCard.Visible || _objectiveNotice.Visible;
         _objectivesCard.Hide();
         _objectiveNotice.Hide();
         _objectiveDot.Hide();
+        if (occupied) MapObjectivesLayoutChanged?.Invoke();
     }
 
     private void RefreshMapObjectives(MapHudView view, Vector2 viewport, bool spanish, bool full)
@@ -134,6 +138,8 @@ public partial class Hud
         _objectivesMenu.Text = title;
         _objectivesMenu.AccessibilityName = _objectiveUnread ? unread : title;
         _objectivesMenu.Visible = _mapMenuOpen && !_objectivesOpen && _objectiveProgress.HasValue;
+        bool cardWasVisible = _objectivesCard.Visible;
+        bool noticeWasVisible = _objectiveNotice.Visible;
         _objectivesCard.Visible = _mapMenuOpen && _objectivesOpen;
 
         if (_objectivesCard.Visible)
@@ -169,5 +175,7 @@ public partial class Hud
         _objectiveNotice.Visible = showNotice;
         _objectiveNotice.Position = slot.Position;
         _objectiveNotice.Size = slot.Size;
+        if (noticeWasVisible != showNotice || cardWasVisible != _objectivesCard.Visible)
+            MapObjectivesLayoutChanged?.Invoke();
     }
 }

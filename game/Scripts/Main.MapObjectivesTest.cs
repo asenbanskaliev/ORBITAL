@@ -93,7 +93,12 @@ public partial class Main
             && !card.GetGlobalRect().Intersects(Find<Button>("MapRealTime").GetGlobalRect())
             && ReferenceEquals(flight, _sim) && time == _sim.Time && body == _sim.CurrentBody,
             "La tarjeta tapa mandos o cambia el vuelo.");
+        // Desactivar Main mantiene el vuelo y la foto comparables; el HUD
+        // debe solicitar por sí mismo el repintado al reservar la tarjeta.
         await Capture("objetivos-separados");
+        Need(System.Linq.Enumerable.All(_renderer.MapLabels, label => !label.Rect.Grow(3).Intersects(card.GetGlobalRect())),
+            "La tarjeta de objetivos no recolocó un rótulo de la nave o del mapa.");
+        GD.Print($"MAPOBJECTIVES LABELS {mode} card=True noOverlap=True");
         foreach (bool pressed in new[] { true, false })
         {
             Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, Pressed = pressed });
