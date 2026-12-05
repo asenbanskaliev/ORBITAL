@@ -150,6 +150,15 @@ public static partial class SelfTest
                 var b2 = await Measure(false); var a2 = await Measure(true);
                 double baselineP95 = Math.Max(a1, a2), skyP95 = Math.Max(b1, b2);
                 GD.Print($"FLIGHTSKY PERF {mode} A1={a1:F2} B1={b1:F2} B2={b2:F2} A2={a2:F2}");
+                if (size.Y == 1080 && OS.GetEnvironment("ORS_FLIGHT_SKY_LAYER_PROFILE") == "1")
+                {
+                    // Misma escena inmóvil, cámara, raster y código de dibujo.
+                    // Gradiente frente a gradiente+nubes, sólo diagnóstico.
+                    var g1 = await Measure(false, false); var both1 = await Measure(false);
+                    var both2 = await Measure(false); var g2 = await Measure(false, false);
+                    map.FlightCloudsDisabledForTest = false;
+                    GD.Print($"FLIGHTSKY CAPAS {mode} G1={g1:F2} C1={both1:F2} C2={both2:F2} G2={g2:F2}");
+                }
                 Need(skyP95 <= Math.Max(33.34, baselineP95 + 4), $"Coste p95 no aceptable: {skyP95:F2} ms frente a {baselineP95:F2}.");
                 GD.Print($"FLIGHTSKY OK {mode} day=True duskDirection=True night=True pause=True vacuum=True moon=True flightSame=True contrast={minContrast:F2} perf=True");
                 GD.Print(FormattableString.Invariant($"FLIGHTCLOUDS OK {mode} dosPlanos=True bajaCota=True lunaIntacta=True pixels={cloudPixels} deriva={parallaxNear:F5}/{parallaxFar:F5} texturas=2"));
@@ -206,9 +215,10 @@ public static partial class SelfTest
                     await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 }
             }
-            async Task<double> Measure(bool previous)
+            async Task<double> Measure(bool previous, bool clouds = true)
             {
                 map.FlightSkyUsePreviousForTest = previous;
+                map.FlightCloudsDisabledForTest = !clouds;
                 await Frames(16);
                 var samples = new double[90];
                 for (int i = 0; i < samples.Length; i++)
