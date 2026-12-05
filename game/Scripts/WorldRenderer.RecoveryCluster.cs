@@ -237,7 +237,10 @@ public partial class WorldRenderer
                     // Pliegue mate: sombra donde el tejido pasa de cara a
                     // revés; el revés húmedo difunde y pierde algo de luz.
                     float valley = 1f - Mathf.Abs(Mathf.Cos(reverse));
-                    ripple *= 1f - curlAmount * (.13f * valley + .09f * uv.Y * Mathf.SmoothStep(1.3f, 2.5f, reverse));
+                    float wetBack = Mathf.SmoothStep(1.3f, 2.5f, reverse);
+                    Vector2 turnedNormal = (-across * foldSide + sailUp * .24f).Normalized();
+                    normal = normal.Lerp(turnedNormal, .58f * wetBack).Normalized();
+                    ripple *= 1f - curlAmount * (.13f * valley + .09f * uv.Y * wetBack);
                 }
                 _clothColors[vertex] = SolarTint(sun, normal, alpha)
                     * new Color(ripple, ripple, ripple);

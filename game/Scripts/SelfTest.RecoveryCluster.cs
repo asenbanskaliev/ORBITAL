@@ -35,8 +35,12 @@ public static partial class SelfTest
             var cluster = PartCatalog.Require(CentralRecoveryModule.Id);
             using Image cloth = GD.Load<Texture2D>("res://Assets/Flight/Recovery/lona-central.svg").GetImage();
             Need(WorldRenderer.RecoveryHemUvForAudit.Count == 7
-                && WorldRenderer.RecoveryHemUvForAudit.All(uv => cloth.GetPixel(
-                    (int)(uv.X * cloth.GetWidth()), (int)(uv.Y * cloth.GetHeight())).A > .95f),
+                && WorldRenderer.RecoveryHemUvForAudit.All(uv =>
+                {
+                    int x = (int)(uv.X * cloth.GetWidth()), y = (int)(uv.Y * cloth.GetHeight());
+                    int edge = y + Mathf.CeilToInt(cloth.GetHeight() * .05f);
+                    return cloth.GetPixel(x, y).A > .95f && cloth.GetPixel(x, edge).A < .05f;
+                }),
                 "Algún pasador está en el fondo transparente, no cosido a la tela.");
             var renderer = new WorldRenderer();
             tree.Root.AddChild(renderer);
@@ -245,7 +249,7 @@ public static partial class SelfTest
                 async Task CompareHem(FlightSimulator state, string phase, double zoom = 1)
                 {
                     string Stamp() => FormattableString.Invariant(
-                        $"{state.Time:R};{state.Altitude:R};{state.CurrentBody.Name};{state.Mode};{state.RigidBody.Position.X:R};{state.RigidBody.Position.Y:R};{state.RigidBody.Velocity.X:R};{state.RigidBody.Velocity.Y:R};{vessel.TotalMass:R};{ParachuteRules.EffectiveDeployedArea(state):R}");
+                        $"{state.Time:R};{state.Altitude:R};{state.CurrentBody.CodeName};{state.Mode};{state.RigidBody.Position.X:R};{state.RigidBody.Position.Y:R};{state.RigidBody.Velocity.X:R};{state.RigidBody.Velocity.Y:R};{vessel.TotalMass:R};{ParachuteRules.EffectiveDeployedArea(state):R}");
                     string priorState = Stamp();
                     renderer.UsePriorHemForAudit = true;
                     using Image prior = await Capture(state, "costura-anterior-" + phase, zoom);
