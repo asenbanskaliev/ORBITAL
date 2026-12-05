@@ -11,20 +11,33 @@ public partial class Editor
 {
     private bool _tankVolumeClassicForAudit;
     private bool _tankVolumeNoReliefForAudit;
-    private static readonly ImageTexture?[] MountedTankTints = new ImageTexture?[32];
+    private static readonly ImageTexture?[][] MountedTankTints = new ImageTexture?[4][];
     private int _tankVolumeTextureBuilds;
-    private const int MountedTankWidthPx = 192;
-    private const int MountedTankHeightPx = 384;
 
-    private void DrawMountedTankVolume(PartInstance part, Rect2 target)
+    private readonly record struct MountedTankStyle(int Slot, int WidthPx, int HeightPx,
+        float JointLength, float Relief, float MatteGrain, bool HasHatch);
+
+    private static bool TryMountedTankStyle(string id, out MountedTankStyle style)
+    {
+        style = id switch
+        {
+            "tank_2x4" => new(0, 192, 384, 1, 1, 1, true),
+            "tank_1x2" => new(1, 128, 256, 1.16f, .84f, .38f, false),
+            _ => default
+        };
+        return style.WidthPx > 0;
+    }
+
+    private void DrawMountedTankVolume(PartInstance part, Rect2 target, MountedTankStyle style)
     {
         int rotation = part.Rotation & 3;
         var contacts = TankAssemblyContacts(part);
         int index = rotation * 4 + contacts + (_tankVolumeNoReliefForAudit ? 16 : 0);
-        var art = MountedTankTints[index];
+        var textures = MountedTankTints[style.Slot] ??= new ImageTexture?[32];
+        var art = textures[index];
         if (art is null)
         {
-            art = MountedTankTints[index] = MakeMountedTankVolume(rotation, contacts, !_tankVolumeNoReliefForAudit);
+            art = textures[index] = MakeMountedTankVolume(rotation, contacts, !_tankVolumeNoReliefForAudit, style);
             _tankVolumeTextureBuilds++;
         }
         DrawTextureRect(art, target, false);
@@ -59,16 +72,17 @@ public partial class Editor
         return (a ? 1 : 0) | (b ? 2 : 0);
     }
 
-    private static ImageTexture MakeMountedTankVolume(int rotation, int contacts, bool withRelief)
+    private static ImageTexture MakeMountedTankVolume(int rotation, int contacts, bool withRelief, MountedTankStyle style)
     {
-        var pixels = new byte[MountedTankWidthPx * MountedTankHeightPx * 4];
+        int width = style.WidthPx, height = style.HeightPx;
+        var pixels = new byte[width * height * 4];
         var lightXY = new Vector2(-.49f, -.34f).Rotated(rotation * Mathf.Pi * .5f);
         var key = new Vector3(lightXY.X, lightXY.Y, .80f).Normalized();
         var fill = new Vector3(-key.X * .60f, .16f, .80f).Normalized();
-        for (int iy = 0; iy < MountedTankHeightPx; iy++)
+        for (int iy = 0; iy < height; iy++)
         {
-            float v = (iy + .5f) / MountedTankHeightPx;
-            float edge = Mathf.Min(v, 1 - v);
+            float v = (iy + .5f) / height;
+            float edge = Mathf.Min(v, 1 - v) / style.JointLength;
             // Los collares estrechos se leen como unión. El cuerpo sigue siendo
             // un cilindro casi continuo, no una colección de paneles recortados.
             float collarRise = Mathf.SmoothStep(.042f, .048f, edge) * (1 - Mathf.SmoothStep(.080f, .089f, edge));
@@ -77,9 +91,9 @@ public partial class Editor
             float joint = 1 - Mathf.SmoothStep(.018f, .068f, edge);
             float nearTop = (contacts & 1) != 0 ? 1 - Mathf.SmoothStep(.012f, .116f, v) : 0;
             float nearBottom = (contacts & 2) != 0 ? Mathf.SmoothStep(.879f, .992f, v) : 0;
-            for (int ix = 0; ix < MountedTankWidthPx; ix++)
+            for (int ix = 0; ix < width; ix++)
             {
-                float x = 2 * (ix + .5f) / MountedTankWidthPx - 1;
+                float x = 2 * (ix + .5f) / width - 1;
                 float alpha = endMask * (1 - Mathf.SmoothStep(radius - .009f, radius + .006f, Mathf.Abs(x)));
                 if (alpha <= 0) continue;
                 float lateral = Mathf.Clamp(x / radius, -1, 1);
@@ -109,19 +123,19 @@ public partial class Editor
                 float brushed = Mathf.Sin(lateral * 51.4f + Mathf.Sin(v * 11.6f) * .16f) * .009f;
                 float raw = Grain(ix, iy) * .022f + Grain(ix / 5, iy / 22) * .016f;
                 float contactVariation = collar * Mathf.Sin(lateral * 18 + .9f) * .013f;
-                float plateTone = 1 - Mathf.SmoothStep(.86f, 1.04f, PlateDistance(lateral, v));
+                float plateTone = style.HasHatch ? 1 - Mathf.SmoothStep(.86f, 1.04f, PlateDistance(lateral, v)) : 0;
                 float value = irradiance * ao * (1 - joint * .048f - collar * .13f - seal * .13f)
-                    - weld * (.024f + .029f * forward) + (raw + brushed) * (.63f + .37f * forward) + contactVariation - plateTone * .038f;
+                    - weld * (.024f + .029f * forward) + (raw + brushed) * style.MatteGrain * (.63f + .37f * forward) + contactVariation - plateTone * .038f;
                 Color ceramic = new Color(.90f, .885f, .834f).Lerp(new Color(.73f, .76f, .74f),
                     collar * .57f + joint * .23f + (1 - forward) * .09f);
-                int p = (iy * MountedTankWidthPx + ix) * 4;
+                int p = (iy * width + ix) * 4;
                 pixels[p] = Channel(ceramic.R * value);
                 pixels[p + 1] = Channel(ceramic.G * value);
                 pixels[p + 2] = Channel(ceramic.B * value);
                 pixels[p + 3] = Channel(alpha);
             }
         }
-        using var image = Image.CreateFromData(MountedTankWidthPx, MountedTankHeightPx, false, Image.Format.Rgba8, pixels);
+        using var image = Image.CreateFromData(width, height, false, Image.Format.Rgba8, pixels);
         image.GenerateMipmaps();
         return ImageTexture.CreateFromImage(image);
 
@@ -132,15 +146,15 @@ public partial class Editor
             return Mathf.Sqrt(u * u + w * w);
         }
 
-        static float Relief(float s, float v)
+        float Relief(float s, float v)
         {
             float front = Mathf.Sqrt(Mathf.Max(0, 1 - s * s));
-            float d = Mathf.Min(v, 1 - v) + (1 - front) * .016f;
+            float d = Mathf.Min(v, 1 - v) / style.JointLength + (1 - front) * .016f;
             float rim = Mathf.SmoothStep(.039f, .051f, d) * (1 - Mathf.SmoothStep(.077f, .089f, d)) * .014f;
             float weldCenter = .70f + (1 - front) * .012f;
             float weld = (1 - Mathf.SmoothStep(0, .0045f, Mathf.Abs(v - weldCenter))) * .0049f;
-            float plate = (1 - Mathf.SmoothStep(.73f, 1f, PlateDistance(s, v))) * .009f;
-            return rim + weld + plate;
+            float plate = style.HasHatch ? (1 - Mathf.SmoothStep(.73f, 1f, PlateDistance(s, v))) * .009f : 0;
+            return (rim + weld + plate) * style.Relief;
         }
 
         static byte Channel(float value) => (byte)Mathf.RoundToInt(Mathf.Clamp(value, 0, 1) * 255);

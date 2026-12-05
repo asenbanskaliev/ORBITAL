@@ -103,8 +103,8 @@ public partial class Editor
             "gravity_ring_4x2" => new Rect2(0, 32, 128, 64),
             _ => TankRegion(part.Definition.Id),
         };
-        if (part.Definition.Id == "tank_2x4" && !_tankVolumeClassicForAudit)
-            DrawMountedTankVolume(part, target);
+        if (!_tankVolumeClassicForAudit && TryMountedTankStyle(part.Definition.Id, out var tankStyle))
+            DrawMountedTankVolume(part, target, tankStyle);
         else if (sourceRegion is Rect2 artRegion)
             DrawTextureRectRegion(art, target, artRegion);
         else

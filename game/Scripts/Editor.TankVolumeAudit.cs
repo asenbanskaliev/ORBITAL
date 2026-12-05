@@ -18,9 +18,12 @@ public partial class Editor
         GetWindow().ContentScaleSize = logical;
         GetWindow().Size = native;
         Localization.SetLanguage(detail ? Language.English : Language.Spanish);
-        _vessel = new Vessel(DeckText("Muestra · tanque 2×4", "Sample · 2×4 tank"));
-        var capsule = _vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
-        var tank = _vessel.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
+        string id = System.Environment.GetEnvironmentVariable("ORS_EDITOR_TANK_VARIANT") ?? "tank_2x4";
+        var definition = PartCatalog.Require(id);
+        Need(TryMountedTankStyle(id, out var style), "No hay un acabado montado para el tanque solicitado.");
+        _vessel = new Vessel(DeckText("Muestra · volumen de tanque", "Sample · tank volume"));
+        var capsule = _vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 2 + definition.Height);
+        var tank = _vessel.AddPart(definition, (2 - definition.Width) * .5, 2);
         var hawk = _vessel.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
         UpdateStatus();
         for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -48,7 +51,7 @@ public partial class Editor
         float scale = (float)native.X / logical.X;
         Rect2 At(Rect2 r) => new(r.Position * scale, r.Size * scale);
         Rect2 tankArea = At(Area(tank)), footprint = At(Area(tank).Grow(2));
-        Need(Changed(a, b, tankArea) > 950 && Changed(a, b, At(Area(capsule))) == 0
+        Need(Changed(a, b, tankArea) > Math.Max(280, tankArea.Area * .11f) && Changed(a, b, At(Area(capsule))) == 0
             && Changed(a, b, At(Area(hawk))) == 0 && Changed(a, b, At(button.GetGlobalRect())) == 0
             && ReferenceEquals(icon, button.Icon), "El piloto no se limita al tanque montado.");
         var padded = footprint.Grow(3);
@@ -82,17 +85,17 @@ public partial class Editor
         using var paintOnly = await CaptureEditorPieceArt("montaje-volumen-sin-relieve");
         _tankVolumeNoReliefForAudit = false;
         int reliefPixels = Changed(paintOnly, b, tankArea);
-        Need(reliefPixels > 180 && Changed(paintOnly, b, At(Area(capsule))) == 0
+        Need(reliefPixels > Math.Max(45, tankArea.Area * .012f) && Changed(paintOnly, b, At(Area(capsule))) == 0
             && Changed(paintOnly, b, At(Area(hawk))) == 0,
             "El relieve no se distingue de una simple textura o salió de la pieza.");
         SaveCrop(paintOnly, "detalle-sin-relieve");
-        GD.Print($"TANQUERELIEVE OK pixels={reliefPixels} aro=True cordon=True tapa=True");
+        GD.Print($"TANQUERELIEVE OK id={id} pixels={reliefPixels} aro=True cordon=True tapa={style.HasHatch}");
         GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={center - shadow:F3} extremos={center - nearTop:F3}/{center - nearBottom:F3} capsula=True hawk=True icono=True plano=True"));
 
         _vessel = new Vessel(DeckText("Muestra · espejos", "Sample · mirrored tanks"));
         _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 8);
         _vessel.AddPart(PartCatalog.Require("tank_4x8"), -2, 0);
-        var pair = _vessel.AddMirrored(PartCatalog.Require("tank_2x4"), 2, 3, 1, 0);
+        var pair = _vessel.AddMirrored(definition, 2, 3, 1, 0);
         UpdateStatus();
         _geometryPreview.Refresh(_vessel);
         Need(pair.First.Rotation == 1 && pair.Second.Rotation == 3 && TankAssemblyContacts(pair.First) == 1
@@ -108,7 +111,7 @@ public partial class Editor
             int x = (int)zone.GetCenter().X;
             float upper = Tone(mirrorB.GetPixel(x, (int)(zone.Position.Y + zone.Size.Y * .23f)));
             float lower = Tone(mirrorB.GetPixel(x, (int)(zone.Position.Y + zone.Size.Y * .80f)));
-            Need(Changed(mirrorA, mirrorB, zone) > 500 && upper - lower > .06f,
+            Need(Changed(mirrorA, mirrorB, zone) > Math.Max(200, zone.Area * .10f) && upper - lower > .06f,
                 "Al girar o reflejar, la luz dejó de venir del taller.");
         }
         int cached = _tankVolumeTextureBuilds;
