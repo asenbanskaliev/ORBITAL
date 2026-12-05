@@ -56,6 +56,7 @@ public partial class Editor
         rows.AddChild(_editorReason);
         _status = DeckReadout();
         _editorStageList = DeckReadout();
+        _editorStageList.AddThemeFontSizeOverride("font_size", 12);
         rows.AddChild(_status);
         rows.AddChild(_editorStageList);
         BuildQuickReview();
@@ -140,11 +141,22 @@ public partial class Editor
         RefreshEditorUtilityText();
         UpdateEditorReadiness(report, details);
 
-        var stages = _vessel.Stages.Where(stage => !stage.Jettisoned && stage.Parts.Any(part => part.Attached));
-        string header = DeckText("Etapas automáticas", "Automatic stages");
+        var stages = DesignStageAnalysis.Evaluate(_vessel);
+        string header = DeckText("Etapas · Δv / E/P", "Stages · Δv / T/W");
         string[] lines = stages.Select(stage =>
-            string.Format(DeckText("Etapa {0} · {1} piezas · {2:0.##} t", "Stage {0} · {1} parts · {2:0.##} t"),
-                stage.Index + 1, stage.Parts.Count(part => part.Attached), stage.WetMass)).ToArray();
+            string.Format(DeckText("E{0}: {1:0} m/s · {2:0.00}×{3}", "S{0}: {1:0} m/s · {2:0.00}×{3}"),
+                stage.Index + 1, stage.DeltaV, stage.ThrustToWeightAtOneG,
+                stage.NeedsUpperLiquid || stage.CoveredEngines > 0 ? " !" : "")).ToArray();
+        _editorStageList.MouseFilter = Control.MouseFilterEnum.Pass;
+        _editorStageList.TooltipText = DeckText(
+            "Δv ideal y empuje/peso a 1 g, reservando el combustible de cada etapa; sin pérdidas ni impulso de separación. ! Motor tapado o alimentación desde etapa superior.",
+            "Ideal Δv and thrust/weight at 1 g, reserving each stage's fuel; excludes losses and separation impulse. ! Covered engine or upper-stage fuel.")
+            + "\n" + string.Join("\n", stages.Select(s =>
+                string.Format(DeckText("E{0}: {1} piezas · {2:0.##} t al encender · {3:0.#} s · desalineación {4}",
+                    "S{0}: {1} parts · {2:0.##} t at ignition · {3:0.#} s · offset {4}"),
+                    s.Index + 1, s.Parts, s.MassAtIgnition, s.BurnSeconds,
+                    s.ThrustOffset is double offset ? $"{offset:0.##} m" : "—")));
+        _editorStageList.AccessibilityName = _editorStageList.TooltipText;
         _visibleStageRows = 1 + Mathf.Max(1, lines.Length);
         _editorStageList.Text = header + "\n" + (lines.Length == 0
             ? DeckText("Sin etapas para mostrar.", "No stages to show.")
@@ -185,6 +197,9 @@ public partial class Editor
                 throw new System.InvalidOperationException(
                     $"No se preparó la bahía de dos etapas: tamaño={GetWindow().Size}, deseado={fixtureSize}, etapas={_vessel.Stages.Count}, plano={_vessel.Validate()}");
         }
+        // La prueba de idioma restaura el plano anterior; refrescar sus datos antes de medir.
+        UpdateStatus(allowTutorialRecord: false);
+        QueueRedraw();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         LayoutCompactDeck();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -203,6 +218,13 @@ public partial class Editor
         bool stagesImage = await CaptureEditorDeck("etapas");
         var detailsScroll = (ScrollContainer)_editorDetails.GetChild(0);
         bool stageFit = _visibleStageRows != 3 || (_editorStageList.GetLineCount() == 3 && !detailsScroll.GetVScrollBar().IsVisibleInTree());
+        var estimates = DesignStageAnalysis.Evaluate(_vessel);
+        stageFit &= estimates.Count == 0 || (_editorStageList.Text.Contains("m/s")
+            && _editorStageList.Text.Contains("×") && _editorStageList.TooltipText.Contains("1 g") 
+            && estimates.All(s => _editorStageList.Text.Contains($"{s.DeltaV:0} m/s")));
+        GD.Print($"EDITORSTAGEBUDGET {(stageFit ? "OK" : "FALLO")} rows={estimates.Count} visible={stageFit} lines={_editorStageList.GetLineCount()} scroll={detailsScroll.GetVScrollBar().IsVisibleInTree()} width={_editorStageList.Size.X}");
+        if (!stageFit)
+            throw new System.InvalidOperationException($"Presupuesto no visible: filas={estimates.Count}, líneas={_editorStageList.GetLineCount()}, texto={_editorStageList.Text}");
         Click(_editorMenu.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool menu = EditorMenuFits() && _utilityItems.Visible && !_utilityHelp.Visible
