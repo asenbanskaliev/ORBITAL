@@ -17,6 +17,12 @@ public static class ProgressTransaction
     internal const string JournalName = "progress.pending.json";
     private const int Version = 2;
     private const long MaxJournalBytes = 16L * PlayerFile.MaxFileBytes;
+    // El diario es un archivo JSON, nunca HTML. Evitar el escape redundante
+    // de comillas Unicode reduce la escritura sin cambiar el esquema v2.
+    private static readonly JsonSerializerOptions JournalOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
     private static readonly string[] Members = { "carrera.json", "mejoras.json", "desafios.json", "partida.json" };
 
     [ThreadStatic]
@@ -75,8 +81,8 @@ public static class ProgressTransaction
     private static void Commit(string root, Payload payload)
     {
         Validate(payload);
-        string body = JsonSerializer.Serialize(payload);
-        string envelope = JsonSerializer.Serialize(new Journal(Version, body, Hash(body)));
+        string body = JsonSerializer.Serialize(payload, JournalOptions);
+        string envelope = JsonSerializer.Serialize(new Journal(Version, body, Hash(body)), JournalOptions);
         string journalPath = Path.Combine(root, JournalName);
         // El diario completo se confirma antes de tocar los miembros.
         PlayerFile.WriteCore(journalPath, envelope, MaxJournalBytes);
@@ -165,9 +171,12 @@ public static class ProgressTransaction
             // La compra normal conserva la rotación histórica de los tres.
             // Repetir tras un cierre no rota otra vez un respaldo ya aplicado.
             string? existing = null;
-            try { existing = ReadLimited(target); }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            if (recovering)
+            {
+                try { existing = ReadLimited(target); }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+            }
             if (!recovering || !string.Equals(existing, content, StringComparison.Ordinal))
                 PlayerFile.WriteCore(target, content);
             AppliedHook?.Invoke(i + 1);

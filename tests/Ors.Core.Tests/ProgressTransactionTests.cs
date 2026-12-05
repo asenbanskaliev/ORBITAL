@@ -205,6 +205,53 @@ public sealed class ProgressTransactionTests : IDisposable
     }
 
     [Fact]
+    public void DiarioCompacto_ConservaContenidoExactoYReduceElTamano()
+    {
+        var world = Ors.Core.World.DefaultSolarSystem.Create();
+        var body = world.Require("Earth");
+        var fleet = new Ors.Core.Physics.VesselFleet(world);
+        for (int i = 0; i < 10; i++)
+        {
+            var vessel = TestVessels.SingleStage();
+            vessel.Name = $"Nave {i} \"Órbita\" <prueba> \\";
+            var sim = fleet.Add(vessel, body, new Ors.Core.Orbital.OrbitalState(0,
+                new Ors.Core.Numerics.Vec2d(body.Radius + 100_000, 0), Ors.Core.Numerics.Vec2d.Zero));
+            sim.SetOrbit(100_000);
+        }
+        string path = Path.Combine(_root, "partida.json");
+        var progress = new ChallengeProgress();
+        string expected = SaveSlotService.CaptureJson(fleet.Active!, fleet, null, null);
+        string previousBody = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Career = (string?)null, Upgrades = (string?)null, Challenges = progress.ToJson(), Flight = expected
+        });
+        string previousJournal = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Version = 2, Payload = previousBody,
+            Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(previousBody)))
+        });
+        ProgressTransaction.AppliedHook = count => { if (count == 0) throw new IOException("Corte"); };
+        try
+        {
+            Assert.Throws<IOException>(() => SaveSlotService.Save(fleet.Active!, fleet, path, challenges: progress));
+        }
+        finally { ProgressTransaction.AppliedHook = null; }
+        string journal = File.ReadAllText(Journal);
+        int currentBytes = System.Text.Encoding.UTF8.GetByteCount(journal);
+        int previousBytes = System.Text.Encoding.UTF8.GetByteCount(previousJournal);
+        // Se exige una reducción real; el porcentaje depende del contenido.
+        Assert.True(currentBytes < previousBytes, $"Diario actual={currentBytes}, anterior={previousBytes}");
+        using var parsed = System.Text.Json.JsonDocument.Parse(journal);
+        Assert.Equal(2, parsed.RootElement.GetProperty("Version").GetInt32());
+        string payload = parsed.RootElement.GetProperty("Payload").GetString()!;
+        using var decoded = System.Text.Json.JsonDocument.Parse(payload);
+        Assert.Equal(expected, decoded.RootElement.GetProperty("Flight").GetString());
+        Assert.True(ProgressTransaction.Recover(_root));
+        Assert.Equal(expected, File.ReadAllText(path));
+        Assert.Equal(10, FleetSaveService.LoadFile(path, world).Count);
+    }
+
+    [Fact]
     public void DiarioV1_SeRecuperaSinPerderCompatibilidad()
     {
         var career = Career(4321);
