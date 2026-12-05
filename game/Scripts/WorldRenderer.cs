@@ -1271,6 +1271,7 @@ public partial class WorldRenderer : Node2D
 
     private void DrawMap(Vector2 size)
     {
+        BeginObjectiveSlotFrame(size);
         CelestialBody body = Sim.CurrentBody;
         ConicOrbit? orbit = Sim.CurrentOrbit;
 
@@ -1493,6 +1494,7 @@ public partial class WorldRenderer : Node2D
             points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
         }
 
+        RecordObjectivePath(points);
         var color = MapForecastTraceInk;
         if (ReadableOrbitalMap)
             DrawStyledOrbitalTrace(points, color, PredictedMapPattern);
@@ -1590,6 +1592,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
+        RecordObjectivePath(points);
         if (planned)
             DrawStyledOrbitalTrace(points, color, PlannedMapPattern);
         else
