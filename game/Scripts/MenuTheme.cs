@@ -93,6 +93,11 @@ internal static class MenuTheme
             "flight" => "M3 14c3 2 6 2 9-1l6-6 3-4-4 3-6 6c-3 3-3 6-1 9",
             "career" => "M4 20V4m1 1h14l-4 4 4 4H5",
             "settings" => "M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6",
+            "difficulty" => "M4 20v-4h4v4m2 0V11h4v9m2 0V6h4v14",
+            "exit" => "M11 4H4v16h7m1-8h9m-4-4 4 4-4 4",
+            "examples" => "M5 5h14v11H5zM8 19h8m-7-9 3 3 3-3",
+            "example-service" => "M12 3l4 6v8H8V9l4-6zm-4 8H5v7m11-7h3v7m-7-1v4",
+            "example-cargo" => "M5 7l7-4 7 4v10l-7 4-7-4zm0 0 7 4 7-4m-7 4v10",
             _ => null,
         };
         if (strokes is null) return null;

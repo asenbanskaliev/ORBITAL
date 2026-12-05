@@ -53,43 +53,34 @@ public partial class Menu : Control
         var background = CreateFrontispiece();
         AddChild(background);
         float left = Mathf.Max(30, (size.X - Mathf.Min(size.X - 100, 1460)) * .5f);
-        float top = Mathf.Clamp(size.Y * .105f, 42, 105);
-        float titleWidth = Mathf.Min(630, size.X - left * 2);
+        float top = Mathf.Clamp(size.Y * (size.Y < 580 ? .09f : .105f), 42, 105);
 
-        var title = new Label
-        {
-            Text = Localization.Get("app.title"),
-            Position = new Vector2(left, top),
-            Size = new Vector2(titleWidth, 57),
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        MenuTheme.Heading(title, size.X < 1100 ? 34 : 43);
-        Remember(title, "app.title");
+        var title = MakeWordmark();
+        title.Position = new Vector2(left, top);
         AddChild(title);
 
         var subtitle = new Label
         {
-            Text = Localization.Get("app.slogan"),
-            Position = new Vector2(left, top + 55),
+            Text = "ROCKET SIMULATOR",
+            Position = new Vector2(left, top + 72),
             Size = new Vector2(400, 30),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        MenuTheme.Text(subtitle, 19);
-        Remember(subtitle, "app.slogan");
+        MenuTheme.Heading(subtitle, 17);
         AddChild(subtitle);
 
         var tagline = new Label
         {
-            Text = Localization.Get("app.tagline"),
-            Position = new Vector2(left, top + 86),
+            Text = Localization.Get("app.slogan"),
+            Position = new Vector2(left, top + 96),
             Size = new Vector2(560, 24),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
         MenuTheme.Text(tagline, 12, subdued: true);
-        Remember(tagline, "app.tagline");
+        Remember(tagline, "app.slogan");
         AddChild(tagline);
 
-        float rowsTop = top + 119;
+        float rowsTop = top + 125;
 
         var column = new VBoxContainer
         {
@@ -103,36 +94,59 @@ public partial class Menu : Control
         var build = MakeButton("menu.build", OnBuild, hasSave ? MenuButtonRole.Secondary : MenuButtonRole.Primary);
         column.AddChild(hasSave ? primary : build);
         column.AddChild(hasSave ? build : primary);
-        column.AddChild(MakeButton("menu.quick", OnQuickStart));
-        column.AddChild(MakeButton("menu.career", OnCareer));
+        var quick = MakeButton("menu.quick", OnQuickStart);
+        var career = MakeButton("menu.career", OnCareer);
+        column.AddChild(quick);
+        column.AddChild(career);
         column.AddChild(MakeButton("menu.settings", OnSettings));
         column.AddChild(MakeButton("menu.difficulty", OnDifficulty));
         column.AddChild(MakeButton("menu.quit", OnQuit));
 
         AddChild(column);
 
-        // Naves de ejemplo: se lanzan sin pasar por el editor. Van en una
-        // columna aparte para no alargar el menu principal.
-        var examples = new VBoxContainer
-        {
-            Position = new Vector2(left + 296, rowsTop + 51),
-            CustomMinimumSize = new Vector2(260, 0),
-        };
-
-        var examplesTitle = new Label { Text = Localization.Get("menu.examples") };
-        MenuTheme.Heading(examplesTitle, 14);
-        Remember(examplesTitle, "menu.examples");
+        // Compañero de «Partida rápida», no de Construir: abrir el
+        // catálogo nunca lanza nada; cada opción dice qué va a lanzar.
+        var side = new VBoxContainer { CustomMinimumSize = new Vector2(260, 0), Name = "MenuExamplesSide" };
+        side.AddThemeConstantOverride("separation", 6);
+        AddChild(side);
+        var examples = new VBoxContainer { Name = "MenuExampleChoices", Visible = false };
+        examples.AddThemeConstantOverride("separation", 3);
+        var browse = MakeButton("menu.examples", () => { }, MenuButtonRole.Selector);
+        browse.Name = "MenuExamplesToggle";
+        browse.ToggleMode = true;
+        browse.Icon = MenuTheme.Icon("examples");
+        side.AddChild(browse);
+        side.AddChild(examples);
+        var examplesTitle = new Label { Text = Localization.Get("menu.examples.launchHint") };
+        MenuTheme.Text(examplesTitle, 13, subdued: true);
+        Remember(examplesTitle, "menu.examples.launchHint");
         examples.AddChild(examplesTitle);
 
+        var choices = new List<Button>();
         foreach (ExampleShip ship in ExampleShips.All)
         {
-            // El nombre del boton sale de la tabla y no de `DisplayName`: el
-            // jugador lo lee y tiene que seguir el idioma, que es lo que
-            // `Remember` logra al reescribirlo cuando se cambia en los ajustes.
-            examples.AddChild(MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship)));
+            var choice = MakeButton(ExampleShips.NameKey(ship.Id), () => LaunchExample(ship));
+            choice.Icon = MenuTheme.Icon(ship.Id == "servicio" ? "example-service" : "example-cargo");
+            choices.Add(choice);
+            examples.AddChild(choice);
         }
-
-        AddChild(examples);
+        void LinkExamples(bool open)
+        {
+            examples.Visible = open;
+            browse.AccessibilityDescription = Localization.Get(open ? "menu.examples.expanded" : "menu.examples.collapsed");
+            quick.FocusNext = quick.GetPathTo(browse);
+            browse.FocusPrevious = browse.GetPathTo(quick);
+            browse.FocusNext = browse.GetPathTo(open ? choices[0] : career);
+            career.FocusPrevious = career.GetPathTo(open ? choices[^1] : browse);
+            choices[0].FocusPrevious = choices[0].GetPathTo(browse);
+            choices[^1].FocusNext = choices[^1].GetPathTo(career);
+        }
+        browse.Toggled += LinkExamples;
+        LinkExamples(false);
+        _exampleToggle = browse;
+        _refreshExampleText = () => LinkExamples(browse.ButtonPressed);
+        var motion = MakeMotionToggle();
+        AddChild(motion);
 
         // El aviso va debajo de la columna y no en un `y` fijo: en 492,4 caia
         // dentro de la banda de botones (302,4..586,4) y tapaba "Dificultad" y
@@ -156,16 +170,16 @@ public partial class Menu : Control
         {
             Vector2 frame = GetViewportRect().Size;
             float x = Mathf.Max(30, (frame.X - Mathf.Min(frame.X - 100, 1460)) * .5f);
-            float y = Mathf.Clamp(frame.Y * .105f, 42, 105);
+            float y = Mathf.Clamp(frame.Y * (frame.Y < 580 ? .09f : .105f), 42, 105);
             title.Position = new Vector2(x, y);
-            title.Size = new Vector2(Mathf.Min(630, frame.X - 2 * x), 57);
-            MenuTheme.Heading(title, frame.X < 1100 ? 34 : 43);
-            subtitle.Position = new Vector2(x, y + 55);
-            tagline.Position = new Vector2(x, y + 86);
-            column.Position = new Vector2(x, y + 119);
-            examples.Position = new Vector2(x + 296, y + 170);
+            subtitle.Position = new Vector2(x, y + 72);
+            tagline.Position = new Vector2(x, y + 96);
+            column.Position = new Vector2(x, y + 125);
+            side.Position = new Vector2(x + 282, column.Position.Y + 80);
+            motion.Position = new Vector2(frame.X - motion.GetCombinedMinimumSize().X - 20, frame.Y - 51);
             _status.Position = new Vector2(x, column.Position.Y + column.GetCombinedMinimumSize().Y + statusSeparation);
         }
+        Reposition();
         Resized += Reposition;
         AddMapCreditsLink();
         if (!SelfTest.HasFlag("--menu-test")) (hasSave ? primary : build).CallDeferred(Control.MethodName.GrabFocus);
@@ -206,8 +220,8 @@ public partial class Menu : Control
                                 $"esperadas={expected} piezas_ok={piecesOk}");
             }
 
-            GD.Print($"MENUTEST botones={column.GetChildCount()} titulo=\"{title.Text}\" naves={shipButtons} " +
-                     $"idioma_arranque={Localization.Current} lema=\"{subtitle.Text}\"");
+            GD.Print($"MENUTEST botones={column.GetChildCount()} titulo=\"{Localization.Get("app.title")}\" naves={shipButtons} " +
+                     $"idioma_arranque={Localization.Current} lema=\"{tagline.Text}\"");
             GD.Print($"MENUTEST naves_ejemplo={string.Join(",", shipReports)}");
 
             // Geometria de lo que el menu ocupa. El menu es un Control del
@@ -220,7 +234,7 @@ public partial class Menu : Control
                 .Merge(SelfTest.OccupiedRect(subtitle))
                 .Merge(SelfTest.OccupiedRect(tagline))
                 .Merge(SelfTest.OccupiedRect(column))
-                .Merge(SelfTest.OccupiedRect(examples))
+                .Merge(SelfTest.OccupiedRect(side))
                 .Merge(SelfTest.OccupiedRect(_status));
             int menuMargin = SelfTest.SmallestMargin(occupied, viewport);
             bool menuFits = SelfTest.InsideScreen(occupied, viewport);
@@ -239,7 +253,7 @@ public partial class Menu : Control
             // y el veredicto, y no solo un `False`.
             Rect2 statusRect = SelfTest.OccupiedRect(_status);
             Rect2 columnRect = SelfTest.OccupiedRect(column);
-            Rect2 examplesRect = SelfTest.OccupiedRect(examples);
+            Rect2 examplesRect = SelfTest.OccupiedRect(side);
 
             // Separacion minima contra la columna: 4 px de contorno por cada
             // caja (2 x 4) mas 8 px de aire real. Con menos, los contornos se
@@ -274,7 +288,7 @@ public partial class Menu : Control
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
     }
 
-    private static ColorRect CreateFrontispiece()
+    private ColorRect CreateFrontispiece()
     {
         var scene = new ColorRect { Color = MenuTheme.Backdrop, MouseFilter = MouseFilterEnum.Ignore };
         scene.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -287,6 +301,7 @@ public partial class Menu : Control
         material.SetShaderParameter("earth_albedo", earth);
         material.SetShaderParameter("earth_clouds", cloud);
         scene.Material = material;
+        _heroMaterial = material;
         scene.Color = Colors.White;
         return scene;
     }
@@ -307,6 +322,8 @@ public partial class Menu : Control
             "menu.quick" => "flight",
             "menu.career" => "career",
             "menu.settings" => "settings",
+            "menu.difficulty" => "difficulty",
+            "menu.quit" => "exit",
             _ => "",
         });
         button.AddThemeFontSizeOverride("font_size", 16);
@@ -352,6 +369,8 @@ public partial class Menu : Control
             }
         }
 
+        _refreshExampleText?.Invoke();
+        RefreshMotionText();
         if (_statusKey is not null)
         {
             _status.Text = Localization.Get(_statusKey);
