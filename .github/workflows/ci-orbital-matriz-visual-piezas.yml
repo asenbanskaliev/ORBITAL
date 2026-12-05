@@ -45,7 +45,7 @@ jobs:
           $main = 'run/main_scene="res://Scenes/Menu.tscn"'
           if (!$source.Contains($main)) { throw 'Cambió la escena inicial' }
           try {
-            [IO.File]::WriteAllText($project, $source.Replace($main, 'run/main_scene="res://Scenes/QA/EditorVisualMatrixAudit.tscn"'))
+            [IO.File]::WriteAllText($project, $source.Replace($main, 'run/main_scene="res://Diagnostics/EditorVisualMatrixAudit.tscn"'))
             & $godot --headless --path game --export-release "Windows Desktop" "$exe"
             if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
           } finally {
