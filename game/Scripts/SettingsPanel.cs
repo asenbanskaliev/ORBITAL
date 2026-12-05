@@ -67,7 +67,7 @@ public partial class SettingsPanel : CanvasLayer
     private Window? _window;
 
     /// <summary>Clave del texto que muestra la linea de estado.</summary>
-    private string _statusKey = "settings.saved";
+    private string? _statusKey;
 
     /// <summary>
     /// Tecla que el mensaje de estado nombra, si la frase la lleva. Se guarda la
@@ -128,7 +128,8 @@ public partial class SettingsPanel : CanvasLayer
 
         var dim = new ColorRect
         {
-            Color = MenuTheme.Dim,
+            Name = "SettingsBackdrop",
+            Color = MenuTheme.Backdrop,
             Size = size,
         };
         AddChild(dim);
@@ -148,7 +149,7 @@ public partial class SettingsPanel : CanvasLayer
         MenuTheme.Heading(title, 30);
         Remember(title, "settings.title");
         column.AddChild(title);
-        _savingExplanation = new Label();
+        _savingExplanation = new Label { Name = "SettingsSavingExplanation" };
         MenuTheme.Text(_savingExplanation, 13, subdued: true);
         column.AddChild(_savingExplanation);
         var panes = new HBoxContainer { Name = "SettingsPanes" };
@@ -298,7 +299,7 @@ public partial class SettingsPanel : CanvasLayer
             VerticalAlignment = VerticalAlignment.Center,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-            Text = Localization.Get(_statusKey),
+            Name = "SettingsStatus",
             CustomMinimumSize = new Vector2(450, 36),
         };
         MenuTheme.Text(_status, 13, subdued: true);
@@ -784,7 +785,7 @@ public partial class SettingsPanel : CanvasLayer
             return;
         }
 
-        string text = Localization.Get(_statusKey);
+        string text = _statusKey is null ? string.Empty : Localization.Get(_statusKey);
 
         _status.Text = _statusPressed is Key pressed
             ? string.Format(text, KeyMap.KeyLabel(pressed))

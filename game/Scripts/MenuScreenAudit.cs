@@ -78,6 +78,12 @@ public partial class MenuScreenAudit : Node
                 && GetViewport().GetVisibleRect().Encloses(back.GetGlobalRect()), "Ajustes o Volver no caben.");
             if (!_before)
             {
+                var backing = panel.FindChild("SettingsBackdrop", true, false) as ColorRect;
+                var saving = panel.FindChild("SettingsSavingExplanation", true, false) as Label;
+                var status = panel.FindChild("SettingsStatus", true, false) as Label;
+                Need(backing is not null && Mathf.IsEqualApprox(backing.Color.A, 1)
+                    && saving?.Text == Localization.Get("settings.changesSavedImmediately")
+                    && status?.Text == string.Empty, "Ajustes transparenta el menú o repite el aviso inicial.");
                 var language = panel.FindChild("Language", true, false) as OptionButton ?? throw new InvalidOperationException("Falta Idioma.");
                 Need(GetViewport().GuiGetFocusOwner() == language, "Foco inicial de Ajustes incorrecto.");
                 var help = panel.FindChild("SettingsOptionExplanation", true, false) as Label ?? throw new InvalidOperationException("Falta ayuda contextual.");
