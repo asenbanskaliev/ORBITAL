@@ -80,15 +80,23 @@ public partial class Main
             "No se recibio una aproximacion limpia con la capsula original");
         try
         {
+            // El centro de masa cambia al desacoplar y una nave aún girando
+            // transmite una velocidad tangencial al nuevo centro. No basta
+            // atravesar la actitud correcta durante una maniobra de giro.
             double error = Steer(flight.RigidBody.Position.Normalized);
-            for (int frames = 0; frames < 3000 && Math.Abs(error) > 0.015; frames++)
+            bool Settled() => Math.Abs(error) <= 0.015 && Math.Abs(flight.RigidBody.AngularVelocity) <= 0.02;
+            for (int frames = 0; frames < 3000 && !Settled(); frames++)
             {
                 Guard(1, crewStack);
                 await C22Wait(tree, 1);
                 error = Steer(flight.RigidBody.Position.Normalized);
             }
-            C22RequireFlight(Math.Abs(error) <= 0.015, "A/D no alineo la separacion radial lejos de la atmosfera");
+            C22RequireFlight(Settled(),
+                $"A/D no estabilizo el desacople radial: error={error:F5} giro={flight.RigidBody.AngularVelocity:F5}");
             ReleaseTurn();
+            var preview = ship.PreviewStageSeparation();
+            GD.Print(FormattableString.Invariant(
+                $"MOONROUNDTRIPTST SEPARATION BEFORE peri={(flight.CurrentOrbit?.Periapsis ?? double.NaN) - earth.Radius:F3} error={error:F5} giro={flight.RigidBody.AngularVelocity:F5} dv={preview.DeltaV:F5}"));
             C22TapFlightKey(Key.Space);
             await C22Wait(tree, 2);
             Guard(2, capsule);
