@@ -229,7 +229,7 @@ public class TelemetryTests
         }
 
         Assert.Equal(3, recorder.Log(10).Count);
-        Assert.Equal(1, recorder.Log(1).Count);
+        Assert.Single(recorder.Log(1));
 
         Assert.Throws<ArgumentOutOfRangeException>(() => recorder.Log(0));
         Assert.Throws<ArgumentOutOfRangeException>(() => recorder.Log(-1));

@@ -10,7 +10,7 @@ public partial class Editor
     private Panel _editorUtility = null!;
     private VBoxContainer _utilityItems = null!, _utilityHelp = null!;
     private Label _utilityTitle = null!, _helpTitle = null!, _helpMouse = null!, _helpBuild = null!, _helpFiles = null!;
-    private Button _utilityDetails = null!, _utilityShortcuts = null!, _utilityUpgrades = null!, _utilityBack = null!;
+    private Button _utilityDetails = null!, _utilityShortcuts = null!, _utilityUpgrades = null!, _utilityPlans = null!, _utilityBack = null!;
     private readonly Dictionary<PartCategory, Label> _editorCategoryLabels = new();
     private int _visibleStageRows = 2;
 
@@ -37,6 +37,7 @@ public partial class Editor
             UpdateStatus();
             QueueRedraw();
         });
+        _utilityPlans = UtilityAction(_utilityItems, "MenuNamedPlans", ShowNamedPlans);
         _utilityHelp = UtilityStack();
         _utilityHelp.Visible = false;
         _helpTitle = UtilityLabel(_utilityHelp, "HelpTitle");
@@ -67,7 +68,7 @@ public partial class Editor
         return label;
     }
 
-    private static Button UtilityAction(VBoxContainer parent, string name, System.Action action)
+    private static Button UtilityAction(BoxContainer parent, string name, System.Action action)
     {
         var button = new Button
         {
@@ -109,7 +110,7 @@ public partial class Editor
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         float width = Mathf.Clamp(screenWidth - gridRight - 20, 138, 248);
         _editorUtility.Position = new Vector2(screenWidth - width - 12, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 153 : 122);
+        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 153 : 152);
     }
 
     private void LayoutEditorPalette()
@@ -126,6 +127,7 @@ public partial class Editor
         _utilityDetails.Text = DeckText("Datos del diseño", "Design details");
         _utilityShortcuts.Text = _helpTitle.Text = DeckText("Atajos", "Controls");
         _utilityUpgrades.Text = DeckText("Mejoras", "Upgrades");
+        _utilityPlans.Text = DeckText("Mis planos", "My blueprints");
         _helpMouse.Text = DeckText("Clic izquierdo: colocar; derecho: quitar.", "Left click: place; right click: remove.");
         _helpBuild.Text = DeckText("R: girar. X: simetría. F7: mejoras.", "R: rotate. X: symmetry. F7: upgrades.");
         _helpFiles.Text = DeckText("F5: guardar. F9: abrir el diseño.", "F5: save. F9: open the design.");

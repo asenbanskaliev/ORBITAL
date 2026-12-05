@@ -195,6 +195,7 @@ public class CareerTests
     {
         var starter = CareerRules.NewCareer();
         double[] payable = PartCatalog.All
+            .Where(part => part.Id != CentralRecoveryModule.Id)
             .Where(part => !CareerRules.IsUnlocked(starter, part.Id))
             .Select(part => (double)CareerRules.PriceOf(part.Id))
             .ToArray();
@@ -235,10 +236,12 @@ public class CareerTests
         double remaining = looseParts + upgrades - CareerRules.StartingFunds;
         int flights = (int)System.Math.Ceiling(remaining / CareerRules.MissionReward);
 
-        Assert.Equal(3_222.0, looseParts, 6);
+        int optional = CareerRules.PriceOf(CentralRecoveryModule.Id);
+        Assert.Equal(3_222.0, looseParts - optional, 6);
         Assert.Equal(2_900.0, upgrades, 6);
-        Assert.Equal(4_922.0, remaining, 6);
-        Assert.Equal(25, flights);
+        Assert.Equal(4_922.0, remaining - optional, 6);
+        Assert.Equal(25, (int)System.Math.Ceiling((remaining - optional) / CareerRules.MissionReward));
+        Assert.Equal(26, flights);
     }
 
     [Fact]

@@ -1,0 +1,114 @@
+name: ORBITAL · Créditos de mapa y distribución · Windows
+on:
+  push:
+    branches: [candidate/orbital-creditos-mapas-20261205]
+permissions:
+  contents: read
+concurrency:
+  group: creditos-mapa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  exportacion-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar la solución del juego, probar el núcleo y exportar
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-creditos-mapa')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          & ./tools/copiar-creditos-mapa.ps1 -CarpetaExportacion $out
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-creditos-mapa.sha256')
+          "ORS_CREDIT_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Abrir el crédito con ratón, verificar scroll y contrastar PCK y ZIP
+        shell: pwsh
+        run: |
+          $root = Split-Path -Parent $env:ORS_CREDIT_EXE
+          $sidecar = Join-Path $root 'CREDITOS-MAPA'
+          $mapIndex = 'Assets/PlanetMaps/CREDITOS-MAPA.json'
+          $data = Get-Content -LiteralPath (Join-Path $sidecar $mapIndex) -Raw | ConvertFrom-Json
+          $relativePaths = @($mapIndex) + @($data.registros | ForEach-Object { if ($_.aviso) { $_.aviso } })
+          $count = @($data.registros).Count
+          $docs = $relativePaths.Count - 1
+          $expected = foreach ($path in $relativePaths) {
+            $shaside = (Get-FileHash -LiteralPath (Join-Path $sidecar $path)).Hash
+            $shasource = (Get-FileHash -LiteralPath (Join-Path 'game' $path)).Hash
+            if ($shaside -ne $shasource) { throw "Aviso externo distinto: $path" }
+            "$shasource  $path"
+          }
+          $checks = Get-Content -LiteralPath (Join-Path $sidecar 'SHA256SUMS.txt')
+          if (Compare-Object @($expected) @($checks)) { throw 'El índice del ZIP no coincide con los documentos' }
+          $evidence = (New-Item -ItemType Directory -Path 'orbital-creditos-mapa-evidence').FullName
+          Copy-Item -LiteralPath $sidecar -Destination $evidence -Recurse
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; Lang='es'},
+                              @{Size='1920x1080'; Label='1080p-en'; Lang='en'},
+                              @{Size='960x540'; Label='compacto-es'; Lang='es'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $evidence $case.Label)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-creditos-$($case.Label)")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAP_CREDIT_WINDOW=$case.Size
+            $env:ORS_MAP_CREDIT_LANG=$case.Lang
+            $env:ORS_MAP_CREDIT_CAPTURE=(Join-Path $folder 'credito.png')
+            $log = Join-Path $folder 'credito.log'
+            $opciones = @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--log-file',('"{0}"' -f $log),'--','--creditos-mapa-export-test')
+            $p = Start-Process -FilePath $env:ORS_CREDIT_EXE -WorkingDirectory $root -PassThru -ArgumentList $opciones
+            try {
+              if (!$p.WaitForExit(45000)) { throw "Tiempo agotado al abrir los créditos en $($case.Label)" }
+              $p.Refresh()
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or !$trace.Contains("MAPCREDIT OK lang=$($case.Lang) groups=$count notices=$docs mouse=True scroll=True") -or
+                  $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR|MAPCREDIT ERROR)' -or
+                  !(Test-Path -LiteralPath $env:ORS_MAP_CREDIT_CAPTURE -PathType Leaf)) {
+                throw "No funcionaron los créditos en $($case.Label)"
+              }
+              foreach ($line in $expected) {
+                if (!$trace.Contains("MAPCREDIT PCK $line")) { throw "Falta o no coincide un crédito en el PCK: $line" }
+              }
+              if (([regex]::Matches($trace,'(?m)^MAPCREDIT PCK ').Count) -ne $relativePaths.Count) {
+                throw "Número de avisos incoherente en $($case.Label)"
+              }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+            }
+          }
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-creditos-mapa.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'El binario o los avisos cambiaron entre pruebas' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $evidence 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $evidence 'integridad.txt')
+      - name: Conservar capturas nativas, avisos y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-creditos-mapa-win
+          path: orbital-creditos-mapa-evidence/
+          if-no-files-found: warn
+          retention-days: 7
