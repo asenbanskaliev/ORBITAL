@@ -2442,8 +2442,6 @@ public partial class Editor : Node2D
     {
         if (_namedPlansOverlay is { Visible: true })
         {
-            if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape })
-                CancelNamedPlan();
             GetViewport().SetInputAsHandled();
             return;
         }

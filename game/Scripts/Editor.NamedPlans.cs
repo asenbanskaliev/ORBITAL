@@ -107,9 +107,32 @@ public partial class Editor
     private void LayoutNamedPlans()
     {
         Vector2 view = GetViewportRect().Size;
+        _namedPlansOverlay.Size = view;
         _namedPlansPanel.Size = new Vector2(Mathf.Min(view.X - 30, 530), Mathf.Min(view.Y - 30, 390));
         _namedPlansPanel.Position = (view - _namedPlansPanel.Size) * .5f;
         _namedPlanPreview.QueueRedraw();
+    }
+
+    public override void _Input(InputEvent @event)
+    {
+        if (_namedPlansOverlay is not { Visible: true })
+            return;
+
+        if (@event is InputEventKey { Pressed: true, Keycode: Key.Escape })
+        {
+            CancelNamedPlan();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        // _UnhandledInput llega después de la GUI: no puede evitar que un
+        // botón del editor procese una pulsación bajo el fondo del modal.
+        if (@event is InputEventMouseButton { Pressed: true } mouse)
+        {
+            Vector2 point = _namedPlansPanel.GetGlobalTransformWithCanvas().AffineInverse() * mouse.Position;
+            if (!new Rect2(Vector2.Zero, _namedPlansPanel.Size).HasPoint(point))
+                GetViewport().SetInputAsHandled();
+        }
     }
 
     private void ShowNamedPlans()

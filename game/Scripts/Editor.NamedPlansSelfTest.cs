@@ -48,7 +48,9 @@ public partial class Editor
             Click(menuPoint);
             CheckNamedPlans(_namedPlansOverlay.Visible && !_editorUtility.Visible
                 && ReferenceEquals(_vessel, first) && File.ReadAllText(_designPath) == original,
-                "el clic del fondo atravesó la biblioteca");
+                $"el clic del fondo atravesó la biblioteca: modal={_namedPlansOverlay.Visible}; "
+                + $"menú={_editorUtility.Visible}; misma nave={ReferenceEquals(_vessel, first)}; "
+                + $"borrador igual={File.ReadAllText(_designPath) == original}");
 
             await CaptureNamedPlansState("vacio");
             _namedPlanName.Text = "Lince";
