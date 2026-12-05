@@ -134,7 +134,11 @@ public static partial class SelfTest
                 var sunlight = bodies.Root.SolarSystemPosition(time) - body.SolarSystemPosition(time);
                 double angle = sunlight.AngleRadians + relative;
                 // El radio nominal no es el suelo. Preparamos una cámara que de verdad mira sobre la superficie.
-                double radius = Math.Max(body.Radius + altitude, bodies.SurfaceRadiusAt(body, angle) + 580);
+                // El contacto utiliza el ángulo positivo de la posición real;
+                // el ruido del relieve no es periódico en el ángulo firmado.
+                double theta = Vec2d.FromAngle(angle).AngleRadians;
+                double surface = bodies.SurfaceRadiusAt(body, MathUtil.PositiveAngle(theta));
+                double radius = Math.Max(body.Radius + altitude, surface + 580);
                 var p = Vec2d.FromAngle(angle, radius);
                 var sim = new FlightSimulator(bodies, DemoRocket.Build(), body, new OrbitalState(time, p, Vec2d.FromAngle(angle, -20)));
                 sim.RigidBody.Angle = angle - Math.PI / 2;
