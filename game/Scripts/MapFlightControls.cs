@@ -23,6 +23,10 @@ internal sealed partial class MapFlightControls : PanelContainer
     private readonly Dictionary<MapPilotCommand, Button> _buttons = new();
     private Button _fold = null!;
     private Button _motor = null!;
+    private VBoxContainer? _motorGroup;
+    private Label? _motorReading;
+    private TextureRect? _motorStatusIcon;
+    private Texture2D? _motorIdleIcon, _motorLiveIcon, _motorIgniteIcon, _motorCutIcon;
     private GridContainer _strip = null!;
     private HBoxContainer _turnGroup = null!;
     private HBoxContainer _powerGroup = null!;
@@ -30,6 +34,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     private Label _heading = null!;
     private Label _status = null!;
     internal static readonly bool ConsoleSkin = OS.GetEnvironment("ORS_DIAG_MAP_PILOT_CLASSIC") != "1";
+    internal static readonly bool LeverSkin = ConsoleSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_RAIL") != "1";
     internal Action<FlightSimulator, double> ChangeThrottle { get; set; } = null!;
     private ProgressBar? _throttle;
     private MapPilotDialPlate? _dial;
@@ -96,7 +101,8 @@ internal sealed partial class MapFlightControls : PanelContainer
         _powerGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _powerGroup.AddThemeConstantOverride("separation", 4);
         _strip.AddChild(_powerGroup);
-        HoldButton(_powerGroup, MapPilotCommand.Less, "MapPilotLess", "−");
+        HoldButton(_powerGroup, MapPilotCommand.Less, "MapPilotLess", LeverSkin ? "‹" : "−");
+        if (LeverSkin) StylePrecisionGrip(_buttons[MapPilotCommand.Less]);
         var readout = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         readout.AddThemeConstantOverride("separation", 2);
         _powerGroup.AddChild(readout);
@@ -107,7 +113,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         {
             _track = new MapPilotThrottleTrack
             {
-                Name = "MapPilotThrottleTrack", CustomMinimumSize = new Vector2(112, 25),
+                Name = "MapPilotThrottleTrack", CustomMinimumSize = new Vector2(LeverSkin ? 122 : 112, LeverSkin ? 39 : 25),
                 MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false,
             };
             _track.GuiInput += input =>
@@ -135,10 +141,29 @@ internal sealed partial class MapFlightControls : PanelContainer
             _throttle.AddThemeStyleboxOverride("fill", Gauge(new Color(.52f, .76f, .95f)));
             readout.AddChild(_throttle);
         }
-        HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", "+");
+        HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", LeverSkin ? "›" : "+");
+        if (LeverSkin) StylePrecisionGrip(_buttons[MapPilotCommand.More]);
 
-        _motor = ButtonFor(_strip, "MapPilotMotor");
-        _motor.CustomMinimumSize = new Vector2(ConsoleSkin ? 122 : 108, ConsoleSkin ? 42 : 36);
+        if (LeverSkin)
+        {
+            _motorGroup = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            _motorGroup.AddThemeConstantOverride("separation", 3);
+            _strip.AddChild(_motorGroup);
+            var reading = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            reading.AddThemeConstantOverride("separation", 4);
+            _motorGroup.AddChild(reading);
+            _motorStatusIcon = new TextureRect { Name = "MapPilotMotorStatusIcon", MouseFilter = MouseFilterEnum.Ignore };
+            reading.AddChild(_motorStatusIcon);
+            _motorReading = TextLine(reading, "MapPilotMotorReading");
+            _motorReading.AddThemeFontSizeOverride("font_size", 12);
+            _motorIdleIcon = GD.Load<Texture2D>("res://Assets/UI/map-engine-idle.svg");
+            _motorLiveIcon = GD.Load<Texture2D>("res://Assets/UI/map-engine-live.svg");
+            _motorIgniteIcon = GD.Load<Texture2D>("res://Assets/UI/map-engine-ignite.svg");
+            _motorCutIcon = GD.Load<Texture2D>("res://Assets/UI/map-engine-cut.svg");
+        }
+        _motor = ButtonFor((Container?)_motorGroup ?? _strip, "MapPilotMotor");
+        _motor.CustomMinimumSize = new Vector2(LeverSkin ? 144 : ConsoleSkin ? 122 : 108, ConsoleSkin && !LeverSkin ? 42 : 36);
+        if (LeverSkin) _motor.AddThemeConstantOverride("h_separation", 6);
         _motor.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
@@ -252,6 +277,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         int percent = (int)Math.Round(Math.Clamp(state.Throttle, 0, 1) * 100);
         _throttleText.Text = Text($"Acelerador {percent} %", $"Throttle {percent}%");
         _turnGroup.Visible = _powerGroup.Visible = _motor.Visible = _open;
+        if (_motorGroup is not null) _motorGroup.Visible = _open;
         _status.Visible = _open && (!_focused || state.Block.Length > 0);
         _status.Text = !_focused ? Text("Sin foco · mandos bloqueados", "No focus · controls locked") : state.Block;
         if (_throttle is not null) _throttle.Value = percent;
@@ -283,10 +309,20 @@ internal sealed partial class MapFlightControls : PanelContainer
         {
             _motorThemeOn = state.EngineOn;
             ApplyConsoleMotorTheme(_motor, state.EngineOn);
+            if (_motorStatusIcon is not null)
+            {
+                _motorStatusIcon.Texture = state.EngineOn ? _motorLiveIcon : _motorIdleIcon;
+                _motor.Icon = state.EngineOn ? _motorCutIcon : _motorIgniteIcon;
+            }
+        }
+        if (_motorReading is not null)
+        {
+            _motorReading.Text = state.EngineOn ? Text("Motor encendido", "Engine on") : Text("Motor apagado", "Engine off");
+            _motorReading.Modulate = state.EngineOn ? new Color(.70f, .95f, .85f) : new Color(.77f, .86f, .92f);
         }
         if (ConsoleSkin)
         {
-            _motor.AccessibilityName = _motor.Text;
+            _motor.AccessibilityName = _motorReading is null ? _motor.Text : _motorReading.Text + ". " + _motor.Text;
             _fold.AccessibilityName = _fold.Text;
         }
         _motor.TooltipText = state.EngineBlock.Length > 0 ? state.EngineBlock
@@ -294,7 +330,7 @@ internal sealed partial class MapFlightControls : PanelContainer
                 : Text("Motor apagado. Pulsa para encender con acelerador a cero.", "Engine off. Select to switch it on at zero throttle.");
         Vector2 v = GetViewportRect().Size;
         float singleRow = _fold.GetCombinedMinimumSize().X + _turnGroup.GetCombinedMinimumSize().X
-            + _powerGroup.GetCombinedMinimumSize().X + _motor.GetCombinedMinimumSize().X + 52;
+            + _powerGroup.GetCombinedMinimumSize().X + ((Control?)_motorGroup ?? _motor).GetCombinedMinimumSize().X + 52;
         _strip.Columns = v.X >= singleRow ? 4 : v.X >= 404 ? 2 : 1;
         Size = GetCombinedMinimumSize();
         Position = new Vector2(Math.Max(6, (v.X - Size.X) / 2), Math.Max(0, v.Y - Size.Y - 12));
@@ -402,10 +438,18 @@ internal sealed partial class MapFlightControls : PanelContainer
         return shell;
     }
 
+    private static void StylePrecisionGrip(Button b)
+    {
+        b.AddThemeFontSizeOverride("font_size", 23);
+        b.AddThemeStyleboxOverride("normal", Plate(new Color(.047f, .100f, .14f), new Color(.18f, .31f, .40f), 5, 0));
+        b.AddThemeStyleboxOverride("hover", Plate(new Color(.091f, .197f, .26f), new Color(.39f, .67f, .74f), 5, 0));
+        b.AddThemeStyleboxOverride("pressed", Plate(new Color(.16f, .34f, .41f), new Color(.55f, .82f, .84f), 5, 0));
+    }
+
     private static void ApplyConsoleMotorTheme(Button b, bool running)
     {
-        Color edge = running ? new Color(.9f, .46f, .40f) : new Color(.75f, .61f, .31f);
-        Color fill = running ? new Color(.28f, .10f, .12f) : new Color(.22f, .16f, .07f);
+        Color edge = running ? new Color(.9f, .46f, .40f) : LeverSkin ? new Color(.38f, .65f, .74f) : new Color(.75f, .61f, .31f);
+        Color fill = running ? new Color(.28f, .10f, .12f) : LeverSkin ? new Color(.07f, .18f, .24f) : new Color(.22f, .16f, .07f);
         b.AddThemeStyleboxOverride("normal", Plate(fill, edge, 9, 3));
         b.AddThemeStyleboxOverride("hover", Plate(fill.Lightened(.11f), edge.Lightened(.07f), 9, 3));
         b.AddThemeStyleboxOverride("pressed", Plate(fill.Lightened(.18f), edge, 9, 3));

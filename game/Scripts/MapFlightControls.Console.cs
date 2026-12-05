@@ -69,10 +69,11 @@ internal sealed partial class MapPilotThrottleTrack : Control
     private bool _ready;
     private bool _drag;
     private bool _hot;
-    internal float ThumbInset => 13;
+    internal float ThumbInset => MapFlightControls.LeverSkin ? 16 : 13;
+    internal float RailY => MapFlightControls.LeverSkin ? 16 : Size.Y * .5f;
     internal float PointX(double level) => ThumbInset + (Size.X - 2 * ThumbInset) * (float)level;
-    internal bool HitThumb(Vector2 local) => MathF.Abs(local.X - PointX(_level)) <= 12
-        && MathF.Abs(local.Y - Size.Y / 2) <= 12;
+    internal bool HitThumb(Vector2 local) => MathF.Abs(local.X - PointX(_level)) <= (MapFlightControls.LeverSkin ? 13 : 12)
+        && MathF.Abs(local.Y - RailY) <= 12;
     internal double LevelAt(float x) => Math.Clamp((x - ThumbInset) / Math.Max(1, Size.X - 2 * ThumbInset), 0, 1);
 
     internal void Present(double level, bool ready, bool drag)
@@ -93,7 +94,12 @@ internal sealed partial class MapPilotThrottleTrack : Control
 
     public override void _Draw()
     {
-        float y = Size.Y / 2;
+        if (MapFlightControls.LeverSkin)
+        {
+            DrawLever();
+            return;
+        }
+        float y = RailY;
         var left = new Vector2(ThumbInset, y);
         var right = new Vector2(Size.X - ThumbInset, y);
         var thumb = new Vector2(PointX(_level), y);
@@ -109,5 +115,49 @@ internal sealed partial class MapPilotThrottleTrack : Control
         }
         DrawRect(new Rect2(thumb - new Vector2(6, 9), new Vector2(12, 18)), metal);
         DrawRect(new Rect2(thumb - new Vector2(3, 5), new Vector2(6, 10)), new Color(.05f, .15f, .23f), false, 1.1f);
+    }
+
+    private void DrawLever()
+    {
+        float y = RailY;
+        var left = new Vector2(ThumbInset, y);
+        var right = new Vector2(Size.X - ThumbInset, y);
+        var shaft = new Vector2(PointX(_level), y);
+        var grip = shaft - Vector2.Up * 2;
+        var shell = new Rect2(left - new Vector2(13, 14), new Vector2(right.X - left.X + 26, 29));
+        DrawStyleBox(LeverPlate(new Color(.034f, .067f, .095f), new Color(.21f, .37f, .46f), 8), shell);
+        DrawLine(left, right, new Color(.009f, .016f, .028f), 10, true);
+        DrawLine(left + Vector2.Down * 5, right + Vector2.Down * 5, new Color(.29f, .42f, .49f), 1.15f, true);
+        DrawLine(left, shaft, new Color(.39f, .80f, .74f), 2.2f, true);
+        for (int i = 0; i <= 4; i++)
+        {
+            Vector2 tick = left.Lerp(right, i / 4f);
+            DrawLine(tick + Vector2.Down * 8, tick + Vector2.Down * (i % 2 == 0 ? 13 : 10),
+                new Color(.57f, .72f, .78f), 1, true);
+        }
+        var font = ThemeDB.FallbackFont;
+        DrawString(font, left + new Vector2(-4, 22), "0", HorizontalAlignment.Left, -1, 11, new Color(.76f, .86f, .91f));
+        DrawString(font, (left + right) * .5f + new Vector2(-7, 22), "50", HorizontalAlignment.Left, -1, 11, new Color(.76f, .86f, .91f));
+        DrawString(font, right + new Vector2(-11, 22), "100", HorizontalAlignment.Left, -1, 11, new Color(.76f, .86f, .91f));
+
+        var cap = !_ready ? new Color(.23f, .30f, .35f)
+            : _drag ? new Color(.20f, .53f, .57f) : _hot ? new Color(.27f, .42f, .50f) : new Color(.20f, .32f, .40f);
+        var edge = !_ready ? new Color(.48f, .56f, .60f) : new Color(.72f, .86f, .90f);
+        DrawCircle(shaft + Vector2.Down * 3, 5, new Color(.04f, .075f, .103f));
+        DrawLine(shaft + Vector2.Down * 6, grip - Vector2.Down * 5, edge.Darkened(.38f), 5, true);
+        var handle = new Rect2(grip - new Vector2(12, 9), new Vector2(24, 15));
+        DrawStyleBox(LeverPlate(cap.Darkened(.27f), edge.Darkened(.25f), 5), handle.Grow(.9f));
+        DrawStyleBox(LeverPlate(cap, edge, 5), handle);
+        for (int i = -1; i <= 1; i++)
+            DrawLine(grip + new Vector2(i * 4, -5), grip + new Vector2(i * 4, 1),
+                edge.Darkened(.14f), 1.2f, true);
+    }
+
+    private static StyleBoxFlat LeverPlate(Color fill, Color edge, int radius)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = edge };
+        box.SetBorderWidthAll(1);
+        box.SetCornerRadiusAll(radius);
+        return box;
     }
 }
