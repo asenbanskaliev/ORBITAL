@@ -1483,38 +1483,46 @@ public sealed class Vessel
     /// <summary>
     /// Separa la etapa activa con un impulso real.
     ///
-    /// El impulso del separador se aplica solo a la nave que queda: la etapa
-    /// descartada conserva la velocidad que tenia y por eso la distancia entre
-    /// las dos crece a la velocidad de separacion. La magnitud sale del
+    /// El impulso del separador se aplica a la nave que queda y la etapa
+    /// descartada recibe la velocidad contraria; el simulador aplica ambos
+    /// impulsos para conservar el momento lineal. La magnitud sale del
     /// separador de la etapa y el delta-v depende de las masas: descartar mucho
     /// peso empuja mas.
     /// </summary>
     public StageSeparation SeparateStage()
     {
         if (ActiveStageIndex >= _stages.Count)
-        {
             return StageSeparation.None;
-        }
+
+        StageSeparation preview = PreviewStageSeparation();
+        var jettisoned = AdvanceStage();
+        double remainingMass = TotalMass;
+        return new StageSeparation(jettisoned, preview.SeparatedMass, remainingMass,
+            preview.SeparationSpeed, SeparationDeltaV(preview.SeparatedMass, remainingMass, preview.SeparationSpeed));
+    }
+
+    /// <summary>
+    /// Previsión del impulso de la etapa activa sin cambiar piezas, combustible
+    /// ni motores. No predice por sí sola la trayectoria posterior al desacople.
+    /// </summary>
+    public StageSeparation PreviewStageSeparation()
+    {
+        if (ActiveStageIndex >= _stages.Count)
+            return StageSeparation.None;
 
         var stage = _stages[ActiveStageIndex];
-
-        double separatedMass = stage.Parts.Where(p => p.Attached).Sum(p => p.CurrentMass);
-
-        double separationSpeed = stage.Parts
-            .Where(p => p.Attached && p.Definition.IsDecoupler)
-            .Select(p => p.Definition.SeparationImpulse)
-            .DefaultIfEmpty(0.0)
-            .Max();
-
-        var jettisoned = AdvanceStage();
-
-        double remainingMass = TotalMass;
-        double deltaV = remainingMass > 0 && separationSpeed > 0
-            ? separatedMass / remainingMass * separationSpeed
-            : 0.0;
-
-        return new StageSeparation(jettisoned, separatedMass, remainingMass, separationSpeed, deltaV);
+        var parts = stage.Parts.Where(p => p.Attached).ToArray();
+        double separatedMass = parts.Sum(p => p.CurrentMass);
+        double speed = parts.Where(p => p.Definition.IsDecoupler)
+            .Select(p => p.Definition.SeparationImpulse).DefaultIfEmpty(0.0).Max();
+        var retained = _parts.Where(p => p.Attached && !parts.Contains(p));
+        double remainingMass = retained.Sum(p => p.Definition.DryMass) + retained.Sum(p => p.Fuel);
+        return new StageSeparation(parts, separatedMass, remainingMass, speed,
+            SeparationDeltaV(separatedMass, remainingMass, speed));
     }
+
+    private static double SeparationDeltaV(double discarded, double retained, double speed)
+        => retained > 0 && speed > 0 ? discarded / retained * speed : 0;
 
     /// <summary>
     /// Descarta la etapa activa y deja encendidos los motores de la siguiente.

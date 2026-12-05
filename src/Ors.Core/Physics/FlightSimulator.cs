@@ -1834,30 +1834,31 @@ public sealed class FlightSimulator
     /// </summary>
     public StageSeparation SeparateStage()
     {
+        Vec2d oldLocalCenter = _rigidBody.LocalCenterOfMass;
+        Vec2d forward = Vec2d.FromAngle(_rigidBody.Angle + Math.PI / 2);
         StageSeparation separation = _vessel.SeparateStage();
 
         if (!separation.Separated)
-        {
             return separation;
-        }
 
-        // La etapa descartada se convierte en escombro antes de recalcular la
-        // masa: el centro de masa del cuerpo todavia incluye esas piezas, que es
-        // la geometria correcta para ubicarlas. Conserva la velocidad que tenia;
-        // el empuje del separador se lo lleva la nave, y eso es justamente lo que
-        // hace que la distancia entre ambas crezca a la velocidad de separacion.
+        // Antes de cambiar el centro de masa, cada pieza conserva la velocidad
+        // y posición de su punto material. El impulso contrario se reparte
+        // entre ambas masas; la rapidez nominal es la de la etapa descartada.
+        Vec2d recoil = separation.RemainingMass > 0
+            ? -forward * separation.SeparationSpeed : Vec2d.Zero;
         foreach (PartInstance part in separation.Parts)
-        {
-            AddDebris(part);
-        }
+            AddDebris(part, recoil);
 
+        if (separation.RemainingMass > 0)
+        {
+            Vec2d offset = (_vessel.CenterOfMass - oldLocalCenter).Rotate(_rigidBody.Angle);
+            _rigidBody.Velocity += offset.Perpendicular * _rigidBody.AngularVelocity;
+            _rigidBody.Position += offset;
+        }
         SyncRigidBodyMass();
 
-        if (separation.DeltaV > 0 && _rigidBody.Mass > 0)
-        {
-            Vec2d forward = Vec2d.FromAngle(_rigidBody.Angle + System.Math.PI / 2.0);
+        if (separation.DeltaV > 0 && separation.RemainingMass > 0)
             _rigidBody.Velocity += forward * separation.DeltaV;
-        }
 
         return separation;
     }

@@ -80,15 +80,23 @@ public partial class Main
             "No se recibio una aproximacion limpia con la capsula original");
         try
         {
+            // El centro de masa cambia al desacoplar y una nave aún girando
+            // transmite una velocidad tangencial al nuevo centro. No basta
+            // atravesar la actitud correcta durante una maniobra de giro.
             double error = Steer(flight.RigidBody.Position.Normalized);
-            for (int frames = 0; frames < 3000 && Math.Abs(error) > 0.015; frames++)
+            bool Settled() => Math.Abs(error) <= 0.015 && Math.Abs(flight.RigidBody.AngularVelocity) <= 0.02;
+            for (int frames = 0; frames < 3000 && !Settled(); frames++)
             {
                 Guard(1, crewStack);
                 await C22Wait(tree, 1);
                 error = Steer(flight.RigidBody.Position.Normalized);
             }
-            C22RequireFlight(Math.Abs(error) <= 0.015, "A/D no alineo la separacion radial lejos de la atmosfera");
+            C22RequireFlight(Settled(),
+                $"A/D no estabilizo el desacople radial: error={error:F5} giro={flight.RigidBody.AngularVelocity:F5}");
             ReleaseTurn();
+            var preview = ship.PreviewStageSeparation();
+            GD.Print(FormattableString.Invariant(
+                $"MOONROUNDTRIPTST SEPARATION BEFORE peri={(flight.CurrentOrbit?.Periapsis ?? double.NaN) - earth.Radius:F3} error={error:F5} giro={flight.RigidBody.AngularVelocity:F5} dv={preview.DeltaV:F5}"));
             C22TapFlightKey(Key.Space);
             await C22Wait(tree, 2);
             Guard(2, capsule);
@@ -98,7 +106,7 @@ public partial class Main
                 && flight.Throttle == 0 && peri is >= 9_000 and < 26_000
                 && Math.Abs(C22Shadow(shield, shadow) - 1) < 1e-8 && C22Shadow(command, shadow) < 1e-8
                 && chutes.All(part => C22Shadow(part, shadow) < 1e-8),
-                "Espacio no dejo la capsula seca con todas las campanas geometricamente protegidas");
+                FormattableString.Invariant($"Separacion: peri={peri:F3} descartadas={discarded.All(part => !part.Attached)} combustible={ship.FuelMass:F6} alcanzable={ship.HasReachableFuel} potencia={flight.Throttle:F6} escudo={C22Shadow(shield, shadow):F6} mando={C22Shadow(command, shadow):F6} campanas={string.Join(",", chutes.Select(part => C22Shadow(part, shadow)))}"));
             GD.Print(FormattableString.Invariant(
                 $"MOONROUNDTRIPTST CAPSULE SEPARATION OK sameFlight=True retained={expectedCapsule} detached=5 peri={peri:F3} fuel=0 shieldedChutes={expectedChutes}"));
             await CoastHigh();
