@@ -344,7 +344,7 @@ public partial class Main
             return true;
         }
 
-        if (action == KeyAction.Manoeuvre || action == KeyAction.Transfer && !key.ShiftPressed)
+        if (action == KeyAction.Transfer && !key.ShiftPressed)
         {
             _hud.ShowMessage(StageAssistanceBlock()!);
             return true;

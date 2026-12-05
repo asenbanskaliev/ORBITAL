@@ -1,0 +1,99 @@
+name: ORBITAL · Confirmar y ejecutar maniobras con protección
+on:
+  push:
+    branches: [candidate/orbital-mapa-ejecutar-nodo-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flight-stage:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el ejecutable Windows
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-mapa-ejecutar-nodo-export')).FullName
+          $exe = Join-Path $scratch 'ORBITAL.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló exportación' }
+          $logRoot = (New-Item -ItemType Directory -Path 'orbital-mapa-ejecutar-nodo-evidence').FullName
+          "ORS_STAGE_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_STAGE_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_STAGE_LOG_ROOT=$logRoot" >> $env:GITHUB_ENV
+          "SHA=$env:GITHUB_SHA" | Set-Content (Join-Path $logRoot 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $logRoot 'manifiesto.txt')
+          Get-ChildItem -LiteralPath $scratch -File -Recurse | ForEach-Object {
+            @{ RelativePath = [IO.Path]::GetRelativePath($scratch, $_.FullName)
+               SHA256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+          } | ConvertTo-Json | Set-Content (Join-Path $logRoot 'exportacion.json')
+      - name: Verificar la confirmación y la quema real en Tierra y Luna
+        shell: pwsh
+        run: |
+          foreach ($case in @(@{Id='720es'; Size='1280x720'; English='0'; Small='0'}, @{Id='1080en'; Size='1920x1080'; English='1'; Small='0'}, @{Id='540es'; Size='960x540'; English='0'; Small='1'})) {
+            foreach ($body in @('Earth','Moon')) {
+              $id = "$($case.Id)-$body"
+              $output = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_STAGE_LOG_ROOT $id)).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "ors-mapa-nodo-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-$id")).FullName
+              $log = Join-Path $output 'nodo.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_STAGE_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = $env:ORS_STAGE_ROOT
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_MAP_NODE_OUT'] = $output
+              $info.Environment['ORS_MAP_NODE_EN'] = $case.English
+              $info.Environment['ORS_MAP_NODE_SMALL'] = $case.Small
+              $info.Environment['ORS_MAP_NODE_BODY'] = $body
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--mapa-ejecutar-nodo-test')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(135000)) { throw "El banco agotó su tiempo para $id" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $expected = "MAPAEJECUCION OK body=$body size=$($case.Size) invalidoSeguro=True tapadoSeguro=True manualSeguro=True confirmarNoEnciende=True cancela=True raton=True atajoProtegido=True quemaReal=True escenarioSembrado=True"
+                if ($proc.ExitCode -ne 0 -or !$trace.Contains($expected) -or
+                    @(Get-ChildItem -LiteralPath $output -Filter '*.png').Count -ne 5) {
+                  throw "No se verificó la secuencia completa para $id."
+                }
+              } finally {
+                if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+                $proc.Dispose()
+              }
+            }
+          }
+      - name: Verificar la misma exportación en español e inglés
+        shell: pwsh
+        run: |
+          $files = Get-Content -LiteralPath (Join-Path $env:ORS_STAGE_LOG_ROOT 'exportacion.json') -Raw | ConvertFrom-Json
+          foreach ($file in $files) {
+            $path = Join-Path $env:ORS_STAGE_ROOT $file.RelativePath
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) {
+              throw "Cambió la exportación: $($file.RelativePath)"
+            }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: orbital-mapa-ejecutar-nodo-windows
+          path: orbital-mapa-ejecutar-nodo-evidence

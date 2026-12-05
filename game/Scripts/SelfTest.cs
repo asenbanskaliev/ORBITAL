@@ -50,6 +50,13 @@ public static partial class SelfTest
                 scene.Quit(ok ? 0 : 1);
             return true;
         }
+        if (HasFlag("--mapa-ejecutar-nodo-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMapNodeExecutionAudit();
+            return false;
+        }
         if (HasFlag("--mapa-editar-nodo-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))

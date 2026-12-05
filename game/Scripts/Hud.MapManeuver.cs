@@ -39,6 +39,7 @@ public partial class Hud
             _pickedMapNode = _pickedMapNode is null ? Node : null;
             _mapNodeExpanded = false;
             _mapNodeEditing = false;
+            _mapExecutePending = null;
         }
         _mapNodeHit = MapButton((Container)_mapNodeLayer, "MapNodeHit", ChooseNode);
         _mapNodeAccessLayer = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -67,9 +68,9 @@ public partial class Hud
         _mapNodeDetail = MapStepButton(header, "MapNodeDetail", "+", () =>
         {
             _mapNodeExpanded = !_mapNodeExpanded;
-            if (_mapNodeExpanded) _mapNodeEditing = false;
+            if (_mapNodeExpanded) { _mapNodeEditing = false; _mapExecutePending = null; }
         });
-        MapStepButton(header, "MapNodeClose", "×", () => { _pickedMapNode = null; _mapNodeEditing = false; });
+        MapStepButton(header, "MapNodeClose", "×", () => { _pickedMapNode = null; _mapNodeEditing = false; _mapExecutePending = null; });
         _mapManeuverData = MapLabel("MapManeuverData");
         _mapManeuverData.AddThemeFontSizeOverride("font_size", 13);
         rows.AddChild(_mapManeuverData);
@@ -83,6 +84,7 @@ public partial class Hud
         _mapManeuverPlanned = ManeuverLegend(rows, "MapPlannedTraceLegend", WorldRenderer.MapManeuverTraceInk);
         _mapManeuverTransfer = ManeuverLegend(rows, "MapTransferLegend", WorldRenderer.MapTransferTraceInk);
         InstallMapNodeEditor(header, rows);
+        BuildMapExecution(rows);
         // Mantiene el cierre a la derecha incluso al editar.
         header.MoveChild(header.GetNode("MapNodeClose"), -1);
     }
@@ -107,6 +109,7 @@ public partial class Hud
             _mapNodeAccessLayer.Hide();
             _pickedMapNode = null;
             _mapNodeEditing = false;
+            _mapExecutePending = null;
             return;
         }
 
@@ -193,6 +196,7 @@ public partial class Hud
         _mapManeuverTransfer.Visible = _mapNodeExpanded && _mapWindowTraceVisible?.Invoke() == true;
         _mapManeuverTransfer.Text = es ? "━━  Transferencia propuesta" : "━━  Proposed transfer";
         RefreshMapNodeEditor(es, culture);
+        RefreshMapExecution(es);
         var size = _mapManeuver.GetCombinedMinimumSize();
         foreach (var candidate in new[] { new Vector2(viewport.X - size.X - 12, 57), new Vector2(16, 68),
             new Vector2(viewport.X - size.X - 12, viewport.Y - size.Y - 48), new Vector2(16, viewport.Y - size.Y - 48) })

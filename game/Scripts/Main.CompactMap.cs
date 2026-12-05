@@ -49,6 +49,7 @@ public partial class Main
             readWarpStep: ReadCompactMapWarpStep,
             selectWarpStep: SelectCompactMapWarpStep);
         InstallMapNodeControls();
+        _hud.ConnectMapManeuverExecution(ReadMapManeuverExecution, UseMapManeuverExecution, CancelMapManeuver);
         InstallMapTransferWindow();
         _hud.ConnectMapManeuverProjection((viewport, position) => _renderer.MapPointFor(viewport, position),
             () => _renderer.MapWindowRoute is { } route && route.IsVisibleAt(_sim.Time));

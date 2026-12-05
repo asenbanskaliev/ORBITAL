@@ -1235,22 +1235,8 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        if (HandleManualStagingKey(key))
-        {
+        if (HandleManeuverInput(key.Keycode) || HandleManualStagingKey(key))
             return;
-        }
-
-        if (ApplyManoeuvreKey(
-                key.Keycode,
-                _sim,
-                _vessel,
-                _node,
-                out BurnAutopilot? nodePilot,
-                out string nodeMessage))
-        {
-            HandleManoeuvreOutcome(nodePilot, nodeMessage);
-            return;
-        }
 
         // El salto a la ventana se despacha por tabla, igual que el resto: la
         // prueba de escena aprieta Shift+G, la misma tecla del jugador, asi que
@@ -1658,6 +1644,11 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (cancelled)
         {
+            if (_burnPilot is not null)
+            {
+                ForgetManualAxes(ref _throttle, ref _turn, ref _drive, ref _translate);
+                _sim.Throttle = 0;
+            }
             _burnPilot?.Cancel();
             _burnPilot = null;
             _hud.Burn = null;
@@ -2654,10 +2645,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// <paramref name="pilot"/> el piloto nuevo (null cuando no hay nodo o no
     /// hay motor) y en <paramref name="message"/> el aviso ya redactado.
     ///
-    /// El encendido del motor va aca y no en la escena porque
-    /// <see cref="Vessel.MassFlow"/> suma solo motores encendidos: sin encender
-    /// primero, la duracion de la quema sale infinita y la tecla se rechazaria a
-    /// si misma. Es el mismo orden que tenia el caso del <c>switch</c>.
+    /// Comprueba los motores que se podrían utilizar sin encenderlos. Sólo
+    /// arma la etapa si hay una quema físicamente calculable y a tiempo.
     /// </summary>
     internal static bool ApplyManoeuvreKey(
         Key keycode,
@@ -2678,24 +2667,20 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
-        if (node is null)
+        ManeuverGuard preflight = CheckManeuverPreflight(sim, vessel, node, out double burn);
+        if (preflight != ManeuverGuard.Ready)
         {
-            message = "No hay ningun nodo planificado (N para crear uno).";
+            message = ManeuverPreflightMessage(preflight);
             return true;
         }
 
+        // La validación no muta nada. Solo esta acción explícita arma los
+        // motores del nodo; el piloto controla el instante y el acelerador.
         vessel.SetEngines(true);
 
-        double burn = node.BurnDuration(vessel.EffectiveIsp, vessel.MassFlow, vessel.TotalMass);
-
-        if (double.IsInfinity(burn))
-        {
-            message = "Sin motor en la etapa activa no hay quema posible.";
-            return true;
-        }
-
-        pilot = new BurnAutopilot(node, burn);
-        message = $"Ejecutando {node.TotalDeltaV:0} m/s: quema de {burn:0.0} s en {node.TimeUntil(sim.Time):0} s";
+        pilot = new BurnAutopilot(node!, burn);
+        message = StageText($"Ejecutando {node!.TotalDeltaV:0} m/s: quema de {burn:0.0} s en {node.TimeUntil(sim.Time):0} s",
+            $"Executing {node.TotalDeltaV:0} m/s: burn of {burn:0.0} s in {node.TimeUntil(sim.Time):0} s");
         return true;
     }
 
