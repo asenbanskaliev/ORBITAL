@@ -170,6 +170,25 @@ public partial class WorldRenderer
             }
         }
     }
+    private static bool IsCentralRecoveryAssembly(Vessel vessel, PartInstance part)
+    {
+        if (part.Definition.Id == RecoveryClusterPrototype.Id) return true;
+        if (part.Definition.Id is not ("capsule_small" or "heat_shield_2x1")
+            || !part.Attached || part.Rotation != 0 || part.CustomColor is not null)
+            return false;
+        foreach (var cabin in vessel.Parts)
+        {
+            if (cabin.Definition.Id != "capsule_small") continue;
+            bool sameCapsule = cabin.Id == part.Id;
+            bool matchingShield = part.Definition.Id == "heat_shield_2x1"
+                && cabin.GridX == part.GridX && cabin.GridY == part.GridY + part.Definition.Height;
+            if (!sameCapsule && !matchingShield) continue;
+            foreach (var module in vessel.Parts)
+                if (module.Definition.Id == RecoveryClusterPrototype.Id && RecoveryMountFits(module, cabin)) return true;
+        }
+        return false;
+    }
+
     private static RecoverySunLight ClusterSun(FlightSimulator sim, Vec2d reference, Vector2 center,
         double scale, double referenceAngle)
     {

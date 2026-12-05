@@ -541,7 +541,7 @@ public partial class WorldRenderer : Node2D
                 else
                     DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
             }
-            RecoverySunLight? moduleSun = active && ShowRecoveryArt && part.Definition.Id == RecoveryClusterPrototype.Id
+            RecoverySunLight? moduleSun = active && ShowRecoveryArt && IsCentralRecoveryAssembly(simulator.Vessel, part)
                 ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
             if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun))
                 DrawColoredPolygon(corners, color);

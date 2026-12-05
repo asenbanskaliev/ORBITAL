@@ -196,6 +196,16 @@ public static partial class SelfTest
                 var p = marks[0].Anchor;
                 Color material = image.GetPixel((int)p.X, (int)p.Y);
                 Need(material.R > .26f && material.G > .24f, "Se ve el fondo en el punto de anclaje.");
+                var (center, size, angle) = WorldRenderer.RecoveryFlightFrame(module.Rotation, bounds);
+                Vector2 seam = center + new Vector2(0, size.Y * .43f).Rotated(angle);
+                Color join = image.GetPixel((int)seam.X, (int)seam.Y);
+                Need(join.R > .20f && join.G > .20f, "Se ve el cielo en la junta entre la tapa y la cápsula.");
+                foreach (var sail in marks)
+                {
+                    Vector2 dome = sail.Skirt + Vector2.Right.Rotated(sail.Angle) * sail.Height * .51f;
+                    Color fabric = image.GetPixel((int)dome.X, (int)dome.Y);
+                    Need(fabric.R > .23f && fabric.G > .17f, "Falta tela visible de una de las velas.");
+                }
             }
 
             async Task<Image> Capture(FlightSimulator sim, string name)
