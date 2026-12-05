@@ -98,7 +98,8 @@ public partial class MenuScreenAudit : Node
 
             Need(File.ReadAllText(_settingsPath) == original, "Consultar Ajustes modificó sus datos.");
             await Click(back);
-            Need(!GodotObject.IsInstanceValid(panel) && File.ReadAllText(_settingsPath) == original, "No volvió a Inicio o cambió los ajustes.");
+            Need(!GodotObject.IsInstanceValid(panel), "Volver no cerró Ajustes después de las interacciones.");
+            Need(File.ReadAllText(_settingsPath) == original, "Volver alteró los ajustes restaurados.");
             if (!_before) Need(GetViewport().GuiGetFocusOwner() == settings, "No devuelve el foco al cerrar Ajustes.");
             Need(!File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath), "El menú escribió archivos de juego.");
             GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas={(_before ? 2 : 5)}");
@@ -165,6 +166,9 @@ public partial class MenuScreenAudit : Node
         double startScroll = bar.Value;
         await MotionAt(scroll.GetGlobalRect().GetCenter(), 0);
         await MouseAt(scroll.GetGlobalRect().GetCenter(), MouseButton.WheelDown, true);
+        // Entrada sintética: entrega también el flanco de soltar como hace la
+        // ventana, o la GUI puede retener la captura del ratón en el scroll.
+        await MouseAt(scroll.GetGlobalRect().GetCenter(), MouseButton.WheelDown, false);
         Need(bar.Value > startScroll, "La rueda no desplaza la lista de teclas.");
         bar.GrabFocus();
         double afterWheel = bar.Value;

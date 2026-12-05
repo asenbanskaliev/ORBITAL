@@ -68,6 +68,7 @@ internal static class SettingsControlStyle
     internal static void Apply(ScrollContainer container)
     {
         VScrollBar bar = container.GetVScrollBar();
+        container.AddThemeConstantOverride("scrollbar_h_separation", 6);
         bar.Name = "SettingsKeyScrollbar";
         bar.FocusMode = Control.FocusModeEnum.All;
         MenuTheme.ApplyControlFocus(bar);
