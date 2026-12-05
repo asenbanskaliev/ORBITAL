@@ -29,7 +29,8 @@ public partial class Main
         var file = FleetSaveService.FromJson(archive.FlightJson);
         var vessels = FleetSaveService.Restore(file, world);
         var tutorials = SaveGameService.ReadTutorials(archive.FlightJson);
-        return new(new LoadedSave(vessels, world, settings, file.Vessels[0].CareerMissions), tutorials, archive.FromBackup);
+        return new(new LoadedSave(vessels, world, settings, file.Vessels[file.ActiveIndex].CareerMissions,
+            file.ActiveIndex, file.AlarmTime), tutorials, archive.FromBackup);
     }
 
     private void OpenFlightArchives()
