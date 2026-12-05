@@ -126,6 +126,15 @@
       "recursos": [
         "Assets/PlanetMaps/triton-encounter.webp"
       ]
+    },
+    {
+      "id": "charon",
+      "es": "Caronte",
+      "en": "Charon",
+      "aviso": "Assets/PlanetMaps/CARONTE-CREDITO.md",
+      "recursos": [
+        "Assets/PlanetMaps/caronte-observado.webp"
+      ]
     }
   ]
 }

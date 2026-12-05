@@ -30,7 +30,7 @@ public partial class Main
             string? fixtureBody = System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_BODY");
             bool lunar = readability && fixtureBody == "Moon";
             bool satelliteVisual = readability
-                && fixtureBody is "Io" or "Europa" or "Ganymede" or "Callisto" or "Enceladus" or "Dione" or "Triton"
+                && fixtureBody is "Io" or "Europa" or "Ganymede" or "Callisto" or "Enceladus" or "Dione" or "Triton" or "Charon"
                 && System.Environment.GetEnvironmentVariable("ORS_MAIN_MAP_SATELLITE_VISUAL") == "1";
             bool exterior = readability && fixtureBody == "Jupiter";
             bool marsVisual = readability && fixtureBody == "Mars"
@@ -552,6 +552,7 @@ public partial class Main
                     "Europa" => warm < inside * .72 && blue == 0,
                     "Ganymede" or "Callisto" => bright > 100 && bright < inside * .92 && blue == 0,
                     "Triton" => bright > 100 && bright < inside * .92 && warm == 0 && blue == 0,
+                    "Charon" => bright > 100 && bright < inside * .92 && warm < inside * .3,
                     "Enceladus" or "Dione" => bright > 100 && bright < inside * .92,
                     _ => false,
                 };
