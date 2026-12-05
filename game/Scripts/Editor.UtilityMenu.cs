@@ -158,5 +158,5 @@ public partial class Editor
     private bool EditorPaletteFits()
         => GetViewportRect().Encloses(_paletteScroll.GetGlobalRect())
            && _editorCategoryLabels.All(pair => pair.Value.Text == EditorCategory(pair.Key))
-           && _editorPartLabels.All(pair => pair.Key.Text == EditorPartName(pair.Value));
+           && _editorPartLabels.All(pair => pair.Key.Text == EditorPalettePartName(pair.Value));
 }
