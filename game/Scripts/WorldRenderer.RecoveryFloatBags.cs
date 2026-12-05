@@ -49,10 +49,12 @@ public partial class WorldRenderer
                 _recoveryBagOutline[j] = balloon + xAxis * (Mathf.Cos(a) * rx)
                     + yAxis * (Mathf.Sin(a) * ry);
             }
-            // El polígono no incluye dos vértices iguales; la línea sí cierra.
-            var fill = new Vector2[_recoveryBagOutline.Length - 1];
-            System.Array.Copy(_recoveryBagOutline, fill, fill.Length);
-            DrawColoredPolygon(fill, ink * tint);
+            // Dibujar en coordenadas unitarias y escalar después: las bolsas
+            // pequeñas al empezar a inflarse no forman polígonos degenerados
+            // en coordenadas de pantalla. No se suprime el inflado ni su prueba.
+            DrawSetTransform(balloon, xAxis.Angle(), new Vector2(rx, ry));
+            DrawCircle(Vector2.Zero, 1f, ink * tint);
+            DrawSetTransform(Vector2.Zero);
             DrawPolyline(_recoveryBagOutline, new Color(.36f, .18f, .08f) * tint, Mathf.Max(1f, width * .016f), true);
             for (int j = 0; j < _recoveryBagSeam.Length; j++)
             {
