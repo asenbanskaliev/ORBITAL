@@ -43,18 +43,35 @@ public partial class Main
             && _renderer.LastSystemFlightDirections is { } directions && directions.Motion.LengthSquared() > .5f
             && Math.Abs(directions.Motion.Dot(directions.Nose)) < .98, "Falta ruta, encuentro o diferencia morro/movimiento");
         await capture("vuelo-encuentro-luna");
+        var prediction = _prediction;
+        Need(prediction is { Count: > 1 } && prediction[0].NextBody == moon,
+            "El predictor no anunció una entrada lunar en el primer tramo");
+        double encounterTime = prediction![0].EndTime;
+        double previewTime = (encounterTime - time) * .55;
         Vector2 start = ActivePoint();
         double speed = _sim.Warp.Speed;
         Need(speed > 1, "El reloj no está acelerado");
-        _sim.Advance(5 / speed);
+        _sim.Advance(previewTime / speed);
         _prediction = null;
         UpdatePrediction();
         _renderer.QueueRedraw();
         await frames();
-        Need(_sim.Time > time + 4.9 && ActivePoint().DistanceTo(start) > .05f
-            && _renderer.LastSystemFlightOverlay.Routes > 0, "La nave y su trayectoria no siguen el tiempo acelerado");
+        float moved = ActivePoint().DistanceTo(start);
+        Need(Math.Abs(_sim.Time - time - previewTime) < .1 && moved > .05f
+            && _sim.CurrentBody == body && _renderer.LastSystemFlightOverlay.Routes > 0,
+            "La nave y su trayectoria no siguen el tiempo acelerado");
         await capture("vuelo-encuentro-avanza");
-        GD.Print($"SYSTEMFLIGHT OK {mode} click=True focus=True selection=True jplSeparate=True nose=True motion=True influence=True warp=True");
+
+        var step = _sim.Advance((encounterTime - _sim.Time + 60) / speed);
+        _prediction = null;
+        UpdatePrediction();
+        _renderer.QueueRedraw();
+        await frames();
+        Need(step.SphereOfInfluenceChanged && !step.Crashed && _sim.CurrentBody == moon
+            && _renderer.SystemFocus == body && _systemSelection == moon,
+            "Se anunció una influencia lunar sin entrada efectiva o se cambió el encuadre");
+        await capture("vuelo-dentro-influencia-lunar");
+        GD.Print($"SYSTEMFLIGHT OK {mode} click=True focus=True selection=True jplSeparate=True nose=True motion=True influence=True warp=True lunaReal=True desplazaPx={moved:F3}");
 
         Vector2 ActivePoint() => _renderer.MapMarkers.Single(m => m.Active).Position;
     }
