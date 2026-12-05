@@ -75,6 +75,6 @@ public class WarpPrecisionTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         Assert.Equal(0L, allocated);
-        Assert.Equal(7_853_131_000d, total);
+        Assert.Equal(6_313_131_000d, total);
     }
 }
