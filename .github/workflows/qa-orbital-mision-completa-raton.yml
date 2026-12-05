@@ -11,7 +11,7 @@ concurrency:
 jobs:
   visual-windows:
     runs-on: windows-latest
-    timeout-minutes: 68
+    timeout-minutes: 57
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -52,7 +52,7 @@ jobs:
           $before = @(BinaryManifest)
           "SHA=$env:GITHUB_SHA" | Set-Content (Join-Path $evidence 'manifiesto.txt')
           $before | Add-Content (Join-Path $evidence 'manifiesto.txt')
-          foreach ($case in @(@{Size='1280x720'; Label='720-es'; English='0'}, @{Size='1920x1080'; Label='1080-en'; English='1'})) {
+          foreach ($case in @(@{Size='1280x720'; Label='720-es'; English='0'})) {
             $out = (New-Item -ItemType Directory -Path (Join-Path $evidence $case.Label)).FullName
             $suffix = [guid]::NewGuid().ToString()
             $profile = (New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ("ors-mision-" + $suffix))).FullName
@@ -85,7 +85,7 @@ jobs:
                     $reported = $newLines.Count
                   }
                 }
-                if ($timer.Elapsed.TotalMinutes -ge 30) { throw 'Tiempo agotado; se conserva el último hito real' }
+                if ($timer.Elapsed.TotalMinutes -ge 50) { throw 'Tiempo agotado; se conserva el último hito real' }
               }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace

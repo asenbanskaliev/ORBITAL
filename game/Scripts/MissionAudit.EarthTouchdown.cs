@@ -24,6 +24,16 @@ public partial class Main
         var chutes = capsule.Where(part => part.Definition.HasParachute).ToArray();
         var command = capsule.Single(part => part.Definition.Id == "capsule_small");
         Key? turn = null;
+        var routeClock = System.Diagnostics.Stopwatch.StartNew();
+        double lastProgress = double.NegativeInfinity;
+        void Progress(string phase, int frames, bool force = false)
+        {
+            if (_missionMouse is null || (!force && routeClock.Elapsed.TotalSeconds - lastProgress < 8))
+                return;
+            lastProgress = routeClock.Elapsed.TotalSeconds;
+            GD.Print(FormattableString.Invariant(
+                $"MOONROUNDTRIPTST PROGRESS fase={phase} fotograma={frames} relojReal={lastProgress:F1}s tSim={flight.Time:F3} h={flight.AltitudeAboveSeaLevel:F3} vs={flight.VerticalSpeed:F3} warp={Warp.Index} modo={flight.Mode} etapa={ship.ActiveStageIndex} mapa={_renderer.MapMode}"));
+        }
 
         void Guard(int currentStage, PartInstance[] retained)
         {
@@ -56,15 +66,24 @@ public partial class Main
         async Task CoastHigh()
         {
             ReleaseTurn();
+            Progress("costa-inicio", 0, force: true);
+            int initialWarp = Warp.Index;
+            // Los siete escalones pasan por el botón + real del mapa. El
+            // juego decide cuáles están disponibles y limita el salto cerca de Tierra.
             for (int i = 0; i < 7; i++) await C22MissionTap(tree, Key.T);
+            Progress("costa-reloj-aplicado", 0, force: true);
+            if (_missionMouse is not null && Warp.Index == initialWarp)
+                GD.Print("MOONROUNDTRIPTST PROGRESS fase=costa-sin-aumento el-juego-conserva-el-limite");
             for (int frames = 0; frames < 60000; frames++)
             {
                 Guard(2, capsule);
+                Progress("costa-hacia-tierra", frames);
                 if (flight.VerticalSpeed < 0 && flight.AltitudeAboveSeaLevel <= 120_000) break;
                 await C22MissionWait(tree, 1);
             }
             await C22MissionTap(tree, Key.R);
             await C22MissionWait(tree, 2);
+            Progress("costa-tiempo-real", 0, force: true);
             C22RequireFlight(Warp.Index == 0 && flight.Mode == FlightMode.Physics && flight.AltitudeAboveSeaLevel
                 is > 60_000 and <= 120_000 && flight.VerticalSpeed < 0,
                 $"La costa no termino en vuelo fisico por encima de la atmosfera: {C22RepeatState(flight)}");
@@ -80,15 +99,18 @@ public partial class Main
             "No se recibio una aproximacion limpia con la capsula original");
         try
         {
+            Progress("alinear-antes-de-separar", 0, force: true);
             double error = Steer(flight.RigidBody.Position.Normalized);
             for (int frames = 0; frames < 3000 && Math.Abs(error) > 0.015; frames++)
             {
                 Guard(1, crewStack);
+                Progress("alineacion-capsula", frames);
                 await C22MissionWait(tree, 1);
                 error = Steer(flight.RigidBody.Position.Normalized);
             }
             C22RequireFlight(Math.Abs(error) <= 0.015, "A/D no alineo la separacion radial lejos de la atmosfera");
             ReleaseTurn();
+            Progress("separar-capsula", 0, force: true);
             await C22MissionTap(tree, Key.Space);
             await C22MissionWait(tree, 2);
             Guard(2, capsule);
@@ -112,6 +134,7 @@ public partial class Main
             for (int frames = 0; frames < 245000 && flight.Mode == FlightMode.Physics; frames++)
             {
                 Guard(2, capsule);
+                Progress("entrada-o-paso", frames);
                 var rigid = flight.RigidBody;
                 Vec2d air = CoRotation.AirRelativeVelocity(earth, rigid.Position, rigid.Velocity);
                 double speed = air.Magnitude;
