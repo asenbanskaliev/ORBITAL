@@ -23,6 +23,12 @@ public sealed class VesselFleet
     // Memoria reutilizada sólo durante la planificación en rieles.
     private readonly List<FlightSimulator> _railsLive = new();
     private readonly List<double> _railsCuts = new();
+    private readonly List<ConicOrbit?> _railsOrbits = new();
+    /// <summary>Distancia mínima de seguridad entre centros antes de volver a física.</summary>
+    public const double RailsProximityMargin = 100.0;
+    /// <summary>Motivo del último corte automático, válido hasta el siguiente avance.</summary>
+    public WarpStopReason LastWarpStop { get; private set; }
+    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity }
     private readonly SolarSystem _system;
     private FlightDifficulty _difficulty = FlightDifficulty.Default;
     private SandboxOptions _sandbox = SandboxOptions.None;
@@ -125,6 +131,8 @@ public sealed class VesselFleet
         _simulators.Clear();
         _railsLive.Clear();
         _railsCuts.Clear();
+        _railsOrbits.Clear();
+        LastWarpStop = WarpStopReason.None;
         Active = null;
     }
 
@@ -156,7 +164,8 @@ public sealed class VesselFleet
     /// </summary>
     public void Advance(double realDeltaSeconds)
     {
-        if (realDeltaSeconds <= 0)
+        LastWarpStop = WarpStopReason.None;
+        if (!double.IsFinite(realDeltaSeconds) || realDeltaSeconds <= 0)
         {
             return;
         }
@@ -179,6 +188,7 @@ public sealed class VesselFleet
                     || s.CurrentOrbit is null)))
         {
             Warp.Reset();
+            LastWarpStop = WarpStopReason.Restriction;
         }
 
         foreach (var simulator in _simulators)
@@ -188,8 +198,15 @@ public sealed class VesselFleet
 
         if (Warp.IsPhysicsMode || !TryAdvanceSharedRails(realDeltaSeconds))
         {
+            bool requestedRails = !Warp.IsPhysicsMode;
             foreach (var simulator in _simulators)
                 simulator.Advance(realDeltaSeconds);
+            if (requestedRails && _simulators.Any(s => s.Mode != FlightMode.Destroyed && s.Warp.IsPhysicsMode))
+            {
+                Warp.Reset();
+                LastWarpStop = WarpStopReason.Restriction;
+                foreach (var simulator in _simulators) simulator.StopFleetRails();
+            }
         }
 
         ResolveCollisions();
@@ -199,6 +216,7 @@ public sealed class VesselFleet
     {
         _railsLive.Clear();
         _railsCuts.Clear();
+        _railsOrbits.Clear();
         foreach (var simulator in _simulators)
             if (simulator.Mode != FlightMode.Destroyed) _railsLive.Add(simulator);
 
@@ -223,10 +241,30 @@ public sealed class VesselFleet
         {
             double cut = simulator.PreviewRailsBlockingTime(target);
             _railsCuts.Add(cut);
+            _railsOrbits.Add(simulator.Mode == FlightMode.OnRails ? simulator.RailsOrbit ?? simulator.CurrentOrbit : simulator.CurrentOrbit);
             if (double.IsFinite(cut) && cut <= first)
             {
                 first = cut;
                 blocked = true;
+            }
+        }
+
+        // Se anticipa el encuentro con otra nave en el mismo marco orbital.
+        // La búsqueda conserva el horizonte más corto, incluidos los cortes de cuerpos.
+        for (int i = 0; i < _railsLive.Count; i++)
+        {
+            for (int j = i + 1; j < _railsLive.Count; j++)
+            {
+                if (_railsLive[i].CurrentBody != _railsLive[j].CurrentBody) continue;
+                if (_railsOrbits[i] is not { } a || _railsOrbits[j] is not { } b) continue;
+                double limit = Math.Max(RailsProximityMargin,
+                    VesselCollision.BoundingRadius(_railsLive[i].Vessel)
+                    + VesselCollision.BoundingRadius(_railsLive[j].Vessel) + RailsProximityMargin);
+                double near = RailsEncounterBoundary.FirstEntryOrSafeLimit(a, b, limit, now, first);
+                if (!double.IsFinite(near) || near > first) continue;
+                first = near;
+                blocked = true;
+                LastWarpStop = WarpStopReason.VesselProximity;
             }
         }
 
@@ -240,12 +278,14 @@ public sealed class VesselFleet
 
         if (blocked)
         {
+            if (LastWarpStop == WarpStopReason.None) LastWarpStop = WarpStopReason.OrbitalEvent;
             Warp.Reset();
             foreach (var simulator in _railsLive) simulator.StopFleetRails();
         }
 
         _railsLive.Clear();
         _railsCuts.Clear();
+        _railsOrbits.Clear();
         return true;
     }
 
