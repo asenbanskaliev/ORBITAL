@@ -52,9 +52,9 @@ public partial class Main
         if (!options.ButtonPressed) await click(options);
         await click(find("MapWarp25"));
         if (options.ButtonPressed) await click(options);
-        double speed = _sim.Warp.Speed;
-        Need(speed == 25 && !_sim.Warp.IsPhysicsMode, "El ratón no puso el reloj en ×25 sobre rieles");
-        _sim.Advance(previewTime / speed);
+        double speed = Warp.Speed;
+        Need(speed == 25 && !Warp.IsPhysicsMode, "El ratón no puso el reloj en ×25 sobre rieles");
+        AdvanceFlight(previewTime / speed);
         _prediction = null;
         UpdatePrediction();
         _renderer.QueueRedraw();
@@ -65,16 +65,24 @@ public partial class Main
             "La nave y su trayectoria no siguen el tiempo acelerado");
         await capture("vuelo-encuentro-avanza");
 
-        var step = _sim.Advance((encounterTime - _sim.Time + 60) / speed);
+        AdvanceFlight((encounterTime - _sim.Time + 60) / speed);
         _prediction = null;
         UpdatePrediction();
         _renderer.QueueRedraw();
         await frames();
-        Need(step.SphereOfInfluenceChanged && !step.Crashed && _sim.CurrentBody == moon
+        Need(_sim.Mode != FlightMode.Destroyed && _sim.CurrentBody == moon
             && _renderer.SystemFocus == body && _systemSelection == moon,
             "Se anunció una influencia lunar sin entrada efectiva o se cambió el encuadre");
         await capture("vuelo-dentro-influencia-lunar");
         GD.Print($"SYSTEMFLIGHT OK {mode} click=True focus=True selection=True jplSeparate=True nose=True motion=True influence=True warp=True lunaReal=True desplazaPx={moved:F3}");
+
+        // El reloj de la interfaz gobierna la flota. Un paso de flota copia
+        // su índice a la nave antes de avanzar, incluso con _Process congelado.
+        void AdvanceFlight(double seconds)
+        {
+            if (_fleet is { } fleet) fleet.Advance(seconds);
+            else _sim.Advance(seconds);
+        }
 
         Vector2 ActivePoint() => _renderer.MapMarkers.Single(m => m.Active).Position;
     }
