@@ -412,11 +412,15 @@ public partial class Hub : Control
                 tileFrame.AddChild(tile);
                 if (upgrade.Requires is not null)
                 {
-                    var arrow = Line("→", 16);
-                    arrow.Modulate = new Color(.61f, .75f, .90f);
-                    arrow.VerticalAlignment = VerticalAlignment.Center;
-                    arrow.AutowrapMode = TextServer.AutowrapMode.Off;
-                    arrow.CustomMinimumSize = new Vector2(18, 0);
+                    var arrow = new TextureRect
+                    {
+                        Texture = Emblem("next", new Color(.61f, .75f, .90f)),
+                        CustomMinimumSize = new Vector2(22, 22),
+                        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                        StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                        SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                        MouseFilter = MouseFilterEnum.Ignore,
+                    };
                     lane.AddChild(arrow);
                 }
                 lane.AddChild(tileFrame);
@@ -479,6 +483,7 @@ public partial class Hub : Control
         string strokes = kind switch
         {
             "resume" => "M9 5l13 9L9 23z",
+            "next" => "M6 14h16m-6-6 6 6-6 6",
             "build" => "M4 13l10-7 10 7v11H4z M10 24v-7h8v7 M14 6V3",
             "ascent" => "M5 22h18M14 20V5m-6 7 6-7 6 7",
             "orbit" => "M4 17c0-6 13-13 18-11 5 4-5 15-12 16-3 1-6-2-6-5z M13 12h2v2h-2z M22 6v3",
