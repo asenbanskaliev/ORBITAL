@@ -156,6 +156,26 @@ public sealed class VesselFleet
             return;
         }
 
+        // Un índice solo representa el mismo factor si todas las escaleras
+        // tienen el mismo límite físico, incluido el elegido en ajustes.
+        foreach (var simulator in _simulators)
+        {
+            if (simulator.Warp.MaxPhysicsIndex != Warp.MaxPhysicsIndex)
+                simulator.Warp.SetMaxPhysicsIndex(Warp.MaxPhysicsIndex);
+        }
+
+        // Antes de mover ninguna nave, una negativa inmediata a los rieles
+        // obliga a toda la flota viva a usar el mismo tiempo real.
+        if (!Warp.IsPhysicsMode && _simulators.Count(s => s.Mode != FlightMode.Destroyed) > 1
+            && _simulators.Any(s => s.Mode != FlightMode.Destroyed
+                && (s.Mode is FlightMode.Landed or FlightMode.Splashed
+                    || s.CurrentBody.IsInsideAtmosphere(s.RigidBody.Position)
+                    || !Warp.CanWarpAtAltitude(s.CurrentBody, s.AltitudeAboveSeaLevel, s.VerticalSpeed >= 0)
+                    || s.CurrentOrbit is null)))
+        {
+            Warp.Reset();
+        }
+
         foreach (var simulator in _simulators)
         {
             simulator.Warp.SetIndex(Warp.Index);
