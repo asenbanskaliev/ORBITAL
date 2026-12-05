@@ -283,7 +283,11 @@ public partial class Hud
         // extraordinariamente densos y los atajos pueden necesitar scroll.
         float tabs = _flightDataGroups.Visible ? _flightDataGroups.GetCombinedMinimumSize().Y + 6 : 0;
         float content = _flightInfoText.GetMinimumSize().Y + tabs + 20;
-        float height = Math.Min(content, Math.Max(0, Math.Min(viewport.Y - y - 16, viewport.Y * .55f)));
+        // Datos y Ayuda deben terminar antes del mando real, que puede ocupar
+        // más de una fila en una ventana estrecha o con texto más largo.
+        float bottom = GetNodeOrNull<FlightPilotControls>("FlightPilot")?.VisibleSpace?.Position.Y
+            ?? viewport.Y;
+        float height = Math.Min(content, Math.Max(0, Math.Min(bottom - y - 8, viewport.Y * .55f)));
         _flightInfo.Size = new Vector2(width, height);
     }
 }

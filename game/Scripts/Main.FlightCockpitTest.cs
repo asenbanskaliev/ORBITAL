@@ -46,11 +46,13 @@ public partial class Main
             await Capture("cerrado");
             await Click(help);
             Require(info.IsVisibleInTree() && !detail.IsVisibleInTree(), "ayuda no se abrió de forma independiente");
+            Require(!info.GetGlobalRect().Intersects(pilot.GetGlobalRect()), "ayuda tapó el mando de vuelo");
             await Capture("ayuda");
             await Click(help);
             await Click(data);
             await Click(detail);
             Require(info.IsVisibleInTree() && detail.ButtonPressed, "datos completos no accesibles por ratón");
+            Require(!info.GetGlobalRect().Intersects(pilot.GetGlobalRect()), "datos taparon el mando de vuelo");
             await Capture("datos");
             await Click(data);
             Require(!info.IsVisibleInTree(), "datos no se cerraron");
