@@ -28,6 +28,7 @@ public partial class Editor
 
     private Texture2D? EditorPieceArt(string id)
     {
+        if (_piecePatternAuditBaseline?.TryGetValue(id, out var baseline) == true) return baseline;
         if (!_editorPieceArtPreview)
             return null;
         if (System.Array.IndexOf(UtilityArtIds, id) >= 0)
@@ -125,6 +126,12 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_CAPSULE_PATTERN") == "1")
+            {
+                await RunCapsulePatternArtAudit(path);
+                GetTree().Quit();
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
             {
                 await RunEditorTankArtCase();
