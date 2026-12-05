@@ -350,6 +350,12 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.SaveRequested += SaveGame;
         _pause.LoadRequested += LoadGame;
         _pause.ArchivesRequested += OpenFlightArchives;
+        _pause.RepeatTutorialRequested += () =>
+        {
+            GameFlow.Tutorials.Restart(FlightTutorial.TutorialId);
+            ResetFlightTutorialAfterLoad();
+            ResumeGame();
+        };
         _pause.EditorRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
 
