@@ -672,6 +672,7 @@ public partial class WorldRenderer : Node2D
         var frame = GetSystemFrame(size);
         LastDrawnSystemFocus = frame.Focus.CodeName;
         _lastDrawnSystemOrbits.Clear();
+        _lastSystemOrbitStart.Clear();
         Vector2 center = SystemCenter(size);
         var overview = GetSystemOverviewScale(frame, size);
 
@@ -702,6 +703,7 @@ public partial class WorldRenderer : Node2D
             DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
                 : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
             _lastDrawnSystemOrbits.Add(body.CodeName);
+            _lastSystemOrbitStart[body.CodeName] = points[0];
         }
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
@@ -717,8 +719,7 @@ public partial class WorldRenderer : Node2D
             }
 
             Vector2 point = ProjectSystem(frame.PositionOf(body), center, frame, overview);
-            float radius = SystemMapFrame.PixelRadius(body);
-            if (SystemExplorerEnabled && !isFocus) radius = Mathf.Min(radius, 5);
+            float radius = SystemExplorerEnabled ? SystemDiscRadius(body, frame, size, overview) : SystemMapFrame.PixelRadius(body);
 
             // Los anillos van antes del disco para que el cuerpo los tape en el
             // centro: son datos del nucleo y hasta ahora no los dibujaba nadie.
@@ -730,12 +731,20 @@ public partial class WorldRenderer : Node2D
                 {
                     float inner = radius * (float)(ring.InnerRadius / body.Radius);
                     float outer = radius * (float)(ring.OuterRadius / body.Radius);
-                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity);
+                    if (isFocus && overview is { } chartScale)
+                    {
+                        inner = (float)SystemRadiusOnChart(ring.InnerRadius, chartScale);
+                        outer = (float)SystemRadiusOnChart(ring.OuterRadius, chartScale);
+                    }
+                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity * (SystemExplorerEnabled ? .64f : 1f));
                     DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor, System.Math.Max(1.0f, outer - inner), true);
                 }
             }
 
-            DrawMapBodyDisc(body, point, radius, size);
+            if (SystemExplorerEnabled)
+                PaintSystemDisc(body, point, radius, isFocus);
+            else
+                DrawMapBodyDisc(body, point, radius, size);
 
             // La capa de nubes se dibuja como un anillo de borde y no como un
             // disco: un disco relleno taparia el planeta, y aca no hay texturas
@@ -746,7 +755,7 @@ public partial class WorldRenderer : Node2D
             // La cobertura es densidad, no oclusion: con cobertura parcial solo
             // se insinua un halo; el disco relleno queda reservado al caso en
             // que la capa cubre el planeta entero.
-            if (Features.HasClouds(body.CodeName))
+            if (!SystemExplorerEnabled && Features.HasClouds(body.CodeName))
             {
                 CloudLayer? layer = Features.CloudsFor(body.CodeName);
 

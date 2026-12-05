@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
-using Ors.Core.Settings;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -45,34 +44,18 @@ public partial class Main
         if (options.ButtonPressed) await Click(options);
         Need(_renderer.SystemView, "No se abrió el sistema.");
         var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
-        var markers = _renderer.GetSystemMarkers(GetViewport().GetVisibleRect().Size);
-        var labels = markers.Select(m => FindButton("Explore" + m.Body.CodeName)).ToArray();
+        var markers = CheckLabelLayout("Sun");
         Need(planets.All(p => markers.Any(m => m.Body.CodeName == p)), "Falta un planeta del sistema.");
-        var card = _hud.FindChild("SystemSelection", true, false) as Control;
         var scale = _hud.FindChild("SystemScale", true, false) as Label;
-        Need(card is not null && scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes"),
+        Need(scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes"),
             "No se declara la proyección esquemática de distancias.");
-        for (int i = 0; i < labels.Length; i++)
-        {
-            Need(labels[i].IsVisibleInTree(), "Invisible: " + labels[i].Name);
-            Rect2 rect = labels[i].GetGlobalRect();
-            Need(GetViewport().GetVisibleRect().Encloses(rect), "Fuera del mapa: " + labels[i].Name);
-            Need(!labels.Skip(i + 1).Any(b => b.GetGlobalRect().Intersects(rect))
-                && !card!.GetGlobalRect().Intersects(rect), "Etiquetas solapadas.");
-        }
 
         Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
             "La vista raíz no dibujó al Sol y las ocho órbitas.");
         var sun = markers.Single(m => m.Body.CodeName == "Sun");
         float nearest = markers.Where(m => m.Body != sun.Body).Min(m => m.Point.DistanceTo(sun.Point));
         Need(nearest >= 28, $"Un cuerpo interior sigue montado encima del Sol: {nearest:F1}px.");
-        foreach (var marker in markers.Where(m => m.Body != sun.Body))
-        {
-            var physical = marker.Body.SolarSystemPosition(time) - sun.Body.SolarSystemPosition(time);
-            var expected = new Vector2((float)physical.X, -(float)physical.Y).Normalized();
-            Need(expected.Dot((marker.Point - sun.Point).Normalized()) > .9999f,
-                "La proyección no conserva la dirección real de " + marker.Body.CodeName);
-        }
+        CheckGeometry(markers, sun);
         await Capture("sistema");
         Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
         var target = _target;
@@ -84,6 +67,13 @@ public partial class Main
         Need(_systemSelection?.CodeName == "Titan" && _target == target, "Titán alteró el destino al solo inspeccionar.");
         Need(_renderer.LastDrawnSystemFocus == "Saturn" && _renderer.LastDrawnSystemOrbits.Contains("Titan"),
             "El foco Saturno no dibujó la órbita de Titán.");
+        var saturnMarkers = CheckLabelLayout("Saturn");
+        var saturn = saturnMarkers.Single(m => m.Body.CodeName == "Saturn");
+        CheckGeometry(saturnMarkers, saturn);
+        var pan = saturnMarkers.Single(m => m.Body.CodeName == "Pan");
+        float moonClearance = saturn.Point.DistanceTo(pan.Point) - saturn.Radius - pan.Radius;
+        Need(scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
+            && moonClearance >= 11f, $"No separa visualmente los satélites interiores: separación de Pan={moonClearance:F1}px.");
         if (!es)
             foreach (string moon in new[] { "Enceladus", "Tethys", "Rhea", "Iapetus" })
                 Need(FindButton("Explore" + moon).Text == moon, "Nombre de luna no traducido: " + moon);
@@ -114,7 +104,7 @@ public partial class Main
         await Click(FindButton("SystemTarget"));
         Need(_target is null, "No se quitó el destino.");
         await Click(FindButton("SystemCenter"));
-        Need(_renderer.SystemFocus?.CodeName == "Titan" && _target == target && !_renderer.UsesSystemOverviewScale,
+        Need(_renderer.SystemFocus?.CodeName == "Titan" && _target == target && !_renderer.UsesSystemOverviewScale(GetViewport().GetVisibleRect().Size),
             "No se centró Titán con distancias lineales y sin tocar destino.");
         await Capture("titan");
         await Click(FindButton("SystemParent"));
@@ -123,8 +113,43 @@ public partial class Main
         await Click(FindButton("SystemHome"));
         Need(_renderer.SystemFocus is null && ReferenceEquals(flight, _sim) && _sim.CurrentBody == body
             && _sim.Time == time && _sim.Warp.Index == warp && _sim.Throttle == throttle && _target is null, "La exploración cambió el vuelo.");
-        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1}");
+        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1} panAirePx={moonClearance:F1}");
         tree.Quit(0);
+
+        WorldRenderer.SystemMarker[] CheckLabelLayout(string focusName)
+        {
+            var viewport = GetViewport().GetVisibleRect();
+            var items = _renderer.GetSystemMarkers(viewport.Size).ToArray();
+            var focus = _sim.World.Find(focusName);
+            Need(focus is not null && items.Length == 1 + _sim.World.Bodies.Count(body => body.Parent == focus),
+                "Hay cuerpos sin rótulo pulsable en " + focusName);
+            var card = _hud.FindChild("SystemSelection", true, false) as Control;
+            Need(card is not null, "Falta la ficha del cuerpo enfocado.");
+            Rect2 cardRect = card!.GetGlobalRect();
+            var labels = items.Select(m => FindButton("Explore" + m.Body.CodeName)).ToArray();
+            for (int i = 0; i < labels.Length; i++)
+            {
+                Rect2 rect = labels[i].GetGlobalRect();
+                Need(labels[i].IsVisibleInTree() && viewport.Encloses(rect), $"Invisible o fuera: {labels[i].Name} {rect}");
+                Need(!cardRect.Intersects(rect), $"La ficha {cardRect} tapa {labels[i].Name} {rect}.");
+                foreach (var other in labels.Skip(i + 1))
+                    Need(!other.GetGlobalRect().Intersects(rect), $"Solape: {labels[i].Name} {rect} / {other.Name} {other.GetGlobalRect()}.");
+            }
+            return items;
+        }
+
+        void CheckGeometry(WorldRenderer.SystemMarker[] items, WorldRenderer.SystemMarker focus)
+        {
+            foreach (var marker in items.Where(m => m.Body != focus.Body))
+            {
+                var physical = marker.Body.SolarSystemPosition(time) - focus.Body.SolarSystemPosition(time);
+                var expected = new Vector2((float)physical.X, -(float)physical.Y).Normalized();
+                Need(expected.Dot((marker.Point - focus.Point).Normalized()) > .9999f,
+                    "La proyección no conserva la dirección real de " + marker.Body.CodeName);
+                Need(_renderer.LastSystemOrbitStart.TryGetValue(marker.Body.CodeName, out var drawn)
+                    && drawn.DistanceTo(marker.Point) < .1f, "El marcador no cae en su órbita: " + marker.Body.CodeName);
+            }
+        }
 
         Button FindButton(string name) => _hud.FindChild(name, true, false) as Button
             ?? throw new InvalidOperationException("Mando no encontrado: " + name);

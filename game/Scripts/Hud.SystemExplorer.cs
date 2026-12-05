@@ -118,9 +118,17 @@ public partial class Hud
         _systemContext.Text = chosen is null
             ? (es ? "Selecciona un cuerpo para explorarlo" : "Select a body to explore")
             : fixedTarget ? (es ? "Destino fijado" : "Destination set") : (es ? "Vista previa • sin cambiar el vuelo" : "Preview • flight unchanged");
-        _systemScale.Text = _systemRenderer.UsesSystemOverviewScale
+        var described = chosen ?? focus;
+        int children = Sim.World.Bodies.Count(b => b.Parent == described);
+        if (children > 0)
+        {
+            string bodies = children == 1 ? (es ? "1 cuerpo en órbita" : "1 orbiting body")
+                : (es ? $"{children} cuerpos en órbita" : $"{children} orbiting bodies");
+            _systemContext.Text += " · " + bodies;
+        }
+        _systemScale.Text = _systemRenderer.UsesSystemOverviewScale(size)
             ? (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
-            : (es ? "Distancias a escala · tamaños esquemáticos" : "Scaled distances · schematic sizes");
+            : (es ? "Distancias proporcionales · tamaños esquemáticos" : "Proportional distances · schematic sizes");
         _systemHome.Text = home;
         _systemParent.Visible = focus.Parent?.Parent is not null;
         _systemParent.Text = focus.Parent is { } parent && _systemParent.Visible
