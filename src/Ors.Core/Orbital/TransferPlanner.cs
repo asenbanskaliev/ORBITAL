@@ -324,7 +324,7 @@ public static class TransferPlanner
         // una búsqueda de tres períodos no basta en ese caso.
         if (shipOrbit.Eccentricity <= 1e-12 && targetOrbit.Eccentricity <= 1e-12)
         {
-            double phase = MathUtil.AngleDifference(PhaseAt(shipOrbit, targetOrbit, now), requiredPhase);
+            double phase = MathUtil.AngleDifference(requiredPhase, PhaseAt(shipOrbit, targetOrbit, now));
             if (Math.Abs(phase) <= 1e-12) return now;
             double relativeRate = Math.Tau * (targetOrbit.Direction / targetPeriod - shipOrbit.Direction / shipPeriod);
             if (!MathUtil.IsFinite(relativeRate) || relativeRate == 0) return double.PositiveInfinity;
