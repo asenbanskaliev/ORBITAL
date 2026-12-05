@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Physics;
@@ -12,6 +13,7 @@ public partial class Menu
     private async void RunFirstFlightAudit(Button quick)
     {
         SceneTree tree = GetTree();
+        int exitCode = 0;
         try
         {
             // El perfil se aísla en el lanzador antes incluso de iniciar el menú.
@@ -23,13 +25,28 @@ public partial class Menu
             await Main.FirstFlightWait(tree, 8);
             Main.FirstFlightNeed(tree.CurrentScene is Main, "El botón no entró al vuelo.");
             await ((Main)tree.CurrentScene).AuditFirstFlight(tree);
-            tree.Quit();
         }
         catch (Exception error)
         {
             GD.PushError("PRIMERVUELO ERROR " + error);
-            tree.Quit(1);
+            exitCode = 1;
         }
+
+        // Como en el banco de cabina, deja que el mezclador consuma el cierre
+        // real de sus playbacks antes de salir, incluso con driver Dummy.
+        if (tree.CurrentScene is Main main)
+        {
+            main.SetProcess(false);
+            foreach (var audio in main.GetChildren().OfType<AudioSystem>())
+            foreach (var player in audio.GetChildren().OfType<AudioStreamPlayer>())
+            {
+                player.Stop();
+                player.Stream = null;
+            }
+            ulong deadline = Time.GetTicksMsec() + 100;
+            while (Time.GetTicksMsec() < deadline) await Main.FirstFlightWait(tree, 1);
+        }
+        tree.Quit(exitCode);
     }
 }
 

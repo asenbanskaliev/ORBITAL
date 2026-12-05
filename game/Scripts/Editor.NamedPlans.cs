@@ -120,6 +120,8 @@ public partial class Editor
 
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventMouse pointer && pointer.Position.IsFinite())
+            _placementCursor = pointer.Position;
         if (_namedPlansOverlay is not { Visible: true })
             return;
 

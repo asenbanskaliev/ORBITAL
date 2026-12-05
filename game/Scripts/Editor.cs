@@ -126,7 +126,7 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
-        GetViewport().SizeChanged += QueueRedraw;
+        GetViewport().SizeChanged += () => { _placementCursor = null; QueueRedraw(); };
         _selected = PartCatalog.Require("tank_1x2");
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0
             && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
@@ -1900,6 +1900,7 @@ public partial class Editor : Node2D
     private void RefreshTexts()
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
+        RefreshPlacementMode();
         RefreshEditorPaletteLanguage();
         RefreshEditorSearch();
     }
@@ -1953,7 +1954,11 @@ public partial class Editor : Node2D
         var title = new Label { Text = Localization.Get("editor.palette") };
         _paletteTitle = title;
         title.AddThemeFontSizeOverride("font_size", 14);
-        column.AddChild(title);
+        var titleRow = new HBoxContainer();
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        column.AddChild(titleRow);
+        titleRow.AddChild(title);
+        BuildPlacementMode(titleRow);
         BuildEditorSearch(column);
 
         foreach (PartCategory category in System.Enum.GetValues<PartCategory>())
@@ -2528,6 +2533,10 @@ public partial class Editor : Node2D
                     QueueRedraw();
                     return;
 
+                case Key.M:
+                    if (!key.Echo) CyclePlacementMode();
+                    return;
+
                 case Key.X:
                     _symmetry = !_symmetry;
                     UpdateStatus();
@@ -2602,7 +2611,7 @@ public partial class Editor : Node2D
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                Place(grid);
+                Place(grid, enforceWorkspace: true);
             }
             else if (mouse.ButtonIndex == MouseButton.Right)
             {
@@ -2631,10 +2640,12 @@ public partial class Editor : Node2D
     private PartDefinition Scaled(PartDefinition part)
         => DifficultyPresets.For(GameFlow.Settings.Difficulty).Apply(part);
 
-    private void Place(Vec2d grid)
+    private void Place(Vec2d grid, bool enforceWorkspace = false)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        if (PlacementPosition(grid) is not { } position
+            || enforceWorkspace && !InsideBuildArea(position)) return;
+        double x = position.X;
+        double y = position.Y;
 
         // La regla de la carrera: no se construye con lo que no esta comprado.
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
@@ -2697,8 +2708,8 @@ public partial class Editor : Node2D
     /// </summary>
     private PartInstance? PartAt(Vec2d grid)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        double x = grid.X;
+        double y = grid.Y;
 
         PartInstance? target = null;
 
@@ -2730,7 +2741,7 @@ public partial class Editor : Node2D
     /// </summary>
     private void PaintUnderPointer(Vector2? canvas = null)
     {
-        Vector2 pointer = canvas ?? GetViewport().GetMousePosition();
+        Vector2 pointer = canvas ?? PlacementCursor;
         PartInstance? target = PartAt(ToGrid(pointer));
 
         if (target is null)
@@ -2880,10 +2891,11 @@ public partial class Editor : Node2D
         DrawStageBalance();
 
         // Vista previa de la pieza en el cursor.
-        if (GetViewport().GetMousePosition().IsFinite())
+        if (PlacementCursor.IsFinite())
         {
-            Vec2d grid = ToGrid(GetViewport().GetMousePosition());
-            DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
+            Vec2d grid = ToGrid(PlacementCursor);
+            if (PlacementPosition(grid) is { } position && InsideBuildArea(position))
+                DrawGhost(position.X, position.Y);
         }
     }
 
