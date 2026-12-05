@@ -303,7 +303,8 @@ public partial class Main : Node2D, IFixedKeySink
             openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
             canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
                 && !_renderer.MapMode && !_renderer.SystemView,
-            readAscent: ReadFlightAscent, toggleAscent: UseFlightAscent);
+            readAscent: ReadFlightAscent, toggleAscent: UseFlightAscent,
+            readParachute: ReadFlightParachute, deployParachute: UseFlightParachute);
         InstallCompactMapHud();
         InstallMapPilot();
         InstallSystemExplorer();
@@ -1349,7 +1350,7 @@ public partial class Main : Node2D, IFixedKeySink
         // el jugador y el aviso queda cubierto.
         if (ApplyParachuteKey(key.Keycode, _vessel, _sim, out string parachuteMessage))
         {
-            _hud.ShowMessage(parachuteMessage);
+            _hud.ShowMessage(LocalizeFlightParachuteNotice(parachuteMessage));
             return;
         }
 

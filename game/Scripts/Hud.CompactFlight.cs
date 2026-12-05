@@ -18,6 +18,11 @@ public partial class Hud
     private Func<bool>? _canOpenFlightMap;
     private Button _flightAscent = null!;
     private Func<FlightAscentChoice>? _readFlightAscent;
+    private Button _flightParachutes = null!;
+    private Label _flightParachuteStatus = null!;
+    private Func<FlightParachuteChoice>? _readFlightParachute;
+    internal readonly record struct FlightParachuteChoice(bool Visible, bool Deployed, string? BlockedReason);
+
     internal readonly record struct FlightAscentChoice(bool Visible, bool Active, string? BlockedReason);
 
     private Panel? _flightInfo;
@@ -34,11 +39,13 @@ public partial class Hud
     private bool _initialPadSettled;
 
     internal void InstallCompactFlight(bool startsOnPad, Action openMap, Func<bool> canOpenMap,
-        Func<FlightAscentChoice> readAscent, Action toggleAscent)
+        Func<FlightAscentChoice> readAscent, Action toggleAscent,
+        Func<FlightParachuteChoice> readParachute, Action deployParachute)
     {
         _initialPadFlight = startsOnPad ? Sim : null;
         _canOpenFlightMap = canOpenMap;
         _readFlightAscent = readAscent;
+        _readFlightParachute = readParachute;
         _initialPadSettled = false;
         if (_flightReadings is not null) return;
         _flightReadings = new PanelContainer { Name = "FlightReadings", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -65,6 +72,12 @@ public partial class Hud
         _flightAscent = MapButton(rows, "FlightAscentAssist", toggleAscent);
         _flightAscent.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
         _flightAscent.Visible = false;
+        _flightParachutes = MapButton(rows, "FlightParachutes", deployParachute);
+        _flightParachutes.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _flightParachutes.Visible = false;
+        _flightParachuteStatus = FlightReadoutLabel(rows, "FlightParachuteStatus", 13);
+        _flightParachuteStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _flightParachuteStatus.Visible = false;
 
         _flightPriority = FlightReadoutLabel(this, "FlightPriority", 14);
         _flightPriority.Visible = false;
@@ -148,6 +161,11 @@ public partial class Hud
         var ascent = _readFlightAscent?.Invoke() ?? default;
         _flightAscent.Visible = active && ascent.Visible;
         _flightAscent.Disabled = ascent.BlockedReason is not null;
+        var parachute = _readFlightParachute?.Invoke() ?? default;
+        _flightParachutes.Visible = active && parachute.Visible && !parachute.Deployed;
+        _flightParachutes.Disabled = parachute.BlockedReason is not null;
+        _flightParachuteStatus.Visible = active && parachute.Visible
+            && (parachute.Deployed || parachute.BlockedReason is not null);
         _flightInfo.Visible = active && _flightReadout != FlightReadout.Closed;
         if (!active)
         {
@@ -179,6 +197,15 @@ public partial class Hud
         _flightAscent.TooltipText = ascent.BlockedReason ?? (ascent.Active
             ? T("Devuelve el mando y baja el acelerador a cero.", "Return control and lower the throttle to zero.")
             : T("Opcional. Cede el giro y el acelerador al piloto de ascenso.", "Optional. Give turn and throttle to the ascent pilot."));
+        _flightParachutes.Text = parachute.BlockedReason is not null
+            ? T("Paracaídas", "Parachutes")
+            : T("Desplegar paracaídas", "Deploy parachutes");
+        _flightParachutes.TooltipText = parachute.BlockedReason
+            ?? T("Despliega los paracaídas unidos que sigan cerrados.", "Deploy attached parachutes that are still closed.");
+        _flightParachuteStatus.Text = parachute.Deployed
+            ? T("Paracaídas desplegados", "Parachutes deployed")
+            : parachute.BlockedReason ?? string.Empty;
+        _flightParachuteStatus.Modulate = parachute.Deployed ? new Color(.73f, .91f, .83f) : new Color(1f, .84f, .53f);
         _flightClock.Text = Math.Abs(Sim.Warp.Speed - 1) < .001
             ? T("Tiempo real", "Real time") : T($"Tiempo ×{N(Sim.Warp.Speed, "0.#")}", $"Time ×{N(Sim.Warp.Speed, "0.#")}");
         _flightReadings.Position = new Vector2(12, 12);
