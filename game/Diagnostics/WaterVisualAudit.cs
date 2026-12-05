@@ -1,0 +1,243 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Numerics;
+using Ors.Core.Orbital;
+using Ors.Core.Parts;
+using Ors.Core.Physics;
+using Ors.Core.Text;
+using Ors.Core.World;
+
+namespace Ors.Game;
+
+// Escena exportada de evidencia; no se enlaza al juego ni modifica el simulador.
+public partial class WaterVisualAudit : Node
+{
+    private static void Need(bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException(message);
+    }
+
+    public override async void _Ready()
+    {
+        try
+        {
+            await Run(GetTree());
+            GetTree().Quit();
+        }
+        catch (Exception error)
+        {
+            GD.PrintErr("AGUA ERROR " + error);
+            GetTree().Quit(1);
+        }
+    }
+
+    private async Task Run(SceneTree tree)
+    {
+        Need(DisplayServer.GetName() != "headless", "Hace falta framebuffer nativo.");
+        string folder = System.Environment.GetEnvironmentVariable("ORS_WATER_QA_DIR") ?? "";
+        Need(Path.IsPathFullyQualified(folder), "La evidencia necesita una ruta absoluta.");
+        Directory.CreateDirectory(folder);
+        string mode = System.Environment.GetEnvironmentVariable("ORS_WATER_QA_MODE") ?? "720es";
+        Vector2I size = mode switch
+        {
+            "720es" => new(1280, 720),
+            "1080en" => new(1920, 1080),
+            _ => throw new InvalidOperationException("Tamaño desconocido"),
+        };
+        Localization.SetLanguage(mode == "1080en" ? Language.English : Language.Spanish);
+        tree.Root.ContentScaleSize = size;
+        tree.Root.Size = size;
+        DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        Engine.MaxFps = 120;
+
+        var world = DefaultSolarSystem.Create();
+        var earth = world.Require("Earth");
+        Vec2d sun = (world.Root.SolarSystemPosition(0) - earth.SolarSystemPosition(0)).Normalized;
+        double sea = WorldRenderer.WaterRadius(earth) ?? throw new InvalidOperationException("Tierra no tiene mar.");
+        const double half = 0.0007;
+
+        float Light(double site) => (float)Vec2d.Dot(Vec2d.FromAngle(site), sun);
+        bool Water(double a) => world.IsWaterAt(earth, a);
+        bool IsOpen(double a, bool wet) => Enumerable.Range(-4, 9).All(i => Water(a + half * i / 4) == wet);
+        var sites = Enumerable.Range(0, 2048).Select(i => i * Math.Tau / 2048).ToArray();
+        double day = sites.Where(a => Light(a) > .70f && IsOpen(a, true)).First();
+        double dusk = sites.Where(a => Light(a) > -.10f && Light(a) < .16f && IsOpen(a, true))
+            .OrderBy(a => Math.Abs(Light(a) - .025f)).First();
+        double night = sites.Where(a => Light(a) < -.68f && IsOpen(a, true)).First();
+        double land = sites.Where(a => IsOpen(a, false)).First();
+
+        double aCoast = 0, bCoast = 0;
+        for (int i = 1; i < sites.Length; i++)
+        {
+            if (Water(sites[i - 1]) == Water(sites[i]))
+                continue;
+            aCoast = sites[i - 1]; bCoast = sites[i];
+            break;
+        }
+        Need(bCoast != 0, "No se encontró costa.");
+        for (int i = 0; i < 17; i++)
+        {
+            double mid = (aCoast + bCoast) / 2;
+            if (Water(mid) == Water(aCoast)) aCoast = mid; else bCoast = mid;
+        }
+        double coast = (aCoast + bCoast) / 2;
+
+        FlightSimulator Seed(double phase, bool wet, double height, double speed)
+        {
+            var vessel = new Vessel("Cápsula de recuperación");
+            vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+            double radius = wet ? sea : world.SurfaceRadiusAt(earth, phase);
+            var position = Vec2d.FromAngle(phase, radius + height);
+            var velocity = position.Perpendicular * (Math.Tau / earth.RotationPeriod) -
+                           Vec2d.FromAngle(phase, speed);
+            var flight = new FlightSimulator(world, vessel, earth, new OrbitalState(0, position, velocity));
+            flight.RigidBody.Angle = phase - Math.PI / 2;
+            return flight;
+        }
+
+        var viewport = new SubViewport { Size = size, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        AddChild(viewport);
+        var renderer = new WorldRenderer { Sim = Seed(day, true, 2.8, 4.5) };
+        viewport.AddChild(renderer);
+
+        async Task Draw(int frames = 3)
+        {
+            for (int i = 0; i < frames; i++)
+            {
+                renderer.QueueRedraw();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        }
+
+        async Task<byte[]> Capture(string name, bool save = true)
+        {
+            await Draw();
+            using var image = viewport.GetTexture().GetImage();
+            Need(image is not null && image.GetSize() == size && tree.Root.Size == size, "Ventana o raster incorrectos.");
+            image!.Convert(Image.Format.Rgba8);
+            if (save)
+                Need(image.SavePng(Path.Combine(folder, mode + "-" + name + ".png")) == Error.Ok, "No se guardó PNG.");
+            return image.GetData();
+        }
+
+        (double, Vec2d, Vec2d, FlightMode, double) ReadState()
+            => (renderer.Sim.Time, renderer.Sim.RigidBody.Position, renderer.Sim.RigidBody.Velocity,
+                renderer.Sim.Mode, renderer.Sim.Vessel.FuelMass);
+
+        static int Changes(byte[] a, byte[] b)
+        {
+            Need(a.Length == b.Length, "Rasters incompatibles.");
+            int n = 0;
+            for (int i = 0; i < a.Length; i += 4)
+                if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2])
+                    n++;
+            return n;
+        }
+
+        double WaterMean(byte[] data)
+        {
+            long sum = 0, count = 0;
+            for (int y = size.Y * 63 / 100; y < size.Y * 85 / 100; y++)
+            for (int x = size.X / 4; x < size.X * 3 / 4; x++)
+            {
+                int i = (y * size.X + x) * 4;
+                sum += 3 * data[i] + 6 * data[i + 1] + data[i + 2];
+                count++;
+            }
+            return sum / (10.0 * count);
+        }
+
+        async Task<(int Changed, byte[] Detailed)> AB(string name)
+        {
+            var state = ReadState();
+            renderer.DetailedWaterEnabled = false;
+            var baseline = await Capture(name + "-A");
+            Need(renderer.WaterDrawCalls == 0, "La rama A no desactivó el efecto.");
+            renderer.DetailedWaterEnabled = true;
+            var detailed = await Capture(name + "-B");
+            Need(state == ReadState(), "El efecto alteró el simulador.");
+            Need(renderer.WaterDrawCalls <= 95 && renderer.WaterTextureBuilds == 1, "Órdenes o texturas fuera de presupuesto.");
+            return (Changes(baseline, detailed), detailed);
+        }
+
+        // Día, atardecer y noche: la altura del Sol sale del mundo del juego.
+        var bright = await AB("mar-dia");
+        Need(bright.Changed > size.X * size.Y * .035 && renderer.LastWaterSunHeight > .7 && renderer.WaterContactEvents == 0,
+            "No se dibujó mar diurno o hubo contacto sin tocar.");
+        renderer.Sim = Seed(dusk, true, 2.8, 4.5);
+        var sunset = await AB("mar-ocaso");
+        Need(renderer.LastWaterSunHeight is > -.10 and < .16, "Ocaso no coincide con altura solar.");
+        renderer.Sim = Seed(night, true, 2.8, 4.5);
+        var dark = await AB("mar-noche");
+        Need(renderer.LastWaterSunHeight < -.68 && dark.Changed > 100 && sunset.Changed > 100,
+            "La iluminación nocturna no corresponde al Sol.");
+        double sunMean = WaterMean(bright.Detailed), nightMean = WaterMean(dark.Detailed);
+        Need(nightMean > 8 && sunMean > nightMean * 1.17,
+            $"El mar nocturno se perdió o quedó tan claro como el día: {sunMean:F1}/{nightMean:F1}.");
+
+        // La orilla deja una parte de mar y una parte byte a byte idéntica.
+        renderer.Sim = Seed(coast, true, 18, 0);
+        renderer.Zoom = .45;
+        var shoreline = await AB("costa");
+        Need(shoreline.Changed > 100 && shoreline.Changed < size.X * size.Y * .68,
+            "La orilla no mostró agua y terreno en capas separadas.");
+        renderer.Zoom = 1;
+
+        int initialContacts = renderer.WaterContactEvents;
+        renderer.Sim = Seed(day, true, 1.2, 2.8);
+        await Draw();
+        Need(renderer.WaterContactEvents == initialContacts, "Hubo salpicadura antes de llegar al agua.");
+        for (int i = 0; i < 140 && renderer.Sim.Mode == FlightMode.Physics; i++)
+            renderer.Sim.AdvancePhysics(.02);
+        Need(renderer.Sim.Mode == FlightMode.Splashed && renderer.Sim.LastImpactSpeed > 0, "No se produjo un amerizaje real.");
+        await Draw();
+        Need(renderer.WaterContactEvents == initialContacts + 1 && renderer.WaterContactAge == 0,
+            "El contacto debe sembrar exactamente un pulso.");
+        renderer.Sim.AdvancePhysics(.12);
+        var splash = await AB("capsula-agua");
+        double warmContactAge = renderer.WaterContactAge;
+        var still = await Capture("capsula-pausa", false);
+        Need(Changes(splash.Detailed, still) == 0 && renderer.WaterContactAge == warmContactAge,
+            "El pulso o el mar cambiaron con el reloj de simulación detenido.");
+        renderer.Sim.AdvancePhysics(.58);
+        var moving = await Capture("capsula-onda");
+        Need(Changes(still, moving) > 160 && renderer.WaterContactEvents == initialContacts + 1,
+            "No avanzó el aspecto o se duplicó el contacto.");
+        renderer.Sim.AdvancePhysics(2.40);
+        await Capture("capsula-disipada");
+        Need(renderer.WaterContactAge > 2.45 && renderer.WaterContactEvents == initialContacts + 1,
+            "No caducó el pulso de agua.");
+
+        // Control negativo con contacto físico real en tierra firme.
+        renderer.Sim = Seed(land, false, .65, .9);
+        await Draw();
+        for (int i = 0; i < 100 && renderer.Sim.Mode == FlightMode.Physics; i++)
+            renderer.Sim.AdvancePhysics(.02);
+        Need(renderer.Sim.Mode == FlightMode.Landed && renderer.WaterContactEvents == initialContacts + 1,
+            "El control no aterrizó en suelo o disparó espuma.");
+        var dry = await AB("suelo");
+        Need(dry.Changed == 0, "El acabado estiró color de agua sobre suelo firme.");
+
+        // Medida pareada de cuadro, incluye GPU/host, no se vende como tiempo de shader.
+        renderer.Sim = Seed(day, true, 2.8, 4.5);
+        async Task<double> Measure(bool detailed)
+        {
+            renderer.DetailedWaterEnabled = detailed;
+            await Draw(3);
+            var sw = Stopwatch.StartNew();
+            await Draw(10);
+            return sw.Elapsed.TotalMilliseconds / 10;
+        }
+        double a1 = await Measure(false), b1 = await Measure(true), b2 = await Measure(true), a2 = await Measure(false);
+        double msA = (a1 + a2) / 2, msB = (b1 + b2) / 2;
+        Need(msB < msA * 1.50 + 4.0, $"Coste nativo fuera de margen: {msA:F2} / {msB:F2} ms.");
+        GD.Print($"AGUA OK modo={mode} raster={size.X}x{size.Y} contacto={renderer.WaterContactEvents} seco={dry.Changed} " +
+                 $"lumaDia={sunMean:F1} lumaNoche={nightMean:F1} cuadroABBA={msA:F2}/{msB:F2} cargaTexturas={renderer.WaterTextureBuilds}");
+    }
+}
