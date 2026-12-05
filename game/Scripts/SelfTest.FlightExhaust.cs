@@ -79,6 +79,57 @@ public static partial class SelfTest
                 using Image on = await Capture(label + "-encendido");
                 int changed = Difference(off, on);
                 Need(changed > 100 && changed < 60000, "El penacho no apareció o cambió demasiados píxeles.");
+                var pausedPixels = (await Capture(label + "-pausa"));
+                using (pausedPixels)
+                    Need(Difference(on, pausedPixels) == 0, "El dibujo cambia sin avance de reloj.");
+                renderer.UseLegacyFlightExhaust = true;
+                using Image old = await Capture(label + "-anterior-35");
+                renderer.UseLegacyFlightExhaust = false;
+                int lowReach = AffectedRows(off, on);
+                Need(lowReach > AffectedRows(off, old) + 8, "Sigue pareciendo un punto a potencia parcial.");
+                sim.Throttle = 1;
+                renderer.UseLegacyFlightExhaust = true;
+                using Image oldHigh = await Capture(label + "-anterior-100");
+                renderer.UseLegacyFlightExhaust = false;
+                using Image high = await Capture(label + "-100");
+                int highReach = AffectedRows(off, high);
+                Need(highReach > lowReach + 12 && highReach > AffectedRows(off, oldHigh) + 12,
+                    "No se lee el aumento de empuje a máxima potencia.");
+                GD.Print($"ESCAPELEGIBLE {label} filas35={lowReach} filas100={highReach} pausa=True");
+                if (compact)
+                {
+                    sim.RigidBody.Angle = -.86;
+                    using Image turning = await Capture(label + "-girado");
+                    sim.Throttle = 0;
+                    using Image turningOff = await Capture(label + "-girado-sin-empuje");
+                    Need(Difference(turning, turningOff) > 200 && Count(sim) == 0,
+                        "Falta el escape al girar o no desaparece al cortar.");
+                    sim.Throttle = 1;
+                    sim.RigidBody.Angle = Math.PI / -2;
+
+                    const double groundAngle = .62;
+                    var point = Vec2d.FromAngle(groundAngle,
+                        earth.Radius + system.TerrainHeightAt(earth, groundAngle) + 850);
+                    var airSim = new FlightSimulator(system, vessel, earth,
+                        new OrbitalState(0, point, CoRotation.VelocityAt(earth, point))) { Throttle = 1 };
+                    airSim.RigidBody.Angle = groundAngle - Math.PI / 2;
+                    renderer.Sim = airSim;
+                    double zoom = renderer.Zoom;
+                    renderer.Zoom = (airSim.Altitude + 14) / 14 * 1.65;
+                    Need(airSim.AirDensity > 0 && sim.AirDensity == 0 && Count(airSim) == active, "Falta el caso con aire.");
+                    renderer.UseLegacyFlightExhaust = true;
+                    using Image oldAir = await Capture(label + "-tierra-anterior-100");
+                    renderer.UseLegacyFlightExhaust = false;
+                    using Image newAir = await Capture(label + "-tierra-100");
+                    airSim.Throttle = 0;
+                    using Image offAir = await Capture(label + "-tierra-sin-empuje");
+                    Need(Difference(oldAir, newAir) > 200
+                        && AffectedRows(offAir, newAir) > AffectedRows(offAir, oldAir) + 10,
+                        "El perfil en la atmósfera de juego no gana claridad.");
+                    renderer.Zoom = zoom;
+                    renderer.Sim = sim;
+                    GD.Print("ESCAPELEGIBLE tierra=True orbita=True giro=True");
+                }
                 sim.Throttle = 0;
                 Need(Count(sim) == 0, "La llama líquida no debe quedar con acelerador cero.");
                 using Image zero = await Capture(label + "-acelerador-cero");
@@ -278,6 +329,25 @@ public static partial class SelfTest
 
             static int Count(FlightSimulator sim) => sim.Vessel.Parts.Count(p =>
                 WorldRenderer.VisiblePower(sim, p, sim.Vessel.HasReachableFuel) > 0);
+            static int AffectedRows(Image off, Image on)
+            {
+                byte[] original = off.GetData(), actual = on.GetData();
+                int width = off.GetWidth(), height = off.GetHeight();
+                int channels = original.Length / (width * height);
+                int covered = 0;
+                for (int y = 0; y < height; y++)
+                {
+                    int distinct = 0;
+                    for (int x = width / 4; x < width * 3 / 4; x++)
+                    {
+                        int pixel = (y * width + x) * channels;
+                        if (Math.Abs(original[pixel] - actual[pixel]) + Math.Abs(original[pixel + 1] - actual[pixel + 1])
+                            + Math.Abs(original[pixel + 2] - actual[pixel + 2]) >= 49 && ++distinct >= 3)
+                        { covered++; break; }
+                    }
+                }
+                return covered;
+            }
             static int Difference(Image a, Image b)
             {
                 byte[] left = a.GetData();
