@@ -625,7 +625,7 @@ public class FleetSaveTests
                 """{ "Version": 2, "Vessels": [ { "Version": 999, "BodyCodeName": "Earth" } ] }"""));
 
         Assert.Contains("flota", alta.Message);
-        Assert.Contains("7", alta.Message);
+        Assert.Contains("999", alta.Message);
         Assert.Contains(
             $"se aceptan de {SaveGameService.FirstSupportedVersion} a {SaveGameService.CurrentVersion}",
             alta.Message);
