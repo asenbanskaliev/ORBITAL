@@ -1,0 +1,3 @@
+# Cabina consolidada
+
+Se porta el candidato #326, cuyo recorrido nativo anterior fue verde, al árbol actual sin copiar el candidato de nubes rechazado. Mandos de ratón, reloj y datos plegables reutilizan el caso de uso de lanzamiento y las validaciones del mapa. La lectura compacta conserva daño, calor y último contacto realmente medido, incluso en modo de daño deshabilitado. Los datos de pasada atmosférica quedan en Vuelo y Misión; Detalle mantiene la telemetría completa. No se modifica la física. Validación exigida: núcleo, escenas, exportación y tres resoluciones de Windows; la prueba antigua no acredita el nuevo SHA.
