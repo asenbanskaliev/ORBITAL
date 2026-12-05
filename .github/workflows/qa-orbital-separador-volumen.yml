@@ -76,10 +76,10 @@ jobs:
               if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "SEPARADORVOLUMEN OK size=$($case.Size) caras=.* junta=.* icono=True plano=True separacion=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "SEPARADORVOLUMEN OK size=$($case.Size) caras=.* junta=.* rebajes=.* icono=True plano=True separacion=True giro=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
-              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 5) { throw 'Faltan capturas de montaje y detalle' }
+              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 7) { throw 'Faltan capturas de montaje y detalle' }
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
               $proc.Dispose()

@@ -52,7 +52,17 @@ public partial class Editor
             float edgeShade = 1 - .25f * inward - .055f * shoulder;
             float grain = Speck(ix, iy) * .013f;
             Color surface = (v < .49f - bend ? upper : lower).Lerp(recessed, groove * .82f);
-            float value = irradiance * edgeShade * (1 + lip * .055f) + grain;
+            // Un escalón bajo con luz en una cara y sombra en la otra:
+            // queda dentro del cuerpo, sin dibujar un hueco contra el tanque.
+            float step = outer - (.052f + bend * .32f);
+            float bevelLight = .024f * (1 - Mathf.SmoothStep(.002f, .013f, Mathf.Abs(step + .011f)));
+            float bevelShadow = .063f * (1 - Mathf.SmoothStep(.002f, .015f, Mathf.Abs(step - .006f)));
+            float leftSeat = Seat(u, v, .225f, .265f, .024f, .040f);
+            float rightSeat = Seat(u, v, .766f, .265f, .024f, .040f);
+            float plate = Seat(u, v, .648f, .755f, .062f, .024f);
+            float recess = Mathf.Max(Mathf.Max(leftSeat, rightSeat), plate);
+            float value = irradiance * edgeShade * (1 + lip * .055f)
+                + bevelLight - bevelShadow - recess * .24f + grain;
             int at = (iy * width + ix) * 4;
             rgba[at] = Channel(surface.R * value);
             rgba[at + 1] = Channel(surface.G * value);
@@ -64,6 +74,11 @@ public partial class Editor
         image.GenerateMipmaps();
         return ImageTexture.CreateFromImage(image);
 
+        static float Seat(float x, float y, float cx, float cy, float rx, float ry)
+        {
+            float dx = (x - cx) / rx, dy = (y - cy) / ry;
+            return 1 - Mathf.SmoothStep(.24f, 1, dx * dx + dy * dy);
+        }
         static byte Channel(float x) => (byte)Mathf.RoundToInt(Mathf.Clamp(x, 0, 1) * 255);
         static float Speck(int x, int y)
         {

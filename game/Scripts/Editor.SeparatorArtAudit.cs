@@ -69,6 +69,10 @@ public partial class Editor
         float firstFace = Tone(.45f, .27f), secondFace = Tone(.45f, .74f), seam = Tone(.45f, .49f);
         Need(Mathf.Min(firstFace, secondFace) - seam > .10f && firstFace < .85f && secondFace < .85f,
             "No se separan las dos caras mates de la junta sombreada.");
+        float fixtures = Mathf.Min(Tone(.281f, .265f) - Tone(.225f, .265f),
+            Tone(.722f, .265f) - Tone(.766f, .265f));
+        Need(fixtures > .055f && Tone(.648f, .80f) - Tone(.648f, .755f) > .05f,
+            "No se ven los rebajes discretos en las dos caras.");
         Need(design == VesselDesignStore.ToJson(_vessel) && funds == _career.Funds && mass == _vessel.TotalMass,
             "Cambió la geometría, carrera o masa.");
         SaveCrop(a, "detalle-anterior");
@@ -92,7 +96,22 @@ public partial class Editor
         UpdateStatus();
         using var after = await CaptureEditorPieceArt("editor-conjunto-restante");
         Need(after.GetSize() == native && Changed(b, after, At(Area(hawk))) > 250, "No se ve el resultado de separar.");
-        GD.Print(FormattableString.Invariant($"SEPARADORVOLUMEN OK size={native.X}x{native.Y} caras={firstFace:F3}/{secondFace:F3} junta={seam:F3} icono=True plano=True separacion=True"));
+        // Escenario independiente: el arte gira dentro de la huella y no
+        // arrastra la dirección de la luz del hangar.
+        _vessel = VesselDesignStore.FromJson(design);
+        var lateral = _vessel.AddPart(PartCatalog.Require("decoupler_2x1"), 2, 4, rotation: 1);
+        UpdateStatus();
+        _geometryPreview.Refresh(_vessel);
+        Need(_vessel.Validate().IsValid && !_geometryPreview.IsDisconnected(lateral.Id),
+            "No se preparó el montaje del separador girado.");
+        var rotated = At(Area(lateral));
+        _separatorClassicForAudit = true;
+        using var classicTurn = await CaptureEditorPieceArt("giro-anterior");
+        _separatorClassicForAudit = false;
+        using var volumeTurn = await CaptureEditorPieceArt("giro-separador");
+        Need(rotated.Size.Y > rotated.Size.X && Changed(classicTurn, volumeTurn, rotated) > 180,
+            "El separador lateral no muestra el dibujo en su huella girada.");
+        GD.Print(FormattableString.Invariant($"SEPARADORVOLUMEN OK size={native.X}x{native.Y} caras={firstFace:F3}/{secondFace:F3} junta={seam:F3} rebajes={fixtures:F3} icono=True plano=True separacion=True giro=True"));
 
         PartInstance Add(string id, int x, int y) => _vessel.AddPart(PartCatalog.Require(id), x, y);
         float Tone(float x, float y)

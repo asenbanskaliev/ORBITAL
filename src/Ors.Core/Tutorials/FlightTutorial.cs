@@ -18,6 +18,9 @@ public static class FlightTutorial
     /// <summary>Altura mínima, en metros, que exige el paso de ascenso.</summary>
     public const double MinimumAltitude = 1_000.0;
 
+    // El cohete nuevo se inicializa a 0,5 m para asentarse sobre el suelo.
+    private const double LiftOffClearance = 2.0;
+
     /// <summary>Crea el tutorial con los cuatro pasos de vuelo.</summary>
     public static Tutorial Create() => new(new[]
     {
@@ -53,7 +56,8 @@ public static class FlightTutorial
     private static bool IsSatisfied(string stepId, FlightSimulator simulator)
         => stepId switch
         {
-            "launch" => simulator.Mode is FlightMode.Physics or FlightMode.OnRails,
+            "launch" => simulator.Mode is (FlightMode.Physics or FlightMode.OnRails)
+                && simulator.Altitude >= LiftOffClearance,
             "altitude" => simulator.Altitude > MinimumAltitude,
             "stage" => simulator.Vessel.ActiveStageIndex > 0,
             "landed" => simulator.Mode is FlightMode.Landed or FlightMode.Splashed,

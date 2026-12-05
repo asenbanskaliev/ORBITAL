@@ -1552,3 +1552,14 @@ Se porta el arte `1e0330ce` sobre la física `74540958` basada en main `6d25a202
 ## 05/12/2026 — Flotadores de recuperación visuales
 
 El candidato de agua 416e07fc superó Windows: 1362 pruebas de núcleo, 720p y 1080p, volumen 6,9041 m³. Sobre él se añade el despliegue de cinco bolsas originales inspirado en Orion, con reloj de simulación y anclaje al morro. Es una unidad visual, no adrizamiento físico. Se exige el banco de tres orientaciones, pausa y carga antes de integrar.
+
+### Primer vuelo: encuentro de la guía en cabina (candidato)
+
+La cabina compacta muestra el paso activo sin exigir abrir Datos → Misión.
+La primera instrucción nombra los controles de ratón que aparecen en pantalla.
+El banco `--primer-vuelo-test` arranca con perfil vacío y usa el menú y
+controles de juego: partida rápida, guardar en la plataforma, despegar,
+alcanzar 1 km, cortar empuje, comprobar el impacto y que no cuenta como
+regreso, y reintentar tras F9. El flujo no modifica el esquema de guardado
+ni prueba una sesión con un jugador humano. La puerta de Windows pide el
+ejecutable exportado, el registro y las cuatro imágenes nativas.
