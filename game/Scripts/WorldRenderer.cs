@@ -673,6 +673,7 @@ public partial class WorldRenderer : Node2D
         LastDrawnSystemFocus = frame.Focus.CodeName;
         _lastDrawnSystemOrbits.Clear();
         Vector2 center = SystemCenter(size);
+        var overview = GetSystemOverviewScale(frame, size);
 
         // Orbitas de los hijos directos, congeladas respecto del padre. El
         // recorrido sale de la consulta del mundo y no del orden de insercion:
@@ -688,18 +689,18 @@ public partial class WorldRenderer : Node2D
             }
 
             const int samples = 128;
-            var points = new Vector2[samples];
+            var points = new Vector2[samples + 1];
 
             for (int i = 0; i < samples; i++)
             {
                 double time = Sim.Time + body.Orbit.Period * i / samples;
-                points[i] = Project(
-                    frame.PositionOf(frame.Focus) + body.Orbit.PositionAt(time),
-                    center,
-                    frame.Scale);
+                points[i] = ProjectSystem(body.Orbit.PositionAt(time), center, frame, overview);
             }
 
-            DrawPolyline(points, new Color(0.32f, 0.42f, 0.58f, 0.5f), 1.0f, true);
+            points[samples] = points[0];
+            bool highlight = SystemExplorerEnabled && body == SystemGuideSelection;
+            DrawPolyline(points, highlight ? new Color(.49f, .72f, .92f, .82f)
+                : new Color(.32f, .42f, .58f, .52f), highlight ? 1.6f : 1f, true);
             _lastDrawnSystemOrbits.Add(body.CodeName);
         }
 
@@ -715,7 +716,7 @@ public partial class WorldRenderer : Node2D
                 continue;
             }
 
-            Vector2 point = Project(frame.PositionOf(body), center, frame.Scale);
+            Vector2 point = ProjectSystem(frame.PositionOf(body), center, frame, overview);
             float radius = SystemMapFrame.PixelRadius(body);
             if (SystemExplorerEnabled && !isFocus) radius = Mathf.Min(radius, 5);
 
@@ -786,7 +787,7 @@ public partial class WorldRenderer : Node2D
                 }
             }
 
-            if (isFocus)
+            if (isFocus && !SystemExplorerEnabled)
             {
                 DrawArc(point, radius + 4.0f, 0, Mathf.Tau, 32, new Color(1, 1, 1, 0.85f), 1.5f, true);
             }
@@ -806,7 +807,7 @@ public partial class WorldRenderer : Node2D
         Vec2d shipAbsolute = Sim.CurrentBody.SolarSystemPosition(Sim.Time) + Sim.RigidBody.Position;
         Vector2 shipPoint = DrawFleetMarkers(
             frame.Center,
-            relative => Project(relative, center, frame.Scale),
+            relative => ProjectSystem(relative, center, frame, overview),
             shipAbsolute);
 
         Vec2d velocityTip = shipAbsolute
@@ -814,7 +815,7 @@ public partial class WorldRenderer : Node2D
 
         DrawLine(
             shipPoint,
-            Project(velocityTip - frame.Center, center, frame.Scale),
+            ProjectSystem(velocityTip - frame.Center, center, frame, overview),
             new Color(1.0f, 0.85f, 0.4f),
             1.5f,
             true);

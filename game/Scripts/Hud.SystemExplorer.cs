@@ -18,6 +18,8 @@ public partial class Hud
     private Label _systemPath = null!;
     private Label _systemContext = null!;
     private Button _systemHome = null!;
+    private Button _systemParent = null!;
+    private Label _systemScale = null!;
     private Button _systemCenter = null!;
     private Button _systemTarget = null!;
     private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
@@ -39,20 +41,26 @@ public partial class Hud
         column.AddThemeConstantOverride("separation", 3);
         _systemCard.AddChild(column);
         _systemPath = MapLabel("SystemPath");
+        _systemPath.AddThemeColorOverride("font_color", new Color(.82f, .90f, .98f));
         column.AddChild(_systemPath);
         _systemContext = MapLabel("SystemContext");
         _systemContext.AddThemeFontSizeOverride("font_size", 12);
         column.AddChild(_systemContext);
+        _systemScale = MapLabel("SystemScale");
+        _systemScale.AddThemeFontSizeOverride("font_size", 11);
+        _systemScale.Modulate = new Color(.65f, .77f, .90f);
+        column.AddChild(_systemScale);
         var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         row.AddThemeConstantOverride("separation", 6);
         column.AddChild(row);
         _systemHome = MapButton(row, "SystemHome", () => _centerSystemBody!(null));
+        _systemParent = MapButton(row, "SystemParent", () => _centerSystemBody!(_systemRenderer!.SystemFocusBody().Parent));
         _systemCenter = MapButton(row, "SystemCenter", () =>
         {
             if (_readSystemSelection!() is { } body) _centerSystemBody!(body);
         });
         _systemTarget = MapButton(row, "SystemTarget", () => _setSystemDestination!());
-        foreach (var b in new[] { _systemHome, _systemCenter, _systemTarget }) SetSystemFocusStyle(b);
+        foreach (var b in new[] { _systemHome, _systemParent, _systemCenter, _systemTarget }) SetSystemFocusStyle(b);
     }
 
     private static void SetSystemFocusStyle(Button button)
@@ -91,6 +99,8 @@ public partial class Hud
                 _systemButtons.Add(body, b);
             }
             b.Text = WorldRenderer.LocalizedBodyName(body);
+            b.Alignment = marker.Point.X > marker.Label.GetCenter().X
+                ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             b.TooltipText = b.Text;
             b.Position = marker.Label.Position;
             b.Size = marker.Label.Size;
@@ -106,9 +116,15 @@ public partial class Hud
         if (chosen is not null && chosen != focus) names.Add(WorldRenderer.LocalizedBodyName(chosen));
         _systemPath.Text = string.Join(" › ", names);
         _systemContext.Text = chosen is null
-            ? (es ? "Tamaños esquemáticos • selecciona un cuerpo" : "Schematic sizes • select a body")
+            ? (es ? "Selecciona un cuerpo para explorarlo" : "Select a body to explore")
             : fixedTarget ? (es ? "Destino fijado" : "Destination set") : (es ? "Vista previa • sin cambiar el vuelo" : "Preview • flight unchanged");
+        _systemScale.Text = _systemRenderer.UsesSystemOverviewScale
+            ? (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
+            : (es ? "Distancias a escala · tamaños esquemáticos" : "Scaled distances · schematic sizes");
         _systemHome.Text = home;
+        _systemParent.Visible = focus.Parent?.Parent is not null;
+        _systemParent.Text = focus.Parent is { } parent && _systemParent.Visible
+            ? "‹ " + WorldRenderer.LocalizedBodyName(parent) : "";
         _systemCenter.Text = es ? "Centrar" : "Focus";
         _systemCenter.Disabled = chosen is null || chosen == focus;
         _systemTarget.Text = fixedTarget
@@ -127,9 +143,16 @@ public partial class Hud
             TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
         };
         b.AddThemeFontSizeOverride("font_size", 13);
-        b.AddThemeStyleboxOverride("normal", MapSurface(new Color(.065f, .114f, .178f, .92f)));
-        b.AddThemeStyleboxOverride("hover", MapSurface(new Color(.12f, .23f, .36f)));
-        b.AddThemeStyleboxOverride("pressed", MapSurface(new Color(.16f, .28f, .39f)));
+        var quiet = MapSurface(Colors.Transparent);
+        quiet.BorderColor = Colors.Transparent;
+        b.AddThemeStyleboxOverride("normal", quiet);
+        b.AddThemeStyleboxOverride("hover", MapSurface(new Color(.078f, .139f, .214f, .88f)));
+        b.AddThemeStyleboxOverride("pressed", MapSurface(new Color(.106f, .194f, .276f, .94f)));
+        b.AddThemeColorOverride("font_color", new Color(.66f, .75f, .84f));
+        b.AddThemeColorOverride("font_hover_color", new Color(.87f, .94f, 1f));
+        b.AddThemeColorOverride("font_pressed_color", new Color(.91f, .96f, 1f));
+        b.AddThemeColorOverride("font_outline_color", new Color(.01f, .025f, .042f, .96f));
+        b.AddThemeConstantOverride("outline_size", 4);
         SetSystemFocusStyle(b);
         b.Pressed += () => _selectSystemBody!(body);
         _systemExplorer!.AddChild(b);

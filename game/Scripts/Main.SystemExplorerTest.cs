@@ -37,13 +37,7 @@ public partial class Main
         Need(body.CodeName == "Earth", "La nave debe partir de Tierra.");
         await Frames();
 
-        var key = FixedKey(KeyBindings.Fixed.Map);
-        foreach (bool down in new[] { true, false })
-        {
-            Input.ParseInputEvent(new InputEventKey { Keycode = key, Pressed = down });
-            Input.FlushBufferedEvents();
-            await Frames();
-        }
+        await Click(FindButton("FlightOpenMap"));
 
         var options = FindButton("MapOptions");
         await Click(options);
@@ -51,21 +45,36 @@ public partial class Main
         if (options.ButtonPressed) await Click(options);
         Need(_renderer.SystemView, "No se abrió el sistema.");
         var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
-        var labels = planets.Select(name => FindButton("Explore" + name)).ToArray();
+        var markers = _renderer.GetSystemMarkers(GetViewport().GetVisibleRect().Size);
+        var labels = markers.Select(m => FindButton("Explore" + m.Body.CodeName)).ToArray();
+        Need(planets.All(p => markers.Any(m => m.Body.CodeName == p)), "Falta un planeta del sistema.");
+        var card = _hud.FindChild("SystemSelection", true, false) as Control;
+        var scale = _hud.FindChild("SystemScale", true, false) as Label;
+        Need(card is not null && scale?.Text == (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes"),
+            "No se declara la proyección esquemática de distancias.");
         for (int i = 0; i < labels.Length; i++)
         {
             Need(labels[i].IsVisibleInTree(), "Invisible: " + labels[i].Name);
             Rect2 rect = labels[i].GetGlobalRect();
             Need(GetViewport().GetVisibleRect().Encloses(rect), "Fuera del mapa: " + labels[i].Name);
-            Need(!labels.Skip(i + 1).Any(b => b.GetGlobalRect().Intersects(rect)), "Etiquetas solapadas.");
+            Need(!labels.Skip(i + 1).Any(b => b.GetGlobalRect().Intersects(rect))
+                && !card!.GetGlobalRect().Intersects(rect), "Etiquetas solapadas.");
         }
 
         Need(_renderer.LastDrawnSystemFocus == "Sun" && planets.All(_renderer.LastDrawnSystemOrbits.Contains),
             "La vista raíz no dibujó al Sol y las ocho órbitas.");
+        var sun = markers.Single(m => m.Body.CodeName == "Sun");
+        float nearest = markers.Where(m => m.Body != sun.Body).Min(m => m.Point.DistanceTo(sun.Point));
+        Need(nearest >= 28, $"Un cuerpo interior sigue montado encima del Sol: {nearest:F1}px.");
+        foreach (var marker in markers.Where(m => m.Body != sun.Body))
+        {
+            var physical = marker.Body.SolarSystemPosition(time) - sun.Body.SolarSystemPosition(time);
+            var expected = new Vector2((float)physical.X, -(float)physical.Y).Normalized();
+            Need(expected.Dot((marker.Point - sun.Point).Normalized()) > .9999f,
+                "La proyección no conserva la dirección real de " + marker.Body.CodeName);
+        }
         await Capture("sistema");
         Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
-        if (size.X <= 960)
-            Need(_renderer.LastSuppressedSystemGuideCount > 0, "No se separaron las guías densas en vista compacta.");
         var target = _target;
         await Click(FindButton("ExploreSaturn"));
         Need(_target == target && _renderer.SystemFocus is null, "Seleccionar cambió foco o destino.");
@@ -105,11 +114,16 @@ public partial class Main
         await Click(FindButton("SystemTarget"));
         Need(_target is null, "No se quitó el destino.");
         await Click(FindButton("SystemCenter"));
-        Need(_renderer.SystemFocus?.CodeName == "Titan", "No se centró Titán.");
+        Need(_renderer.SystemFocus?.CodeName == "Titan" && _target == target && !_renderer.UsesSystemOverviewScale,
+            "No se centró Titán con distancias lineales y sin tocar destino.");
+        await Capture("titan");
+        await Click(FindButton("SystemParent"));
+        Need(_renderer.SystemFocus?.CodeName == "Saturn" && _target == target, "Subir desde Titán no regresó a Saturno.");
+
         await Click(FindButton("SystemHome"));
         Need(_renderer.SystemFocus is null && ReferenceEquals(flight, _sim) && _sim.CurrentBody == body
             && _sim.Time == time && _sim.Warp.Index == warp && _sim.Throttle == throttle && _target is null, "La exploración cambió el vuelo.");
-        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True");
+        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1}");
         tree.Quit(0);
 
         Button FindButton(string name) => _hud.FindChild(name, true, false) as Button
