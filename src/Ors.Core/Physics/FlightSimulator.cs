@@ -1501,13 +1501,19 @@ public sealed class FlightSimulator
             return double.NaN;
         }
 
+        // La rejilla no garantiza detectar una pasada rasante que dure
+        // menos de un intervalo. Acota el salto por el primer cruce radial
+        // entrante; la rejilla conserva los cortes por SOI y relieve anteriores.
+        double radial = RailsRadialBoundary.FirstDescendingCrossing(
+            RailsOrbit, CurrentBody.TimewarpRadiusDescend, from, to);
+        double horizon = double.IsFinite(radial) ? radial : to;
         const int samples = 64;
-        double step = (to - from) / samples;
+        double step = (horizon - from) / samples;
         double previous = from;
 
         for (int i = 1; i <= samples; i++)
         {
-            double time = from + step * i;
+            double time = i == samples ? horizon : from + step * i;
 
             if (IsBlockedAt(time))
             {
@@ -1517,7 +1523,7 @@ public sealed class FlightSimulator
             previous = time;
         }
 
-        return double.NaN;
+        return double.IsFinite(radial) ? radial : double.NaN;
     }
 
     private bool IsBlockedAt(double time)
