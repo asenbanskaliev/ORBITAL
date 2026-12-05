@@ -1109,7 +1109,7 @@ public partial class WorldRenderer : Node2D
         // aca tampoco corresponde etiqueta.
         if (Target is not null && !ReferenceEquals(Target, body))
         {
-            Vec2d relative = Target.SolarSystemPosition(Sim.Time) - body.SolarSystemPosition(Sim.Time);
+            Vec2d relative = Target.PositionRelativeTo(body, Sim.Time);
 
             if (relative.SqrMagnitude >= 1e-9)
             {
@@ -1567,14 +1567,14 @@ public partial class WorldRenderer : Node2D
     {
         const int samples = 160;
         var points = new Vector2[samples];
-        double span = System.Math.Max(1.0, segment.Duration);
-        Vec2d origin = Sim.CurrentBody.SolarSystemPosition(Sim.Time);
+        double span = segment.Duration;
+        if (!(span > 0) || !double.IsFinite(span)) return;
 
         for (int i = 0; i < samples; i++)
         {
             double t = segment.StartTime + span * i / (samples - 1.0);
-            Vec2d absolute = segment.Body.SolarSystemPosition(t) + segment.Orbit.PositionAt(t);
-            points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
+            Vec2d relative = segment.Body.PositionRelativeTo(Sim.CurrentBody, t) + segment.Orbit.PositionAt(t);
+            points[i] = ToScreen(relative, Vec2d.Zero, center, mapScale, 0.0);
         }
 
         RecordObjectivePath(points);
@@ -1613,12 +1613,11 @@ public partial class WorldRenderer : Node2D
     /// </summary>
     private void DrawApproachMark(ApproachEstimate approach, CelestialBody target, Vector2 center, double mapScale, Vector2 size)
     {
-        // Mismo marco que el punto futuro del predictor en mapa orbital:
-        // el centro de la vista queda en el cuerpo actual de hoy.
+        // La trayectoria y las marcas comparten el marco del cuerpo actual
+        // evaluado al instante futuro, también para el primer tramo.
         double t = approach.Time;
-        Vec2d origin = Sim.CurrentBody.SolarSystemPosition(Sim.Time);
-        Vec2d predicted = approach.Segment.Body.SolarSystemPosition(t) + approach.Segment.Orbit.PositionAt(t) - origin;
-        Vec2d destination = target.SolarSystemPosition(t) - origin;
+        Vec2d predicted = approach.Segment.Body.PositionRelativeTo(Sim.CurrentBody, t) + approach.Segment.Orbit.PositionAt(t);
+        Vec2d destination = target.PositionRelativeTo(Sim.CurrentBody, t);
         Vector2 a = ToScreen(predicted, Vec2d.Zero, center, mapScale, 0);
         Vector2 b = ToScreen(destination, Vec2d.Zero, center, mapScale, 0);
         var bounds = new Rect2(Vector2.Zero, size).Grow(-8);
@@ -1632,7 +1631,7 @@ public partial class WorldRenderer : Node2D
     private void DrawTarget(CelestialBody target, Vector2 center, double mapScale)
     {
         double now = Sim.Time;
-        Vec2d relative = target.SolarSystemPosition(now) - Sim.CurrentBody.SolarSystemPosition(now);
+        Vec2d relative = target.PositionRelativeTo(Sim.CurrentBody, now);
 
         if (relative.SqrMagnitude < 1e-9)
         {
