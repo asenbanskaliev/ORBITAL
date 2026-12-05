@@ -242,6 +242,7 @@ public partial class Main
             {
                 await Click(nextTarget);
                 Need(_target is not null && clearTarget.IsVisibleInTree(), "no se eligió el destino mediante el mando");
+                if (readability && _sim.CurrentBody.CodeName == "Earth") await VerifyTransferWindows();
             }
             else
                 Need(!nextTarget.IsVisibleInTree(), "el menú lunar presenta un destino inexistente");
@@ -1072,6 +1073,42 @@ public partial class Main
                 Need(clock.Text == "×1" && _sim.Warp.Index == 0 && ReferenceEquals(_sim, original)
                     && _sim.Time >= instant && _sim.Time - instant < 1,
                     "Tiempo real no devolvió ×1 a la misma nave sin salto");
+            }
+
+            async Task VerifyTransferWindows()
+            {
+                var open = Find<Button>("MapWindowsOpen");
+                Need(open.IsVisibleInTree(), "el destino orbital no ofrece la malla de ventanas");
+                double fuelBefore = _sim.Vessel.FuelMass;
+                int warpBefore = Warp.Index;
+                var nodeBefore = _node;
+                var targetBefore = _target;
+                await Click(open);
+                var card = Find<PanelContainer>("MapWindowsCard");
+                Need(card.IsVisibleInTree() && !menu.IsVisibleInTree()
+                    && viewport.Encloses(card.GetGlobalRect()) && !card.GetGlobalRect().HasPoint(viewport.GetCenter()),
+                    "la malla no cabe o invade el centro");
+                var cells = Enumerable.Range(0, 25).Select(i => Find<Button>("MapWindowCell" + i)).ToArray();
+                var valid = cells.FirstOrDefault(b => !b.Disabled);
+                Need(valid is not null && _hud.MapWindowSelection is null, "no hay soluciones o se seleccionó sin clic");
+                await Click(valid!);
+                var selected = _hud.MapWindowSelection;
+                Need(selected.HasValue && selected.Value.TotalDeltaV is double total && double.IsFinite(total)
+                    && selected.Value.DepartureTime > _sim.Time && selected.Value.ArrivalTime > selected.Value.DepartureTime
+                    && valid!.ButtonPressed
+                    && Find<Label>("MapWindowsDetail").Text.Contains(english ? "Start t =" : "Salida t =")
+                    && ReferenceEquals(original, _sim) && ReferenceEquals(_target, targetBefore)
+                    && ReferenceEquals(_node, nodeBefore) && _burnPilot is null && Warp.Index == warpBefore
+                    && _sim.Vessel.FuelMass == fuelBefore,
+                    "la elección no corresponde al resultado o alteró el vuelo");
+                var reserved = new List<Rect2>();
+                _hud.CopyMapLabelReservations(reserved);
+                Need(reserved.Contains(card.GetGlobalRect()), "la malla no reserva su rectángulo de etiquetas");
+                await Capture("ventanas");
+                await Click(Find<Button>("MapWindowsBack"));
+                Need(menu.IsVisibleInTree() && !card.IsVisibleInTree() && _hud.MapWindowSelection is null,
+                    "cerrar las ventanas dejó un resultado obsoleto");
+                GD.Print($"MAINMAPWINDOWS OK cells=25 valid={cells.Count(b => b.Text != "—")} selection=True fuel=True noBurn=True");
             }
 
             async Task VerifyManeuverPreview()

@@ -17,3 +17,7 @@ El control de reloj no se mueve ni comparte estados. Para una comparación A/B d
 ## Presupuesto de maniobra
 
 La ficha del nodo muestra la reserva ideal de los motores líquidos encendidos, la duración a plena potencia y el inicio centrado en el instante del nodo. Distingue motor apagado/ausente, falta de control, combustible insuficiente y tiempo de inicio pasado. La lectura no enciende motores ni cambia la trayectoria. No incluye pérdidas por gravedad, giro, separación ni consumo de sólidos. El núcleo excluye el combustible sólido de la reserva líquida y conserva su masa en la estimación. La prueba nativa de mapa verifica la ficha y conserva las capturas del nodo.
+
+## Ventanas de transferencia bajo demanda
+
+Con un destino que orbita el cuerpo actual, abre Ventanas de viaje. La malla de 5×5 usa Lambert de cero revoluciones sobre las órbitas instantáneas de la nave y el destino. Cada número es el coste impulsivo ideal de salida y llegada en m/s; las filas son horas desde el instante de cálculo y las columnas son horas de viaje. Las casillas sin solución se deshabilitan. Seleccionar una casilla muestra las fechas y los dos costes; no crea un nodo, no enciende motores ni cambia el tiempo. La malla se recalcula sólo al abrir o pulsar Recalcular y se descarta al cambiar de nave, cuerpo, destino o vista. No promete una captura segura: apunta al centro del destino y no calcula obstáculos ni pérdidas. Se reserva espacio para las etiquetas y se comprueba selección por ratón en Windows.

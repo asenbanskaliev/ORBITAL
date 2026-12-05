@@ -154,6 +154,7 @@ public partial class Hud
         _compactMapMore = MapButton(detail, "MapMore", () => _mapDetailsOpen = !_mapDetailsOpen);
         _compactMapMore.ToggleMode = true;
         InstallMapObjectives(actions, detail);
+        InstallMapWindows(actions, detail);
 
         _compactMapStatus = MapLabel("MapAlert");
         _compactMapStatus.AddThemeColorOverride("font_color", new Color(1f, 0.80f, 0.43f));
@@ -194,6 +195,7 @@ public partial class Hud
             _mapMenuOpen = false;
             _mapDetailsOpen = false;
             CloseMapObjectives(keepMenu: false);
+            CloseMapWindows();
         }
 
         bool full = !_mapHudActive || _mapDetailsOpen;
@@ -296,6 +298,7 @@ public partial class Hud
         _compactMapStatus.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + 5);
         _telemetry.Position = new Vector2(18, _compactMapReadout.Position.Y + _compactMapReadout.GetMinimumSize().Y + StripPadding + 5);
         RefreshMapObjectives(view, viewport, es, full);
+        RefreshMapWindows(view, viewport, es);
     }
 
     private static string PlainMapApsides(WorldRenderer.ApsisPair pair, bool es, CultureInfo culture)
@@ -345,6 +348,7 @@ public partial class Hud
         Add(_compactMapOptions);
         Add(_compactMapMenu);
         Add(_objectivesCard);
+        Add(_mapWindowsCard);
         Add(_objectiveNotice);
         Add(_compactMapStatus);
         Add(_strip);
