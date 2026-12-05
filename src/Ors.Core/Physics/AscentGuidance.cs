@@ -51,6 +51,13 @@ public sealed class AscentGuidance
     /// <summary>Inclinacion maxima respecto de la vertical, en grados.</summary>
     public double MaxPitchDegrees { get; init; } = 88.0;
 
+    /// <summary>
+    /// Límite opcional de presión dinámica en kPa. Reduce la orden de potencia
+    /// cuando se supera; no garantiza que la presión física quede bajo el valor.
+    /// El perfil de fábrica conserva el comportamiento anterior.
+    /// </summary>
+    public double MaxDynamicPressureKPa { get; init; } = double.PositiveInfinity;
+
     /// <summary>Fraccion del radio objetivo que se acepta como orbita valida.</summary>
     public double OrbitTolerance { get; init; } = 0.98;
 
@@ -110,7 +117,7 @@ public sealed class AscentGuidance
                 return;
 
             case AscentPhase.Circularize:
-                if (periapsis >= targetRadius * OrbitTolerance)
+                if (orbit is { IsClosed: true } && sim.InOrbit && periapsis >= targetRadius * OrbitTolerance)
                 {
                     Phase = AscentPhase.Done;
                     sim.Throttle = 0;
@@ -130,11 +137,20 @@ public sealed class AscentGuidance
                 }
                 else
                 {
-                    sim.Throttle = 1;
+                    sim.Throttle = AscentThrottle(sim);
                 }
 
                 return;
         }
+    }
+
+    private double AscentThrottle(FlightSimulator sim)
+    {
+        if (!double.IsFinite(MaxDynamicPressureKPa) || MaxDynamicPressureKPa <= 0)
+            return 1;
+        double? pressure = FlightEnvelope.DynamicPressureKPa(sim);
+        return pressure is double q && q > MaxDynamicPressureKPa
+            ? MaxDynamicPressureKPa / q : 1;
     }
 
     /// <summary>

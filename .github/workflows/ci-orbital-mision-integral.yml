@@ -1,7 +1,7 @@
 name: ORBITAL · Misión Tierra Luna Tierra · Windows
 on:
   push:
-    branches: [candidate/orbital-mision-verificacion-integral-20261204]
+    branches: [candidate/orbital-mision-verificacion-integral-20261204, candidate/orbital-desacople-momento-20261205, candidate/orbital-margen-vuelo-20261205]
 permissions:
   contents: read
 concurrency:

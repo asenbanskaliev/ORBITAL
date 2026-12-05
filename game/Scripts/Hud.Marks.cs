@@ -250,7 +250,15 @@ public partial class Hud : CanvasLayer
         double density = Sim.AirDensity;
         if (!(density > ParachuteRules.MinDensity))
         {
-            return string.Empty;
+            // En Luna y otros cuerpos sin aire no existe velocidad terminal.
+            // Ofrecemos una sola línea de frenado ideal cerca del terreno.
+            if (Sim.Mode != FlightMode.Physics || Sim.VerticalSpeed >= 0
+                || Sim.Altitude > 10_000 || Sim.Altitude <= 0)
+                return string.Empty;
+            double? distance = FlightEnvelope.IdealBrakingDistance(Sim);
+            return distance is double meters
+                ? string.Format(Localized("hud.marks.braking.ideal"), meters)
+                : Localized("hud.marks.braking.unavailable");
         }
 
         double gravity = Sim.ContactGravityMagnitudeAt(Sim.RigidBody.Position);
