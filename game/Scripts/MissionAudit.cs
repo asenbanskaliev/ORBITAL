@@ -55,7 +55,9 @@ public static partial class SelfTest
             _missionAuditDesign = design;
             GameFlow.PendingVessel = design;
             GameFlow.StartFromSave = false;
-            GD.Print("MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=teclado telemetria=lectura noEsRaton=True");
+            GD.Print(HasFlag("--mision-lunar-raton-auditoria")
+                ? "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=raton-auditoria telemetria=lectura"
+                : "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=teclado telemetria=lectura noEsRaton=True");
             return true;
         }
         catch (Exception ex)

@@ -50,6 +50,15 @@ public static partial class SelfTest
                 scene.Quit(ok ? 0 : 1);
             return true;
         }
+        if (HasFlag("--mision-lunar-raton-auditoria"))
+        {
+            if (!TryPrepareMissionAudit())
+                return true;
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMissionMouseEntryAudit();
+            return false;
+        }
         if (HasFlag("--mision-lunar-integral-test"))
         {
             if (!TryPrepareMissionAudit())
