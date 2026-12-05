@@ -184,9 +184,11 @@ public sealed class CelestialBody
 
     /// <summary>
     /// Radio por debajo del cual hay que volver a fisica real al descender.
-    /// Toma el mayor entre altura de timewarp, terreno y atmosfera.
+    /// Toma el mayor entre altura de timewarp, terreno, mar y atmosfera.
     /// </summary>
-    public double TimewarpRadiusDescend => Radius + System.Math.Max(MaxTerrainHeight, System.Math.Max(TimewarpHeight, AtmosphereHeight));
+    public double TimewarpRadiusDescend => Radius + System.Math.Max(
+        System.Math.Max(MaxTerrainHeight, SeaLevel ?? double.NegativeInfinity),
+        System.Math.Max(TimewarpHeight, AtmosphereHeight));
 
     /// <summary>Altura de referencia para el corte de timewarp.</summary>
     public double TimewarpHeight { get; set; } = 25000.0;
