@@ -48,6 +48,7 @@ public partial class Main
             hasProjectedTrace: () => _renderer.Prediction is { Count: > 1 },
             readWarpStep: ReadCompactMapWarpStep,
             selectWarpStep: SelectCompactMapWarpStep);
+        InstallMapNodeControls();
         InstallMapTransferWindow();
         _hud.ConnectMapManeuverProjection((viewport, position) => _renderer.MapPointFor(viewport, position),
             () => _renderer.MapWindowRoute is { } route && route.IsVisibleAt(_sim.Time));

@@ -111,6 +111,7 @@ public partial class Hud
         _compactMapClearTarget = MapButton(detail, "MapClearTarget", clearTarget);
         _compactMapApsides = MapButton(detail, "MapApsides", toggleApsides);
         _compactMapApsides.ToggleMode = true;
+        BuildMapNodeCreate(detail);
         BuildMapNamedPlans(detail);
         _compactMapStatus = MapLabel("MapAlert");
         _compactMapStatus.AddThemeColorOverride("font_color", new Color(1f, 0.80f, 0.43f));
@@ -188,6 +189,7 @@ public partial class Hud
         if (_mapMenuOpen)
         {
             RefreshMapNamedPlansText(es);
+            RefreshMapNodeCreate(view, es);
             _compactMapSwitchView.Text = view == MapHudView.Orbital
                 ? (es ? "Vista del sistema" : "System view")
                 : (es ? "Mapa orbital" : "Orbital map");

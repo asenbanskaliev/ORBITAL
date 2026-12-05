@@ -38,6 +38,7 @@ public partial class Hud
         {
             _pickedMapNode = _pickedMapNode is null ? Node : null;
             _mapNodeExpanded = false;
+            _mapNodeEditing = false;
         }
         _mapNodeHit = MapButton((Container)_mapNodeLayer, "MapNodeHit", ChooseNode);
         _mapNodeAccessLayer = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
@@ -63,8 +64,12 @@ public partial class Hud
         _mapManeuverTitle = MapLabel("MapManeuverTitle");
         _mapManeuverTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         header.AddChild(_mapManeuverTitle);
-        _mapNodeDetail = MapStepButton(header, "MapNodeDetail", "+", () => _mapNodeExpanded = !_mapNodeExpanded);
-        MapStepButton(header, "MapNodeClose", "×", () => _pickedMapNode = null);
+        _mapNodeDetail = MapStepButton(header, "MapNodeDetail", "+", () =>
+        {
+            _mapNodeExpanded = !_mapNodeExpanded;
+            if (_mapNodeExpanded) _mapNodeEditing = false;
+        });
+        MapStepButton(header, "MapNodeClose", "×", () => { _pickedMapNode = null; _mapNodeEditing = false; });
         _mapManeuverData = MapLabel("MapManeuverData");
         _mapManeuverData.AddThemeFontSizeOverride("font_size", 13);
         rows.AddChild(_mapManeuverData);
@@ -77,6 +82,9 @@ public partial class Hud
         _mapManeuverForecast = ManeuverLegend(rows, "MapFutureTraceLegend", WorldRenderer.MapForecastTraceInk);
         _mapManeuverPlanned = ManeuverLegend(rows, "MapPlannedTraceLegend", WorldRenderer.MapManeuverTraceInk);
         _mapManeuverTransfer = ManeuverLegend(rows, "MapTransferLegend", WorldRenderer.MapTransferTraceInk);
+        InstallMapNodeEditor(header, rows);
+        // Mantiene el cierre a la derecha incluso al editar.
+        header.MoveChild(header.GetNode("MapNodeClose"), -1);
     }
 
     private static Label ManeuverLegend(Container parent, string name, Color ink)
@@ -98,6 +106,7 @@ public partial class Hud
             _mapNodeLayer.Hide();
             _mapNodeAccessLayer.Hide();
             _pickedMapNode = null;
+            _mapNodeEditing = false;
             return;
         }
 
@@ -183,6 +192,7 @@ public partial class Hud
         _mapManeuverPlanned.Text = es ? "–·–  Resultado de la maniobra" : "–·–  Maneuver result";
         _mapManeuverTransfer.Visible = _mapNodeExpanded && _mapWindowTraceVisible?.Invoke() == true;
         _mapManeuverTransfer.Text = es ? "━━  Transferencia propuesta" : "━━  Proposed transfer";
+        RefreshMapNodeEditor(es, culture);
         var size = _mapManeuver.GetCombinedMinimumSize();
         foreach (var candidate in new[] { new Vector2(viewport.X - size.X - 12, 57), new Vector2(16, 68),
             new Vector2(viewport.X - size.X - 12, viewport.Y - size.Y - 48), new Vector2(16, viewport.Y - size.Y - 48) })

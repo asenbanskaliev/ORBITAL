@@ -50,6 +50,13 @@ public static partial class SelfTest
                 scene.Quit(ok ? 0 : 1);
             return true;
         }
+        if (HasFlag("--mapa-editar-nodo-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMapNodeEditorAudit();
+            return false;
+        }
         if (HasFlag("--cabina-paracaidas-test"))
         {
             if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
