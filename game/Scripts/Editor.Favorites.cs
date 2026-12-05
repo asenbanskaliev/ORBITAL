@@ -23,7 +23,7 @@ public partial class Editor
             if (recovered)
                 _notice = DeckText("Favoritos recuperados del respaldo.", "Favorites recovered from backup.");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         {
             _favorites = new();
             _favoritesWritable = false;
