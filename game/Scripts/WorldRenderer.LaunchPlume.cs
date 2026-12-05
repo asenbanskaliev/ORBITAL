@@ -10,6 +10,11 @@ public partial class WorldRenderer
 {
     // Arte del juego exclusivamente; ninguna lectura de esta capa afecta al vuelo.
     internal bool UseLaunchPlume { get; set; } = true;
+    internal bool UseLaunchPlumeDetail { get; set; } = true;
+    // Desplazamiento de arte, no viento físico ni lectura de clima.
+    internal float LaunchVisualWind { get; set; } = .66f;
+    private float _launchGroundTilt;
+    internal float LaunchGroundTilt => _launchGroundTilt;
     private const int TrailMax = 8;
     private const double SampleInterval = .105, TrailLifetime = 1.65, GroundLifetime = 3.2;
     private readonly (Vec2d Position, double Time, float Power)[] _launchTrail = new (Vec2d, double, float)[TrailMax];
@@ -66,6 +71,8 @@ public partial class WorldRenderer
                 _launchGroundAnchor = radial * (surface + .08);
             }
             _launchGroundPower = power;
+            var groundTangent = new Vec2d(-radial.Y, radial.X);
+            _launchGroundTilt = (float)Math.Clamp(Vec2d.Dot(-shipUp, groundTangent), -.6, .6);
             _launchGroundTime = sim.Time;
         }
 
@@ -82,6 +89,9 @@ public partial class WorldRenderer
         }
 
         Texture2D mask = _launchCloud ??= CreateLaunchCloudTexture();
+        Texture2D edgeMask = UseLaunchPlumeDetail ? _launchCloudEdge ??= CreateLaunchCloudTexture(true) : mask;
+        float visualWind = UseLaunchPlumeDetail ? Mathf.Clamp(LaunchVisualWind, -1.3f, 1.3f) : 0f;
+        float groundBias = UseLaunchPlumeDetail ? _launchGroundTilt : 0f;
         float elapsed = (float)(sim.Time - _launchGroundTime);
         float heat = power > .01f ? power : 0f;
         Color warm = new(.95f, .59f, .37f), cool = new(.49f, .52f, .56f);
@@ -110,9 +120,25 @@ public partial class WorldRenderer
             float x = side * .41f * spread + wave * .036f * spread;
             float w = spread * (.57f + .035f * wave);
             float h = spread * (.43f + .058f * wave + (side == 0 ? .09f : 0f));
-            Color light = cool.Lerp(warm, heat * (side == 0 ? .84f : Math.Abs(side) == 1 ? .42f : .10f));
+            float heatMix = side == 0 ? .84f : Math.Abs(side) == 1 ? .42f : .10f;
             float alpha = remaining * (.42f + .18f * _launchGroundPower);
-            DrawTextureRect(mask, new Rect2(x - w, -h, 2 * w, h), false,
+            if (UseLaunchPlumeDetail)
+            {
+                float maturity = Mathf.SmoothStep(.18f, 1.65f, plumeAge + elapsed);
+                float imbalance = groundBias * side * .19f;
+                // El corazón sigue sobre el canal, el borde maduro se estira
+                // con el viento de arte y responde más en el costado del ángulo.
+                x += spread * ((side == 0 ? .028f : .18f) * visualWind * maturity
+                    + groundBias * (side == 0 ? .10f : .37f));
+                w *= 1 + imbalance + .10f * visualWind * side * maturity;
+                h *= 1 + .15f * wave + imbalance;
+                alpha *= side == 0 ? 1.16f : .86f + .12f * wave + imbalance;
+                heatMix *= side == 0 ? .93f : .78f + .20f * wave;
+            }
+            Color light = cool.Lerp(warm, Mathf.Clamp(heat * heatMix, 0, 1));
+            if (UseLaunchPlumeDetail && side == 0)
+                light = light.Lerp(new Color(1f, .82f, .56f), .19f * heat * (1 - remaining * .25f));
+            DrawTextureRect(side % 2 == 0 ? mask : edgeMask, new Rect2(x - w, -h, 2 * w, h), false,
                 new Color(light.R, light.G, light.B, alpha));
         }
         DrawSetTransform(Vector2.Zero);
@@ -142,8 +168,17 @@ public partial class WorldRenderer
             }
             Color tint = cool.Lerp(warm, heat * .73f * (1f - age / (float)TrailLifetime));
             float alpha = (.32f + .23f * sample.Power) * (1f - Mathf.SmoothStep(.22f, (float)TrailLifetime, age));
+            if (UseLaunchPlumeDetail)
+            {
+                float young = 1 - Mathf.SmoothStep(.09f, .68f, age);
+                float eddy = .055f * Mathf.Sin((float)(sample.Time % 128) * 29f + i * 1.8f);
+                tint = tint.Lerp(new Color(.99f, .81f, .53f), heat * young * .42f);
+                alpha *= .86f + .26f * young + eddy;
+                w *= .94f + .12f * age + eddy;
+            }
             DrawSetTransform(point, localAngle);
-            DrawTextureRect(mask, new Rect2(-w, -bodyHeight * .54f, 2 * w, bodyHeight), false,
+            DrawTextureRect(i % 2 == 0 ? mask : edgeMask,
+                new Rect2(-w, -bodyHeight * .54f, 2 * w, bodyHeight), false,
                 new Color(tint.R, tint.G, tint.B, alpha));
 
         }
@@ -153,13 +188,17 @@ public partial class WorldRenderer
         {
             double elapsedSample = sim.Time - sample.Time;
             Vec2d world = sample.Position.Rotate(elapsedSample * angularSpeed);
-            return ToScreen(world + world.Normalized * (.8 * elapsedSample), reference, center, scale, referenceAngle);
+            Vec2d upAtSample = world.Normalized;
+            float maturity = Mathf.SmoothStep(.18f, (float)TrailLifetime, (float)elapsedSample);
+            Vec2d side = new(-upAtSample.Y, upAtSample.X);
+            return ToScreen(world + upAtSample * (.8 * elapsedSample) + side * (visualWind * 5.2f * maturity),
+                reference, center, scale, referenceAngle);
         }
     }
 
-    private Texture2D? _launchCloud;
+    private Texture2D? _launchCloud, _launchCloudEdge;
 
-    private static Texture2D CreateLaunchCloudTexture()
+    private static Texture2D CreateLaunchCloudTexture(bool frayed = false)
     {
         const int width = 120, height = 84;
         using Image image = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
@@ -179,8 +218,13 @@ public partial class WorldRenderer
             foreach (var lobe in lobes)
             {
                 float dx = u - lobe.X, dy = v - lobe.Y;
+                if (frayed)
+                {
+                    dx += .047f * Mathf.Sin(9 * v + 3 * lobe.X);
+                    dy += .036f * Mathf.Sin(13 * u - 6 * lobe.Y);
+                }
                 float r = Mathf.Sqrt(dx * dx + dy * dy);
-                float rim = .026f * Mathf.Sin(42f * dx + 18f * dy) * Mathf.Sin(34f * dy - 7f * dx);
+                float rim = (frayed ? .049f : .026f) * Mathf.Sin(42f * dx + 18f * dy) * Mathf.Sin(34f * dy - 7f * dx);
                 float a = 1 - Mathf.SmoothStep(lobe.R * .42f, lobe.R + rim, r);
                 blend = 1 - (1 - blend) * (1 - a * .78f);
                 if (a > 0) light = Mathf.Max(light, a * Mathf.Clamp(.66f - dy * .77f - dx * .12f, .37f, .94f));

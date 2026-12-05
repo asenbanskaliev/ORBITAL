@@ -89,6 +89,7 @@ public partial class Main
             using Image oldRise = await Capture("plataforma-ascenso-anterior");
             _renderer.UseLaunchPlume = true;
             Need(Difference(newRise, oldRise) > 1000, "El ascenso no presenta una diferencia visual.");
+            await CheckVisualWind();
             _sim.Throttle = 0;
             using Image cut = await Capture("plataforma-corte-y-humo");
             _renderer.ShowGroundExhaustVapor = false;
@@ -122,6 +123,69 @@ public partial class Main
             GD.Print(FormattableString.Invariant(
                 $"PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3 ascenso={gained:F3} muestras={samples} residual={residual} size={size.X}x{size.Y} corte=True disipa=True vacio=True liftVisual={visualLift:F3} integridadPrevia={integrityBefore:F3}"));
             tree.Quit(0);
+
+            async Task CheckVisualWind()
+            {
+                double time = _sim.Time, fuel = _vessel.FuelMass;
+                var position = _sim.RigidBody.Position;
+                var anchor = _renderer.LaunchPlumeAnchor;
+                double beforeAngle = _sim.RigidBody.Angle;
+                float ordinaryWind = _renderer.LaunchVisualWind;
+                _renderer.ShowGroundExhaustVapor = false;
+                using Image noSmoke = await Capture("humo-control-sin-capa");
+                _renderer.ShowGroundExhaustVapor = true;
+                _renderer.UseLaunchPlumeDetail = false;
+                using Image oldSmoke = await Capture("humo-centro-borde-anterior");
+                _renderer.UseLaunchPlumeDetail = true;
+                _renderer.LaunchVisualWind = 0;
+                using Image neutral = await Capture("humo-calma-vertical");
+                _renderer.LaunchVisualWind = -1.2f;
+                using Image left = await Capture("humo-viento-izquierda");
+                _renderer.LaunchVisualWind = 1.2f;
+                using Image right = await Capture("humo-viento-derecha");
+                double xLeft = SmokeCenterX(noSmoke, left), xRight = SmokeCenterX(noSmoke, right);
+                Need(Difference(oldSmoke, neutral) > 450 && xRight - xLeft > 2.0,
+                    $"No se distingue el centro y el borde, o ambas derivas son iguales: {xLeft:F2}/{xRight:F2}.");
+
+                _renderer.LaunchVisualWind = 0;
+                double vertical = _sim.RigidBody.Position.AngleRadians - Math.PI / 2;
+                _sim.RigidBody.Angle = vertical - Math.PI / 12;
+                using Image tiltedLeft = await Capture("humo-nave-inclinada-izquierda");
+                float biasLeft = _renderer.LaunchGroundTilt;
+                _sim.RigidBody.Angle = vertical + Math.PI / 12;
+                using Image tiltedRight = await Capture("humo-nave-inclinada-derecha");
+                float biasRight = _renderer.LaunchGroundTilt;
+                Need(biasLeft * biasRight < -.01f
+                    && (_renderer.LaunchPlumeAnchor - anchor).Magnitude < 1e-8,
+                    "La inclinación no refleja ambos costados o movió el ancla del suelo.");
+                _sim.RigidBody.Angle = beforeAngle;
+                _renderer.LaunchVisualWind = ordinaryWind;
+                await DrawFrame();
+                Need(_sim.Time == time && _vessel.FuelMass == fuel
+                    && (_sim.RigidBody.Position - position).Magnitude == 0,
+                    "La comparativa de arte alteró el tiempo, combustible o posición.");
+                GD.Print(FormattableString.Invariant(
+                    $"HUMOVISUAL OK calma=True lados=True inclinado=True ancla=True fisicaIgual=True derivaPx={xRight - xLeft:F2} sesgo={biasLeft:F3}/{biasRight:F3}"));
+            }
+
+            static double SmokeCenterX(Image control, Image image)
+            {
+                byte[] l = control.GetData(), r = image.GetData();
+                int w = image.GetWidth(), h = image.GetHeight(), n = r.Length / (w * h);
+                Need(n >= 3 && r.Length == l.Length, "Falta el control de color de humo.");
+                double weight = 0, centerSum = 0;
+                for (int y = h / 2; y < 5 * h / 6; y++)
+                for (int x = w / 3; x < 2 * w / 3; x++)
+                {
+                    int i = (y * w + x) * n;
+                    int delta = Math.Abs(l[i] - r[i]) + Math.Abs(l[i + 1] - r[i + 1]) + Math.Abs(l[i + 2] - r[i + 2]);
+                    if (delta < 18) continue;
+                    centerSum += x * delta;
+                    weight += delta;
+                }
+                Need(weight > 100, "No se identificó el humo bajo la nave.");
+                return centerSum / weight;
+            }
 
             void Record(int number, Image? existing = null)
             {

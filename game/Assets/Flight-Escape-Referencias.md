@@ -24,3 +24,5 @@ La escena normal de vuelo incorpora un basamento pintado sobre el terreno de par
 La comparación se toma en Main.tscn con su HUD y el lanzamiento normal, en perfiles aislados, sin capturas prestadas. El mosaico de Artemisa II fue solo referencia de composición, sin publicar sus imágenes ni copiar piezas.
 
 La posición de la silueta se alinea al basamento en el primer encendido solo en el dibujo; la altitud y la integridad de la simulación se registran tal cual. La auditoría conserva 63 cuadros nativos a 12 FPS con tiempos del simulador, sin interpolación.
+
+La deriva de la variante de humo es un recurso de animación, no viento físico. Actúa en las muestras maduras; la boca luminosa y el ancla del suelo permanecen fijas en sus respectivos marcos. La inclinación cambia solo el abanico del dibujo. El banco nativo contrasta calma, dos sentidos de viento, dos inclinaciones y un control sin la capa, sin tocar tiempo, combustible o posición.
