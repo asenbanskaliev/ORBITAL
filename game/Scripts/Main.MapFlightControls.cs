@@ -20,6 +20,7 @@ public partial class Main
         {
             Read = ReadMapPilot,
             ChangeEngine = SetMapPilotEngine,
+            ChangeThrottle = SetMapPilotThrottle,
             CancelTurn = owner =>
             {
                 if (!ReferenceEquals(_sim, owner) || Piloting) return;
@@ -71,6 +72,15 @@ public partial class Main
         // SetEngines es la puerta nativa; en este panel no se usa en etapas
         // mixtas, porque SetEngines(true) puede encender un sólido irreversiblemente.
         _vessel.SetEngines(enabled);
+    }
+
+    private void SetMapPilotThrottle(FlightSimulator owner, double level)
+    {
+        var state = ReadMapPilot();
+        if (!double.IsFinite(level) || !ReferenceEquals(state.Flight, owner) || !state.Shown || state.Block.Length != 0
+            || Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.S))
+            return;
+        _throttle = Math.Clamp(level, 0, 1);
     }
 
     private void ApplyMapPilotInput(double delta)

@@ -7,3 +7,9 @@ Inspiración visual y de agrupación: [NASA, controles de Orion](https://www.nas
 El banco usa ratón nativo de Godot en la exportación de Windows, a 720p ES y 1080p EN. Comprueba comandos de giro, cambio real de actitud, consumo desde el mapa, bloqueo del motor con acelerador no nulo, reloj independiente, sistema, pausa, rieles, bloqueo con piloto activo y recuperación tras la señal de pérdida de foco de la ventana.
 
 En la vista habitual ocupa una sola fila con los colores y bordes de los mandos del mapa. Al estrechar la ventana los mismos grupos se redistribuyen sin reducir las zonas de clic ni mover el reloj: el banco también prueba giro con ratón a 480×540.
+
+## Consola del mapa orbital
+
+El dial ámbar y el ángulo «Morro» indican orientación, no el rumbo del movimiento. Las zonas curvas laterales conservan el giro mantenido; las teclas de vuelo anteriores no cambian. Las zonas con foco admiten Enter y se distinguen con un borde claro. El acelerador ha pasado a una palanca con marcas y mando de precisión −/+. Arrastrar la empuñadura cambia únicamente la consigna: pulsar el carril no salta a una potencia ni enciende motores. La orden de encendido sigue separada, requiere acelerador a cero y no activa sólidos ni etapas posteriores. El botón encendido cambia a un estado rojo con texto «Apagar motor». En la Carta se oculta la consola, y volver al mapa la deja plegada.
+
+El control de reloj no se mueve ni comparte estados. Para una comparación A/B del mismo ejecutable, usar `ORS_DIAG_MAP_PILOT_CLASSIC=1` sólo en el proceso de control clásico. La consola de vuelo vive sólo en el mapa orbital; este cambio no crea controles de ratón en cabina.
