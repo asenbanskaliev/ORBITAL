@@ -250,6 +250,15 @@ public static class EvaRules
             return false;
         }
 
+        // En órbita importa la velocidad respecto a la escotilla, no la
+        // velocidad de ambos objetos respecto al planeta.
+        if (simulator.Mode == FlightMode.Physics && simulator.InOrbit
+            && (member.Velocity - simulator.RigidBody.VelocityAtPoint(hatch)).Magnitude > MaxExitSpeed)
+        {
+            reason = "la velocidad relativa a la escotilla es demasiado alta";
+            return false;
+        }
+
         return true;
     }
 
@@ -561,6 +570,8 @@ public static class EvaRules
             return true;
         }
 
-        return simulator.Speed < MaxExitSpeed;
+        // En una órbita estable y sin empuje, el tripulante hereda la velocidad
+        // orbital de la escotilla. La velocidad absoluta no impide salir.
+        return simulator.Speed < MaxExitSpeed || (simulator.InOrbit && simulator.Throttle == 0);
     }
 }
