@@ -107,7 +107,7 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
+            if ($p.ExitCode -ne 0 -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                 $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
