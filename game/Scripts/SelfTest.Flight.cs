@@ -1979,8 +1979,24 @@ public static partial class SelfTest
         double windowWait = windowPlan?.WaitTime(windowNow) ?? -1.0;
         int windowWarpBefore = windowSim.Warp.Index;
 
+        var windowFleet = new VesselFleet(system);
+        windowFleet.Adopt(windowSim);
+        var lowVessel = new Vessel("Ventana bloqueada");
+        lowVessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        var lowFlight = windowFleet.Add(lowVessel, earth,
+            new OrbitalState(windowNow, new Vec2d(earth.Radius + 1000, 0), Vec2d.Zero));
+        bool lowHandled = Main.ApplyWindowKey(Key.G, true, windowSim, windowPlan,
+            out double lowJumped, out string lowMessage, windowFleet);
+        bool windowBlocked = lowHandled && lowJumped == 0 && windowSim.Time == windowNow
+            && lowFlight.Time == windowNow && lowMessage.StartsWith("Salto no disponible:");
+        windowFleet.Remove(lowFlight);
+
+        var companion = new Vessel("Compañera");
+        companion.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        var companionOrbit = ConicOrbit.Circular(earth.Radius + 100_000, earth.Mass, windowNow, 1);
+        var companionFlight = windowFleet.Add(companion, earth, companionOrbit.Origin);
         bool windowHandled = Main.ApplyWindowKey(
-            Key.G, shiftHeld: true, windowSim, windowPlan, out double windowJumped, out string windowMessage);
+            Key.G, shiftHeld: true, windowSim, windowPlan, out double windowJumped, out string windowMessage, windowFleet);
 
         double windowArrived = windowSim.Time;
         int windowWarpAfter = windowSim.Warp.Index;
@@ -2009,7 +2025,10 @@ public static partial class SelfTest
                           && windowEmptyArrived == windowBeforeEmpty
                           && windowEmptyMessage == "No hay plan de transferencia.";
 
-        bool windowKeyOk = windowArrives && windowIdle && windowPlainKey && windowOtherKey;
+        bool windowKeyOk = windowArrives && windowIdle && windowPlainKey && windowOtherKey
+            && windowBlocked && windowFleet.IsSynchronized
+            && System.Math.Abs(companionFlight.Time - windowArrived) < 1e-6;
+        GD.Print($"MIXEDTEST 16b flota sincronizada={windowFleet.IsSynchronized} bloqueo={windowBlocked} ok={windowKeyOk}");
 
         GD.Print($"MIXEDTEST 16 ventana salto={windowHandled} plan={windowPlan is not null} " +
                  $"espera={windowWait:0} s saltado={windowJumped:0} s " +
