@@ -49,6 +49,60 @@ public class DockingTests
         };
 
     [Fact]
+    public void PuertosRotados_UsanSuEjeYNoElDeLaNave()
+    {
+        var first = WithPort("A");
+        var second = WithPort("B");
+        var port = second.Parts.Single(p => p.Definition.Category == PartCategory.Docking);
+        port.Rotation = 2;
+        var a = Body(first, Vec2d.Zero);
+        var b = Body(second, PositionForPortCell(second, a, 0, 0, 2));
+        Assert.True(DockingRules.Evaluate(first, a, second, b).AngleOk);
+        port.Rotation = 0;
+        Assert.False(DockingRules.Evaluate(first, a, second, b).AngleOk);
+    }
+
+    [Fact]
+    public void GiroDelPuerto_PuedeImpedirElAcoplamientoAunqueElCentroEsteQuieto()
+    {
+        var first = WithPort("A");
+        var second = WithPort("B");
+        var a = Body(first, Vec2d.Zero);
+        var b = Body(second, PositionForPortCell(second, a, Math.PI, 0, 2), Math.PI);
+        Vec2d port = DockingRules.Ports(second, b).Single();
+        double lever = (port - b.Position).Magnitude;
+        Assert.True(lever > 0);
+        b.AngularVelocity = 3 / lever;
+        var check = DockingRules.Evaluate(first, a, second, b);
+        Assert.Equal(Vec2d.Zero, b.Velocity - a.Velocity);
+        Assert.Equal(3d, check.RelativeSpeed, 9);
+        Assert.False(check.SpeedOk);
+        Assert.False(DockingRules.CanDock(first, a, second, b, out _));
+    }
+
+    [Theory]
+    [InlineData(-.5, .5, 10, 0)]
+    [InlineData(.5, -.5, 0, 5)]
+    [InlineData(0, 0, 0, 5)]
+    public void AproximacionLineal_DistingueAcercamientoYAlejamiento(double relative,
+        double closing, double closestTime, double closestDistance)
+    {
+        var first = WithPort("A");
+        var second = WithPort("B");
+        var a = Body(first, Vec2d.Zero);
+        var b = Body(second, PositionForPortCell(second, a, Math.PI, 0, 6), Math.PI);
+        b.Velocity = new Vec2d(0, relative);
+        var check = DockingRules.Evaluate(first, a, second, b);
+        Assert.Equal(5d, check.Distance, 9);
+        Assert.Equal(closing, check.ClosingSpeed, 9);
+        Assert.Equal(closestTime, check.LinearClosestTime, 9);
+        Assert.Equal(closestDistance, check.LinearClosestDistance, 9);
+        var reversed = DockingRules.Evaluate(second, b, first, a);
+        Assert.Equal(check.ClosingSpeed, reversed.ClosingSpeed, 9);
+        Assert.Equal(check.LinearClosestDistance, reversed.LinearClosestDistance, 9);
+    }
+
+    [Fact]
     public void LaFlota_MantieneLasNavesSincronizadas()
     {
         var earth = World.Require("Earth");

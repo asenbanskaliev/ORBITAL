@@ -23,6 +23,13 @@ public readonly record struct DockingCheck(
     double RelativeSpeed,
     double AngleError)
 {
+    /// <summary>Velocidad de cierre de los puertos; positiva al acercarse.</summary>
+    public double ClosingSpeed { get; init; }
+
+    /// <summary>Proyección rectilínea local de hasta 60 s, sin aceleraciones ni giro futuro.</summary>
+    public double LinearClosestTime { get; init; }
+    public double LinearClosestDistance { get; init; }
+
     /// <summary>Velocidad relativa dentro del maximo.</summary>
     public bool SpeedOk => RelativeSpeed <= DockingRules.MaxRelativeSpeed;
 
@@ -80,22 +87,61 @@ public static class DockingRules
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
 
-        var portsFirst = Ports(first, bodyFirst);
-        var portsSecond = Ports(second, bodySecond);
-
-        double relativeSpeed = (bodyFirst.Velocity - bodySecond.Velocity).Magnitude;
-        double angleError = System.Math.Abs(MathUtil.AngleDifference(bodyFirst.Angle, bodySecond.Angle + System.Math.PI));
+        var portsFirst = PortStates(first, bodyFirst);
+        var portsSecond = PortStates(second, bodySecond);
 
         if (portsFirst.Count == 0 || portsSecond.Count == 0)
-        {
-            return new DockingCheck(false, double.PositiveInfinity, relativeSpeed, angleError);
-        }
+            return new DockingCheck(false, double.PositiveInfinity,
+                (bodyFirst.Velocity - bodySecond.Velocity).Magnitude,
+                Math.Abs(MathUtil.AngleDifference(bodyFirst.Angle, bodySecond.Angle + Math.PI)))
+                { LinearClosestDistance = double.PositiveInfinity };
 
-        return new DockingCheck(
-            true,
-            ClosestPortDistance(portsFirst, portsSecond),
-            relativeSpeed,
-            angleError);
+        // El mismo par de puertos proporciona distancia, actitud y velocidad.
+        // La velocidad de una pieza incluye su movimiento por giro de la nave.
+        DockingCheck? nearest = null;
+        foreach (var a in portsFirst)
+        foreach (var b in portsSecond)
+        {
+            Vec2d offset = b.Position - a.Position;
+            Vec2d relative = b.Velocity - a.Velocity;
+            double distance = offset.Magnitude;
+            double speed = relative.Magnitude;
+            double angle = Math.Abs(MathUtil.AngleDifference(a.Facing, b.Facing + Math.PI));
+            if (!double.IsFinite(distance) || !double.IsFinite(speed) || !double.IsFinite(angle))
+                continue;
+            double closing = distance > 1e-9 ? -Vec2d.Dot(relative, offset.Normalized) : 0;
+            double closestTime = speed > 1e-9
+                ? Math.Clamp(-Vec2d.Dot(offset, relative) / relative.SqrMagnitude, 0, 60) : 0;
+            var check = new DockingCheck(true, distance, speed, angle)
+            {
+                ClosingSpeed = closing,
+                LinearClosestTime = closestTime,
+                LinearClosestDistance = (offset + relative * closestTime).Magnitude
+            };
+            // Mantener la regla publicada: se evalúa el par más cercano.
+            if (nearest is null || check.Distance < nearest.Value.Distance)
+                nearest = check;
+        }
+        // Datos inválidos nunca autorizan una fusión.
+        return nearest ?? new DockingCheck(true, double.PositiveInfinity,
+            double.PositiveInfinity, double.PositiveInfinity)
+            { LinearClosestDistance = double.PositiveInfinity };
+    }
+
+    private readonly record struct PortState(Vec2d Position, Vec2d Velocity, double Facing);
+
+    private static List<PortState> PortStates(Vessel vessel, RigidBody2D body)
+    {
+        var ports = new List<PortState>();
+        foreach (var part in vessel.Parts)
+        {
+            if (!part.Attached || part.Definition.Category != PartCategory.Docking)
+                continue;
+            Vec2d position = body.LocalPointToWorld(part.LocalCenter - body.LocalCenterOfMass);
+            double facing = body.Angle + part.Rotation * Math.PI / 2;
+            ports.Add(new PortState(position, body.VelocityAtPoint(position), facing));
+        }
+        return ports;
     }
 
     /// <summary>Indica si las dos naves cumplen las condiciones de atraque.</summary>
@@ -154,22 +200,4 @@ public static class DockingRules
         return ports;
     }
 
-    private static double ClosestPortDistance(List<Vec2d> first, List<Vec2d> second)
-    {
-        double best = double.PositiveInfinity;
-
-        foreach (var a in first)
-        {
-            foreach (var b in second)
-            {
-                double distance = (a - b).Magnitude;
-                if (distance < best)
-                {
-                    best = distance;
-                }
-            }
-        }
-
-        return best;
-    }
 }
