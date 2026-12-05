@@ -67,6 +67,8 @@ public partial class MenuScreenAudit : Node
                 var build = FindButton(menu, "menu.build");
                 Need(GetViewport().GuiGetFocusOwner() == build, "El foco primero no llega a la acción principal sin partida.");
                 Need(FindButton(menu, "menu.continue").IsInsideTree() && build.Icon is not null, "Falta una acción o el icono del constructor.");
+                VerifyMenuContrast(build);
+                VerifyMenuContrast(settings);
             }
             await Capture("inicio");
             if (!_before) await VerifyPortada(menu);
@@ -118,6 +120,40 @@ public partial class MenuScreenAudit : Node
         {
             GD.PushError($"MENUNATIVO FALLO: {ex}");
             GetTree().Quit(1);
+        }
+    }
+
+    // Inspección de los estilos que usa el control real, no una paleta
+    // duplicada. El estado deshabilitado no es una acción disponible.
+    private static void VerifyMenuContrast(Button button)
+    {
+        Need(!string.IsNullOrWhiteSpace(button.Text) || !string.IsNullOrWhiteSpace(button.AccessibilityName),
+            "Una acción no tiene nombre visible ni accesible.");
+        foreach (var (style, ink) in new[] { ("normal", "font_color"), ("hover", "font_hover_color"),
+            ("pressed", "font_pressed_color"), ("hover_pressed", "font_hover_pressed_color") })
+        {
+            Need(button.GetThemeStylebox(style) is StyleBoxFlat, "Falta superficie verificable de " + style);
+            var plate = (StyleBoxFlat)button.GetThemeStylebox(style);
+            var foreground = button.GetThemeColor(ink);
+            // Contraste conservador con fondo negro y blanco cuando hay alfa.
+            foreach (var backdrop in new[] { Colors.Black, Colors.White })
+            {
+                var background = backdrop.Lerp(plate.BgColor, plate.BgColor.A);
+                var actual = background.Lerp(foreground, foreground.A);
+                double l1 = RelativeLuminance(actual), l2 = RelativeLuminance(background);
+                Need((Math.Max(l1, l2) + .05) / (Math.Min(l1, l2) + .05) >= 4.5,
+                    $"Contraste insuficiente: {button.Text}, {style}");
+            }
+        }
+        Need(button.GetThemeStylebox("focus") is StyleBoxFlat { BorderWidthLeft: >= 2 },
+            "El control no tiene foco visible.");
+        Need(button.GetGlobalRect().Size.Y >= MenuTheme.TargetHeight, "Acción demasiado pequeña.");
+        GD.Print("UXCONTRASTE OK " + button.Text);
+
+        static double RelativeLuminance(Color color)
+        {
+            static double Linear(double c) => c <= .04045 ? c / 12.92 : Math.Pow((c + .055) / 1.055, 2.4);
+            return .2126 * Linear(color.R) + .7152 * Linear(color.G) + .0722 * Linear(color.B);
         }
     }
 

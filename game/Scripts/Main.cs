@@ -89,6 +89,21 @@ public partial class Main : Node2D, IFixedKeySink
     /// de <see cref="_logs"/>: cada nave conserva la suya.
     /// </summary>
     private Ors.Core.Telemetry.TelemetryRecorder _telemetry = null!;
+    private readonly Ors.Core.Telemetry.InterfaceStudyRecorder? _interfaceStudy =
+        System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--ux-study") >= 0 ? new() : null;
+    private readonly System.Diagnostics.Stopwatch _interfaceStudyClock = new();
+
+    private void StudyInterface(Ors.Core.Telemetry.InterfaceAction action)
+        => _interfaceStudy?.Record(action, _interfaceStudyClock.Elapsed.TotalSeconds);
+
+    public override void _ExitTree()
+    {
+        if (_interfaceStudy is null || !_interfaceStudyClock.IsRunning) return;
+        // Sólo diagnóstico solicitado expresamente; sin nombres, teclas,
+        // archivos de partida ni transmisión de datos.
+        GD.Print("ORBITAL_UX " + System.Text.Json.JsonSerializer.Serialize(_interfaceStudy.Snapshot()));
+        _interfaceStudyClock.Stop();
+    }
 
     /// <summary>
     /// Bitacoras de la sesion, una por vuelo.
@@ -225,6 +240,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         GameFlow.EnsureKeyBindingsLoaded();
+        if (_interfaceStudy is not null) _interfaceStudyClock.Start();
 
         Vessel? built = GameFlow.TakeVessel();
         bool wantsSave = GameFlow.TakeStartFromSave();
@@ -1143,6 +1159,7 @@ public partial class Main : Node2D, IFixedKeySink
         if (ApplyLogKey(key.Keycode, _hud.LogOpen, out bool logOpenAfter))
         {
             _hud.SetLogOpen(logOpenAfter);
+            StudyInterface(logOpenAfter ? Ors.Core.Telemetry.InterfaceAction.LogOpened : Ors.Core.Telemetry.InterfaceAction.LogClosed);
             return;
         }
 
@@ -1476,7 +1493,10 @@ public partial class Main : Node2D, IFixedKeySink
     {
         _mapPilot?.CancelInteraction();
         if (!_paused)
+        {
             _pause.UseContextFrame(SnapshotPauseContext());
+            StudyInterface(Ors.Core.Telemetry.InterfaceAction.PauseOpened);
+        }
         _paused = true;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
@@ -1484,6 +1504,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void ResumeGame()
     {
+        if (_paused) StudyInterface(Ors.Core.Telemetry.InterfaceAction.Resumed);
         _paused = false;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = false;
         _pause.Close();
@@ -1543,6 +1564,7 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.Close();
         _sandboxPanel.UseContextFrame(_pause.ContextFrame);
         _sandboxPanel.Open(_world.Sandbox);
+        StudyInterface(Ors.Core.Telemetry.InterfaceAction.SandboxOpened);
     }
 
     /// <summary>
@@ -3767,6 +3789,10 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (_renderer.MapMode != mapAfter || _renderer.SystemView != systemAfter)
+            StudyInterface(mapAfter ? Ors.Core.Telemetry.InterfaceAction.OrbitalMapOpened
+                : systemAfter ? Ors.Core.Telemetry.InterfaceAction.SystemMapOpened
+                : Ors.Core.Telemetry.InterfaceAction.FlightOpened);
         _renderer.MapMode = mapAfter;
         if (!mapAfter)
             _mapPilot?.CancelInteraction();

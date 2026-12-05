@@ -1,7 +1,7 @@
 name: ORBITAL - Inicio y Ajustes integrados en Windows
 on:
   push:
-    branches: [candidate/orbital-menu-inicio-ajustes-integrados-20261205]
+    branches: [candidate/orbital-menu-inicio-ajustes-integrados-20261205, candidate/orbital-calidad-interfaz-20261205]
 concurrency:
   group: orbital-inicio-ajustes-integrados-${{ github.ref }}
   cancel-in-progress: true
