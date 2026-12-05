@@ -187,6 +187,24 @@ public sealed class WaveWaterTests
     }
 
     [Fact]
+    public void Flotadores_AnclajeEnLaTapaDelModuloYRetornoAlMorroAlSepararlo()
+    {
+        var vessel = Capsule();
+        var capsule = vessel.Parts.Single();
+        var plain = RecoveryFloatBags.Shape(capsule, 2, 1);
+        Assert.Equal(0d, RecoveryFloatBags.MountLift(vessel, capsule));
+        var module = vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id),
+            capsule.GridX, capsule.GridY + capsule.Definition.Height);
+        double lift = RecoveryFloatBags.MountLift(vessel, capsule);
+        var mounted = RecoveryFloatBags.Shape(capsule, 2, 1, lift);
+        Assert.Equal(capsule.Definition.Height * .5 + module.Definition.Height, mounted.AnchorY, 9);
+        Assert.Equal(plain.Volume, mounted.Volume);
+        Assert.Equal(lift, mounted.Y - plain.Y, 9);
+        module.Attached = false;
+        Assert.Equal(0d, RecoveryFloatBags.MountLift(vessel, capsule));
+    }
+
+    [Fact]
     public void LaOlaComparteRelojCosturaYLímite()
     {
         var (_, earth, sea) = World();
