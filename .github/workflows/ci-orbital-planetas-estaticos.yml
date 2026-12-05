@@ -151,12 +151,16 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
+            $captures = @('apsides','maniobra','menu','plegado','superficie','tiempo-activo','tiempo-bloqueado','vuelo')
+            if ($body -eq 'Earth') { $captures += 'ventanas' }
+            $actual = @(Get-ChildItem -LiteralPath $folder -Filter '*.png' | ForEach-Object Name | Sort-Object)
+            $required = @($captures | ForEach-Object { "$($case.Label)-$_.png" } | Sort-Object)
+            if (Compare-Object $actual $required) { throw "Capturas distintas a las previstas en $($case.Label) $body" }
+            if ($p.ExitCode -ne 0 -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                 $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
-                $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True" -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
+                $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True") { throw "Prueba de mapa incompleta en $($case.Label) $body" }
           }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
