@@ -69,6 +69,8 @@ public partial class MenuScreenAudit : Node
                 Need(FindButton(menu, "menu.continue").IsInsideTree() && build.Icon is not null, "Falta una acción o el icono del constructor.");
             }
             await Capture("inicio");
+            if (!_before) await VerifyPortada(menu);
+
             string original = File.ReadAllText(_settingsPath);
             await Click(settings);
             var panel = menu.GetChildren().OfType<SettingsPanel>().Single();
@@ -99,7 +101,14 @@ public partial class MenuScreenAudit : Node
             Need(!GodotObject.IsInstanceValid(panel) && File.ReadAllText(_settingsPath) == original, "No volvió a Inicio o cambió los ajustes.");
             if (!_before) Need(GetViewport().GuiGetFocusOwner() == settings, "No devuelve el foco al cerrar Ajustes.");
             Need(!File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath), "El menú escribió archivos de juego.");
-            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas=2");
+            if (!_before)
+            {
+                var browse = FindButton(menu, "menu.examples");
+                await Click(browse);
+                await Click(FindButton(menu, ExampleShips.NameKey(ExampleShips.All[0].Id)));
+                Need(GetTree().CurrentScene is Main, "Elegir una nave explícitamente no inició el vuelo.");
+            }
+            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas={(_before ? 2 : 7)}");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -144,11 +153,59 @@ public partial class MenuScreenAudit : Node
         }
     }
 
-    private async Task Capture(string name)
+    private async Task VerifyPortada(Node menu)
+    {
+        var choices = menu.FindChild("MenuExampleChoices", true, false) as Control
+            ?? throw new InvalidOperationException("Falta el desplegable de naves.");
+        var browse = FindButton(menu, "menu.examples");
+        var motion = FindButton(menu, "menu.motion.resume");
+        Need(!choices.Visible && browse.Icon is not null && !browse.ButtonPressed, "El desplegable debe iniciar cerrado.");
+        await Click(browse);
+        Need(choices.IsVisibleInTree() && GetTree().CurrentScene == menu, "Abrir el catálogo no puede lanzar una nave.");
+        await Capture("ejemplos");
+        await Press(Key.Escape);
+        Need(!choices.Visible && GetViewport().GuiGetFocusOwner() == browse, "Escape no cierra o no devuelve foco al mando.");
+        await Press(Key.Enter);
+        Need(choices.Visible, "Enter no despliega los ejemplos.");
+        await Press(Key.Tab);
+        Need(GetViewport().GuiGetFocusOwner() == FindButton(menu, ExampleShips.NameKey(ExampleShips.All[0].Id)),
+            "Tab no alcanza el primer ejemplo.");
+        await Press(Key.Escape);
+        Need(!choices.Visible, "Escape no cierra con el foco dentro del catálogo.");
+        await Click(motion);
+        string layout = MapLayout(menu);
+        byte[] movingA = await Capture("movimiento-a");
+        await Frames(102);
+        byte[] movingB = await Capture("movimiento-b");
+        Need(!movingA.SequenceEqual(movingB) && layout == MapLayout(menu), "No cambia el fondo o se desplazó un control.");
+        await Click(motion);
+        byte[] stillA = await Capture("estatico-a");
+        await Frames(102);
+        byte[] stillB = await Capture("estatico-b");
+        Need(stillA.SequenceEqual(stillB), "La portada sigue moviéndose después de pausar.");
+        GD.Print("PORTADA movimiento=True pausa=True interfazFija=True catalogo=True raton=True teclado=True");
+    }
+
+    private static string MapLayout(Node menu) => string.Join("|", menu.FindChildren("*", "Control", true, false)
+        .OfType<Control>().Where(c => c.IsVisibleInTree() && c is Label or Button)
+        .Select(c => $"{c.Name}:{c.GetGlobalRect()}"));
+
+    private async Task Press(Key key)
+    {
+        foreach (bool pressed in new[] { true, false })
+        {
+            Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed });
+            Input.FlushBufferedEvents();
+            await Frames(3);
+        }
+    }
+
+    private async Task<byte[]> Capture(string name)
     {
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using var image = GetTree().Root.GetTexture().GetImage();
         Need(image is not null && image.GetSize() == _size && image.SavePng(Path.Combine(_out!, name + ".png")) == Error.Ok,
             $"No se pudo capturar {name} a {_size}.");
+        return image!.GetData();
     }
 }
