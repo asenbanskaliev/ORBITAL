@@ -187,18 +187,18 @@ public class SaveVersionTests
     [InlineData(99)]
     public void MetadatosDeVersionNoSoportada_NoSeAplicanAntesDeCargar(int version)
     {
-        string json = $$"""
-            {"Version":{{{version}}},"BodyCodeName":"Earth","World":{"Difficulty":"Hard","TerrainSeed":4242},
+        string json = """
+            {"Version":__VERSION__,"BodyCodeName":"Earth","World":{"Difficulty":"Hard","TerrainSeed":4242},
              "Tutorials":{"CompletedTutorials":["flight"]},"Vessel":{"Parts":[{"DefinitionId":"capsule_small"}]}}
-            """;
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(json));
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(json));
         Assert.Throws<SaveGameException>(() => SaveGameService.Load(json, DefaultSolarSystem.Create()));
 
-        string fleet = $$"""
+        string fleet = """
             {"Version":1,"World":{"Difficulty":"Hard","TerrainSeed":4242},
-             "Tutorials":{"CompletedTutorials":["flight"]},"Vessels":[{"Version":6},{"Version":{{{version}}}}]}
-            """;
+             "Tutorials":{"CompletedTutorials":["flight"]},"Vessels":[{"Version":6},{"Version":__VERSION__}]}
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(fleet));
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(fleet));
     }
@@ -226,11 +226,11 @@ public class SaveVersionTests
     public void VersionesHistoricas_DeIdaYVueltaEntreCulturas(int version)
     {
         // Muestras mínimas del contrato histórico, no archivos de jugadores.
-        string json = $$"""
-            {"Version":{{{version}}},"Time":123.456,"BodyCodeName":"Earth","PositionX":7000000.25,
+        string json = """
+            {"Version":__VERSION__,"Time":123.456,"BodyCodeName":"Earth","PositionX":7000000.25,
              "PositionY":25.5,"VelocityX":-0.125,"VelocityY":1500.75,"Mode":"Physics",
              "Vessel":{"Name":"Nave de prueba","Parts":[{"DefinitionId":"capsule_small"}]}}
-            """;
+            """.Replace("__VERSION__", version.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         var uiCulture = System.Globalization.CultureInfo.CurrentUICulture;
         try
