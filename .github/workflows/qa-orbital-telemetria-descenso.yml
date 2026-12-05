@@ -50,25 +50,32 @@ jobs:
         shell: pwsh
         run: |
           $out = (Resolve-Path evidencia-telemetria).Path
-          foreach ($size in @('1280x720','1920x1080','960x540')) {
-            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-telemetria-$size"))).FullName
+          $env:ORS_QA_HUD_TELEMETRY_OUT=$out
+          foreach ($mode in @('hud-legado','720es','1080en','960es')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-telemetria-$mode"))).FullName
             $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
-            $log = Join-Path $out "$size.log"
+            $size = @{ 'hud-legado' = '1280x720'; '720es' = '1280x720'; '1080en' = '1920x1080'; '960es' = '960x540' }[$mode]
+            if ($mode -eq 'hud-legado') { $env:ORS_QA_HUD_TELEMETRY_MODE = '' }
+            else { $env:ORS_QA_HUD_TELEMETRY_MODE = $mode }
+            $log = Join-Path $out "$mode.log"
             $p = Start-Process -FilePath $env:ORS_TELEMETRIA_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_TELEMETRIA_EXE) -PassThru `
               -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--hud-test')
             try {
-              if (!$p.WaitForExit(90000)) { throw "Tiempo agotado para $size." }
+              if (!$p.WaitForExit(90000)) { throw "Tiempo agotado para $mode." }
               $p.Refresh()
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($p.ExitCode -ne 0 -or $trace -notmatch 'HUDTEST OK' -or $trace -notmatch 'HUDTEST consumo_descenso .*ok=True') {
-                throw "No quedaron probadas las lecturas del HUD con ventana $size."
+              $expected = if ($mode -eq 'hud-legado') { 'HUDTEST OK' }
+              else { "HUDTELEMETRY OK modo=$mode raster=$size logico=$size ventana=$size" }
+              if ($p.ExitCode -ne 0 -or $trace -notmatch $expected) {
+                throw "No quedaron probadas las lecturas del HUD con ventana y raster $size ($mode)."
               }
             } finally {
               if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
               $p.Dispose()
             }
           }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 6) { throw 'Faltan capturas exactas con motor y corte.' }
           $root = Split-Path -Parent $env:ORS_TELEMETRIA_EXE
           $before = @(Get-Content evidencia-telemetria/integridad.txt | Select-Object -Skip 1)
           $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {

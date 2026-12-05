@@ -549,6 +549,108 @@ public static partial class SelfTest
         }
     }
 
+    private static async System.Threading.Tasks.Task<int> RunTelemetryReadoutTest(string mode)
+    {
+        Vector2I size = mode switch
+        {
+            "720es" => new(1280, 720),
+            "1080en" => new(1920, 1080),
+            "960es" => new(960, 540),
+            _ => throw new System.ArgumentException("Tamaño de telemetría desconocido: " + mode),
+        };
+        bool es = mode != "1080en";
+        Localization.SetLanguage(es ? Language.Spanish : Language.English);
+        string folder = System.Environment.GetEnvironmentVariable("ORS_QA_HUD_TELEMETRY_OUT")
+            ?? throw new System.InvalidOperationException("Falta la carpeta de evidencias del HUD.");
+        if (DisplayServer.GetName() == "headless")
+            throw new System.InvalidOperationException("El HUD de telemetría exige un framebuffer nativo.");
+
+        var tree = (SceneTree)Engine.GetMainLoop();
+        Node parent = tree.CurrentScene ?? tree.Root.GetChild(tree.Root.GetChildCount() - 1);
+        tree.Root.ContentScaleSize = size;
+        tree.Root.Size = size;
+        var viewport = new SubViewport
+        {
+            Size = size,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        var world = DefaultSolarSystem.Create();
+        var body = world.Require("Earth");
+        var vessel = DemoRocket.Build();
+        vessel.SetEngines(true);
+        var p = new Vec2d(body.Radius + 12_000, 0);
+        var sim = new FlightSimulator(world, vessel, body,
+            new OrbitalState(0, p, new Vec2d(-825, GroundVelocity(body, p).Y)));
+        sim.RigidBody.Angle = -System.Math.PI / 2;
+        sim.Throttle = 0.35;
+        double before = vessel.FuelMass;
+        sim.AdvancePhysics(0.3);
+        double applied = sim.MotorFuelRate;
+        Require(applied > 0 && vessel.FuelMass < before && sim.PeakTemperature > 0 && sim.Mode == FlightMode.Physics,
+            "El escenario no produjo consumo efectivo y calentamiento de reentrada.");
+
+        var renderer = new WorldRenderer { Sim = sim };
+        var hud = new Hud { Sim = sim, Vessel = vessel };
+        parent.AddChild(viewport);
+        viewport.AddChild(renderer);
+        viewport.AddChild(hud);
+
+        try
+        {
+            var fired = await VerifyFrame("motor");
+            sim.Throttle = 0;
+            double remaining = vessel.FuelMass;
+            sim.AdvancePhysics(0.02);
+            Require(sim.MotorFuelRate == 0 && vessel.FuelMass == remaining,
+                "Al cortar cambió la reserva o quedó un consumo del cuadro anterior.");
+            var cut = await VerifyFrame("corte");
+            GD.Print($"HUDTELEMETRY OK modo={mode} raster={size.X}x{size.Y} logico={viewport.Size.X}x{viewport.Size.Y} " +
+                $"ventana={tree.Root.Size.X}x{tree.Root.Size.Y} consumoKg={applied * 1000:F1} corteKg={sim.MotorFuelRate * 1000:F1} " +
+                $"calor={sim.PeakTemperature:F1} encuadres={fired.Width}x{fired.Height}|{cut.Width}x{cut.Height}");
+            return 0;
+        }
+        finally
+        {
+            parent.RemoveChild(viewport);
+            viewport.QueueFree();
+        }
+
+        static void Require(bool ok, string issue)
+        {
+            if (!ok) throw new System.InvalidOperationException(issue);
+        }
+
+        async System.Threading.Tasks.Task<(int Width, int Height)> VerifyFrame(string scene)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                renderer.QueueRedraw();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+
+            var (text, bounds) = hud.MeasureTelemetry();
+            var view = new Vector2(size.X, size.Y);
+            string stock = string.Format(Localization.Get("hud.telemetry.fuel"), vessel.FuelMass, vessel.TotalMass, vessel.DeltaV);
+            string use = string.Format(Localization.Get("hud.telemetry.motorFuelRate"), sim.MotorFuelRate * 1000.0);
+            string heat = string.Format(Localization.Get("hud.telemetry.thermal"), sim.PeakTemperature);
+            Require(text.Contains(stock, System.StringComparison.Ordinal)
+                && text.Contains(use + " · " + heat, System.StringComparison.Ordinal)
+                && InsideScreen(bounds, view),
+                $"Falta una lectura completa o sale del área de {size.X}x{size.Y}: {Flatten(text)}");
+            (Rect2 strip, _) = hud.MeasureTelemetryStrip();
+            Require(InsideScreen(strip, view) && !strip.HasPoint(view * 0.5f),
+                "La banda tapa el centro de navegación o invade el borde.");
+
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = viewport.GetTexture().GetImage();
+            Require(image is not null && image.GetSize() == size,
+                "El PNG no tiene el tamaño real de la medición.");
+            Require(image!.SavePng(System.IO.Path.Combine(folder, mode + "-" + scene + ".png")) == Error.Ok,
+                "No se pudo guardar la captura nativa.");
+            return ((int)bounds.Size.X, (int)bounds.Size.Y);
+        }
+    }
+
     /// <summary>
     /// Autotest del HUD: franja de controles, telemetria, banda de la telemetria
     /// y lineas de cada sistema.
@@ -562,6 +664,10 @@ public static partial class SelfTest
     /// </summary>
     private static async System.Threading.Tasks.Task<int> RunHudTest()
     {
+        string? instrumentMode = System.Environment.GetEnvironmentVariable("ORS_QA_HUD_TELEMETRY_MODE");
+        if (!string.IsNullOrEmpty(instrumentMode))
+            return await RunTelemetryReadoutTest(instrumentMode);
+
         const double frame = 0.02;
 
         var system = DefaultSolarSystem.Create();
