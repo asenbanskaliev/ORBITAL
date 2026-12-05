@@ -35,6 +35,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     private Label _status = null!;
     internal static readonly bool ConsoleSkin = OS.GetEnvironment("ORS_DIAG_MAP_PILOT_CLASSIC") != "1";
     internal static readonly bool LeverSkin = ConsoleSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_RAIL") != "1";
+    internal static readonly bool AtlasSkin = LeverSkin && OS.GetEnvironment("ORS_DIAG_MAP_PILOT_ORBITAL_DIAL") != "1";
     internal Action<FlightSimulator, double> ChangeThrottle { get; set; } = null!;
     private ProgressBar? _throttle;
     private MapPilotDialPlate? _dial;
@@ -44,6 +45,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     private (MapPilotCommand Action, FlightSimulator Flight)? _held;
     private (FlightSimulator Flight, bool WasOn)? _pressedMotor;
     private bool _gesture;
+    private bool _pointerHold;
     private bool _focused;
     private bool _open;
     private Window? _window;
@@ -62,8 +64,8 @@ internal sealed partial class MapFlightControls : PanelContainer
         column.AddThemeConstantOverride("separation", 2);
         AddChild(column);
         _strip = new GridContainer { Columns = 4, MouseFilter = MouseFilterEnum.Ignore };
-        _strip.AddThemeConstantOverride("h_separation", 8);
-        _strip.AddThemeConstantOverride("v_separation", 4);
+        _strip.AddThemeConstantOverride("h_separation", AtlasSkin ? 14 : 8);
+        _strip.AddThemeConstantOverride("v_separation", AtlasSkin ? 8 : 4);
         column.AddChild(_strip);
         _fold = ButtonFor(_strip, "MapPilotFold");
         _fold.Pressed += () =>
@@ -76,14 +78,14 @@ internal sealed partial class MapFlightControls : PanelContainer
 
         _turnGroup = ConsoleSkin ? _dial = new MapPilotDialPlate() : new HBoxContainer();
         _turnGroup.MouseFilter = MouseFilterEnum.Ignore;
-        _turnGroup.AddThemeConstantOverride("separation", ConsoleSkin ? 0 : 4);
+        _turnGroup.AddThemeConstantOverride("separation", AtlasSkin ? 3 : ConsoleSkin ? 0 : 4);
         _strip.AddChild(_turnGroup);
-        if (ConsoleSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
+        if (ConsoleSkin && !AtlasSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
         _heading = TextLine(_turnGroup, "MapPilotHeading");
-        _heading.CustomMinimumSize = new Vector2(76, ConsoleSkin ? 56 : 0);
+        _heading.CustomMinimumSize = new Vector2(AtlasSkin ? 112 : 76, AtlasSkin ? 63 : ConsoleSkin ? 56 : 0);
         _heading.VerticalAlignment = ConsoleSkin ? VerticalAlignment.Bottom : VerticalAlignment.Center;
         _heading.HorizontalAlignment = ConsoleSkin ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-        if (!ConsoleSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
+        if (!ConsoleSkin || AtlasSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
         HoldButton(_turnGroup, MapPilotCommand.Right, "MapPilotRight", "↷");
         if (_dial is not null)
         {
@@ -91,17 +93,19 @@ internal sealed partial class MapFlightControls : PanelContainer
             _dial.Right = _buttons[MapPilotCommand.Right];
             foreach (var b in new[] { _dial.Left, _dial.Right })
             {
-                b.CustomMinimumSize = new Vector2(45, 54);
+                b.CustomMinimumSize = new Vector2(AtlasSkin ? 46 : 45, 54);
+                if (AtlasSkin) b.Text = ""; // flecha vectorial; conserva el nombre accesible
                 foreach (string key in new[] { "normal", "hover", "pressed", "disabled" })
                     b.AddThemeStyleboxOverride(key, new StyleBoxEmpty());
                 b.AddThemeFontSizeOverride("font_size", 22);
             }
         }
 
-        _powerGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _powerGroup = AtlasSkin ? new MapPilotModulePlate() : new HBoxContainer();
+        _powerGroup.MouseFilter = MouseFilterEnum.Ignore;
         _powerGroup.AddThemeConstantOverride("separation", 4);
         _strip.AddChild(_powerGroup);
-        HoldButton(_powerGroup, MapPilotCommand.Less, "MapPilotLess", LeverSkin ? "‹" : "−");
+        HoldButton(_powerGroup, MapPilotCommand.Less, "MapPilotLess", LeverSkin && !AtlasSkin ? "‹" : "−");
         if (LeverSkin) StylePrecisionGrip(_buttons[MapPilotCommand.Less]);
         var readout = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
         readout.AddThemeConstantOverride("separation", 2);
@@ -141,7 +145,7 @@ internal sealed partial class MapFlightControls : PanelContainer
             _throttle.AddThemeStyleboxOverride("fill", Gauge(new Color(.52f, .76f, .95f)));
             readout.AddChild(_throttle);
         }
-        HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", LeverSkin ? "›" : "+");
+        HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", LeverSkin && !AtlasSkin ? "›" : "+");
         if (LeverSkin) StylePrecisionGrip(_buttons[MapPilotCommand.More]);
 
         if (LeverSkin)
@@ -214,12 +218,19 @@ internal sealed partial class MapFlightControls : PanelContainer
 
     public override void _Input(InputEvent input)
     {
+        if (AtlasSkin && _pointerHold && _held is { } held && input is InputEventMouseMotion pointerMotion
+            && !_buttons[held.Action].GetGlobalRect().HasPoint(pointerMotion.Position))
+        {
+            Cancel();
+            GetViewport().SetInputAsHandled();
+        }
         if (_drag is { } drag && _track is { } track && input is InputEventMouseMotion motion)
         {
             var state = Read();
             var point = track.GetGlobalTransformWithCanvas().AffineInverse() * motion.Position;
             if (!ReferenceEquals(drag.Owner, state.Flight) || !Enabled(state)
-                || point.Y < -14 || point.Y > track.Size.Y + 14)
+                || point.Y < -14 || point.Y > track.Size.Y + 14
+                || (AtlasSkin && (point.X < -8 || point.X > track.Size.X + 8)))
                 Cancel();
             else
                 ChangeThrottle(drag.Owner, track.LevelAt(point.X - drag.Offset));
@@ -287,8 +298,13 @@ internal sealed partial class MapFlightControls : PanelContainer
             _track.TooltipText = Text("Arrastra la empuñadura; el motor se enciende por separado.", "Drag the handle; ignition is separate.");
             _track.AccessibilityName = _throttleText.Text;
         }
-        _dial?.Present(state.Angle + Math.PI / 2, Enabled(state),
-            _held?.Action == MapPilotCommand.Left, _held?.Action == MapPilotCommand.Right);
+        double nose = state.Angle + Math.PI / 2;
+        var velocity = state.Flight.RigidBody.Velocity;
+        double? motionRelative = AtlasSkin && double.IsFinite(velocity.SqrMagnitude)
+            && velocity.SqrMagnitude > .000001 && double.IsFinite(nose)
+            ? velocity.AngleRadians - nose : null;
+        _dial?.Present(nose, Enabled(state), _held?.Action == MapPilotCommand.Left,
+            _held?.Action == MapPilotCommand.Right, motionRelative, Text("Movimiento", "Motion"));
         // El morro usa el eje local +Y del juego, no la flecha de velocidad.
         string angle = double.IsFinite(state.Angle)
             ? (((state.Angle * 180 / Math.PI + 90) % 360 + 360) % 360).ToString("0.#", CultureInfo.CurrentCulture)
@@ -347,6 +363,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         var previous = _held;
         _held = null;
+        _pointerHold = false;
         _drag = null;
         _pressedMotor = null;
         if (previous is { Action: MapPilotCommand.Left or MapPilotCommand.Right } held)
@@ -368,7 +385,11 @@ internal sealed partial class MapFlightControls : PanelContainer
             {
                 button.AcceptEvent();
                 var current = Read();
-                if (key.Pressed && Enabled(current)) _held = (command, current.Flight);
+                if (key.Pressed && Enabled(current))
+                {
+                    _held = (command, current.Flight);
+                    _pointerHold = false;
+                }
                 else if (_held?.Action == command) Cancel();
                 return;
             }
@@ -379,6 +400,7 @@ internal sealed partial class MapFlightControls : PanelContainer
             if (!Enabled(state) || !Plain(mouse) || mouse.DoubleClick)
                 return;
             _held = (command, state.Flight);
+            _pointerHold = true;
             _gesture = true;
         };
         button.MouseExited += () =>

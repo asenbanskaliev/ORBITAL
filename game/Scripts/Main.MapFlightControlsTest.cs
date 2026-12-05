@@ -70,7 +70,7 @@ public partial class Main
             Need(MapPilotReservedSpace is { } rect && GetViewport().GetVisibleRect().Encloses(rect)
                 && rect.GetCenter().Y >= size.Y - 100 && Math.Abs(rect.GetCenter().X - size.X / 2) <= 1
                 && !rect.HasPoint(size / 2), "el panel deja de ser inferior/centrado");
-            Need(MapPilotReservedSpace!.Value.Size.Y <= (MapFlightControls.ConsoleSkin ? 66 : 48)
+            Need(MapPilotReservedSpace!.Value.Size.Y <= (MapFlightControls.AtlasSkin ? 74 : MapFlightControls.ConsoleSkin ? 66 : 48)
                 && SameRow(fold, left) && SameRow(left, right) && SameRow(right, more) && SameRow(more, motorRowAnchor)
                 && left.Size.X >= 44 && more.Size.X >= 44 && motor.Size.X >= 102
                 && left.Size.Y >= 36 && more.Size.Y >= 36 && motor.Size.Y >= 36,
@@ -119,6 +119,52 @@ public partial class Main
                 await Frames(85);
                 await Release(less);
                 Need(_throttle == 0 && !EngineOn(), "El mando de precisión no volvió a cero");
+                if (MapFlightControls.AtlasSkin)
+                {
+                    float gap = VerifySeparated();
+                    Vector2 toRight = right.GetGlobalRect().GetCenter();
+                    Vector2 toLeft = left.GetGlobalRect().GetCenter();
+                    await Down(left);
+                    await Frames(5);
+                    Need(_sim.TurnAxis > 0, "Falta respuesta en la flecha izquierda del par");
+                    await Move(toRight);
+                    await Frames();
+                    Need(_sim.TurnAxis == 0 && _throttle == 0 && !EngineOn(),
+                        "La flecha quedó girando al cruzar sin pulsar la otra");
+                    await Move(toLeft);
+                    await Frames();
+                    Need(_sim.TurnAxis == 0, "Volver al primer botón sin pulsar reinició el giro");
+                    SendMouse(toLeft, false);
+                    await Frames();
+                    await Down(right);
+                    await Frames(5);
+                    Need(_sim.TurnAxis < 0 && _throttle == 0 && !EngineOn(), "La flecha vecina no invierte por clic explícito");
+                    await Move(start);
+                    await Frames();
+                    Need(_sim.TurnAxis == 0 && _throttle == 0 && !EngineOn(),
+                        "Cruzar del giro a la palanca transfirió una orden");
+                    SendMouse(start, false);
+                    await Frames();
+                    await Move(start);
+                    SendMouse(start, true);
+                    await Frames();
+                    await Move(desired);
+                    Need(Math.Abs(_throttle - .6) < .06, "La palanca no regula al arrastrar dentro de su módulo");
+                    double kept = _throttle;
+                    await Move(toRight);
+                    await Frames();
+                    await Move(start);
+                    await Frames();
+                    Need(Math.Abs(_throttle - kept) < .01 && _sim.TurnAxis == 0 && !EngineOn(),
+                        "El arrastre salió del acelerador, se reanudó o arrancó el giro");
+                    SendMouse(start, false);
+                    await Frames();
+                    await Down(less);
+                    await Frames(85);
+                    await Release(less);
+                    Need(_throttle == 0, "El ajuste fino separado no devolvió el acelerador a cero");
+                    GD.Print($"MAPFLIGHTATLAS OK gap={gap:F1} turnPair=True separateControls=True dragCancel=True");
+                }
                 left.GrabFocus();
                 Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, Pressed = true });
                 Input.FlushBufferedEvents();
@@ -273,6 +319,8 @@ public partial class Main
             Need(MapPilotReservedSpace is { } compactRect && GetViewport().GetVisibleRect().Encloses(compactRect)
                 && !compactRect.HasPoint(new Vector2(480, 270)),
                 "el panel se recorta o cubre la nave a 960x540");
+            if (MapFlightControls.AtlasSkin)
+                GD.Print($"MAPFLIGHTATLAS960 OK gap={VerifySeparated():F1} turnPair=True separateControls=True");
             await Down(right);
             await Frames(8);
             Need(_sim.TurnAxis < 0 && !EngineOn(), "el giro a 960x540 no responde o prende el motor");
@@ -292,6 +340,11 @@ public partial class Main
                 && !narrowRect.HasPoint(new Vector2(narrow.X / 2f, narrow.Y / 2f))
                 && !SameRow(fold, motor) && left.Size.X >= 44 && left.Size.Y >= 36 && more.Size.Y >= 36,
                 "la salida estrecha recorta el panel, cubre la nave o encoge un mando");
+            if (MapFlightControls.AtlasSkin)
+            {
+                float gap = VerifySeparated();
+                GD.Print($"MAPFLIGHTATLAS480 OK gap={gap:F1} turnPair=True separateControls=True");
+            }
             if (MapFlightControls.LeverSkin)
             {
                 var railControl = Find<MapPilotThrottleTrack>("MapPilotThrottleTrack");
@@ -335,6 +388,21 @@ public partial class Main
             GD.Print("MAPFLIGHTSTRIP OK oneRow=True narrow=480x540 narrowMouse=True targets=True");
             GD.Print($"MAPFLIGHTCONTROL OK {expected.X}x{expected.Y} lang={(english ? "en" : "es")} sameShip=True mouse=True turn=True throttle=True motorZeroGuard=True clockSeparate=True focusRelease=True pauseRelease=True railsLock=True autopilotLock=True systemLock=True noClickThrough=True");
             tree.Quit(0);
+
+            float VerifySeparated()
+            {
+                Rect2 l = left.GetGlobalRect(), r = right.GetGlobalRect();
+                var instrument = Find<Label>("MapPilotHeading").GetGlobalRect();
+                var power = ((Control)more.GetParent()).GetGlobalRect();
+                var turn = ((Control)left.GetParent()).GetGlobalRect();
+                float gap = r.Position.X - l.End.X;
+                Need(gap >= 2 && gap <= 6 && l.Size.X >= 46 && r.Size.X >= 46 && SameRow(left, right)
+                    && instrument.End.X <= l.Position.X && !turn.Intersects(power)
+                    && !l.Intersects(r) && less.Text == "−" && more.Text == "+"
+                    && !string.IsNullOrWhiteSpace(left.AccessibilityName) && !string.IsNullOrWhiteSpace(right.AccessibilityName),
+                    $"Las flechas de giro no están pegadas o se confunden con el acelerador: hueco {gap:F1}px.");
+                return gap;
+            }
 
             static bool Fits(Label label) => label.GetThemeFont("font")
                 .GetStringSize(label.Text, fontSize: label.GetThemeFontSize("font_size")).X <= label.Size.X + .5f;
