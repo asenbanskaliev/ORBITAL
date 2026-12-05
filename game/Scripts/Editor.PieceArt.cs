@@ -103,7 +103,9 @@ public partial class Editor
             "gravity_ring_4x2" => new Rect2(0, 32, 128, 64),
             _ => TankRegion(part.Definition.Id),
         };
-        if (sourceRegion is Rect2 artRegion)
+        if (part.Definition.Id == "decoupler_2x1" && !_separatorClassicForAudit)
+            DrawMountedSeparatorArt(part, target);
+        else if (sourceRegion is Rect2 artRegion)
             DrawTextureRectRegion(art, target, artRegion);
         else
             DrawTextureRect(art, target, false);
@@ -125,6 +127,12 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_SEPARATOR_VOLUME_AB") == "1")
+            {
+                await RunMountedSeparatorAudit(path);
+                GetTree().Quit();
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
             {
                 await RunEditorTankArtCase();
