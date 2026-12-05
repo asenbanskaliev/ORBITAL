@@ -472,7 +472,7 @@ public class SandboxTests
         string json = SaveGameService.ToJson(save);
 
         Assert.DoesNotContain("\"Sandbox\"", json, System.StringComparison.Ordinal);
-        Assert.Equal(6, SaveGameService.CurrentVersion);
+        Assert.Equal(7, SaveGameService.CurrentVersion);
         Assert.Equal(1, SaveGameService.FirstSupportedVersion);
 
         WorldSettings world = SaveGameService.ReadWorld(json);
