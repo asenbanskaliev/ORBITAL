@@ -73,6 +73,19 @@ public partial class Editor
                 Need(left[pixel + c] == right[pixel + c], "Alteró píxeles fuera de las huellas de los Hawk.");
         }
 
+        // El límite superior de la huella ya toca al tanque en el modelo.
+        // Medimos el labio visible respecto al fondo que dejaba el SVG anterior.
+        GridRect mainFootprint = GridRect.Of(main), tankFootprint = GridRect.Of(tank);
+        Need(mainFootprint.MaxY == tankFootprint.MinY && mainFootprint.MinX == tankFootprint.MinX,
+            "El control de junta exige un contacto lógico axial exacto.");
+        Vector2 seam = ToScreen(mainFootprint.MinX, mainFootprint.MaxY) * scale;
+        int seamX = (int)(mainArea.Position.X + mainArea.Size.X * .5f);
+        int seamY = (int)Math.Ceiling(seam.Y) + 1;
+        Color oldSeam = before.GetPixel(seamX, seamY), newSeam = after.GetPixel(seamX, seamY);
+        float seamDelta = Math.Max(Math.Abs(newSeam.R - oldSeam.R),
+            Math.Max(Math.Abs(newSeam.G - oldSeam.G), Math.Abs(newSeam.B - oldSeam.B)));
+        Need(seamDelta > .035f, "El soporte no se distingue dentro de los dos primeros píxeles de la huella.");
+
         // La boca conserva profundidad al girar 90°. No se cambia ni se mide el empuje.
         float axial = Tone(mainArea, .5f, .52f) - Tone(mainArea, .5f, .93f);
         float lateral = Tone(turnedArea, .52f, .5f) - Tone(turnedArea, .93f, .5f);
@@ -84,7 +97,7 @@ public partial class Editor
         var cropPixels = new Rect2I((int)cropArea.Position.X, (int)cropArea.Position.Y, (int)cropArea.Size.X, (int)cropArea.Size.Y);
         SaveCrop(before, "detalle-anterior");
         SaveCrop(after, "detalle-hawk");
-        GD.Print(FormattableString.Invariant($"HAWKMONTADO OK size={native.X}x{native.Y} escala={scale:F2} boca={axial:F3}/{lateral:F3} capsula=True tanque=True icono=True plano=True"));
+        GD.Print(FormattableString.Invariant($"HAWKMONTADO OK size={native.X}x{native.Y} escala={scale:F2} boca={axial:F3}/{lateral:F3} junta={seamDelta:F3} capsula=True tanque=True icono=True plano=True"));
 
         float Tone(Rect2 area, float x, float y)
         {
