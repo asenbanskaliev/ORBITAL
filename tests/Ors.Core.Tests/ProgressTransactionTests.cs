@@ -30,26 +30,43 @@ public sealed class ProgressTransactionTests : IDisposable
     [InlineData(3)]
     public void InterrupcionTrasConfirmar_RecuperaLaMismaGeneracion(int stopAfter)
     {
-        var old = Career(100);
+        var old = Career(450);
         ProgressTransaction.Save(_root, old, new ChallengeProgress());
-        byte[] before = File.ReadAllBytes(CareerPath);
-        var next = Career(200);
+        var paths = new[] { CareerPath, UpgradePath, ChallengePath };
+        var before = paths.Select(File.ReadAllBytes).ToArray();
+        var next = Career(450);
+        Assert.True(UpgradeRules.Buy(next, UpgradeTree.Find("upgrade_rcs")!));
+        var challenge = ChallengeCatalog.Require("challenge_10km");
+        var progress = new ChallengeProgress
+        {
+            Challenges = new()
+            {
+                new ChallengeProgress.Entry
+                {
+                    ChallengeId = challenge.Id,
+                    CompletedSteps = challenge.Steps.Select(step => step.Id).ToList(),
+                    Completed = true,
+                },
+            },
+        };
         ProgressTransaction.AppliedHook = count =>
         {
             if (count == stopAfter) throw new IOException("Interrupción inyectada");
         };
         try
         {
-            Assert.Throws<IOException>(() => ProgressTransaction.Save(_root, next, new ChallengeProgress()));
+            Assert.Throws<IOException>(() => ProgressTransaction.Save(_root, next, progress));
         }
         finally { ProgressTransaction.AppliedHook = null; }
 
         Assert.True(File.Exists(Journal));
-        Assert.Equal(200, CareerState.LoadFile(CareerPath, out _).Funds);
+        Assert.Equal(200d, CareerState.LoadFile(CareerPath, out _).Funds);
         Assert.False(File.Exists(Journal));
         Assert.Equal(CareerUpgrades.ToJson(next), File.ReadAllText(UpgradePath));
-        Assert.Equal(new ChallengeProgress().ToJson(), File.ReadAllText(ChallengePath));
-        Assert.Equal(before, File.ReadAllBytes(CareerPath + PlayerFile.BackupSuffix));
+        Assert.Equal(progress.ToJson(), File.ReadAllText(ChallengePath));
+        Assert.True(ChallengeProgress.LoadFile(ChallengePath, out _).IsCompleted(challenge.Id));
+        for (int i = 0; i < paths.Length; i++)
+            Assert.Equal(before[i], File.ReadAllBytes(paths[i] + PlayerFile.BackupSuffix));
     }
 
     [Fact]
