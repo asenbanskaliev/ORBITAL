@@ -53,7 +53,7 @@ public sealed class SystemMapFrame
                 continue;
             }
 
-            double distance = (body.SolarSystemPosition(time) - Center).Magnitude + body.Radius;
+            double distance = body.PositionRelativeTo(Focus, time).Magnitude + body.Radius;
             if (distance > farthest)
             {
                 farthest = distance;
@@ -90,7 +90,7 @@ public sealed class SystemMapFrame
 
     /// <summary>Posicion del cuerpo relativa al centro del mapa, en metros.</summary>
     public Vec2d PositionOf(CelestialBody body)
-        => body.SolarSystemPosition(Time) - Center;
+        => body.PositionRelativeTo(Focus, Time);
 
     /// <summary>
     /// Radio con el que dibujar el cuerpo, en pixeles.

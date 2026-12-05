@@ -270,6 +270,46 @@ public class SystemMapFrameTests
     }
 
     [Fact]
+    public void FocoLejano_NoPierdeMetrosNiVelocidadPorCancelarElAncestro()
+    {
+        // Prueba deliberadamente fuera de la escala del catálogo. La órbita
+        // local está dentro de la precisión del double, pero no la suma con
+        // una posición absoluta a 1e18 m.
+        var root = new CelestialBody("Raíz", 1e8, 100);
+        var planet = new CelestialBody("Planeta", 10, 10)
+        {
+            Parent = root, Orbit = ConicOrbit.Circular(1e18, root.Mass)
+        };
+        var moon = new CelestialBody("Luna", 1, 1)
+        {
+            Parent = planet, Orbit = ConicOrbit.Circular(40, planet.Mass)
+        };
+        var local = moon.Orbit!.PositionAt(0);
+        Assert.Equal(Vec2d.Zero, moon.SolarSystemPosition(0) - planet.SolarSystemPosition(0));
+        Assert.Equal(local, moon.PositionRelativeTo(planet, 0));
+        Assert.Equal(-local, planet.PositionRelativeTo(moon, 0));
+        Assert.Equal(moon.Orbit.VelocityAt(0), moon.VelocityRelativeTo(planet, 0));
+        Assert.Equal(Vec2d.Zero, moon.PositionRelativeTo(moon, 0));
+        Assert.Equal(Vec2d.Zero, moon.VelocityRelativeTo(moon, 0));
+    }
+
+    [Fact]
+    public void MarcosDelCatalogo_CoincidenYConservanAntisimetria()
+    {
+        const double time = 123_456;
+        foreach (var a in World.Bodies)
+        foreach (var b in World.Bodies)
+        {
+            Vec2d expected = a.SolarSystemPosition(time) - b.SolarSystemPosition(time);
+            Vec2d actual = a.PositionRelativeTo(b, time);
+            Assert.True(actual.IsApproximately(expected, .01), $"{a.CodeName}/{b.CodeName}");
+            Assert.True(actual.IsApproximately(-b.PositionRelativeTo(a, time), .01));
+            Vec2d expectedVelocity = a.SolarSystemVelocity(time) - b.SolarSystemVelocity(time);
+            Assert.True(a.VelocityRelativeTo(b, time).IsApproximately(expectedVelocity, 1e-6));
+        }
+    }
+
+    [Fact]
     public void ElMapaCambiaConElTiempo()
     {
         var atZero = new SystemMapFrame(World, 0, 800, 600);

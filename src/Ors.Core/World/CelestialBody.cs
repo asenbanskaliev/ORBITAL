@@ -267,6 +267,58 @@ public sealed class CelestialBody
         return Parent.SolarSystemVelocity(time) + (Orbit?.VelocityAt(time) ?? Vec2d.Zero);
     }
 
+    /// <summary>Posición relativa sin restar dos posiciones absolutas casi iguales.</summary>
+    public Vec2d PositionRelativeTo(CelestialBody focus, double time)
+        => RelativeState(focus, time, velocity: false);
+
+    /// <summary>Velocidad relativa con el mismo origen e instante que la posición.</summary>
+    public Vec2d VelocityRelativeTo(CelestialBody focus, double time)
+        => RelativeState(focus, time, velocity: true);
+
+    private Vec2d RelativeState(CelestialBody focus, double time, bool velocity)
+    {
+        ArgumentNullException.ThrowIfNull(focus);
+        if (ReferenceEquals(this, focus)) return Vec2d.Zero;
+
+        // Se cancela el camino compartido antes de hacer aritmética. Así, una
+        // luna cercana a un planeta distante conserva sus metros y m/s.
+        // No se crean listas ni se consultan órbitas de los ancestros comunes.
+        CelestialBody a = this, b = focus;
+        int da = Depth(a), db = Depth(b);
+        Vec2d difference = Vec2d.Zero;
+        while (da > db)
+        {
+            difference += Edge(a);
+            a = a.Parent!;
+            da--;
+        }
+        while (db > da)
+        {
+            difference -= Edge(b);
+            b = b.Parent!;
+            db--;
+        }
+        while (!ReferenceEquals(a, b) && a.Parent is not null && b.Parent is not null)
+        {
+            difference += Edge(a) - Edge(b);
+            a = a.Parent;
+            b = b.Parent;
+        }
+        // Dos raíces distintas se consideran en el origen, como ocurre con
+        // SolarSystemPosition/Velocity. Un sistema sellado tiene una sola raíz.
+        return difference;
+
+        Vec2d Edge(CelestialBody body) => body.Orbit is { } orbit
+            ? velocity ? orbit.VelocityAt(time) : orbit.PositionAt(time)
+            : Vec2d.Zero;
+        static int Depth(CelestialBody body)
+        {
+            int depth = 0;
+            while (body.Parent is { } parent) { depth++; body = parent; }
+            return depth;
+        }
+    }
+
     /// <summary>
     /// Angulo de rotacion de la superficie en un instante dado, en [0, 2*pi).
     ///
