@@ -14,7 +14,7 @@ namespace Ors.Core.Tests;
 /// Versión del formato de partida.
 ///
 /// La compilación escribe <see cref="SaveGameService.CurrentVersion"/>, hoy
-/// <c>6</c>: la 3 la subieron los bloques <c>World</c>, <c>GravityRing</c>,
+/// <c>7</c>, con alarma y nave activa: la 3 la subieron los bloques <c>World</c>, <c>GravityRing</c>,
 /// <c>Crew</c> y <c>Tutorials</c>, la 4 las cifras propias de cada pieza,
 /// <c>Isp</c> y <c>DryMass</c> (item 502), la 5 las casillas de sandbox del
 /// bloque de mundo (item 536) y la 6 la marca del aterrizaje ya cobrado del
@@ -171,10 +171,10 @@ public class SaveVersionTests
         string json = SaveGameService.ToJson(SaveGameService.Capture(simulator, progress));
 
         // La versión que se escribe es la que el lector acepta como actual. El
-        // literal es la aserción: la 6 es la que agrega la marca del aterrizaje
+        // literal es la aserción: la 7 agrega alarma y nave activa; la 6 añadió la marca del aterrizaje
         // ya cobrado al vuelo (item 712), y si el escritor deja de declararla
         // esta prueba tiene que fallar y no acompañar el cambio.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains("\"Version\": 7", json, System.StringComparison.Ordinal);
 
         FlightSimulator loaded = SaveGameService.Load(json, system);
 
@@ -223,6 +223,7 @@ public class SaveVersionTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(6)]
+    [InlineData(7)]
     public void VersionesHistoricas_DeIdaYVueltaEntreCulturas(int version)
     {
         // Muestras mínimas del contrato histórico, no archivos de jugadores.
