@@ -2,20 +2,26 @@ name: ORBITAL · Recuperación civil integrada en Windows
 on:
   push:
     branches: [candidate/orbital-recuperacion-civil-main-20261205]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: orbital-recuperacion-civil-${{ github.ref }}
+  group: orbital-recuperacion-civil-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 jobs:
   visual-windows:
+    if: github.event_name != 'pull_request' || github.head_ref == 'candidate/orbital-recuperacion-civil-main-20261205'
     runs-on: windows-latest
+    env:
+      ORS_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.ORS_TEST_SHA }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -28,6 +34,7 @@ jobs:
       - name: Probar el núcleo y exportar el SHA una sola vez
         shell: pwsh
         run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:ORS_TEST_SHA) { throw 'El checkout no corresponde al SHA del candidato' }
           dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=recuperacion-civil.trx"
           if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
           dotnet build game/Ors.Game.csproj -c Release --nologo
@@ -47,7 +54,7 @@ jobs:
           }
           $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
           Copy-Item 'tests/Ors.Core.Tests/TestResults/recuperacion-civil.trx' -Destination $out
-          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "SHA=$env:ORS_TEST_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
           "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
           $before | Add-Content (Join-Path $out 'manifiesto.txt')
           "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
