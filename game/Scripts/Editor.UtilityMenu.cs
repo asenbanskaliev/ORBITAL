@@ -110,7 +110,7 @@ public partial class Editor
         float gridRight = Origin.X + (float)(GridHalfWidth * PixelsPerUnit);
         float width = Mathf.Clamp(screenWidth - gridRight - 20, 138, 248);
         _editorUtility.Position = new Vector2(screenWidth - width - 12, _editorDeck.Position.Y + _editorDeck.Size.Y + 8);
-        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 153 : 152);
+        _editorUtility.Size = new Vector2(width, _utilityHelp.Visible ? 177 : 152);
     }
 
     private void LayoutEditorPalette()
@@ -130,7 +130,7 @@ public partial class Editor
         _utilityPlans.Text = DeckText("Mis planos", "My blueprints");
         _helpMouse.Text = DeckText("Clic izquierdo: colocar; derecho: quitar.", "Left click: place; right click: remove.");
         _helpBuild.Text = DeckText("R: girar. X: simetría. F7: mejoras.", "R: rotate. X: symmetry. F7: upgrades.");
-        _helpFiles.Text = DeckText("F5: guardar. F9: abrir el diseño.", "F5: save. F9: open the design.");
+        _helpFiles.Text = DeckText("F5: guardar. F9: abrir. Ctrl+Z/Y: deshacer/rehacer.", "F5: save. F9: open. Ctrl+Z/Y: undo/redo.");
         _utilityBack.Text = DeckText("Volver", "Back");
     }
 

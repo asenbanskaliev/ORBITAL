@@ -136,15 +136,21 @@ public partial class Editor : Node2D
         BuildStatus();
         BuildShop();
         BuildNamedPlans();
+        BuildEditorExit();
 
         // El editor abre con el ultimo cohete guardado: cerrar el juego no debe
         // costar el disenio.
         TryLoadDesign(announce: false);
+        _savedDesignJson = VesselDesignStore.ToJson(_vessel);
         UpdateStatus();
 
         // Verificacion sin ventana del editor: coloca una nave con el mismo
         // camino que usan los clics y comprueba que la estructura sea valida.
-        if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-pieza-arte-test") >= 0
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-edicion-test") >= 0)
+        {
+            RunEditorEditingTest();
+        }
+        else if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-pieza-arte-test") >= 0
             || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-pieza-arte-test") >= 0)
         {
             RunEditorPieceArtTest();
@@ -1894,6 +1900,7 @@ public partial class Editor : Node2D
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
         RefreshEditorPaletteLanguage();
+        RefreshEditorSearch();
     }
 
     /// <summary>
@@ -1946,6 +1953,7 @@ public partial class Editor : Node2D
         _paletteTitle = title;
         title.AddThemeFontSizeOverride("font_size", 14);
         column.AddChild(title);
+        BuildEditorSearch(column);
 
         foreach (PartCategory category in System.Enum.GetValues<PartCategory>())
         {
@@ -2459,7 +2467,7 @@ public partial class Editor : Node2D
 
     public override void _UnhandledInput(InputEvent @event)
     {
-        if (_namedPlansOverlay is { Visible: true })
+        if (_namedPlansOverlay is { Visible: true } || _editorExit is { Visible: true })
         {
             GetViewport().SetInputAsHandled();
             return;
@@ -2493,6 +2501,20 @@ public partial class Editor : Node2D
                 return;
             }
 
+            // El campo de búsqueda nunca gira, borra ni lanza la nave.
+            if (_catalogSearch.HasFocus())
+            {
+                if (key.Keycode == Key.Escape) _catalogSearch.ReleaseFocus();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (key.CtrlPressed && key.Keycode is Key.Z or Key.Y)
+            {
+                if (!key.Echo) ChangeDesignHistory(key.Keycode == Key.Y || key.ShiftPressed);
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
             switch (key.Keycode)
             {
                 case Key.R:
@@ -2512,6 +2534,8 @@ public partial class Editor : Node2D
                     return;
 
                 case Key.Delete:
+                    if (_vessel.Parts.Count == 0) return;
+                    RecordEditorEdit();
                     _vessel = new Vessel("Nave");
                     _buildTutorial = BuildTutorial.Create();
                     UpdateStatus();
@@ -2541,7 +2565,7 @@ public partial class Editor : Node2D
                 case Key.Escape:
                     // Volver al menu, no al vuelo: el editor es el punto de
                     // partida, y salir de el no debe lanzar una nave.
-                    GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
+                    RequestEditorExit();
                     return;
             }
         }
@@ -2622,14 +2646,17 @@ public partial class Editor : Node2D
                 UpdateStatus();
                 return;
             }
+            RecordEditorEdit();
             _vessel.AddPart(Scaled(_selected), x, y, _rotation);
         }
         else if (_symmetry)
         {
+            RecordEditorEdit();
             _vessel.AddMirrored(Scaled(_selected), x, y, _rotation, axisX: 0.0);
         }
         else
         {
+            RecordEditorEdit();
             _vessel.AddPart(Scaled(_selected), x, y, _rotation);
         }
 
@@ -2643,6 +2670,7 @@ public partial class Editor : Node2D
 
         if (target is not null)
         {
+            RecordEditorEdit();
             _vessel.RemovePart(target.Id);
             UpdateStatus();
             QueueRedraw();
@@ -2701,6 +2729,7 @@ public partial class Editor : Node2D
             return;
         }
 
+        RecordEditorEdit();
         target.CustomColor = PartColorPalette.Next(target.CustomColor);
 
         _notice = target.CustomColor is PartColor color
@@ -2733,7 +2762,17 @@ public partial class Editor : Node2D
         }
 
         // Lanzar guarda el disenio: si el vuelo sale mal, el cohete sigue ahi.
-        SaveDesign();
+        if (!SaveDesign())
+        {
+            _editorReview.Hide();
+            CloseEditorUtility();
+            _editorDetails.Show();
+            _editorReason.Visible = _status.Visible = true;
+            _editorStageList.Visible = false;
+            _editorShowsStages = false;
+            LayoutCompactDeck();
+            return;
+        }
 
         GameFlow.PendingVessel = _vessel;
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
@@ -2754,11 +2793,16 @@ public partial class Editor : Node2D
             : rejection;
 
     /// <summary>Guarda el cohete actual como plano reutilizable.</summary>
-    private void SaveDesign()
+    private bool SaveDesign()
     {
+        bool saved = false;
         try
         {
+            if (_vessel.Parts.Count == 0)
+                throw new DesignException(DeckText("El borrador no tiene piezas.", "The draft has no parts."));
             VesselDesignStore.Save(_vessel, _designPath);
+            _savedDesignJson = VesselDesignStore.ToJson(_vessel);
+            saved = true;
             _notice = string.Format(Localization.Get("editor.notice.designSaved"), _vessel.Parts.Count);
         }
         catch (System.Exception error)
@@ -2767,6 +2811,7 @@ public partial class Editor : Node2D
         }
 
         UpdateStatus();
+        return saved;
     }
 
     /// <summary>Carga el ultimo disenio guardado, si existe.</summary>
@@ -2786,7 +2831,10 @@ public partial class Editor : Node2D
         try
         {
             Vessel loaded = VesselDesignStore.LoadFile(_designPath);
+            if (announce && VesselDesignStore.ToJson(_vessel) != VesselDesignStore.ToJson(loaded))
+                RecordEditorEdit();
             _vessel = loaded;
+            _savedDesignJson = VesselDesignStore.ToJson(loaded);
             _notice = announce
                 ? string.Format(Localization.Get("editor.notice.designLoaded"), loaded.Parts.Count)
                 : string.Empty;

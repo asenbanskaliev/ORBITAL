@@ -197,6 +197,9 @@ public partial class Editor
                 throw new System.InvalidOperationException(
                     $"No se preparó la bahía de dos etapas: tamaño={GetWindow().Size}, deseado={fixtureSize}, etapas={_vessel.Stages.Count}, plano={_vessel.Validate()}");
         }
+        // La prueba de idioma restaura el plano anterior; refrescar sus datos antes de medir.
+        UpdateStatus(allowTutorialRecord: false);
+        QueueRedraw();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         LayoutCompactDeck();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -220,6 +223,8 @@ public partial class Editor
             && _editorStageList.Text.Contains("×") && _editorStageList.TooltipText.Contains("1 g") 
             && estimates.All(s => _editorStageList.Text.Contains($"{s.DeltaV:0} m/s")));
         GD.Print($"EDITORSTAGEBUDGET {(stageFit ? "OK" : "FALLO")} rows={estimates.Count} visible={stageFit} lines={_editorStageList.GetLineCount()} scroll={detailsScroll.GetVScrollBar().IsVisibleInTree()} width={_editorStageList.Size.X}");
+        if (!stageFit)
+            throw new System.InvalidOperationException($"Presupuesto no visible: filas={estimates.Count}, líneas={_editorStageList.GetLineCount()}, texto={_editorStageList.Text}");
         Click(_editorMenu.GetGlobalRect().GetCenter());
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool menu = EditorMenuFits() && _utilityItems.Visible && !_utilityHelp.Visible
