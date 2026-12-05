@@ -7,3 +7,5 @@ Por ID: botón visible del catálogo, vista aislada, montaje y ventana completa.
 El conjunto piloto conserva el plano, la cámara y la luz entre los dos tamaños. Sus tres recortes nativos cubren las juntas motor–tanque, tanque–separador y separador–cápsula. No se amplían los PNG. Cápsula, tanque, separador y motor siguen siendo piezas normales del juego.
 
 La revisión visual es distinta de las comprobaciones automáticas: inspeccionar si las superficies dan volumen sin contornos de icono, si las sombras son coherentes en las juntas y si textura y microgeometría se leen sin ruido a tamaño normal. Registrar versión, toma y observación humana. Una coincidencia de huellas o un conteo de píxeles no avala la estética.
+
+La matriz cubre exactamente los 31 identificadores históricos y `solar_panel_fixed`. Su montaje comprueba contacto a ras, icono disponible y diferencia de raster respecto a la silueta, en ambas resoluciones nativas.

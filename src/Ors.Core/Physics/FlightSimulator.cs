@@ -160,6 +160,19 @@ public sealed class FlightSimulator
 
     public RigidBody2D RigidBody => _rigidBody;
 
+    /// <summary>Lectura instantánea del panel fijo; comparte el modelo de recarga.</summary>
+    public SolarPanelReading SolarPanel => ReadSolarPanel().Reading;
+
+    private (SolarPanelReading Reading, IReadOnlySet<int>? Circuit) ReadSolarPanel()
+        => FixedSolarPanel.Read(_vessel, _system, CurrentBody, _rigidBody.Position, Time,
+            Mode == FlightMode.Physics || (Mode == FlightMode.Landed && CanRoll));
+
+    private void UpdateElectricalPower(double dt)
+    {
+        var solar = ReadSolarPanel();
+        _vessel.UpdatePower(dt, solar.Reading.Rate, solar.Circuit);
+    }
+
     /// <summary>
     /// Escombros desprendidos que siguen existiendo como cuerpos libres. La
     /// lista es de solo lectura: la nave no puede tocar el mundo desde afuera.
@@ -717,7 +730,7 @@ public sealed class FlightSimulator
         Vec2d previousForce = _rigidBody.AccumulatedForce;
         _vessel.ApplyThrust(_rigidBody, Throttle, TurnAxis);
         Vec2d engineForce = _rigidBody.AccumulatedForce - previousForce;
-        _vessel.UpdatePower(dt);
+        UpdateElectricalPower(dt);
 
         // La rampa del anillo de gravedad avanza con el tiempo simulado, no con
         // el toque que la enciende: el mismo dt que mueve la nave mueve el giro,
@@ -1246,7 +1259,7 @@ public sealed class FlightSimulator
         // batería a mitad de camino. La gravedad local se calcula una vez: entra
         // en la carga que lleva cada rueda y en la cuesta del paso.
         double gravityMagnitude = ContactGravityMagnitudeAt(_rigidBody.Position);
-        _vessel.UpdatePower(dt);
+        UpdateElectricalPower(dt);
         TractionResult traction = _vessel.ApplyTraction(
             _rigidBody, Drive, onGround: true, dt, gravityMagnitude);
         TractionRejection = traction.Rejection;

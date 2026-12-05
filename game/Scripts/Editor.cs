@@ -2024,6 +2024,7 @@ public partial class Editor : Node2D
             UpdateCentralRecoveryLabel(button);
         }
 
+        if (part.Id == FixedSolarPanel.Id) button.TooltipText = SolarPanelTooltip();
         ApplyEditorPieceIcon(button, part.Id);
         button.Pressed += () =>
         {

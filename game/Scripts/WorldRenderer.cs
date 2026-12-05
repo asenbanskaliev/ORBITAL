@@ -575,7 +575,8 @@ public partial class WorldRenderer : Node2D
                 ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
             // El paquete integrado se representa en la silueta de la
             // cápsula, pero conserva aquí su marca de pieza seleccionable.
-            if (!(ShowRecoveryArt && DrawFlushCentralPackage(simulator.Vessel, part)))
+            if (!DrawFixedSolarPanel(part, corners, tint ?? Colors.White)
+                && !(ShowRecoveryArt && DrawFlushCentralPackage(simulator.Vessel, part)))
             {
                 PartInstance? flushPack = FlushCentralPackForCabin(simulator.Vessel, part);
                 Color? capPaint = flushPack?.CustomColor is not null ? PartColorOf(flushPack) : null;

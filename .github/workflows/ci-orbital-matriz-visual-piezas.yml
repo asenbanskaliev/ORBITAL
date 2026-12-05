@@ -1,7 +1,7 @@
-name: ORBITAL · Matriz visual de las 31 piezas en Windows
+name: ORBITAL · Matriz visual de las 32 piezas en Windows
 on:
   push:
-    branches: [qa/orbital-matriz-visual-piezas-20261205]
+    branches: [qa/orbital-matriz-visual-piezas-20261205, candidato/orbital-panel-solar-fijo]
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,7 +62,7 @@ jobs:
           "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
           "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
           "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
-      - name: Registrar las 31 piezas en dos ejecuciones del mismo binario
+      - name: Registrar las 32 piezas en dos ejecuciones del mismo binario
         shell: pwsh
         run: |
           $manifests = @()
@@ -88,7 +88,7 @@ jobs:
               if (!$proc.WaitForExit(180000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "MATRIZARTES OK ids=31 size=$($case.Size)" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "MATRIZARTES OK ids=32 size=$($case.Size)" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló $($case.Label)"
               }
               $matrix = Get-Content -LiteralPath (Join-Path $folder 'matriz.json') -Raw | ConvertFrom-Json
@@ -97,7 +97,7 @@ jobs:
               if ($matrix.commit -ne $env:GITHUB_SHA -or $matrix.idioma -ne $case.Language -or $shape -ne $case.Size) {
                 throw 'Manifiesto con procedencia o formato incorrectos'
               }
-              if ($matrix.ids -ne 31 -or $ids.Count -ne 31 -or 'recovery_cluster_central_2x1' -notin $ids) {
+              if ($matrix.ids -ne 32 -or $ids.Count -ne 32 -or 'recovery_cluster_central_2x1' -notin $ids -or 'solar_panel_fixed' -notin $ids) {
                 throw 'Manifiesto con cobertura incompleta'
               }
               foreach ($piece in $matrix.piezas) {

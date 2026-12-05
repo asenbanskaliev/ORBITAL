@@ -1073,7 +1073,9 @@ public sealed class Vessel
     /// guardar, así que la energía se pierde: es lo que obliga a diseñar con
     /// baterías si se quiere usar RCS.
     /// </summary>
-    public void UpdatePower(double deltaTime)
+    public void UpdatePower(double deltaTime) => UpdatePower(deltaTime, 0, null);
+
+    internal void UpdatePower(double deltaTime, double solarRate, IReadOnlySet<int>? solarCircuit)
     {
         if (deltaTime <= 0)
         {
@@ -1081,7 +1083,8 @@ public sealed class Vessel
         }
 
         double generated = PowerGeneration * deltaTime;
-        if (generated <= 0)
+        double solar = solarRate * deltaTime;
+        if (generated <= 0 && solar <= 0)
         {
             return;
         }
@@ -1098,7 +1101,14 @@ public sealed class Vessel
             battery.Power += stored;
             generated -= stored;
 
-            if (generated <= 0)
+            if (solar > 0 && solarCircuit?.Contains(battery.Id) == true)
+            {
+                double solarStored = System.Math.Min(room - stored, solar);
+                battery.Power += solarStored;
+                solar -= solarStored;
+            }
+
+            if (generated <= 0 && solar <= 0)
             {
                 break;
             }

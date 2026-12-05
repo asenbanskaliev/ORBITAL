@@ -21,6 +21,7 @@ public partial class Editor
         ["decoupler_2x1"] = "Decoupler 2×1", ["fairing_2x2"] = "Fairing 2×2", ["nose_cone_2x2"] = "Nose cone 2×2", ["fin_small"] = "Small fin",
         ["parachute_2x1"] = "Parachute 2×1", [CentralRecoveryModule.Id] = "Central module · 3 canopies", ["balloon_2x2"] = "Balloon 2×2", ["heat_shield_2x1"] = "Heat shield 2×1",
         ["landing_leg"] = "Landing leg", ["battery_1x1"] = "Battery 1×1", ["base_core_2x2"] = "Base module 2×2",
+        [FixedSolarPanel.Id] = "Fixed solar panel",
         ["docking_port_1x1"] = "Docking port 1×1",
     };
     private readonly Dictionary<Button, PartDefinition> _editorPartLabels = new();
@@ -38,10 +39,14 @@ public partial class Editor
         {
             label.Text = EditorPartName(part);
             if (part.Id == CentralRecoveryModule.Id) UpdateCentralRecoveryLabel(label);
+            if (part.Id == FixedSolarPanel.Id) label.TooltipText = SolarPanelTooltip();
         }
         foreach (var family in _editorFamilies)
             family.Label.Text = Localization.Current == Language.English ? EditorFamilyName(family.Parts) : family.Original;
     }
+
+    private static string SolarPanelTooltip()
+        => string.Format(Localization.Get("editor.solar.fixed"), FixedSolarPanel.RatePerPanel);
 
     private static string EditorFamilyName(List<PartDefinition> parts)
     {

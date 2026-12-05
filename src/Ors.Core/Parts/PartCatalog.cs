@@ -662,6 +662,8 @@ public static class PartCatalog
         // Se añade después de las definiciones existentes para no reordenar sus identificadores.
         parts.Add(CentralRecoveryModule.FromStandard(parts.Single(p => p.Id == "parachute_2x1")));
 
+        parts.Add(FixedSolarPanel.Definition());
+
         foreach (var part in parts)
         {
             if (Map.ContainsKey(part.Id))
