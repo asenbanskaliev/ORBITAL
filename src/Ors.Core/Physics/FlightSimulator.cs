@@ -1494,9 +1494,9 @@ public sealed class FlightSimulator
     /// sale de la esfera de una luna y la nave pasaba de largo sin que su
     /// gravedad hiciera nada (item 663).
     /// </summary>
-    private double FindBlockingTime(double from, double to)
+    private double FindBlockingTime(ConicOrbit orbit, double from, double to)
     {
-        if (RailsOrbit is null || to <= from)
+        if (to <= from)
         {
             return double.NaN;
         }
@@ -1505,7 +1505,7 @@ public sealed class FlightSimulator
         // menos de un intervalo. Acota el salto por el primer cruce radial
         // entrante; la rejilla conserva los cortes por SOI y relieve anteriores.
         double radial = RailsRadialBoundary.FirstDescendingCrossing(
-            RailsOrbit, CurrentBody.TimewarpRadiusDescend, from, to);
+            orbit, CurrentBody.TimewarpRadiusDescend, from, to);
         double horizon = double.IsFinite(radial) ? radial : to;
         const int samples = 64;
         double step = (horizon - from) / samples;
@@ -1515,9 +1515,9 @@ public sealed class FlightSimulator
         {
             double time = i == samples ? horizon : from + step * i;
 
-            if (IsBlockedAt(time))
+            if (IsBlockedAt(orbit, time))
             {
-                return BisectBlocking(previous, time);
+                return BisectBlocking(orbit, previous, time);
             }
 
             previous = time;
@@ -1526,9 +1526,9 @@ public sealed class FlightSimulator
         return double.IsFinite(radial) ? radial : double.NaN;
     }
 
-    private bool IsBlockedAt(double time)
+    private bool IsBlockedAt(ConicOrbit orbit, double time)
     {
-        Vec2d position = RailsOrbit!.PositionAt(time);
+        Vec2d position = orbit.PositionAt(time);
         double radius = position.Magnitude;
 
         double angle = MathUtil.PositiveAngle(position.AngleRadians);
@@ -1551,7 +1551,7 @@ public sealed class FlightSimulator
         // Regla de altura: el salto se corta al cruzar el radio de timewarp del
         // cuerpo en el sentido del vuelo. Es la misma regla que decide si se
         // puede acelerar, consultada en cada muestra de la trayectoria.
-        bool ascending = Vec2d.Dot(RailsOrbit.VelocityAt(time), position.Normalized) >= 0.0;
+        bool ascending = Vec2d.Dot(orbit.VelocityAt(time), position.Normalized) >= 0.0;
 
         if (!Warp.CanWarpAtAltitude(CurrentBody, radius - CurrentBody.Radius, ascending))
         {
@@ -1605,13 +1605,13 @@ public sealed class FlightSimulator
         return false;
     }
 
-    private double BisectBlocking(double low, double high)
+    private double BisectBlocking(ConicOrbit orbit, double low, double high)
     {
         for (int i = 0; i < 40; i++)
         {
             double middle = (low + high) * 0.5;
 
-            if (IsBlockedAt(middle))
+            if (IsBlockedAt(orbit, middle))
             {
                 high = middle;
             }
@@ -1624,8 +1624,39 @@ public sealed class FlightSimulator
         return (low + high) * 0.5;
     }
 
+    // La flota consulta los cortes antes de mover ninguna nave. La consulta
+    // utiliza la misma cónica que empleará el avance, sin cambiar el estado.
+    internal double PreviewRailsBlockingTime(double target)
+    {
+        var orbit = Mode == FlightMode.OnRails ? RailsOrbit ?? CurrentOrbit : CurrentOrbit;
+        return orbit is null ? Time : FindBlockingTime(orbit, Time, target);
+    }
+
+    // El reloj común fija el instante exacto y reutiliza el corte ya calculado.
+    internal void AdvanceFleetRailsTo(double target, double blocking)
+    {
+        if (target <= Time) return;
+        if (Mode != FlightMode.OnRails || RailsOrbit is null)
+        {
+            RailsOrbit = CurrentOrbit;
+            Mode = FlightMode.OnRails;
+        }
+
+        AdvanceOnRails(target - Time, target, blocking);
+    }
+
+    internal void StopFleetRails()
+    {
+        Warp.Reset();
+        if (Mode == FlightMode.OnRails)
+        {
+            Mode = FlightMode.Physics;
+            RailsOrbit = null;
+        }
+    }
+
     /// <summary>Propaga la nave sobre rieles con la ecuacion de Kepler.</summary>
-    private StepResult AdvanceOnRails(double simulatedSeconds)
+    private StepResult AdvanceOnRails(double simulatedSeconds, double? plannedTarget = null, double? plannedBlocking = null)
     {
         // Los escombros no se propagan analiticamente: en rieles quedan
         // congelados donde estaban. Es una limitacion deliberada, no un olvido:
@@ -1656,12 +1687,12 @@ public sealed class FlightSimulator
             return new StepResult(false, false, false, 0);
         }
 
-        double target = Time + simulatedSeconds;
+        double target = plannedTarget ?? (Time + simulatedSeconds);
 
         // Antes de saltar: si la trayectoria cruza la atmosfera o el terreno
         // durante el salto, se propaga solo hasta ahi y se vuelve a fisica. Si
         // no, la nave pasaria a traves del planeta sin que nada la frene.
-        double blocking = FindBlockingTime(Time, target);
+        double blocking = plannedBlocking ?? FindBlockingTime(RailsOrbit, Time, target);
         if (!double.IsNaN(blocking) && blocking > Time)
         {
             var blocked = RailsOrbit.StateAt(blocking);
