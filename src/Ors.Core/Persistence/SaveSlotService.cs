@@ -46,9 +46,7 @@ public static class SaveSlotService
         ArgumentNullException.ThrowIfNull(simulator);
         ArgumentNullException.ThrowIfNull(path);
 
-        string content = WritesFleetEnvelope(fleet)
-            ? FleetSaveService.ToJson(FleetSaveService.Capture(fleet!, tutorials, careerMissions))
-            : SaveGameService.ToJson(SaveGameService.Capture(simulator, tutorials, careerMissions));
+        string content = CaptureJson(simulator, fleet, tutorials, careerMissions);
 
         if (challenges is not null)
         {
@@ -59,5 +57,15 @@ public static class SaveSlotService
         }
         else
             PlayerFile.Write(path, content);
+    }
+
+    internal static string CaptureJson(FlightSimulator simulator, VesselFleet? fleet,
+        TutorialProgress? tutorials, int? careerMissions)
+    {
+        if (WritesFleetEnvelope(fleet))
+            return FleetSaveService.ToJson(FleetSaveService.Capture(fleet!, tutorials, careerMissions));
+        var save = SaveGameService.Capture(simulator, tutorials, careerMissions);
+        save.AlarmTime = fleet?.AlarmTime;
+        return SaveGameService.ToJson(save);
     }
 }
