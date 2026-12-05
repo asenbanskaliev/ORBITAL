@@ -1072,6 +1072,8 @@ public partial class Main : Node2D, IFixedKeySink
             bool spanish = Localization.Current != Language.English;
             _hud.ShowMessage(stoppedFleet.LastWarpStop switch
             {
+                VesselFleet.WarpStopReason.ClockMismatch => spanish
+                    ? "Tiempo real: relojes de flota distintos." : "Real time: fleet clocks differ.",
                 VesselFleet.WarpStopReason.Alarm => spanish
                     ? "Alarma: tiempo real." : "Alarm: real time.",
                 VesselFleet.WarpStopReason.VesselProximity => spanish
