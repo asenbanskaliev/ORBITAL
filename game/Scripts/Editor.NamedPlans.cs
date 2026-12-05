@@ -17,6 +17,7 @@ public partial class Editor
     private LineEdit _namedPlanName = null!;
     private ItemList _namedPlanItems = null!;
     private Button _namedPlanSave = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
+    private Button _namedPlanImport = null!, _namedPlanExport = null!;
     private Panel _namedPlanPreview = null!;
     private readonly Dictionary<Guid, PlanPreviewPiece[]> _planPreviewCache = new();
     private PlanPreviewPiece[] _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
@@ -99,6 +100,10 @@ public partial class Editor
         var actionRow = new HBoxContainer();
         stack.AddChild(actionRow);
         _namedPlanOpen = UtilityAction(actionRow, "PlansOpen", OpenNamedPlan);
+        _namedPlanImport = UtilityAction(actionRow, "PlansImport", () => ChoosePlanFile(false));
+        _namedPlanImport.Text = DeckText("Importar", "Import");
+        _namedPlanExport = UtilityAction(actionRow, "PlansExport", () => ChoosePlanFile(true));
+        _namedPlanExport.Text = DeckText("Exportar", "Export");
         _namedPlanClose = UtilityAction(actionRow, "PlansClose", CancelNamedPlan);
         GetViewport().SizeChanged += LayoutNamedPlans;
         LayoutNamedPlans();
@@ -212,8 +217,51 @@ public partial class Editor
         _namedPlanSave.Disabled = confirming || _vessel.Parts.Count == 0
             || !NamedVesselDesignStore.IsValidName(_namedPlanName.Text);
         _namedPlanOpen.Disabled = SelectedNamedPlan() is null;
+        _namedPlanImport.Disabled = confirming;
+        _namedPlanExport.Disabled = confirming || SelectedNamedPlan() is null;
         _namedPlanOpen.Text = confirming ? DeckText("Descartar y abrir", "Discard and open") : DeckText("Abrir copia", "Open copy");
         _namedPlanClose.Text = confirming ? DeckText("Cancelar", "Cancel") : DeckText("Cerrar", "Close");
+    }
+
+    private void ChoosePlanFile(bool export)
+    {
+        Guid? id = SelectedNamedPlan()?.Id;
+        if (export && id is null) return;
+        var dialog = new FileDialog
+        {
+            Access = FileDialog.AccessEnum.Filesystem,
+            FileMode = export ? FileDialog.FileModeEnum.SaveFile : FileDialog.FileModeEnum.OpenFile,
+            Title = export ? DeckText("Exportar a un archivo nuevo", "Export to a new file")
+                : DeckText("Importar plano", "Import blueprint"),
+            Exclusive = true, Transient = true,
+        };
+        dialog.AddFilter("*.json", "JSON");
+        dialog.FileSelected += path =>
+        {
+            try
+            {
+                if (export)
+                {
+                    NamedVesselDesignStore.Export(NamedPlansDirectory, id!.Value, path);
+                    _namedPlansNotice.Text = DeckText("Plano exportado.", "Blueprint exported.");
+                }
+                else
+                {
+                    var copy = NamedVesselDesignStore.Import(NamedPlansDirectory, path);
+                    RefreshNamedPlans(copy.Id);
+                    _namedPlansNotice.Text = DeckText("Plano importado; borrador intacto.", "Blueprint imported; draft unchanged.");
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or DesignException or ArgumentException)
+            {
+                _namedPlansNotice.Text = DeckText("No se pudo transferir el plano.", "Could not transfer blueprint.");
+            }
+            finally { dialog.QueueFree(); }
+        };
+        dialog.Canceled += dialog.QueueFree;
+        dialog.CloseRequested += dialog.QueueFree;
+        AddChild(dialog);
+        dialog.PopupCenteredRatio(.8f);
     }
 
     private void SaveNamedPlan()
