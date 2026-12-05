@@ -1532,13 +1532,13 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (!ActivationZones.TryActivate(_vessel, picked, _sim, _fleet!, out string reason))
         {
-            _hud.ShowMessage($"{picked.Definition.DisplayName}: {reason}");
+            _hud.ShowMessage($"{PartDisplayNames.InCurrentLanguage(picked.Definition)}: {reason}");
             return;
         }
 
         // Si la accion se ejecuto, la zona existia: el nucleo la habria
         // rechazado sin ella. Por eso el nombre de la accion esta disponible.
-        _hud.ShowMessage($"{picked.Definition.DisplayName}: {zone!.Name}.");
+        _hud.ShowMessage($"{PartDisplayNames.InCurrentLanguage(picked.Definition)}: {zone!.Name}.");
     }
 
     private void PauseGame()

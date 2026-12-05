@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Ors.Core.Orbital;
+using Ors.Core.Parts;
 using Ors.Core.Numerics;
 using Ors.Core.Physics;
 using Ors.Core.Text;
@@ -191,7 +192,7 @@ public partial class Hud
                 + (measured.DamageDisabled ? Localized("hud.telemetry.contact.noDamage") : ""));
         else if (Sim.Mode == FlightMode.Destroyed)
             priority.Add(Sim.OverheatedPart is { } part
-                ? TelemetryLine("hud.telemetry.overheat", part.Definition.DisplayName)
+                ? TelemetryLine("hud.telemetry.overheat", PartDisplayNames.InCurrentLanguage(part.Definition, compact: true))
                 : TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed));
         else if (heat > 1)
         {
