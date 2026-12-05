@@ -32,3 +32,10 @@ Se consideraron [Waving Cloth 3D](https://github.com/profesorshader/shader-wavin
 y [GPU Cloth Simulation](https://godotengine.org/asset-library/asset/4853).
 Se toma solo el principio de ondular vértices con fase y amplitud locales
 y de fijar puntos; no se incorporan shaders 3D, compute, imágenes ni binarios.
+
+En el montaje válido la tapa se dibuja dentro del perfil continuo de la
+cápsula. La pieza sigue unida y seleccionable en su huella; no se renderiza
+un segundo cuerpo ni un collar exterior. En otra posición se conserva la
+representación separada del paquete. El banco compara también el contorno
+cerrado contra la tapa baja anterior y verifica el punto de salida en el
+morro. El paracaídas estándar no se altera.

@@ -16,21 +16,21 @@ public partial class WorldRenderer
     // Reusa exclusivamente perfiles originales de ORBITAL que ya son
     // ortográficos. No cambia la huella, la selección, la forma física ni
     // la marca, y deja los colores elegidos por el jugador intactos.
-    private bool DrawRecoveryProfile(PartInstance part, Vector2[] corners, Color tint, RecoverySunLight? moduleSun = null)
+    private bool DrawRecoveryProfile(PartInstance part, Vector2[] corners, Color tint, RecoverySunLight? moduleSun = null, bool flushCentralCabin = false)
     {
         if (!ShowRecoveryArt || part.CustomColor is not null || ShortSideOf(corners) < 9)
             return false;
 
         string? profile = part.Definition.Id switch
         {
-            "capsule_small" => "capsule-small",
+            "capsule_small" => flushCentralCabin ? "capsule-small-tapa-ras" : "capsule-small",
             "heat_shield_2x1" => "heat-shield-2x1",
             "parachute_2x1" => "parachute-2x1",
             RecoveryClusterPrototype.Id => UsePriorClusterForAudit ? "cluster-central-anterior" : "cluster-central",
             _ => null
         };
         if (profile is null) return false;
-        if (ShowRecoveryExterior && part.Definition.Id != RecoveryClusterPrototype.Id) profile += "-v2";
+        if (ShowRecoveryExterior && !flushCentralCabin && part.Definition.Id != RecoveryClusterPrototype.Id) profile += "-v2";
         if (!_recoveryFlightProfiles.TryGetValue(profile, out Texture2D? art))
         {
             art = GD.Load<Texture2D>($"res://Assets/Flight/Recovery/{profile}.svg");

@@ -543,13 +543,19 @@ public partial class WorldRenderer : Node2D
             }
             RecoverySunLight? moduleSun = active && ShowRecoveryArt && IsCentralRecoveryAssembly(simulator.Vessel, part)
                 ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
-            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun))
-                DrawColoredPolygon(corners, color);
-            else
+            // El paquete integrado se representa en la silueta de la
+            // cápsula, pero conserva aquí su marca de pieza seleccionable.
+            if (!(ShowRecoveryArt && DrawFlushCentralPackage(simulator.Vessel, part)))
             {
-                Color flange = moduleSun is RecoverySunLight sun
-                    ? SolarTint(sun, Vector2.Up) * (tint ?? Colors.White) : tint ?? Colors.White;
-                DrawRecoveryMount(simulator.Vessel, part, corners, flange);
+                if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun,
+                    DrawFlushCentralCabin(simulator.Vessel, part)))
+                    DrawColoredPolygon(corners, color);
+                else
+                {
+                    Color flange = moduleSun is RecoverySunLight sun
+                        ? SolarTint(sun, Vector2.Up) * (tint ?? Colors.White) : tint ?? Colors.White;
+                    DrawRecoveryMount(simulator.Vessel, part, corners, flange);
+                }
             }
 
             if (active)

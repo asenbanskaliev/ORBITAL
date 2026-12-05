@@ -46,6 +46,10 @@ public static partial class SelfTest
             var closed = Setup(earth, 250, 38, cluster);
             using Image packed = await Capture(closed, "modulo-central-cerrado");
             Need(renderer.RecoveryClusterMarks.Count == 0, "Aparecen velas en un paquete cerrado.");
+            renderer.ShowSeparateLowClusterForAudit = true;
+            using Image previousLow = await Capture(closed, "modulo-central-tapa-baja-anterior");
+            renderer.ShowSeparateLowClusterForAudit = false;
+            CheckFlushSilhouette(closed, packed, previousLow);
             Need(closed.Vessel.TryDeployParachutes(closed, out _), "No abre el módulo central.");
             using Image deployed = await Capture(closed, "modulo-central-abierto");
             var origin = renderer.RecoveryClusterMarks.ToArray();
@@ -106,8 +110,8 @@ public static partial class SelfTest
                 var mark = renderer.RecoveryClusterMarks[0].Anchor;
                 var module = sideA.Vessel.Parts.Single(p => p.Definition.Id == RecoveryClusterPrototype.Id);
                 var corners = renderer.PartMarks.Single(m => m.PartId == module.Id).Corners;
-                Vector2 c = (corners[0] + corners[2]) * .5f
-                    + (corners[0] - corners[3]) * .34f;
+                Vector2 c = (corners[0] + corners[1]) * .5f
+                    + (corners[0] - corners[3]) * .26f;
                 float spread = (corners[1] - corners[0]).Length() * .14f;
 
                 using Image b = await Capture(sideB, "modulo-sol-lado-b");
@@ -234,20 +238,50 @@ public static partial class SelfTest
                 Need(WorldRenderer.RecoveryMountFits(module, sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small")),
                     "El módulo no está en la tapa de una sola cápsula.");
                 var bounds = renderer.PartMarks.Single(m => m.PartId == module.Id).Corners;
-                Need(marks[0].Anchor.DistanceTo((bounds[0] + bounds[2]) * .5f) < bounds[0].DistanceTo(bounds[3]) * .40f,
-                    "La argolla no está dentro del módulo.");
+                Vector2 roof = (bounds[0] + bounds[1]) * .5f;
+                Vector2 inner = bounds[0] - bounds[3];
+                Need(marks[0].Anchor.DistanceTo(roof) < inner.Length() * .12f,
+                    "La argolla no está en el propio morro.");
                 var p = marks[0].Anchor;
                 Color material = image.GetPixel((int)p.X, (int)p.Y);
-                Need(material.R > .26f && material.G > .24f, "Se ve el fondo en el punto de anclaje.");
-                var (center, size, angle) = WorldRenderer.RecoveryFlightFrame(module.Rotation, bounds);
-                Vector2 seam = center + new Vector2(0, size.Y * .43f).Rotated(angle);
+                Need(material.R > .23f && material.G > .22f, "Se ve el fondo en el punto de anclaje.");
+                Vector2 seam = roof + inner * .18f;
                 Color join = image.GetPixel((int)seam.X, (int)seam.Y);
-                Need(join.R > .20f && join.G > .20f, "Se ve el cielo en la junta entre la tapa y la cápsula.");
+                Need(join.R > .20f && join.G > .20f, "Se ve el cielo entre la tapa y la cápsula.");
                 foreach (var sail in marks)
                 {
                     Vector2 dome = sail.Skirt + Vector2.Right.Rotated(sail.Angle) * sail.Height * .51f;
                     Color fabric = image.GetPixel((int)dome.X, (int)dome.Y);
                     Need(fabric.R > .23f && fabric.G > .17f, "Falta tela visible de una de las velas.");
+                }
+            }
+
+            void CheckFlushSilhouette(FlightSimulator sim, Image flush, Image former)
+            {
+                var module = sim.Vessel.Parts.Single(p => p.Definition.Id == RecoveryClusterPrototype.Id);
+                var tile = renderer.PartMarks.Single(m => m.PartId == module.Id).Corners;
+                Vector2 roof = (tile[0] + tile[1]) * .5f;
+                Vector2 inner = tile[0] - tile[3];
+                Vector2 lateral = tile[1] - tile[0];
+                int highFlush = 0, highFormer = 0;
+                for (int row = 3; row <= 45; row++)
+                for (int col = -15; col <= 15; col++)
+                {
+                    Vector2 sample = roof + lateral * (col / 100f) - inner * (row / 100f);
+                    if (Lit(flush, sample)) highFlush++;
+                    if (Lit(former, sample)) highFormer++;
+                }
+                Need(highFormer > 200 && highFlush < highFormer * .08f,
+                    "El perfil enrasado conserva un cuerpo visible sobre la cubierta.");
+                Need(Lit(flush, roof + inner * .17f)
+                    && module.Attached && sim.Vessel.Parts.Count == 3 && sim.Vessel.Validate().IsValid,
+                    "La tapa visual se separó de la cápsula o se modificó la pieza real.");
+                GD.Print($"CENTRALRAS OK size={size.X}x{size.Y} unaSilueta=True huella=True techoAntes={highFormer} techoAhora={highFlush}");
+
+                static bool Lit(Image image, Vector2 p)
+                {
+                    Color rgb = image.GetPixel((int)p.X, (int)p.Y);
+                    return rgb.R > .20f && rgb.G > .22f;
                 }
             }
 

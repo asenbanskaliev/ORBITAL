@@ -131,8 +131,9 @@ jobs:
               if (@(Get-Content -LiteralPath (Join-Path $clip 'descenso-tiempos.csv')).Count -ne 25) { throw 'La secuencia no conserva sus tiempos' }
             }
             $centralMarkers = @("CENTRALRECUPERACION OK size=$($case.Size) normal=1 modulo=3 punto=1 pausa=True lunaBloqueada=True",
-              "CENTRALSOL OK size=$($case.Size) izquierdaDerecha=True bajoHorizonte=True nocheLegible=True")
-            $centralCaptures = @('modulo-estandar','modulo-central-cerrado','modulo-central-abierto','modulo-central-pausa','modulo-central-luna','modulo-sol-lado-a','modulo-sol-lado-b','modulo-sol-oculto')
+              "CENTRALSOL OK size=$($case.Size) izquierdaDerecha=True bajoHorizonte=True nocheLegible=True",
+              "CENTRALRAS OK size=$($case.Size) unaSilueta=True huella=True")
+            $centralCaptures = @('modulo-estandar','modulo-central-cerrado','modulo-central-tapa-baja-anterior','modulo-central-abierto','modulo-central-pausa','modulo-central-luna','modulo-sol-lado-a','modulo-sol-lado-b','modulo-sol-oculto')
             if ($case.Label -eq '720-es') {
               $centralMarkers += 'CENTROSECUENCIA OK cuadros=24 fps=12 argolla=True fases=True area=True','CENTRALAGUA OK tension=True holgura=True giro=True sinAplastar=True retirada=True','CENTRALPLIEGUE OK anterior=2c85caa cuadros=40 fps=12 irregular=True revierteBorde=True agua=True fisicaIdentica=True'
               $centralCaptures += 'modulo-central-antes-de-agua','modulo-central-contacto','modulo-central-holgura','modulo-central-caida','modulo-central-retirada','modulo-anterior-antes-de-agua','modulo-anterior-contacto','modulo-anterior-holgura','modulo-anterior-caida','modulo-anterior-retirada'

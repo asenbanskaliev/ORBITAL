@@ -14,6 +14,7 @@ public partial class WorldRenderer
     internal readonly record struct RecoverySunLight(Vector2 Direction, float Day);
     internal RecoverySunLight RecoveryClusterSun { get; private set; }
     internal bool UsePriorClusterForAudit { get; set; }
+    internal bool ShowSeparateLowClusterForAudit { get; set; }
 
     private readonly List<RecoveryClusterMark> _clusterMarks = new();
     private readonly Dictionary<int, Vector2> _clusterAirAxes = new();
@@ -75,8 +76,10 @@ public partial class WorldRenderer
         var (packCenter, packSize, packAngle) = RecoveryFlightFrame(pack.Rotation, corners);
         // El ojete está dentro de la propia tapa del paquete. Los tres haces
         // nacen en esta misma coordenada, no en hombros ni montajes laterales.
-        Vector2 root = packCenter + new Vector2(0f,
-            packSize.Y * (UsePriorClusterForAudit ? -.17f : .155f)).Rotated(packAngle);
+        Vector2 root = DrawFlushCentralPackage(sim.Vessel, pack)
+            ? (corners[0] + corners[1]) * .5f + (corners[0] - corners[3]) * .067f
+            : packCenter + new Vector2(0f,
+                packSize.Y * (UsePriorClusterForAudit ? -.17f : .155f)).Rotated(packAngle);
         bool full = inWater || ParachuteRules.PhaseOf(sim) == ParachutePhase.Full;
         float cap = AvailableRecoveryRoom(root, axis, GetViewportRect().Size);
         float baseWidth = Mathf.Max(11f, Mathf.Min(
@@ -249,6 +252,27 @@ public partial class WorldRenderer
             }
         }
     }
+    private bool DrawFlushCentralPackage(Vessel vessel, PartInstance pack)
+    {
+        if (!ShowRecoveryExterior || UsePriorClusterForAudit || ShowSeparateLowClusterForAudit || pack.Definition.Id != RecoveryClusterPrototype.Id)
+            return false;
+        foreach (var cabin in vessel.Parts)
+            if (RecoveryMountFits(pack, cabin)) return true;
+        return false;
+    }
+
+    private bool DrawFlushCentralCabin(Vessel vessel, PartInstance cabin)
+    {
+        if (!ShowRecoveryExterior || UsePriorClusterForAudit || ShowSeparateLowClusterForAudit || cabin.Definition.Id != "capsule_small")
+            return false;
+        foreach (var pack in vessel.Parts)
+        {
+            if (pack.Definition.Id == RecoveryClusterPrototype.Id && RecoveryMountFits(pack, cabin))
+                return true;
+        }
+        return false;
+    }
+
     private static bool IsCentralRecoveryAssembly(Vessel vessel, PartInstance part)
     {
         if (part.Definition.Id == RecoveryClusterPrototype.Id) return true;
