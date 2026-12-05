@@ -140,6 +140,73 @@ public sealed class WaveWaterTests
     }
 
     [Fact]
+    public void Casco_RecorteExactoConservaAreaYCentroSumergido()
+    {
+        var dry = OceanHydrodynamics.SubmergedStrip(Vec2d.Right, Vec2d.Up, Vec2d.Up, -2);
+        Assert.Equal(0d, dry.Fraction);
+        var full = OceanHydrodynamics.SubmergedStrip(Vec2d.Right, Vec2d.Up, Vec2d.Up, 2);
+        Assert.Equal(1d, full.Fraction, 12);
+        Assert.Equal(Vec2d.Zero, full.Center);
+        var half = OceanHydrodynamics.SubmergedStrip(Vec2d.Right, Vec2d.Up, Vec2d.Up, 0);
+        Assert.Equal(.5, half.Fraction, 12);
+        Assert.True(half.Center.IsApproximately(new Vec2d(0, -.5)));
+        var diagonal = OceanHydrodynamics.SubmergedStrip(Vec2d.Right, Vec2d.Up,
+            new Vec2d(1, 1).Normalized, 0);
+        Assert.Equal(.5, diagonal.Fraction, 12);
+        Assert.True(diagonal.Center.IsApproximately(new Vec2d(-1d / 3, -1d / 3)));
+        var opposite = OceanHydrodynamics.SubmergedStrip(Vec2d.Right, Vec2d.Up,
+            new Vec2d(-1, -1).Normalized, 0);
+        Assert.True(opposite.Center.IsApproximately(-diagonal.Center));
+    }
+
+    [Theory]
+    [InlineData(false, -1.0)]
+    [InlineData(false, 1.0)]
+    [InlineData(false, -2.7)]
+    [InlineData(false, 2.7)]
+    [InlineData(true, -1.0)]
+    [InlineData(true, 1.0)]
+    [InlineData(true, -2.7)]
+    [InlineData(true, 2.7)]
+    public void Recuperacion_EnderezamientoSinForzarLaPose(bool central, double tilt)
+    {
+        var vessel = Capsule();
+        if (central)
+        {
+            var capsule = vessel.Parts.Single();
+            var module = vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id),
+                capsule.GridX, capsule.GridY + capsule.Definition.Height);
+            Assert.True(CentralRecoveryModule.Fits(module, capsule));
+        }
+        var (world, body, sea) = World();
+        var position = Vec2d.FromAngle(.18, sea - .3);
+        var velocity = CoRotation.VelocityAt(body, position);
+        var sim = new FlightSimulator(world, vessel, body, new OrbitalState(0, position, velocity));
+        // Semilla de una partida ya amerizada: el banco no mueve la nave
+        // ni cambia el ángulo durante los pasos de recuperación.
+        sim.RestoreState(0, position, velocity, .18 - Math.PI / 2 + tilt, FlightMode.Splashed, 0);
+        double initialError = Math.Abs(tilt), sumError = 0, peakDepth = 0;
+        int late = 0;
+        for (int step = 0; step < 1600; step++)
+        {
+            sim.AdvancePhysics(.05);
+            Assert.Equal(FlightMode.Splashed, sim.Mode);
+            Assert.True(double.IsFinite(sim.RigidBody.Angle));
+            Assert.True(MathUtil.IsFinite(sim.RigidBody.Position));
+            Assert.Null(sim.OceanContactTime);
+            peakDepth = Math.Max(peakDepth, sea - sim.RigidBody.Position.Magnitude);
+            if (step < 1200) continue;
+            double upright = sim.RigidBody.Position.AngleRadians - Math.PI / 2;
+            sumError += Math.Abs(MathUtil.AngleDifference(upright, sim.RigidBody.Angle));
+            late++;
+        }
+        double mean = sumError / late;
+        Assert.True(mean < .75 && mean < initialError * .75,
+            $"central={central} giro={tilt:F2} error medio final={mean:F3} rad profundidad máxima={peakDepth:F3} m");
+        Assert.InRange(sim.RigidBody.Position.Magnitude - sea, -2.5, 1.5);
+    }
+
+    [Fact]
     public void LaOlaComparteRelojCosturaYLímite()
     {
         var (_, earth, sea) = World();

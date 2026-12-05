@@ -1,7 +1,7 @@
 name: ORBITAL · Crestas del mar y amerizaje visual en Windows
 on:
   push:
-    branches: [candidate/orbital-agua-crestas-20261205, candidate/orbital-agua-fisica-visual-integradas-20261205, candidate/orbital-flotadores-visuales-20261205, candidate/orbital-flotadores-fisicos-20261205]
+    branches: [candidate/orbital-agua-crestas-20261205, candidate/orbital-agua-fisica-visual-integradas-20261205, candidate/orbital-flotadores-visuales-20261205, candidate/orbital-flotadores-fisicos-20261205, candidate/orbital-centro-empuje-sumergido-20261205]
   workflow_dispatch:
 permissions:
   contents: read
