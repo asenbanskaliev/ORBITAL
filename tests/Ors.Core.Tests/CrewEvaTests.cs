@@ -102,6 +102,36 @@ public class CrewEvaTests
         Assert.True(EvaRules.Return(sim, member));
     }
 
+    [Fact]
+    public void EvaReabiertaSoloVuelveALaNaveDeSuPlantelAunqueOtraEsteJuntoALaEscotilla()
+    {
+        var (owner, _, member) = LandedWithCrew(oxygenSeconds: 240);
+        Assert.True(EvaRules.Exit(owner, member));
+        member.ConsumeOxygen(12);
+        member.ConsumePropellant(4);
+        var recovered = SaveGameService.Load(
+            SaveGameService.ToJson(SaveGameService.Capture(owner)), owner.World);
+        var away = Assert.IsType<CrewMember>(CrewRoster.Of(recovered.Vessel).Outside);
+        var (neighbor, _, namesake) = LandedWithCrew(oxygenSeconds: 240);
+        Assert.NotSame(away, namesake);
+
+        Vec2d hatch = Hatch(neighbor);
+        Assert.True((away.Position - hatch).Magnitude <= EvaRules.MaxReturnDistance);
+        var before = (away.State, away.Position, away.Velocity, away.OxygenSeconds, away.Propellant);
+
+        Assert.False(EvaRules.CanReturn(neighbor, away, out string reason));
+        Assert.Contains("otra nave", reason);
+        Assert.False(EvaRules.Return(neighbor, away));
+        Assert.Equal(before, (away.State, away.Position, away.Velocity, away.OxygenSeconds, away.Propellant));
+        Assert.Same(away, CrewRoster.Of(recovered.Vessel).Outside);
+        Assert.Same(namesake, Assert.Single(CrewRoster.Of(neighbor.Vessel).Members));
+
+        Assert.True(EvaRules.Return(recovered, away));
+        Assert.Equal(CrewState.Inside, away.State);
+        Assert.Null(CrewRoster.Of(recovered.Vessel).Outside);
+        Assert.Null(CrewRoster.Of(neighbor.Vessel).Outside);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(13)]
