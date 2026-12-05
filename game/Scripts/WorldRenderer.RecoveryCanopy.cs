@@ -74,22 +74,23 @@ public partial class WorldRenderer
 
         // Una campana por unidad desplegada. Si hay varias, se escalonan
         // ligeramente en abanico; esto no modifica el arrastre ni la trayectoria.
+        // El centro de huella queda dentro del paquete encastrado incluso
+        // si el borde superior de su dibujo deja un pequeño receso.
+        Vector2 anchor = (corners[0] + corners[2]) * .5f;
+        Vector2 fanAcross = new(-axis.Y, axis.X);
         int count = 0, index = 0;
+        bool passedSelf = false;
         foreach (var other in sim.Vessel.Parts)
         {
             if (!RecoveryCanopyVisible(sim, other)) continue;
-            if (other.Id == part.Id) index = count;
             count++;
+            if (other.Id == part.Id) { passedSelf = true; continue; }
+            float offset = (ProjectPack(other) - anchor).Dot(fanAcross);
+            if (offset < -.1f || (Mathf.Abs(offset) <= .1f && !passedSelf)) index++;
         }
-
-        Vector2 anchor = (corners[2] + corners[3]) * .5f;
-        Vector2 mount = (corners[0] + corners[1]) * .5f;
-        if ((anchor - mount).Dot(axis) < 0)
-            anchor = (anchor + mount) * .5f;
-
         float rank = index - (count - 1) * .5f;
         float phase = (float)(sim.Time % 40) * 1.26f + index * 1.73f;
-        float fan = Mathf.Clamp(rank * .45f, -.75f, .75f);
+        float fan = Mathf.Clamp(rank * .55f, -.75f, .75f);
         float drift = Mathf.Sin(phase * .70f + .30f) * .066f;
         Vector2 cordAxis = axis.Rotated(fan + drift);
         Vector2 canopyAxis = cordAxis.Rotated(
@@ -97,12 +98,12 @@ public partial class WorldRenderer
         Vector2 across = new(-canopyAxis.Y, canopyAxis.X);
 
         float width = Mathf.Clamp((float)scale * (full ? 10.1f : 4.55f), 18, full ? 338 : 153);
-        if (count > 1) width *= .83f;
+        if (count > 1) width *= .78f;
         float airFit = AvailableRecoveryRoom(anchor, cordAxis, GetViewportRect().Size);
-        width = Mathf.Max(12f, Mathf.Min(width, airFit / (full ? 1.17f : 1.58f)));
-        float height = width * (full ? .49f : .59f)
+        width = Mathf.Max(12f, Mathf.Min(width, airFit / (full ? 1.04f : 1.58f)));
+        float height = width * (full ? .45f : .59f)
             * (1f + .027f * Mathf.Sin(phase * 1.70f + .8f));
-        float cord = width * (full ? .67f : .98f) * (1f + .04f * Mathf.Abs(rank));
+        float cord = width * (full ? .59f : .98f) * (1f + .04f * Mathf.Abs(rank));
         Vector2 skirt = anchor + cordAxis * cord;
 
         // Los ramales parten de dos puntos del paquete y se abren hacia la falda.
@@ -113,7 +114,7 @@ public partial class WorldRenderer
             float u = (i - 4f) / 4f;
             Vector2 root = anchor + attach * Mathf.Sign(u);
             Vector2 tip = skirt + across * (width * .465f * u)
-                - canopyAxis * (height * (.10f + .085f * u * u));
+                + canopyAxis * (height * (.055f + .145f * u * u));
             Color line = new(.83f, .84f, .83f, i % 2 == 0 ? .65f : .49f);
             DrawLine(root, tip, line, 1f, true);
         }
@@ -122,6 +123,18 @@ public partial class WorldRenderer
         DrawSetTransform(skirt, canopyAxis.Angle() + Mathf.Pi * .5f);
         DrawTextureRect(canvas, new Rect2(-width * .5f, -height, width, height), false);
         DrawSetTransform(Vector2.Zero);
+
+        Vector2 ProjectPack(PartInstance p)
+        {
+            var body = sim.RigidBody;
+            bool swapped = p.Rotation % 2 != 0;
+            double w = swapped ? p.Definition.Height : p.Definition.Width;
+            double h = swapped ? p.Definition.Width : p.Definition.Height;
+            var d = new Vec2d(p.GridX + w * .5, p.GridY + h * .5) - body.LocalCenterOfMass;
+            double c = System.Math.Cos(body.Angle), sn = System.Math.Sin(body.Angle);
+            var position = body.Position + new Vec2d(d.X * c - d.Y * sn, d.X * sn + d.Y * c);
+            return ToScreen(position, reference, center, scale, referenceAngle);
+        }
     }
 
     private static float AvailableRecoveryRoom(Vector2 p, Vector2 axis, Vector2 viewport)
