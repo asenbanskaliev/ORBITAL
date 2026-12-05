@@ -258,7 +258,7 @@ public partial class Editor
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         bool details = !_editorUtility.Visible && _status.IsVisibleInTree() && !_editorStageList.IsVisibleInTree()
             && _editorAeroReadout.IsVisibleInTree() && AerodynamicReadoutIsValid();
-        bool detailsImage = await CaptureEditorDeck("datos-diseno");
+        bool detailsImage = await CaptureEditorDeck("datos-diseno") && await CaptureAerodynamicReadout();
         if (_editorDetails.Visible)
             PressKey(Key.Escape);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);

@@ -1,0 +1,91 @@
+name: ORBITAL · Área proyectada del editor en Windows
+on:
+  push:
+    branches: [candidate/orbital-editor-datos-aerodinamicos-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-editor-aero-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar y comprobar la ficha en el mismo ejecutable
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $work = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-editor-aero')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $work 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          function ExportHashes {
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.Name) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            }
+          }
+          $before = @(ExportHashes)
+          $out = (New-Item -ItemType Directory -Path 'orbital-editor-aero-evidence').FullName
+          @("SHA=$env:GITHUB_SHA") + $before | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          foreach ($case in @(@{Size='1280x720'; Locale='es'}, @{Size='1920x1080'; Locale='en'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $out "$($case.Size)-$($case.Locale)")).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $work ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $run = [Diagnostics.ProcessStartInfo]::new($exe)
+            $run.UseShellExecute = $false
+            $run.WorkingDirectory = $export
+            $run.Environment['APPDATA'] = $profile
+            $run.Environment['LOCALAPPDATA'] = $profile
+            $run.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+            $run.Environment['ORS_EDITOR_VISUAL_SIZE'] = $case.Size
+            $run.Environment['ORS_EDITOR_AERO_EVIDENCE'] = '1'
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-test')) {
+              $run.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($run)
+            try {
+              if (!$proc.WaitForExit(160000)) { throw "Tiempo agotado: $($case.Size)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                  $trace -notmatch 'EDITORTEST OK' -or $trace -notmatch 'EDITORAERODATOS ok=True' -or
+                  $trace -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
+                  !(Test-Path -LiteralPath (Join-Path $folder "atlas-$($case.Size)-datos-aerodinamicos.png"))) {
+                throw "No se validó la ficha visible en $($case.Size)"
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          $after = @(ExportHashes)
+          if (Compare-Object $before $after) { throw 'El ensayo modificó la exportación' }
+          'Exportación intacta al acabar ambas revisiones.' | Add-Content (Join-Path $out 'manifiesto.txt')
+      - name: Publicar evidencia sin ejecutables
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-aero-windows
+          path: orbital-editor-aero-evidence/
+          if-no-files-found: warn
+          retention-days: 7
