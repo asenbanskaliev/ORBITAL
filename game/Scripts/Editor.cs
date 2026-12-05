@@ -149,7 +149,8 @@ public partial class Editor : Node2D
         // camino que usan los clics y comprueba que la estructura sea valida.
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-edicion-test") >= 0)
         {
-            RunEditorEditingTest();
+            if (OS.GetEnvironment("ORS_EDITOR_LIMITES_TEST") == "1") RunEditorLimitsAudit();
+            else RunEditorEditingTest();
         }
         else if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-pieza-arte-test") >= 0
             || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-pieza-arte-test") >= 0)
