@@ -256,6 +256,7 @@ public partial class Main : Node2D, IFixedKeySink
         _system = archive?.Loaded.SolarSystem ?? LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
 
         GameFlow.BeginTutorials(archive?.Tutorials ?? GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
+        _flightTutorial = GameFlow.Tutorials.Resume(FlightTutorial.TutorialId);
 
         List<FlightSimulator> loadedVessels = new();
         string? loadError = null;
@@ -2097,7 +2098,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void ResetFlightTutorialAfterLoad()
     {
-        _flightTutorial = FlightTutorial.Create();
+        _flightTutorial = GameFlow.Tutorials.Resume(FlightTutorial.TutorialId);
         _flightTutorialRecorded = GameFlow.Tutorials.IsCompleted(FlightTutorial.TutorialId);
         _hud.TutorialText = string.Empty;
     }
@@ -2118,6 +2119,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null)
         {
+            GameFlow.Tutorials.Track(FlightTutorial.TutorialId, _flightTutorial);
             _hud.ShowMessage(Hud.StepDoneNotice(before.Title));
         }
 
