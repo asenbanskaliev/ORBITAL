@@ -53,7 +53,8 @@ public partial class Hud : CanvasLayer
         // Mantén un solo renglón adicional: una banda alta recorta las
         // explicaciones de los demás sistemas cerca del centro de la nave.
         double peak = Sim.PeakTemperature;
-        bool hasMotor = Vessel.Parts.Any(p => p.Attached && p.IsEngine);
+        bool hasMotor = Sim.MotorFuelRate > 0.0
+            || Vessel.Parts.Any(p => p.Attached && p.Definition.Category == PartCategory.Engine);
         string instruments = (hasMotor, peak > 1.0) switch
         {
             (true, _) => TelemetryLine("hud.telemetry.motorFuelRate", Sim.MotorFuelRate * 1000.0)
