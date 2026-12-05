@@ -116,6 +116,40 @@ public class PlayerFileTests
     }
 
     [Fact]
+    public void TemporalConIgualLongitudPeroBytesDistintos_NoSePublica()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        PlayerFile.Write(path, "anterior");
+        PlayerFile.Write(path, "vigente");
+        byte[] live = System.IO.File.ReadAllBytes(path);
+        byte[] backup = System.IO.File.ReadAllBytes(path + PlayerFile.BackupSuffix);
+        PlayerFile.FlushCompletedHook = temp => System.IO.File.WriteAllText(temp, "cambiado");
+        try
+        {
+            Assert.Throws<System.IO.IOException>(() => PlayerFile.Write(path, "propuesto"[..8]));
+        }
+        finally { PlayerFile.FlushCompletedHook = null; }
+        Assert.Equal(live, System.IO.File.ReadAllBytes(path));
+        Assert.Equal(backup, System.IO.File.ReadAllBytes(path + PlayerFile.BackupSuffix));
+        Assert.False(System.IO.File.Exists(path + PlayerFile.TempSuffix));
+    }
+
+    [Fact]
+    public void EscrituraPorEncimaDelLimite_NoDestruyeUnaPartidaValida()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        PlayerFile.Write(path, "anterior");
+        PlayerFile.Write(path, "vigente");
+        Assert.Throws<PlayerFileTooLargeException>(() =>
+            PlayerFile.Write(path, new string('x', 1_048_577)));
+        Assert.Equal("vigente", System.IO.File.ReadAllText(path));
+        Assert.Equal("anterior", System.IO.File.ReadAllText(path + PlayerFile.BackupSuffix));
+        Assert.False(System.IO.File.Exists(path + PlayerFile.TempSuffix));
+    }
+
+    [Fact]
     public void Escritura_DejaLaVersionAnteriorEnElRespaldo()
     {
         using var scratch = new Scratch();

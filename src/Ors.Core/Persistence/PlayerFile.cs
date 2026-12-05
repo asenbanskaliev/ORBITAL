@@ -418,6 +418,12 @@ public static class PlayerFile
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(content);
 
+        // El límite de lectura también se aplica antes de sustituir un
+        // archivo válido por otro que esta compilación no podría reabrir.
+        long size = Encoding.UTF8.GetByteCount(content);
+        if (size > MaxFileBytes)
+            throw new PlayerFileTooLargeException(path, size, MaxFileBytes);
+
         string target = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(target) ?? ".";
         Directory.CreateDirectory(directory);
@@ -458,6 +464,9 @@ public static class PlayerFile
 
                 // Punto de medida del orden: completo y la referencia, vivo intacto.
                 FlushCompletedHook?.Invoke(temp);
+                // Una alteración posterior a la escritura, incluso de igual
+                // longitud, no puede llegar a la ruta viva ni al respaldo.
+                EnsureTempComplete(temp, content);
 
                 // `live` sigue abierto: lo que el reemplazo mueve al respaldo es
                 // exactamente el contenido que se valido, no el que haya en la
@@ -661,15 +670,18 @@ public static class PlayerFile
     /// </summary>
     private static void EnsureTempComplete(string temp, string content)
     {
-        long expected = Encoding.UTF8.GetByteCount(content);
-        long written = new FileInfo(temp).Length;
-
-        if (written != expected)
-        {
+        byte[] expected = Encoding.UTF8.GetBytes(content);
+        using var stream = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read);
+        long written = stream.Length;
+        if (written != expected.Length)
             throw new IOException(
                 $"El temporal de {Path.GetFileName(temp)} quedo con {written} bytes "
-                + $"y se esperaban {expected}; no se publica.");
-        }
+                + $"y se esperaban {expected.Length}; no se publica.");
+
+        byte[] actual = new byte[expected.Length];
+        stream.ReadExactly(actual);
+        if (!actual.AsSpan().SequenceEqual(expected))
+            throw new IOException($"El temporal de {Path.GetFileName(temp)} no coincide con los bytes esperados; no se publica.");
     }
 
     /// <summary>
