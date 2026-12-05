@@ -31,6 +31,7 @@ public partial class Hud
         rows.AddChild(_mapManeuverTitle);
         _mapManeuverData = MapLabel("MapManeuverData");
         _mapManeuverData.AddThemeFontSizeOverride("font_size", 13);
+        _mapManeuverData.MouseFilter = Control.MouseFilterEnum.Pass;
         rows.AddChild(_mapManeuverData);
         _mapManeuverBudget = MapLabel("MapManeuverBudget");
         _mapManeuverBudget.AddThemeFontSizeOverride("font_size", 12);
@@ -72,6 +73,11 @@ public partial class Hud
             ? (es ? "Ya pasó" : "Time passed")
             : $"{(es ? "En" : "In")} {Number(System.Math.Ceiling(wait), culture)} s";
         _mapManeuverData.Text = $"Δv {Number(node.TotalDeltaV, culture)} m/s · {clock}";
+        _mapManeuverData.TooltipText = node.ReferenceOrbit.IsClosed
+            ? (es ? "Arrastra el anillo del nodo por la órbita para cambiar su momento. No ejecuta la quema."
+                : "Drag the node ring along the orbit to change its time. Does not execute the burn.")
+            : (es ? "La trayectoria abierta no permite recolocar el nodo por vueltas."
+                : "Open trajectories do not support moving the node by revolutions.");
         var budget = ManoeuvreBudget.Evaluate(node, Vessel);
         _mapManeuverBudget.TooltipText = es
             ? "Estimación ideal al activar los motores líquidos libres de la etapa. No incluye giro, gravedad, cambios de etapa ni consumo de sólidos."

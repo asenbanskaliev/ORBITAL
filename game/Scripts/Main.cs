@@ -932,6 +932,8 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Process(double delta)
     {
+        if (_mapNodeDrag is not null && (_paused || !Input.IsMouseButtonPressed(MouseButton.Left)))
+            _mapNodeDrag = null;
         if (_renderer is null || _paused)
         {
             return;
@@ -1100,6 +1102,12 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (_renderer is null)
         {
+            return;
+        }
+
+        if (TryStartMapNodeDrag(@event))
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1661,7 +1669,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// Es interna para que la prueba de escena apriete esta puerta y no una
     /// copia, igual que <see cref="HandleFleetOutcome"/>.
     /// </summary>
-    internal void HandleNodeOutcome(NodePlan plan, bool cancelled, string message)
+    internal void HandleNodeOutcome(NodePlan plan, bool cancelled, string message, bool announce = true)
     {
         if (cancelled)
         {
@@ -1680,7 +1688,7 @@ public partial class Main : Node2D, IFixedKeySink
             _nodePrograde = plan.Prograde;
             _nodeRadial = plan.Radial;
 
-            RebuildManoeuvreNode();
+            RebuildManoeuvreNode(announce);
         }
 
         if (message.Length > 0)
@@ -4262,7 +4270,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
     }
 
-    private void RebuildManoeuvreNode()
+    private void RebuildManoeuvreNode(bool announce = true)
     {
         if (_nodeOrbit is null)
         {
@@ -4270,10 +4278,10 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        ApplyNode(new ManoeuvreNode(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial));
+        ApplyNode(new ManoeuvreNode(_nodeOrbit, _nodeTime, _nodePrograde, _nodeRadial), announce);
     }
 
-    private void ApplyNode(ManoeuvreNode? node)
+    private void ApplyNode(ManoeuvreNode? node, bool announce = true)
     {
         _node = node;
         _renderer.Node = node;
@@ -4284,7 +4292,7 @@ public partial class Main : Node2D, IFixedKeySink
             // Planificar sin ver la orbita resultante no sirve de nada.
             _renderer.SystemView = false;
             _renderer.MapMode = true;
-            _hud.ShowMessage(
+            if (announce) _hud.ShowMessage(
                 $"Nodo: {node.TotalDeltaV:0} m/s en {node.TimeUntil(_sim.Time):0} s " +
                 $"(prograde {node.ProgradeDeltaV:+0;-0;0}, radial {node.RadialDeltaV:+0;-0;0})");
         }
