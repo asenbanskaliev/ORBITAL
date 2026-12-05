@@ -1900,6 +1900,7 @@ public partial class Editor : Node2D
     private void RefreshTexts()
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
+        RefreshPlacementMode();
         RefreshEditorPaletteLanguage();
         RefreshEditorSearch();
     }
@@ -1953,7 +1954,11 @@ public partial class Editor : Node2D
         var title = new Label { Text = Localization.Get("editor.palette") };
         _paletteTitle = title;
         title.AddThemeFontSizeOverride("font_size", 14);
-        column.AddChild(title);
+        var titleRow = new HBoxContainer();
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        column.AddChild(titleRow);
+        titleRow.AddChild(title);
+        BuildPlacementMode(titleRow);
         BuildEditorSearch(column);
 
         foreach (PartCategory category in System.Enum.GetValues<PartCategory>())
@@ -2524,6 +2529,10 @@ public partial class Editor : Node2D
                     QueueRedraw();
                     return;
 
+                case Key.M:
+                    if (!key.Echo) CyclePlacementMode();
+                    return;
+
                 case Key.X:
                     _symmetry = !_symmetry;
                     UpdateStatus();
@@ -2591,7 +2600,7 @@ public partial class Editor : Node2D
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                Place(grid);
+                Place(grid, enforceWorkspace: true);
             }
             else if (mouse.ButtonIndex == MouseButton.Right)
             {
@@ -2620,10 +2629,12 @@ public partial class Editor : Node2D
     private PartDefinition Scaled(PartDefinition part)
         => DifficultyPresets.For(GameFlow.Settings.Difficulty).Apply(part);
 
-    private void Place(Vec2d grid)
+    private void Place(Vec2d grid, bool enforceWorkspace = false)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        if (PlacementPosition(grid) is not { } position
+            || enforceWorkspace && !InsideBuildArea(position)) return;
+        double x = position.X;
+        double y = position.Y;
 
         // La regla de la carrera: no se construye con lo que no esta comprado.
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
@@ -2686,8 +2697,8 @@ public partial class Editor : Node2D
     /// </summary>
     private PartInstance? PartAt(Vec2d grid)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        double x = grid.X;
+        double y = grid.Y;
 
         PartInstance? target = null;
 
@@ -2870,7 +2881,8 @@ public partial class Editor : Node2D
         if (GetViewport().GetMousePosition().IsFinite())
         {
             Vec2d grid = ToGrid(GetViewport().GetMousePosition());
-            DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
+            if (PlacementPosition(grid) is { } position && InsideBuildArea(position))
+                DrawGhost(position.X, position.Y);
         }
     }
 
