@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64">
+<defs>
+<linearGradient id="t" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#aa8268"/><stop offset="1" stop-color="#5a4039"/></linearGradient>
+<linearGradient id="b" x2="0" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#77625a"/><stop offset="1" stop-color="#342b29"/></linearGradient>
+</defs>
+<path d="M5 26 15 16h98l10 10v12L109 52l-22 5H41l-22-5L5 38Z" fill="#211e1d"/>
+<path d="M9 29 18 20h92l9 9v5H9Z" fill="url(#b)"/>
+<path d="M20 21h88l5 4H15Z" fill="#c2aaa0"/>
+<path d="M9 34h110v3l-12 11-21 6H42l-21-6L9 37Z" fill="url(#t)"/>
+<path d="M10 35h108M17 42h94M27 48h74M29 36l4 14m13-14 3 17m14-17v17m16-17-2 17m18-17-5 15" fill="none" stroke="#48332e" stroke-width="1.7"/>
+<path d="M19 38h10m5 0h11m5 0h11m5 0h11m5 0h11m5 0h10" stroke="#d3a184" stroke-width="1.1"/>
+<path d="M41 54h46" stroke="#28211f" stroke-width="2.2"/>
+<g fill="#4a3e3a" stroke="#e1c4b4" stroke-width="1.5"><circle cx="23" cy="29" r="2"/><circle cx="105" cy="29" r="2"/></g>
+</svg>
