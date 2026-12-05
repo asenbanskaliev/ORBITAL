@@ -144,7 +144,12 @@ public partial class Editor : Node2D
 
         // Verificacion sin ventana del editor: coloca una nave con el mismo
         // camino que usan los clics y comprueba que la estructura sea valida.
-        if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-test") >= 0
+        if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-pieza-arte-test") >= 0
+            || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-pieza-arte-test") >= 0)
+        {
+            RunEditorPieceArtTest();
+        }
+        else if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-test") >= 0
             || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
         {
             if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--recovery-catalog") >= 0)
@@ -2005,6 +2010,7 @@ public partial class Editor : Node2D
             UpdateCentralRecoveryLabel(button);
         }
 
+        ApplyEditorPieceIcon(button, part.Id);
         button.Pressed += () =>
         {
             SelectPart(part);
@@ -2866,7 +2872,8 @@ public partial class Editor : Node2D
             Color color = disconnected ? new Color(0.85f, 0.30f, 0.25f) : PartColors.Of(part);
 
             _partMarks.Add(new PartMark(part.Id, color));
-            DrawColoredPolygon(corners, color);
+            if (!DrawEditorPieceArt(part, corners[3], corners[1], disconnected))
+                DrawColoredPolygon(corners, color);
             DrawPolyline(new[] { corners[0], corners[1], corners[2], corners[3], corners[0] },
                 new Color(0, 0, 0, 0.55f), 1.0f);
         }

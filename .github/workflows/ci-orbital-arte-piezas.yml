@@ -1,0 +1,126 @@
+name: ORBITAL · Arte de piezas en Windows
+on:
+  push:
+    branches: [candidate/orbital-arte-editor-main-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-arte-piezas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-arte-piezas')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-arte-piezas-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Capturar antes y después en dos tamaños con el mismo ejecutable
+        shell: pwsh
+        run: |
+          $recovery = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-escudo-paracaidas-20261204'
+          $tanks = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-cuatro-tanques-20261204'
+          $command = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-dos-mandos-20261204'
+          $largeStructure = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-estructuras-20261204'
+          $largeStructureCase = @{ Label='estructuras'; Subjects='estructuraLarga=True tuberia=True anillo=True'; Recovery='0'; Tanks='0'; Command='0'; Structure='1' }
+          $aero = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-aerodinamica-20261204'
+          $aeroCase = @{ Label='aerodinamica'; Subjects='carenado=True cono=True aleta=True'; Recovery='0'; Tanks='0'; Command='0'; Aero='1' }
+          $propulsion = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-propulsion-20261204'
+          $propulsionCase = @{ Label='propulsion'; Subjects='propulsion=7'; Recovery='0'; Tanks='0'; Command='0'; Propulsion='1' }
+          $service = $env:GITHUB_REF_NAME -eq 'candidate/orbital-arte-editor-main-20261205'
+          $serviceCase = @{ Label='servicio'; Subjects='servicio=7'; Recovery='0'; Tanks='0'; Command='0'; Service='1' }
+          $structureCase = @{ Label='estructura'; Subjects='soporte=True separador=True'; Recovery='0'; Tanks='0'; Command='0' }
+          $recoveryCase = @{ Label='recuperacion'; Subjects='escudo=True paracaidas=True'; Recovery='1'; Tanks='0'; Command='0' }
+          $tanksCase = @{ Label='depositos'; Subjects='tanques=4'; Recovery='0'; Tanks='1'; Command='0' }
+          $commandCase = @{ Label='mando'; Subjects='capsula=True sonda=True'; Recovery='0'; Tanks='0'; Command='1' }
+          $checks = if ($service) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase, $propulsionCase, $serviceCase) } elseif ($propulsion) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase, $propulsionCase) } elseif ($aero) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase, $aeroCase) } elseif ($largeStructure) { @($structureCase, $recoveryCase, $tanksCase, $commandCase, $largeStructureCase) } elseif ($command) { @($structureCase, $recoveryCase, $tanksCase, $commandCase) } elseif ($tanks) { @($tanksCase) } elseif ($recovery) { @($recoveryCase) } else { @($structureCase) }
+          foreach ($check in $checks) {
+            foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+              $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+              $log = Join-Path $folder 'editor.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+              $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
+              $info.Environment['ORS_EDITOR_ART_RECOVERY'] = $check.Recovery
+              $info.Environment['ORS_EDITOR_ART_TANKS'] = $check.Tanks
+              $info.Environment['ORS_EDITOR_ART_COMMAND'] = $check.Command
+              $info.Environment['ORS_EDITOR_ART_STRUCTURE'] = if ($check.Structure) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_AERO'] = if ($check.Aero) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_PROPULSION'] = if ($check.Propulsion) { '1' } else { '0' }
+              $info.Environment['ORS_EDITOR_ART_SERVICE'] = if ($check.Service) { '1' } else { '0' }
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORARTE OK size=$($case.Size) $($check.Subjects) giro=True catalogo=True sinCambios=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                  throw "Falló el escenario $($case.Label)"
+                }
+                $files = if ($check.Service) { @('antes.png','despues.png','antes-1.png','despues-1.png','antes-2.png','despues-2.png') } elseif ($check.Propulsion) { @('antes.png','despues.png','antes-rcs.png','despues-rcs.png') } else { @('antes.png','despues.png') }
+                foreach ($file in $files) {
+                  if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
+                }
+              } finally {
+                if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+                $proc.Dispose()
+              }
+            }
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación entre capturas' }
+      - name: Conservar capturas nativas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-arte-piezas-windows
+          path: orbital-arte-piezas-evidence/
+          if-no-files-found: warn
+          retention-days: 7

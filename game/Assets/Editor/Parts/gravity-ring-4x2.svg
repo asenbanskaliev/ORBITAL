@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#cfd2b2"/><stop offset=".5" stop-color="#8f9e89"/><stop offset="1" stop-color="#405b59"/></linearGradient></defs>
+<path d="M10 60Q16 43 46 41L54 35H74L83 41Q112 43 119 61V70Q115 85 81 90L73 93H55L47 90Q13 85 9 70Z" fill="#213840" stroke="#152730" stroke-width="3"/>
+<path fill="url(#ring)" fill-rule="evenodd" d="M12 63a52 21 0 1 1 104 0a52 21 0 1 1-104 0ZM32 63a32 10 0 1 0 64 0a32 10 0 1 0-64 0Z"/>
+<path d="M20 70Q39 85 64 81Q90 83 108 70L110 77Q93 87 81 88H47Q29 86 18 77Z" fill="#637a73"/>
+<path d="M53 38H75V88H53Z" fill="#4a6965" stroke="#223b45" stroke-width="2"/>
+<path d="M56 42H72V54H56ZM57 74H71V85H57Z" fill="#c0c5a6"/>
+<path d="M17 59L27 61M24 50L34 54M92 54L104 50M100 62L112 60" fill="none" stroke="#d7a974" stroke-width="3"/>
+<path d="M59 60H69V67H59Z" fill="#a5d6bd"/>
+</svg>
