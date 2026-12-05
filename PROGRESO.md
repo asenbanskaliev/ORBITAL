@@ -7,6 +7,17 @@
 - Alcance pendiente: guardado conjunto de vuelo y desafíos, cierre real de procesos, política completa de formatos, ranuras, autoguardado y revisión independiente. Las pruebas de excepción no sustituyen un corte eléctrico; la migración de versiones futuras no se promete.
 
 
+## 05/12/2026 — Persistencia: integración posterior
+
+- #397: metadatos de mundo y tutoriales validan la versión, incluyendo flotas antiguas; pruebas sintéticas de versiones 1–6 y culturas.
+- #398: el archivo temporal se comprueba byte a byte antes de publicarlo y se rechazan escrituras excesivas.
+- #400: guardado conjunto de vuelo y desafíos, diario v2 compatible con v1. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47563568516) y [juego](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47563568508) superados.
+- #401: [diez terminaciones reales](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47563847371) de procesos escritores, con comprobación de generaciones, respaldo e idempotencia. No es una prueba de corte de electricidad.
+- #402: ranuras de vuelo independientes, SHA-256, importación/exportación y autoguardado opcional cada 1, 3 o 5 minutos. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47564758777) y [juego](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47564758743) superados.
+- #404: importación y exportación de diseños sin modificar el borrador ni sobrescribir el destino. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47565199865) y [juego](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47565199873) superados.
+- Decisiones: conservar economía y desafíos globales al cargar una ranura; autoguardado inicialmente desactivado; límite individual de 1 MiB. No se garantiza lectura por versiones anteriores ni resistencia física a cortes de alimentación.
+- Pendientes de acreditación: revisión independiente, archivos históricos reales, interacción específica con el selector de ranuras en ventana y validación de alarmas v7 y rendimiento/mutaciones (#403 y #405).
+
 ## 28/11/2026 — Sesión 1
 
 ### Entorno verificado
