@@ -40,7 +40,17 @@ public sealed record PartDefinition
 
     public required string Id { get; init; }
 
-    public required string DisplayName { get; init; }
+    private readonly string _displayName = string.Empty;
+
+    /// <summary>Rótulo de la pieza en el idioma activo; el ID sigue siendo la identidad.</summary>
+    public required string DisplayName
+    {
+        get => PartDisplayNames.InCurrentLanguage(Id, _displayName);
+        init => _displayName = value;
+    }
+
+    /// <summary>Nombre de catálogo estable al exportar una biblioteca de piezas.</summary>
+    internal string StableDisplayName => _displayName;
 
     public PartCategory Category { get; init; } = PartCategory.Structural;
 

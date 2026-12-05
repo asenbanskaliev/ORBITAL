@@ -1,3 +1,5 @@
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
 using Ors.Core.Challenges;
 using Ors.Core.Settings;
 using Ors.Core.Text;
@@ -19,6 +21,114 @@ namespace Ors.Core.Tests;
 [Collection("TextosLocalizados")]
 public class LocalizationTests
 {
+
+    [Fact]
+    public void UnaPartidaV2ConUnMotor_ConservaElIdAlMostrarElNombreNuevo()
+    {
+        const string fixture = """
+            {
+              "Version": 2, "BodyCodeName": "Earth",
+              "PositionX": 7000000, "PositionY": 0, "Mode": "Physics",
+              "Vessel": {
+                "Name": "Vuelo anterior",
+                "Parts": [
+                  { "DefinitionId": "capsule_small" },
+                  { "DefinitionId": "engine_hawk", "GridY": -2 }
+                ]
+              }
+            }
+            """;
+        var before = Localization.Current;
+        try
+        {
+            Localization.SetLanguage(Language.Spanish);
+            var flight = SaveGameService.Load(fixture, Ors.Core.World.DefaultSolarSystem.Create());
+            var engine = flight.Vessel.Parts.Single(p => p.Definition.Id == "engine_hawk");
+            Assert.Equal("Motor ORB-A120 · Ascenso", engine.Definition.DisplayName);
+            string capture = SaveGameService.ToJson(SaveGameService.Capture(flight));
+            Localization.SetLanguage(Language.English);
+            Assert.Equal("Engine ORB-A120 · Ascent", engine.Definition.DisplayName);
+            Assert.Equal(capture, SaveGameService.ToJson(SaveGameService.Capture(flight)));
+        }
+        finally
+        {
+            Localization.SetLanguage(before);
+        }
+    }
+
+
+    [Theory]
+    [InlineData("engine_kolibri", "Motor ORB-M15 · Ligero", "Engine ORB-M15 · Light", 15.0, 0.5, 260.0, 0.0)]
+    [InlineData("engine_hawk", "Motor ORB-A120 · Ascenso", "Engine ORB-A120 · Ascent", 120.0, 3.5, 240.0, 0.0)]
+    [InlineData("engine_valiant", "Motor ORB-I40 · Inserción", "Engine ORB-I40 · Insertion", 40.0, 2.0, 280.0, 0.0)]
+    [InlineData("engine_frontier", "Motor ORB-V100 · Crucero", "Engine ORB-V100 · Transfer", 100.0, 6.0, 290.0, 0.0)]
+    [InlineData("engine_titan", "Motor ORB-D400 · Pesado", "Engine ORB-D400 · Heavy", 400.0, 12.0, 240.0, 0.0)]
+    [InlineData("booster_solid_1x2", "Impulsor ORB-S60 · Sólido", "Booster ORB-S60 · Solid", 60.0, 2.0, 225.0, 8.0)]
+    public void RotulosDeMotor_TraducenAlCambiarIdiomaSinAlterarLaDefinicion(
+        string id, string spanish, string english, double thrust, double mass, double isp, double fuel)
+    {
+        var before = Localization.Current;
+        try
+        {
+            Localization.SetLanguage(Language.Spanish);
+            var part = PartCatalog.Require(id);
+            Assert.Equal(spanish, part.DisplayName);
+            Assert.Equal(id, part.Id);
+            Assert.Equal(thrust, part.Thrust);
+            Assert.Equal(mass, part.DryMass);
+            Assert.Equal(isp, part.Isp);
+            Assert.Equal(fuel, part.FuelCapacity);
+            Localization.SetLanguage(Language.English);
+            Assert.Equal(english, part.DisplayName);
+            Assert.Equal(english, (part with { Isp = isp * 0.9 }).DisplayName);
+            Assert.Equal("Experimental", (part with { DisplayName = "Experimental" }).DisplayName);
+            Localization.SetLanguage(Language.Spanish);
+            Assert.Equal(spanish, part.DisplayName);
+        }
+        finally
+        {
+            Localization.SetLanguage(before);
+        }
+    }
+
+    [Fact]
+    public void UnPlanoAnteriorConSeisMotores_ConservaIdsFormaYFormatoEnDosIdiomas()
+    {
+        const string fixture = """
+            {"Version":1,"Name":"Plano anterior","Parts":[
+                {"DefinitionId":"engine_kolibri","GridX":0,"GridY":0,"Rotation":0},
+                {"DefinitionId":"engine_hawk","GridX":7,"GridY":0,"Rotation":0},
+                {"DefinitionId":"engine_valiant","GridX":14,"GridY":0,"Rotation":0},
+                {"DefinitionId":"engine_frontier","GridX":21,"GridY":0,"Rotation":0},
+                {"DefinitionId":"engine_titan","GridX":28,"GridY":0,"Rotation":0},
+                {"DefinitionId":"booster_solid_1x2","GridX":35,"GridY":0,"Rotation":0}
+            ]}
+            """;
+        var before = Localization.Current;
+        try
+        {
+            Localization.SetLanguage(Language.Spanish);
+            var vessel = VesselDesignStore.FromJson(fixture);
+            string design = VesselDesignStore.ToJson(vessel);
+            string library = PartLibraryLoader.ToJson(PartLibraryLoader.FromLibrary(PartCatalog.Default));
+
+            Assert.Equal(6, vessel.Parts.Count);
+            Assert.All(vessel.Parts, p => Assert.Contains("ORB-", p.Definition.DisplayName));
+            Assert.DoesNotContain("ORB-", design);
+
+            Localization.SetLanguage(Language.English);
+            var reopened = VesselDesignStore.FromJson(fixture);
+            Assert.Equal(vessel.Parts.Select(p => p.Definition.Id), reopened.Parts.Select(p => p.Definition.Id));
+            Assert.All(reopened.Parts, p => Assert.Contains("ORB-", p.Definition.DisplayName));
+            Assert.Equal(design, VesselDesignStore.ToJson(reopened));
+            Assert.Equal(library, PartLibraryLoader.ToJson(PartLibraryLoader.FromLibrary(PartCatalog.Default)));
+        }
+        finally
+        {
+            Localization.SetLanguage(before);
+        }
+    }
+
     [Fact]
     public void LosDosIdiomas_TienenExactamenteLasMismasClaves()
     {

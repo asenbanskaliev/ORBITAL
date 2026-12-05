@@ -181,7 +181,7 @@ public static class PartCatalog
             new()
             {
                 Id = "engine_kolibri",
-                DisplayName = "Motor Kolibri",
+                DisplayName = PartDisplayNames.StockSpanish("engine_kolibri"),
                 Category = PartCategory.Engine,
                 Width = 1, Height = 1,
                 DryMass = 0.5,
@@ -195,7 +195,7 @@ public static class PartCatalog
             new()
             {
                 Id = "engine_hawk",
-                DisplayName = "Motor Hawk",
+                DisplayName = PartDisplayNames.StockSpanish("engine_hawk"),
                 Category = PartCategory.Engine,
                 Width = 2, Height = 2,
                 DryMass = 3.5,
@@ -209,7 +209,7 @@ public static class PartCatalog
             new()
             {
                 Id = "engine_valiant",
-                DisplayName = "Motor Valiant",
+                DisplayName = PartDisplayNames.StockSpanish("engine_valiant"),
                 Category = PartCategory.Engine,
                 Width = 3, Height = 3,
                 DryMass = 2.0,
@@ -223,7 +223,7 @@ public static class PartCatalog
             new()
             {
                 Id = "engine_frontier",
-                DisplayName = "Motor Frontier",
+                DisplayName = PartDisplayNames.StockSpanish("engine_frontier"),
                 Category = PartCategory.Engine,
                 Width = 2, Height = 3,
                 DryMass = 6.0,
@@ -239,7 +239,7 @@ public static class PartCatalog
             new()
             {
                 Id = "engine_titan",
-                DisplayName = "Motor Titan",
+                DisplayName = PartDisplayNames.StockSpanish("engine_titan"),
                 Category = PartCategory.Engine,
                 Width = 5, Height = 5,
                 DryMass = 12.0,
@@ -290,7 +290,7 @@ public static class PartCatalog
             new()
             {
                 Id = "booster_solid_1x2",
-                DisplayName = "Booster sólido 1×2",
+                DisplayName = PartDisplayNames.StockSpanish("booster_solid_1x2"),
                 Category = PartCategory.Engine,
                 Width = 1, Height = 2,
                 DryMass = 2,

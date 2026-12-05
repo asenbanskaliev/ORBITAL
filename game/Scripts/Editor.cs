@@ -1418,7 +1418,8 @@ public partial class Editor : Node2D
             PressKey(Key.Enter);
 
             bool blocked = ReferenceEquals(GameFlow.PendingVessel, sentinel)
-                           && _notice.Contains(blockedPart)
+                           && _notice.Contains("Motor ORB-A120 · Ascenso")
+                           && !_notice.Contains(blockedPart)
                            && _notice.Contains("no está desbloqueada")
                            && System.Math.Abs(_career.Funds - fundsBefore) < 1e-6;
 
@@ -1574,7 +1575,7 @@ public partial class Editor : Node2D
             bool boosterOk = boosterText.Contains(expectedText)
                              // La ficha conserva lo que ya decia: la pieza y su
                              // estado de desbloqueo siguen en la misma linea.
-                             && boosterText.Contains("Pieza: Booster")
+                             && boosterText.Contains("Pieza: Impulsor ORB-S60 · Sólido")
                              && boosterText.Contains("desbloqueada");
 
             // 2. Separador: sin empuje y sin capacidad, la cifra no aparece y el
@@ -2288,7 +2289,8 @@ public partial class Editor : Node2D
             if (!purchase.Success)
             {
                 _notice = string.Format(
-                    Localization.Get("editor.notice.buyFailed"), part.DisplayName, purchase.Rejection);
+                    Localization.Get("editor.notice.buyFailed"), part.DisplayName,
+                    EditorEngineNameInReason(purchase.Rejection ?? string.Empty, part));
                 UpdateStatus();
                 return;
             }
@@ -2779,6 +2781,8 @@ public partial class Editor : Node2D
         string careerRejection = CareerLaunchRejection();
         if (careerRejection.Length > 0)
         {
+            foreach (var part in _vessel.Parts)
+                careerRejection = EditorEngineNameInReason(careerRejection, part.Definition);
             _notice = string.Format(Localization.Get("editor.notice.launchRejected"), careerRejection);
             UpdateStatus();
             return;
