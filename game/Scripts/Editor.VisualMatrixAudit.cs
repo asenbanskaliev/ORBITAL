@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using Ors.Core.Parts;
+using Ors.Core.Persistence;
+
+namespace Ors.Game;
+
+public partial class Editor
+{
+    private const int VisualMatrixCatalogSize = 31;
+
+    internal async Task RunNativePartsMatrix(string output, bool english)
+    {
+        static void Check(bool test, string message)
+        {
+            if (!test) throw new InvalidOperationException(message);
+        }
+
+        string Text(string es, string en) => english ? en : es;
+        var native = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
+        var logical = new Vector2I(1280, 720);
+        float scale = (float)native.X / logical.X;
+        var definitions = PartCatalog.All.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray();
+        Check(definitions.Length == VisualMatrixCatalogSize
+            && definitions.Select(p => p.Id).Distinct().Count() == VisualMatrixCatalogSize
+            && definitions.Any(p => p.Id == CentralRecoveryModule.Id), "Cambió la cobertura del catálogo.");
+        Check(_editorPartLabels.Values.Select(p => p.Id).OrderBy(x => x, StringComparer.Ordinal)
+            .SequenceEqual(definitions.Select(p => p.Id)), "El editor no expone todas las piezas del catálogo.");
+        var evidence = new List<object>();
+        double funds = _career.Funds;
+        MoveMouse(new Vector2(32, 24));
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        foreach (PartDefinition definition in definitions)
+        {
+            string id = definition.Id;
+            string folder = Path.Combine(output, id);
+            Directory.CreateDirectory(folder);
+            var button = _editorPartLabels.Single(x => x.Value.Id == id).Key;
+            _paletteScroll.EnsureControlVisible(button);
+            _vessel = new Vessel(Text("Auditoría de pieza", "Part audit"));
+            var isolated = _vessel.AddPart(definition, -definition.Width * .5, 5);
+            Rect2 isolatedBox = Area(isolated).Grow(2);
+            UpdateStatus(allowTutorialRecord: false);
+            using var alone = await Frame();
+            var paletteRect = _paletteScroll.GetGlobalRect();
+            var buttonRect = button.GetGlobalRect();
+            Check(paletteRect.HasPoint(buttonRect.GetCenter()), "Entrada invisible: " + id);
+            string paletteDigest = SaveCrop(alone, buttonRect.Intersection(paletteRect), folder, "catalogo.png");
+            string isolatedDigest = SaveCrop(alone, isolatedBox, folder, "aislada.png");
+
+            _vessel = new Vessel(Text("Montaje de auditoría", "Assembly audit"));
+            var tank = PartCatalog.Require("tank_2x4");
+            var cabin = PartCatalog.Require("capsule_small");
+            PartInstance mounted;
+            PartInstance peer;
+            bool above = true;
+            if (id == cabin.Id)
+            {
+                peer = _vessel.AddPart(tank, -1, 4);
+                mounted = _vessel.AddPart(definition, -1, 4 + tank.Height);
+            }
+            else if (definition.Category is PartCategory.Engine || id == "heat_shield_2x1")
+            {
+                peer = _vessel.AddPart(tank, -1, 6);
+                _vessel.AddPart(cabin, -1, 6 + tank.Height);
+                mounted = _vessel.AddPart(definition, -definition.Width * .5, 6 - definition.Height);
+                above = false;
+            }
+            else
+            {
+                peer = _vessel.AddPart(cabin, -1, 3);
+                mounted = _vessel.AddPart(definition, -definition.Width * .5, 3 + cabin.Height);
+            }
+            var mountedRect = GridRect.Of(mounted);
+            var peerRect = GridRect.Of(peer);
+            var joined = DesignPlacement.Assess(new[] { peerRect }, mountedRect, null);
+            // Contramodelos explícitos: las huellas nunca deben confundir hueco o solape con contacto.
+            var gap = NewRect(above ? .125 : -.125);
+            var overlap = NewRect(above ? -.125 : .125);
+            Check(joined == DesignPlacementReason.Fits
+                && DesignPlacement.Assess(new[] { peerRect }, gap, null) == DesignPlacementReason.Unjoined
+                && DesignPlacement.Assess(new[] { peerRect }, overlap, null) == DesignPlacementReason.OverlapExisting,
+                "No distingue contacto, hueco y solape: " + id);
+            if (id == CentralRecoveryModule.Id)
+                Check(CentralRecoveryModule.Fits(mounted, peer), "El módulo no está enrasado con su cápsula.");
+            GridRect NewRect(double dy) =>
+                new(mountedRect.MinX, mountedRect.MinY + dy, mountedRect.MaxX, mountedRect.MaxY + dy);
+
+            UpdateStatus(allowTutorialRecord: false);
+            string plan = VesselDesignStore.ToJson(_vessel);
+            using var assembled = await Frame();
+            using var repeat = await Frame();
+            var mountBox = _vessel.Parts.Select(p => Area(p).Grow(2)).Aggregate((a, b) => a.Merge(b)).Grow(5);
+            string mountDigest = SaveCrop(assembled, mountBox, folder, "montada.png");
+            using var repeated = Crop(repeat, mountBox);
+            Check(mountDigest == Digest(repeated) && plan == VesselDesignStore.ToJson(_vessel)
+                && _career.Funds == funds, "Captura inestable o cambió el montaje: " + id);
+            Check(assembled.SavePng(Path.Combine(folder, "editor.png")) == Error.Ok, "No se guardó editor.png.");
+
+            evidence.Add(new
+            {
+                id,
+                familia = definition.Category.ToString(),
+                catalogo = new { visible = true, tieneIcono = button.Icon is not null, archivo = id + "/catalogo.png", sha256Rgba = paletteDigest },
+                aislada = new { archivo = id + "/aislada.png", sha256Rgba = isolatedDigest, montajeFuncional = "no aplicable" },
+                montada = new { archivo = id + "/montada.png", ventana = id + "/editor.png", sha256Rgba = mountDigest,
+                    repetible = true, referencia = peer.Definition.Id, fixtureLanzable = _vessel.Validate().IsValid,
+                    contacto = joined.ToString(), separacionDeControl = Math.Abs(gap.MinY - mountedRect.MinY),
+                    controlHueco = "Unjoined", controlSolape = "OverlapExisting" },
+                alcance = "Comparación de arte y huellas. No prueba compra, vuelo, giro, sombras ni realismo por sí sola."
+            });
+        }
+
+        // La misma nave de referencia en los dos tamaños. No simula vuelo.
+        _vessel = new Vessel(Text("Conjunto civil de referencia", "Civil reference assembly"));
+        _vessel.AddPart(PartCatalog.Require("engine_hawk"), -1, 0);
+        _vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
+        _vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 6);
+        _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 7);
+        UpdateStatus(allowTutorialRecord: false);
+        using var group = await Frame();
+        Check(group.SavePng(Path.Combine(output, "conjunto.png")) == Error.Ok, "No se guardó el conjunto.");
+        File.WriteAllText(Path.Combine(output, "matriz.json"), JsonSerializer.Serialize(new
+        {
+            commit = OS.GetEnvironment("ORS_MATRIZ_VISUAL_SHA"), ancho = native.X, alto = native.Y,
+            idioma = Text("es", "en"), ids = evidence.Count, conjunto = "conjunto.png", piezas = evidence
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print($"MATRIZARTES OK ids={evidence.Count} size={native.X}x{native.Y}");
+
+        async Task<Image> Frame()
+        {
+            QueueRedraw();
+            for (int i = 0; i < 3; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            var image = GetViewport().GetTexture().GetImage();
+            Check(!image.IsEmpty() && image.GetSize() == native
+                && GetViewportRect().Size.IsEqualApprox((Vector2)logical), "La captura no corresponde al tamaño esperado.");
+            return image;
+        }
+
+        Image Crop(Image frame, Rect2 area)
+        {
+            Vector2 start = (area.Position * scale).Floor(), end = (area.End * scale).Ceil();
+            var bounds = new Rect2I((Vector2I)start, (Vector2I)(end - start));
+            Check(bounds.Size.X > 0 && bounds.Size.Y > 0
+                && new Rect2I(Vector2I.Zero, native).Encloses(bounds), "El recorte salió de la ventana.");
+            return frame.GetRegion(bounds);
+        }
+
+        string SaveCrop(Image frame, Rect2 area, string folder, string name)
+        {
+            using var crop = Crop(frame, area);
+            Check(!crop.IsEmpty() && crop.SavePng(Path.Combine(folder, name)) == Error.Ok, "No se guardó " + name);
+            return Digest(crop);
+        }
+
+        static string Digest(Image image) => Convert.ToHexString(SHA256.HashData(image.GetData()));
+    }
+}

@@ -1,0 +1,112 @@
+name: ORBITAL · Matriz visual de las 31 piezas en Windows
+on:
+  push:
+    branches: [qa/orbital-matriz-visual-piezas-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-matriz-visual-piezas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-matriz-visual')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-matriz-visual-evidence').FullName
+          $files = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $files | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          $files | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Registrar las 31 piezas en dos ejecuciones del mismo binario
+        shell: pwsh
+        run: |
+          $manifests = @()
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'; Language='es'},@{Size='1920x1080'; Label='1080p-en'; English='1'; Language='en'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_OUT $case.Label)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ('perfil-' + $case.Label))).FullName
+            $appdata = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ('godot-' + $case.Label))).FullName
+            $log = Join-Path $folder 'editor.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $appdata
+            $info.Environment['LOCALAPPDATA'] = $appdata
+            $info.Environment['ORS_MATRIZ_VISUAL_EVIDENCIAS'] = $folder
+            $info.Environment['ORS_MATRIZ_VISUAL_PERFIL'] = $profile
+            $info.Environment['ORS_MATRIZ_VISUAL_INGLES'] = $case.English
+            $info.Environment['ORS_MATRIZ_VISUAL_SHA'] = $env:GITHUB_SHA
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--scene','res://Scenes/QA/EditorVisualMatrixAudit.tscn')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(180000)) { throw "Tiempo agotado: $($case.Label)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "MATRIZARTES OK ids=31 size=$($case.Size)" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Label)"
+              }
+              $matrix = Get-Content -LiteralPath (Join-Path $folder 'matriz.json') -Raw | ConvertFrom-Json
+              if ($matrix.commit -ne $env:GITHUB_SHA -or $matrix.idioma -ne $case.Language
+                  -or "$($matrix.ancho)x$($matrix.alto)" -ne $case.Size -or $matrix.ids -ne 31
+                  -or @($matrix.piezas.id | Sort-Object -Unique).Count -ne 31
+                  -or 'recovery_cluster_central_2x1' -notin $matrix.piezas.id) { throw 'Manifiesto no trazable' }
+              foreach ($piece in $matrix.piezas) {
+                foreach ($entry in @($piece.catalogo.archivo,$piece.aislada.archivo,$piece.montada.archivo,$piece.montada.ventana)) {
+                  $artifact = Get-Item -LiteralPath (Join-Path $folder $entry)
+                  if ($artifact.Length -lt 100) { throw "Captura ausente o vacía: $entry" }
+                }
+              }
+              if (!(Test-Path -LiteralPath (Join-Path $folder $matrix.conjunto) -PathType Leaf)) { throw 'Falta el conjunto' }
+              $manifests += ,@($matrix.piezas.id | Sort-Object)
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          if (Compare-Object $manifests[0] $manifests[1]) { throw 'Los tamaños no cubren el mismo catálogo' }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación' }
+      - name: Conservar capturas nativas y manifiestos
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-matriz-visual-piezas-windows
+          path: orbital-matriz-visual-evidence/
+          if-no-files-found: warn
+          retention-days: 7
