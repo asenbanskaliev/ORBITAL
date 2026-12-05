@@ -483,6 +483,7 @@ public partial class WorldRenderer : Node2D
 
         if (active)
         {
+            BeginRecoveryCanopyPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
         }
