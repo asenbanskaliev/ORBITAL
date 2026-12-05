@@ -242,8 +242,8 @@ public static partial class SelfTest
                     using Image caida = await Capture("velas-tres-colapso");
                     var collapsed = renderer.RecoveryCanopyMarks.OrderBy(m => m.Anchor.X).ToArray();
                     Need(collapsed.Length == 3 && collapsed.Max(m => m.Alpha) - collapsed.Min(m => m.Alpha) > .10f
-                        && collapsed.Zip(contact, (a, b) => a.Skirt.DistanceTo(a.Anchor) / b.Skirt.DistanceTo(b.Anchor))
-                            .All(ratio => ratio < .91f), "El colapso triple no es visible ni escalonado.");
+                        && collapsed.Zip(contact, (a, b) => Math.Abs(a.Skirt.Y - a.Anchor.Y)
+                            / Math.Max(1f, Math.Abs(b.Skirt.Y - b.Anchor.Y))).All(ratio => ratio < .72f), "El colapso triple no es visible ni escalonado.");
                     flight.AdvancePhysics(1.10);
                     using Image retirada = await Capture("velas-tres-retirada");
                     Need(renderer.RecoveryCanopyMarks.Count == 0, "Cuelga una tela después del efecto.");
