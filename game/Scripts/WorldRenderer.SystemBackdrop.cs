@@ -110,8 +110,9 @@ public partial class WorldRenderer
     internal Vector2 ChartOrbitSampleForTest(string code, int step, Vector2 size)
     {
         var frame = GetSystemFrame(size);
-        var orbit = Sim.World.Find(code)?.Orbit ?? throw new InvalidOperationException("Órbita de prueba no encontrada.");
-        return ProjectSystem(orbit.PositionAt(frame.Time + orbit.Period * step / 128),
+        var body = Sim.World.Find(code) ?? throw new InvalidOperationException("Cuerpo de prueba no encontrado.");
+        if (body.Orbit is null) throw new InvalidOperationException("Órbita de prueba no encontrada.");
+        return ProjectSystem(SystemChartOrbitPoint(body, step / 128d),
             SystemCenter(size), frame, GetSystemOverviewScale(frame, size));
     }
 

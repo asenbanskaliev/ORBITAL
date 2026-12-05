@@ -41,6 +41,8 @@ public partial class Main
 
         bool skyAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_SKY_AB") == "1";
         bool depthAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_DEPTH_AB") == "1";
+        bool styledOrbits = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_ORBIT_STYLE") == "1";
+        if (styledOrbits) _renderer.SystemChartOrbitStyleEnabled = false;
         if (skyAB || depthAB) _renderer.SystemChartDepthEnabled = false;
         if (skyAB)
         {
@@ -250,6 +252,7 @@ public partial class Main
                 "Cerrar información alteró la carta o el vuelo.");
             GD.Print($"SYSTEMDOCK OK size={size.X}x{size.Y} width={bounds.Size.X:F0} height={bounds.Size.Y:F0} buttons={controls.Length} helpMouse=True dateOnDemand=True flightUnchanged=True");
         }
+        if (styledOrbits) await AuditOrbitStyle();
         var venus = referenceStart.Single(m => m.Body.CodeName == "Venus").Body;
         double spinEarth = _renderer.SystemChartSpinAngle(referenceEarth.Body);
         double spinVenus = _renderer.SystemChartSpinAngle(venus);
@@ -447,6 +450,81 @@ public partial class Main
                 $"SYSTEMOBLIQUE OK orbitasY=.82 titan={selectedCue:F3} japeto={quietCue:F3} clicReal=True zoomAnclado=True pan=True encuadreLimpio=True vueloIdentico=True"));
         }
 
+        async Task AuditOrbitStyle()
+        {
+            Need(WorldRenderer.SystemChartSelectedStroke >= WorldRenderer.SystemChartSecondaryStroke * 1.6f,
+                "La selección dependería sólo del color.");
+            await CaptureOrbitStylePair("general");
+
+            await Click(FindButton("SystemInner"));
+            var earthPoint = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
+            await InjectChartButton(MouseButton.WheelUp, true, earthPoint);
+            await Click(FindButton("ExploreEarth"));
+            Need(_renderer.SystemChartCameraZoom > 1f
+                && _renderer.LastDrawnSystemOrbits.SetEquals(planets.Take(4)),
+                "El acercamiento dejó de mostrar las cuatro órbitas interiores.");
+            await CaptureOrbitStylePair("interior-zoom");
+
+            await Click(FindButton("SystemWhole"));
+            await Click(FindButton("ExploreSaturn"));
+            await Click(FindButton("SystemCenter"));
+            await Click(FindButton("ExploreTitan"));
+            Need(_renderer.SystemFocus?.CodeName == "Saturn" && _systemSelection?.CodeName == "Titan",
+                "No se alcanzó el caso Saturno–Titán.");
+            for (int i = 0; i < 6; i++) await Frames();
+            await CaptureOrbitStylePair("saturno-titan");
+            using var styled = await ReadFrame();
+            double selected = OrbitCueContrast(styled, "Titan");
+            double near = OrbitCueContrast(styled, "Iapetus", half: 1);
+            double far = OrbitCueContrast(styled, "Iapetus", half: -1);
+            Need(near >= .013 && far >= .005 && near >= far * 1.12 && selected >= near * 1.6,
+                $"Falta profundidad o jerarquía en luminosidad (Titán={selected:F3}; Jápeto cerca={near:F3}, lejos={far:F3}).");
+
+            _renderer.SystemChartOrbitStyleEnabled = false;
+            using (await ReadFrame()) { }
+            double a1 = await MedianDrawFrame();
+            _renderer.SystemChartOrbitStyleEnabled = true;
+            using (await ReadFrame()) { }
+            double b1 = await MedianDrawFrame(), b2 = await MedianDrawFrame();
+            _renderer.SystemChartOrbitStyleEnabled = false;
+            using (await ReadFrame()) { }
+            double a2 = await MedianDrawFrame();
+            double basis = (a1 + a2) * .5, variant = (b1 + b2) * .5;
+            Need(variant <= Math.Max(basis * 1.45, basis + 8),
+                $"Cadencia de trazas A/B fuera de límite: {basis:F2}→{variant:F2}ms.");
+
+            await Click(FindButton("SystemHome"));
+            await Click(FindButton("SystemReference"));
+            for (int i = 0; i < 8; i++) await Frames();
+            using var flightA = await ReadFrame();
+            _renderer.SystemChartOrbitStyleEnabled = true;
+            using var flightB = await ReadFrame();
+            NeedFlightPixels(flightA, flightB, "trazas-AB");
+            await Click(FindButton("SystemReference"));
+            Need(_renderer.SystemReferenceChartActive && _renderer.SystemFocus is null
+                && _sim.Time == time && _sim.Warp.Index == warp && _target == target,
+                "El ensayo de trazas cambió reloj, destino o encuadre.");
+            GD.Print(FormattableString.Invariant(
+                $"SYSTEMORBITS STYLE titulo=Titán traza={selected:F3} cercana={near:F3} lejana={far:F3} cadenciaMs={basis:F2}/{variant:F2} geometriaIgual=True vueloIdentico=True grosorDiferente=True"));
+        }
+
+        async Task CaptureOrbitStylePair(string name)
+        {
+            _renderer.SystemChartOrbitStyleEnabled = false;
+            using var before = await ReadFrame();
+            var markers = _renderer.GetSystemMarkers(size).ToArray();
+            var starts = _renderer.LastSystemOrbitStart.ToArray();
+            await Capture($"trazas-{name}-antes");
+            _renderer.SystemChartOrbitStyleEnabled = true;
+            using var after = await ReadFrame();
+            var viewport = GetViewport().GetVisibleRect();
+            Need(starts.SequenceEqual(_renderer.LastSystemOrbitStart) && markers.SequenceEqual(_renderer.GetSystemMarkers(size))
+                && markers.All(marker => viewport.Encloses(marker.Label)),
+                "El estilo movió órbitas, cuerpos o rótulos: " + name);
+            Need(!before.GetData().SequenceEqual(after.GetData()), "El estilo no hizo diferencia visual: " + name);
+            await Capture($"trazas-{name}-despues");
+        }
+
         void NeedFlightPixels(Image a, Image b, string comparison)
         {
             if (a.GetData().SequenceEqual(b.GetData())) return;
@@ -540,13 +618,15 @@ public partial class Main
             return (samples[5] + samples[6]) * .5;
         }
 
-        double OrbitCueContrast(Image frame, string code = "Jupiter")
+        double OrbitCueContrast(Image frame, string code = "Jupiter", int half = 0)
         {
             var samples = new List<double>();
+            float centerY = (size.Y - 32) * .5f;
             for (int step = 4; step < 128; step += 8)
             {
                 Vector2 trace = _renderer.ChartOrbitSampleForTest(code, step, size);
-                if (trace.X < 6 || trace.Y < 6 || trace.X > size.X - 7 || trace.Y > size.Y - 7) continue;
+                if (trace.X < 6 || trace.Y < 6 || trace.X > size.X - 7 || trace.Y > size.Y - 7
+                    || half != 0 && (trace.Y - centerY) * half <= 12f) continue;
                 Vector2 normal = (trace - new Vector2(size.X * .5f, (size.Y - 32) * .5f)).Normalized();
                 var point = (Vector2I)trace.Round();
                 double peak = 0;
@@ -557,7 +637,7 @@ public partial class Main
                 samples.Add(peak - (inside + outside) * .5);
             }
             samples.Sort();
-            Need(samples.Count >= 8, "No hay muestras de contraste suficientes: " + code);
+            Need(samples.Count >= (half == 0 ? 8 : 5), "No hay muestras de contraste suficientes: " + code);
             return samples[samples.Count / 2];
         }
 

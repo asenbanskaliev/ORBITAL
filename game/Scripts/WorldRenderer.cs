@@ -712,6 +712,11 @@ public partial class WorldRenderer : Node2D
         // declaracion (ver SolarSystem.BodiesByDepth), asi que el dibujo queda
         // igual que antes.
         Vector2[]? highlighted = null;
+        CelestialBody? highlightedBody = null;
+        var markers = UseSystemChartOrbitStyle ? GetSystemMarkers(size) : null;
+        Rect2[] orbitLabels = markers is null ? System.Array.Empty<Rect2>() : new Rect2[markers.Count];
+        if (markers is not null)
+            for (int i = 0; i < markers.Count; i++) orbitLabels[i] = markers[i].Label.Grow(3f);
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
             if (!IsChildInSystemChart(body, frame.Focus) || body.Orbit is null || body.Orbit.Period <= 0)
@@ -727,7 +732,16 @@ public partial class WorldRenderer : Node2D
 
             points[samples] = points[0];
             bool highlight = SystemExplorerEnabled && body == SystemGuideSelection;
-            if (SystemExplorerEnabled && SystemChartDepthEnabled)
+            if (UseSystemChartOrbitStyle)
+            {
+                if (highlight)
+                {
+                    highlighted = points;
+                    highlightedBody = body;
+                }
+                else PaintSystemChartOrbit(points, body, selected: false, orbitLabels);
+            }
+            else if (SystemExplorerEnabled && SystemChartDepthEnabled)
             {
                 if (highlight) highlighted = points;
                 else DrawPolyline(points, new Color(.31f, .41f, .56f, .44f), 1f, true);
@@ -743,7 +757,11 @@ public partial class WorldRenderer : Node2D
 
         // La traza activa se dibuja encima del resto, pero debajo de cuerpos y rótulos.
         if (highlighted is not null)
-            DrawPolyline(highlighted, new Color(.51f, .75f, .95f, .92f), 1.7f, true);
+        {
+            if (highlightedBody is not null)
+                PaintSystemChartOrbit(highlighted, highlightedBody, selected: true, orbitLabels);
+            else DrawPolyline(highlighted, new Color(.51f, .75f, .95f, .92f), 1.7f, true);
+        }
 
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
         // antes que al hijo y deja a los hermanos en el orden en que se declararon.
@@ -862,7 +880,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        if (SystemExplorerEnabled) PaintSystemGuides(GetSystemMarkers(size));
+        if (SystemExplorerEnabled) PaintSystemGuides(markers ?? GetSystemMarkers(size));
         if (SystemReferenceChartActive) return; // Las naves no comparten las órbitas de referencia.
 
         // Naves: la flota entera, no solo la activa. El item 440 encontro que la
