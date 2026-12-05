@@ -6,6 +6,7 @@ using System.Text;
 // temporal, que desde afuera no se puede provocar (ver el comentario de
 // TempMoveHook y analisis/cambios/646-vuelta-atras.md).
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Ors.Core.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Ors.Persistence.Probe")]
 
 namespace Ors.Core.Persistence;
 

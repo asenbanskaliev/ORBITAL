@@ -1,0 +1,49 @@
+name: ORBITAL · Persistencia ante cierre real
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/Ors.Core/Persistence/**'
+      - 'tools/Ors.Persistence.Probe/**'
+      - '.github/workflows/ci-persistencia-cortes.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/Ors.Core/Persistence/**'
+      - 'tools/Ors.Persistence.Probe/**'
+      - '.github/workflows/ci-persistencia-cortes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: persistencia-cortes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cortes:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compilar la sonda
+        run: dotnet build tools/Ors.Persistence.Probe/Ors.Persistence.Probe.csproj -c Release --nologo
+      - name: Terminar procesos y recuperar archivos
+        shell: pwsh
+        run: |
+          dotnet tools/Ors.Persistence.Probe/bin/Release/net8.0/Ors.Persistence.Probe.dll | Tee-Object -FilePath cortes.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $log = Get-Content cortes.log -Raw
+          if ([regex]::Matches($log, 'CORTE_REAL OK').Count -ne 10 -or
+              $log -notmatch 'PERSISTENCIA_CORTES OK casos=10 proceso_terminado=True') {
+            throw 'Faltan cortes acreditados'
+          }
+      - name: Conservar evidencia
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: persistencia-cortes-reales
+          path: cortes.log
+          if-no-files-found: warn
+          retention-days: 7
