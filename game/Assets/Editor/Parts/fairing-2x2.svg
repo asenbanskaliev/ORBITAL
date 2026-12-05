@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs><linearGradient id="skin" x1="0%" y1="0%" x2="95%" y2="100%"><stop stop-color="#f0ddba"/><stop offset=".58" stop-color="#b9a78b"/><stop offset="1" stop-color="#766f64"/></linearGradient></defs>
+<path d="M47 13Q64 4 80 13L103 34Q112 42 113 56V107L104 116H24L15 107V56Q16 43 26 34Z" fill="#243139" stroke="#142631" stroke-width="4"/>
+<path d="M46 16Q54 11 62 12V110H25L19 104V57Q19 46 30 36Z" fill="url(#skin)"/>
+<path d="M66 12Q74 12 81 17L99 35Q109 45 109 57V104L102 110H66Z" fill="url(#skin)"/>
+<path d="M23 53L40 40L51 38M79 37L89 40L103 53M23 91H59M70 91H106" fill="none" stroke="#7d7770" stroke-width="2"/>
+<path d="M27 72H36V84H27ZM91 72H100V84H91Z" fill="#6d7978"/>
+<path d="M56 59H63V64H56ZM66 59H73V64H66ZM56 77H63V82H56ZM66 77H73V82H66Z" fill="#a16b4a"/>
+<path d="M25 105H61V111H25ZM67 105H103V111H67Z" fill="#58696c"/>
+</svg>
