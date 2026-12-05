@@ -463,6 +463,7 @@ public static class Localization
         ["editor.state.valid"] = "ESTRUCTURA VALIDA",
         ["editor.state.invalid"] = "ESTRUCTURA INVALIDA",
         ["editor.structure.empty"] = "La nave no tiene piezas.",
+        ["editor.structure.centralRecovery"] = "Centra el módulo de tres velas sobre el morro de una cápsula pequeña, sin girarlo.",
         ["editor.structure.noCommand"] =
             "Falta un modulo de mando: la nave no se puede pilotar.",
         ["editor.structure.overlap"] =
@@ -934,6 +935,7 @@ public static class Localization
         ["editor.state.valid"] = "STRUCTURE VALID",
         ["editor.state.invalid"] = "STRUCTURE INVALID",
         ["editor.structure.empty"] = "The ship has no parts.",
+        ["editor.structure.centralRecovery"] = "Center the three-canopy module on the nose of a small capsule, without rotating it.",
         ["editor.structure.noCommand"] =
             "Missing a command module: the ship cannot be piloted.",
         ["editor.structure.overlap"] =

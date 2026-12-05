@@ -38,6 +38,9 @@ public partial class Editor
         // construirse como antes, pero la guía avisa de que aún se debe revisar.
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
             return PlacementHint.Locked;
+        if (_selected.Id == CentralRecoveryModule.Id)
+            return CentralRecoveryPlacement(primary.MinX, primary.MinY, _rotation, mirror is not null)
+                ? PlacementHint.Fits : PlacementHint.Locked;
         var occupied = _vessel.Parts.Where(part => part.Attached).Select(GridRect.Of).ToArray();
         if (occupied.Any(rect => rect.Overlaps(primary) || mirror is GridRect m && rect.Overlaps(m))
             || mirror is GridRect overlaps && primary.Overlaps(overlaps))

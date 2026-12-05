@@ -147,7 +147,9 @@ public partial class Editor : Node2D
         if (System.Array.IndexOf(OS.GetCmdlineArgs(), "--editor-test") >= 0
             || System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
         {
-            if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0)
+            if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--recovery-catalog") >= 0)
+                RunCentralRecoveryCatalogAudit();
+            else if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0)
                 RunNamedPlansSelfTest();
             else
                 RunEditorSelfTest();
@@ -1992,6 +1994,12 @@ public partial class Editor : Node2D
             CustomMinimumSize = new Vector2(190, 24),
         };
 
+        if (part.Id == CentralRecoveryModule.Id)
+        {
+            button.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            UpdateCentralRecoveryLabel(button);
+        }
+
         button.Pressed += () =>
         {
             SelectPart(part);
@@ -2595,7 +2603,17 @@ public partial class Editor : Node2D
             return;
         }
 
-        if (_symmetry)
+        if (_selected.Id == CentralRecoveryModule.Id)
+        {
+            if (!CentralRecoveryPlacement(x, y, _rotation, _symmetry))
+            {
+                _notice = Localization.Get("editor.structure.centralRecovery");
+                UpdateStatus();
+                return;
+            }
+            _vessel.AddPart(Scaled(_selected), x, y, _rotation);
+        }
+        else if (_symmetry)
         {
             _vessel.AddMirrored(Scaled(_selected), x, y, _rotation, axisX: 0.0);
         }
