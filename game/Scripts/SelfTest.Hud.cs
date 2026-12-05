@@ -633,6 +633,8 @@ public static partial class SelfTest
             Require(sim.MotorFuelRate == 0 && vessel.FuelMass == remaining,
                 "Al cortar cambió la reserva o quedó un consumo del cuadro anterior.");
             var cut = await VerifyFrame("corte");
+            await VerifyContact("luna", world.Require("Moon"), false);
+            await VerifyContact("agua", body, true);
             GD.Print($"HUDTELEMETRY OK modo={mode} raster={size.X}x{size.Y} logico={viewport.Size.X}x{viewport.Size.Y} " +
                 $"ventana={tree.Root.Size.X}x{tree.Root.Size.Y} consumoKg={applied * 1000:F1} corteKg={sim.MotorFuelRate * 1000:F1} " +
                 $"calor={sim.PeakTemperature:F1} encuadres={fired.Width}x{fired.Height}|{cut.Width}x{cut.Height}");
@@ -649,6 +651,46 @@ public static partial class SelfTest
             if (!ok) throw new System.InvalidOperationException(issue);
         }
 
+        async System.Threading.Tasks.Task VerifyContact(string scene, CelestialBody target, bool water)
+        {
+            double angle = Enumerable.Range(0, 720).Select(i => i * System.Math.Tau / 720)
+                .First(a => world.IsWaterAt(target, a) == water);
+            var capsule = new Vessel("Cápsula de contacto");
+            capsule.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+            var pos = Vec2d.FromAngle(angle, world.SurfaceRadiusAt(target, angle) + 1);
+            var landing = new FlightSimulator(world, capsule, target,
+                new OrbitalState(0, pos, GroundVelocity(target, pos) - pos.Normalized));
+            landing.RigidBody.Angle = angle - System.Math.PI / 2;
+            for (int i = 0; i < 500 && landing.Mode == FlightMode.Physics; i++)
+                landing.AdvancePhysics(.02);
+            Require(landing.Mode == (water ? FlightMode.Splashed : FlightMode.Landed)
+                && landing.LastContact.HasValue, "No se produjo un contacto físico real.");
+            var contact = landing.LastContact!.Value;
+            renderer.Sim = landing;
+            hud.Sim = landing;
+            hud.Vessel = capsule;
+            for (int i = 0; i < 4; i++)
+            {
+                renderer.QueueRedraw();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+            var (readout, box) = hud.MeasureTelemetry();
+            string expected = string.Format(Localization.Get(water
+                ? "hud.telemetry.contact.water" : "hud.telemetry.contact.ground"),
+                contact.ImpactSpeed, contact.NominalTolerance);
+            var view = new Vector2(size.X, size.Y);
+            (Rect2 strip, _) = hud.MeasureTelemetryStrip();
+            Require(readout.Contains(expected, System.StringComparison.Ordinal)
+                && InsideScreen(box, view) && InsideScreen(strip, view)
+                && !strip.HasPoint(view * .5f), "Informe de contacto ausente o fuera de pantalla.");
+            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            using var image = viewport.GetTexture().GetImage();
+            Require(image is not null && image.GetSize() == size
+                && image.SavePng(System.IO.Path.Combine(folder, mode + "-" + scene + ".png")) == Error.Ok,
+                "No se pudo guardar la captura de contacto.");
+            GD.Print($"HUDCONTACT OK modo={mode} caso={scene} impacto={contact.ImpactSpeed:F3} nominal={contact.NominalTolerance:F3}");
+        }
+
         async System.Threading.Tasks.Task<(int Width, int Height)> VerifyFrame(string scene)
         {
             for (int i = 0; i < 4; i++)
@@ -662,8 +704,15 @@ public static partial class SelfTest
             string stock = string.Format(Localization.Get("hud.telemetry.fuel"), vessel.FuelMass, vessel.TotalMass, vessel.DeltaV);
             string use = string.Format(Localization.Get("hud.telemetry.motorFuelRate"), sim.MotorFuelRate * 1000.0);
             string heat = string.Format(Localization.Get("hud.telemetry.thermal"), sim.PeakTemperature);
+            var pass = sim.ActiveAtmosphericPass;
+            Require(pass.HasValue && pass.Value.PeakDragAcceleration > 0
+                && pass.Value.PeakDynamicPressureKPa > 0, "No se registró la pasada atmosférica.");
+            string atmosphere = string.Format(Localization.Get("hud.telemetry.atmosphere"),
+                FlightEnvelope.DynamicPressureKPa(sim)!.Value,
+                pass!.Value.PeakDragAcceleration / MathUtil.G0);
             Require(text.Contains(stock, System.StringComparison.Ordinal)
                 && text.Contains(use + " · " + heat, System.StringComparison.Ordinal)
+                && text.Contains(atmosphere, System.StringComparison.Ordinal)
                 && InsideScreen(bounds, view),
                 $"Falta una lectura completa o sale del área de {size.X}x{size.Y}: {Flatten(text)}");
             (Rect2 strip, _) = hud.MeasureTelemetryStrip();
@@ -1414,6 +1463,8 @@ public static partial class SelfTest
                         && probeHidden && rcsHidden && ringHidden
                         && piecesFit;
 
+        if (!rcsShown)
+            GD.Print($"HUDTEST diagnóstico RCS linea={string.Join("|", rcsCells)} masaEtapa={stageFuel:0.00} autoridad={piecesSim.ReactionAuthority:0.00}");
         GD.Print($"HUDTEST piezas sonda={probeShown} rcs={rcsShown} anillo={ringShown} " +
                  $"sonda_oculta={probeHidden} rcs_oculto={rcsHidden} anillo_oculto={ringHidden} " +
                  $"entra={piecesFit} ok={piecesOk}");

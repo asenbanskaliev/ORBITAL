@@ -223,6 +223,9 @@ public sealed class FlightSimulator
     /// </summary>
     public double LastImpactSpeed { get; private set; }
 
+    /// <summary>Velocidad y tolerancias del último contacto, antes del daño.</summary>
+    public FlightContactReport? LastContact { get; private set; }
+
     private double? _oceanContactTime;
     private double _oceanContactLongitude;
     private OceanImmersionSample? _oceanImmersion;
@@ -732,6 +735,11 @@ public sealed class FlightSimulator
             _rigidBody.AddTorque(controlTorque);
         }
 
+        // Se observa el arrastre sólo después del paso integrado; una rotura
+        // térmica puede interrumpir este subpaso antes de mover el cuerpo.
+        DragResult sampledDrag = DragResult.None;
+        Vec2d sampledAir = Vec2d.Zero;
+        bool dragApplied = false;
         // Atmosfera: arrastre y calentamiento.
         if (density > 0 && _rigidBody.Velocity.Magnitude > 0.1)
         {
@@ -757,9 +765,10 @@ public sealed class FlightSimulator
             // bloque sigue su camino porque el calentamiento de abajo es
             // independiente, igual que en la referencia. Es el unico corte del
             // efecto: el calor, la aleta y los paracaidas conservan su fisica.
-            bool applied = !Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force);
-            _atmosphericPass.ObserveDrag(drag, airVelocity, _rigidBody.Mass, dt, applied);
-            if (applied)
+            sampledDrag = drag;
+            sampledAir = airVelocity;
+            dragApplied = !Sandbox.NoAtmosphericDrag && drag.Force.Magnitude > 0 && MathUtil.IsFinite(drag.Force);
+            if (dragApplied)
             {
                 // El arrastre se aplica en el centro de masa: modelar el centro de
                 // presion desplazado agrega inestabilidad realista pero hace que el
@@ -833,6 +842,7 @@ public sealed class FlightSimulator
         var overheated = Sandbox.NoHeatDamage ? null : _vessel.OverheatedPart();
         if (overheated is not null)
         {
+            _atmosphericPass.ObserveDrag(sampledDrag, sampledAir, _rigidBody.Mass, 0, false);
             OverheatedPart = overheated;
             _vessel.BurnOff(overheated);
             SyncRigidBodyMass();
@@ -850,6 +860,7 @@ public sealed class FlightSimulator
         }
 
         _rigidBody.Step(dt, gravity);
+        _atmosphericPass.ObserveDrag(sampledDrag, sampledAir, _rigidBody.Mass, dt, dragApplied);
         Time += dt;
 
         // Consumo de combustible despues de integrar: el empuje de este paso ya
@@ -887,6 +898,10 @@ public sealed class FlightSimulator
             // Tierra se juzgaba a 47 m/s y destruia la nave.
             double impactSpeed = SurfaceRelativeVelocity(_rigidBody.WorldCenterOfMass).Magnitude;
             LastImpactSpeed = impactSpeed;
+            double tolerance = isWater ? CrashSpeed * CurrentBody.WaterImpactMultiplier : CrashSpeed;
+            var contact = new FlightContactReport(CurrentBody.CodeName, Time, isWater,
+                impactSpeed, tolerance, tolerance * CatastrophicImpactFactor,
+                Sandbox.UnbreakableParts, FlightMode.Physics);
 
             // Sandbox: con las piezas irrompibles el contacto no rompe nada. Un
             // solo corte cubre las tres formas de perderse la nave -integridad,
@@ -896,7 +911,6 @@ public sealed class FlightSimulator
             if (!Sandbox.UnbreakableParts)
             {
                 // El agua tolera mas que el terreno firme: hundirse no es romperse.
-                double tolerance = isWater ? CrashSpeed * CurrentBody.WaterImpactMultiplier : CrashSpeed;
 
                 // El umbral se mide antes del dano: es la velocidad con la que la
                 // nave llego, no la que le queda despues de perder piezas.
@@ -910,6 +924,7 @@ public sealed class FlightSimulator
                 {
                     Mode = FlightMode.Destroyed;
                     LastDestruction = DestructionCause.Impact;
+                    LastContact = contact with { Outcome = Mode };
                     return new StepResult(false, false, true, impactSpeed);
                 }
 
@@ -918,6 +933,7 @@ public sealed class FlightSimulator
                 {
                     Mode = FlightMode.Destroyed;
                     LastDestruction = DestructionCause.Impact;
+                    LastContact = contact with { Outcome = Mode };
                     return new StepResult(false, false, true, impactSpeed);
                 }
             }
@@ -928,6 +944,7 @@ public sealed class FlightSimulator
                 // El mar no la congela; a partir de aca el empuje de
                 // Arquimedes y el peso deciden si flota o se hunde.
                 Mode = FlightMode.Splashed;
+                LastContact = contact with { Outcome = Mode };
                 _oceanContactBody = CurrentBody;
                 _oceanContactTime = OceanSurface.HasWaves(CurrentBody) ? Time : null;
                 _oceanContactLongitude = MathUtil.NormalizeAngle(angle - CurrentBody.RotationAt(Time));
@@ -942,6 +959,7 @@ public sealed class FlightSimulator
             _rigidBody.Velocity = Vec2d.Zero;
             _rigidBody.AngularVelocity = 0;
             Mode = FlightMode.Landed;
+            LastContact = contact with { Outcome = Mode };
             Warp.Reset();
             return new StepResult(false, true, false, impactSpeed);
         }
@@ -1643,6 +1661,7 @@ public sealed class FlightSimulator
             Warp.Reset();
             Mode = FlightMode.Physics;
             RailsOrbit = null;
+            _atmosphericPass.Begin(this, false);
 
             return new StepResult(false, false, false, 0);
         }
@@ -1768,6 +1787,7 @@ public sealed class FlightSimulator
         Mode = FlightMode.Physics;
         LastDestruction = null;
         _atmosphericPass.Reset();
+        LastContact = null;
         SyncRigidBodyMass();
     }
 
@@ -1803,6 +1823,7 @@ public sealed class FlightSimulator
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
         _atmosphericPass.Reset();
+        LastContact = null;
         SyncRigidBodyMass();
         RailsOrbit = ConicOrbit.TryCreate(new OrbitalState(time, position, velocity), CurrentBody.Mass);
     }

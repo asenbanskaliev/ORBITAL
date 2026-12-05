@@ -5,7 +5,7 @@ El simulador usa radios y atmósferas de juego escalados; no se comparan directa
 ## Primer corte: observación y verificación
 - Una pasada desde el borde o un inicio dentro del aire, diferenciados. Entrada/salida, contacto, destrucción o cambio de cuerpo.
 - Ángulo inicial relativo al aire, presión dinámica máxima, desaceleración de arrastre máxima, carga térmica máxima, trabajo disipado en el marco del aire. El trabajo no equivale a calor absorbido por el escudo.
-- Cabina: presión actual y pico de desaceleración por arrastre, no aceleración total.
+- Cabina: presión actual y pico de desaceleración por arrastre, no aceleración total. Visible con guiado, q ≥ 10 kPa o velocidad relativa al aire ≥ 250 m/s; umbrales de presentación, no límites físicos. El registro no se interrumpe en vuelo lento.
 - Pruebas de entrada/salida rasante, repetición/restauración, interruptor sin arrastre y perfiles de densidad de catálogo.
 
 ## Pendientes
