@@ -65,7 +65,7 @@ public partial class Main
             Need(MapPilotReservedSpace is { } rect && GetViewport().GetVisibleRect().Encloses(rect)
                 && rect.GetCenter().Y >= size.Y - 100 && Math.Abs(rect.GetCenter().X - size.X / 2) <= 1
                 && !rect.HasPoint(size / 2), "el panel deja de ser inferior/centrado");
-            Need(MapPilotReservedSpace!.Value.Size.Y <= 48
+            Need(MapPilotReservedSpace!.Value.Size.Y <= (MapFlightControls.ConsoleSkin ? 66 : 48)
                 && SameRow(fold, left) && SameRow(left, right) && SameRow(right, more) && SameRow(more, motor)
                 && left.Size.X >= 44 && more.Size.X >= 44 && motor.Size.X >= 102
                 && left.Size.Y >= 36 && more.Size.Y >= 36 && motor.Size.Y >= 36,
@@ -78,6 +78,48 @@ public partial class Main
                 "el pilotaje pisa el menú superior");
             await Capture("desplegado-y-menu");
             await Click(options);
+
+            if (MapFlightControls.ConsoleSkin)
+            {
+                var track = Find<MapPilotThrottleTrack>("MapPilotThrottleTrack");
+                var rail = track.GetGlobalRect();
+                var start = rail.Position + new Vector2(track.PointX(0), rail.Size.Y / 2);
+                var desired = rail.Position + new Vector2(track.PointX(.6), rail.Size.Y / 2);
+                Need(track.IsVisibleInTree() && rail.Size.Y >= 24
+                    && !string.IsNullOrWhiteSpace(left.AccessibilityName), "La consola no ofrece el mando y su etiqueta");
+                await Move(desired);
+                SendMouse(desired, true);
+                await Frames();
+                SendMouse(desired, false);
+                await Frames();
+                Need(_throttle == 0 && !EngineOn() && Warp.Index == 0, "Clicar en el carril cambió el motor o el reloj");
+                await Move(start);
+                SendMouse(start, true);
+                await Frames();
+                Need(_throttle == 0 && !EngineOn(), "Tocar la empuñadura desplazó el acelerador sin arrastrar");
+                await Move(desired);
+                Need(Math.Abs(_throttle - .6) < .06 && !EngineOn() && motor.Disabled && Warp.Index == 0,
+                    $"El arrastre no preparó empuje sin encendido: {_throttle:F3}");
+                SendMouse(desired, false);
+                await Frames();
+                await Move(rail.Position);
+                Need(Math.Abs(_throttle - .6) < .06, "Mover el ratón después de soltar siguió acelerando");
+                await Down(less);
+                await Frames(85);
+                await Release(less);
+                Need(_throttle == 0 && !EngineOn(), "El mando de precisión no volvió a cero");
+                left.GrabFocus();
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, Pressed = true });
+                Input.FlushBufferedEvents();
+                await Frames(8);
+                Need(left.HasFocus() && _sim.TurnAxis > 0 && !EngineOn(), "El giro no respondió al teclado con foco");
+                Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, Pressed = false });
+                Input.FlushBufferedEvents();
+                await Frames();
+                Need(_sim.TurnAxis == 0 && !EngineOn(), "Soltar Enter conservó una orden");
+                fold.GrabFocus();
+                GD.Print("MAPFLIGHTCONSOLE OK drag=True trackClickSafe=True keyboard=True focus=True motorSeparate=True");
+            }
 
             var witness = new MapPilotInputWitness();
             AddChild(witness);

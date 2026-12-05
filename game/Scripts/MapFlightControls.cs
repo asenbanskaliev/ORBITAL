@@ -29,7 +29,13 @@ internal sealed partial class MapFlightControls : PanelContainer
     private Label _throttleText = null!;
     private Label _heading = null!;
     private Label _status = null!;
-    private ProgressBar _throttle = null!;
+    internal static readonly bool ConsoleSkin = OS.GetEnvironment("ORS_DIAG_MAP_PILOT_CLASSIC") != "1";
+    internal Action<FlightSimulator, double> ChangeThrottle { get; set; } = null!;
+    private ProgressBar? _throttle;
+    private MapPilotDialPlate? _dial;
+    private MapPilotThrottleTrack? _track;
+    private (FlightSimulator Owner, float Offset)? _drag;
+    private bool? _motorThemeOn;
     private (MapPilotCommand Action, FlightSimulator Flight)? _held;
     private (FlightSimulator Flight, bool WasOn)? _pressedMotor;
     private bool _gesture;
@@ -63,14 +69,29 @@ internal sealed partial class MapFlightControls : PanelContainer
             Refresh();
         };
 
-        _turnGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _turnGroup.AddThemeConstantOverride("separation", 4);
+        _turnGroup = ConsoleSkin ? _dial = new MapPilotDialPlate() : new HBoxContainer();
+        _turnGroup.MouseFilter = MouseFilterEnum.Ignore;
+        _turnGroup.AddThemeConstantOverride("separation", ConsoleSkin ? 0 : 4);
         _strip.AddChild(_turnGroup);
+        if (ConsoleSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
         _heading = TextLine(_turnGroup, "MapPilotHeading");
-        _heading.CustomMinimumSize = new Vector2(76, 0);
-        _heading.VerticalAlignment = VerticalAlignment.Center;
-        HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
+        _heading.CustomMinimumSize = new Vector2(76, ConsoleSkin ? 56 : 0);
+        _heading.VerticalAlignment = ConsoleSkin ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        _heading.HorizontalAlignment = ConsoleSkin ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        if (!ConsoleSkin) HoldButton(_turnGroup, MapPilotCommand.Left, "MapPilotLeft", "↶");
         HoldButton(_turnGroup, MapPilotCommand.Right, "MapPilotRight", "↷");
+        if (_dial is not null)
+        {
+            _dial.Left = _buttons[MapPilotCommand.Left];
+            _dial.Right = _buttons[MapPilotCommand.Right];
+            foreach (var b in new[] { _dial.Left, _dial.Right })
+            {
+                b.CustomMinimumSize = new Vector2(45, 54);
+                foreach (string key in new[] { "normal", "hover", "pressed", "disabled" })
+                    b.AddThemeStyleboxOverride(key, new StyleBoxEmpty());
+                b.AddThemeFontSizeOverride("font_size", 22);
+            }
+        }
 
         _powerGroup = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _powerGroup.AddThemeConstantOverride("separation", 4);
@@ -82,18 +103,42 @@ internal sealed partial class MapFlightControls : PanelContainer
         _throttleText = TextLine(readout, "MapPilotThrottle");
         _throttleText.CustomMinimumSize = new Vector2(112, 0);
         _throttleText.HorizontalAlignment = HorizontalAlignment.Center;
-        _throttle = new ProgressBar
+        if (ConsoleSkin)
         {
-            Name = "MapPilotPowerBar", ShowPercentage = false, MouseFilter = MouseFilterEnum.Ignore,
-            CustomMinimumSize = new Vector2(0, 3), SizeFlagsHorizontal = SizeFlags.ExpandFill,
-        };
-        _throttle.AddThemeStyleboxOverride("background", Gauge(new Color(.15f, .22f, .31f)));
-        _throttle.AddThemeStyleboxOverride("fill", Gauge(new Color(.52f, .76f, .95f)));
-        readout.AddChild(_throttle);
+            _track = new MapPilotThrottleTrack
+            {
+                Name = "MapPilotThrottleTrack", CustomMinimumSize = new Vector2(112, 25),
+                MouseFilter = MouseFilterEnum.Stop, MouseForcePassScrollEvents = false,
+            };
+            _track.GuiInput += input =>
+            {
+                if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse) return;
+                _track.AcceptEvent();
+                _gesture = true;
+                var state = Read();
+                if (Enabled(state) && Plain(mouse) && !mouse.DoubleClick && _track.HitThumb(mouse.Position))
+                {
+                    Cancel();
+                    _drag = (state.Flight, mouse.Position.X - _track.PointX(state.Throttle));
+                }
+            };
+            readout.AddChild(_track);
+        }
+        else
+        {
+            _throttle = new ProgressBar
+            {
+                Name = "MapPilotPowerBar", ShowPercentage = false, MouseFilter = MouseFilterEnum.Ignore,
+                CustomMinimumSize = new Vector2(0, 3), SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
+            _throttle.AddThemeStyleboxOverride("background", Gauge(new Color(.15f, .22f, .31f)));
+            _throttle.AddThemeStyleboxOverride("fill", Gauge(new Color(.52f, .76f, .95f)));
+            readout.AddChild(_throttle);
+        }
         HoldButton(_powerGroup, MapPilotCommand.More, "MapPilotMore", "+");
 
         _motor = ButtonFor(_strip, "MapPilotMotor");
-        _motor.CustomMinimumSize = new Vector2(108, 36);
+        _motor.CustomMinimumSize = new Vector2(ConsoleSkin ? 122 : 108, ConsoleSkin ? 42 : 36);
         _motor.GuiInput += input =>
         {
             if (input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
@@ -103,9 +148,18 @@ internal sealed partial class MapFlightControls : PanelContainer
                 _pressedMotor = valid && Enabled(state) && state.EngineBlock.Length == 0 ? (state.Flight, state.EngineOn) : null;
                 if (!valid) _motor.AcceptEvent();
             }
+            else if (ConsoleSkin && input is InputEventKey { Keycode: Key.Enter, Echo: false } key)
+            {
+                _motor.AcceptEvent();
+                if (!key.Pressed) { CommitMotor(); return; }
+                var state = Read();
+                _pressedMotor = Enabled(state) && state.EngineBlock.Length == 0 ? (state.Flight, state.EngineOn) : null;
+            }
         };
         _motor.MouseExited += () => _pressedMotor = null;
-        _motor.Pressed += () =>
+        _motor.FocusExited += () => _pressedMotor = null;
+        _motor.Pressed += CommitMotor;
+        void CommitMotor()
         {
             var armed = _pressedMotor;
             _pressedMotor = null;
@@ -113,7 +167,7 @@ internal sealed partial class MapFlightControls : PanelContainer
             if (armed is { } a && Enabled(state) && state.EngineBlock.Length == 0
                 && ReferenceEquals(a.Flight, state.Flight) && a.WasOn == state.EngineOn)
                 ChangeEngine(a.Flight, !a.WasOn);
-        };
+        }
         _status = TextLine(column, "MapPilotStatus");
         _status.HorizontalAlignment = HorizontalAlignment.Center;
         _window = GetWindow();
@@ -135,6 +189,17 @@ internal sealed partial class MapFlightControls : PanelContainer
 
     public override void _Input(InputEvent input)
     {
+        if (_drag is { } drag && _track is { } track && input is InputEventMouseMotion motion)
+        {
+            var state = Read();
+            var point = track.GetGlobalTransformWithCanvas().AffineInverse() * motion.Position;
+            if (!ReferenceEquals(drag.Owner, state.Flight) || !Enabled(state)
+                || point.Y < -14 || point.Y > track.Size.Y + 14)
+                Cancel();
+            else
+                ChangeThrottle(drag.Owner, track.LevelAt(point.X - drag.Offset));
+            GetViewport().SetInputAsHandled();
+        }
         if (_gesture && input is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false } up)
         {
             _gesture = false;
@@ -189,7 +254,15 @@ internal sealed partial class MapFlightControls : PanelContainer
         _turnGroup.Visible = _powerGroup.Visible = _motor.Visible = _open;
         _status.Visible = _open && (!_focused || state.Block.Length > 0);
         _status.Text = !_focused ? Text("Sin foco · mandos bloqueados", "No focus · controls locked") : state.Block;
-        _throttle.Value = percent;
+        if (_throttle is not null) _throttle.Value = percent;
+        if (_track is not null)
+        {
+            _track.Present(state.Throttle, Enabled(state), _drag.HasValue);
+            _track.TooltipText = Text("Arrastra la empuñadura; el motor se enciende por separado.", "Drag the handle; ignition is separate.");
+            _track.AccessibilityName = _throttleText.Text;
+        }
+        _dial?.Present(state.Angle + Math.PI / 2, Enabled(state),
+            _held?.Action == MapPilotCommand.Left, _held?.Action == MapPilotCommand.Right);
         // El morro usa el eje local +Y del juego, no la flecha de velocidad.
         string angle = double.IsFinite(state.Angle)
             ? (((state.Angle * 180 / Math.PI + 90) % 360 + 360) % 360).ToString("0.#", CultureInfo.CurrentCulture)
@@ -200,9 +273,22 @@ internal sealed partial class MapFlightControls : PanelContainer
         _buttons[MapPilotCommand.More].TooltipText = Text("Mantén para subir el acelerador del motor", "Hold to increase engine throttle");
         _buttons[MapPilotCommand.Less].TooltipText = Text("Mantén para bajar el acelerador del motor", "Hold to decrease engine throttle");
         foreach (var button in _buttons.Values)
+        {
             button.Disabled = !Enabled(state);
+            if (ConsoleSkin) button.AccessibilityName = button.TooltipText;
+        }
         _motor.Text = state.EngineOn ? Text("Apagar motor", "Switch engine off") : Text("Encender motor", "Switch engine on");
         _motor.Disabled = !Enabled(state) || state.EngineBlock.Length > 0;
+        if (ConsoleSkin && _motorThemeOn != state.EngineOn)
+        {
+            _motorThemeOn = state.EngineOn;
+            ApplyConsoleMotorTheme(_motor, state.EngineOn);
+        }
+        if (ConsoleSkin)
+        {
+            _motor.AccessibilityName = _motor.Text;
+            _fold.AccessibilityName = _fold.Text;
+        }
         _motor.TooltipText = state.EngineBlock.Length > 0 ? state.EngineBlock
             : state.EngineOn ? Text("Motor encendido. Pulsa para apagar.", "Engine on. Select to switch it off.")
                 : Text("Motor apagado. Pulsa para encender con acelerador a cero.", "Engine off. Select to switch it on at zero throttle.");
@@ -225,6 +311,7 @@ internal sealed partial class MapFlightControls : PanelContainer
     {
         var previous = _held;
         _held = null;
+        _drag = null;
         _pressedMotor = null;
         if (previous is { Action: MapPilotCommand.Left or MapPilotCommand.Right } held)
             CancelTurn(held.Flight);
@@ -241,6 +328,14 @@ internal sealed partial class MapFlightControls : PanelContainer
         button.AddThemeFontSizeOverride("font_size", 18);
         button.GuiInput += input =>
         {
+            if (ConsoleSkin && input is InputEventKey { Keycode: Key.Enter, Echo: false } key)
+            {
+                button.AcceptEvent();
+                var current = Read();
+                if (key.Pressed && Enabled(current)) _held = (command, current.Flight);
+                else if (_held?.Action == command) Cancel();
+                return;
+            }
             if (input is not InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } mouse)
                 return;
             button.AcceptEvent();
@@ -255,6 +350,7 @@ internal sealed partial class MapFlightControls : PanelContainer
             if (_held?.Action == command)
                 Cancel();
         };
+        button.FocusExited += () => { if (_held?.Action == command) Cancel(); };
         _buttons.Add(command, button);
     }
 
@@ -272,7 +368,7 @@ internal sealed partial class MapFlightControls : PanelContainer
         var button = new Button
         {
             Name = name, CustomMinimumSize = new Vector2(0, 36),
-            FocusMode = FocusModeEnum.None, MouseFilter = MouseFilterEnum.Stop,
+            FocusMode = ConsoleSkin ? FocusModeEnum.All : FocusModeEnum.None, MouseFilter = MouseFilterEnum.Stop,
             MouseForcePassScrollEvents = false,
         };
         button.AddThemeFontSizeOverride("font_size", 14);
@@ -284,13 +380,36 @@ internal sealed partial class MapFlightControls : PanelContainer
             ("disabled", new Color(.058f, .095f, .155f)),
         })
             button.AddThemeStyleboxOverride(key, Plate(color, new Color(.29f, .49f, .69f, key == "disabled" ? .40f : .68f), 7, 0));
+        if (ConsoleSkin)
+        {
+            var focus = Plate(Colors.Transparent, new Color(.86f, .94f, 1f), 3, 0);
+            focus.SetBorderWidthAll(2);
+            button.AddThemeStyleboxOverride("focus", focus);
+        }
         parent.AddChild(button);
         return button;
     }
 
     // Misma escala y paleta local que las acciones del mapa; no sustituye el tema del juego.
     private static StyleBoxFlat Surface()
-        => Plate(new Color(.058f, .095f, .155f, .88f), new Color(.29f, .49f, .69f, .71f), 5, 3);
+    {
+        if (!ConsoleSkin)
+            return Plate(new Color(.058f, .095f, .155f, .88f), new Color(.29f, .49f, .69f, .71f), 5, 3);
+        var shell = Plate(new Color(.025f, .063f, .11f, .97f), new Color(.32f, .59f, .68f, .87f), 9, 3);
+        shell.BorderWidthTop = 2;
+        shell.ShadowColor = new Color(0, .018f, .04f, .68f);
+        shell.ShadowSize = 3;
+        return shell;
+    }
+
+    private static void ApplyConsoleMotorTheme(Button b, bool running)
+    {
+        Color edge = running ? new Color(.9f, .46f, .40f) : new Color(.75f, .61f, .31f);
+        Color fill = running ? new Color(.28f, .10f, .12f) : new Color(.22f, .16f, .07f);
+        b.AddThemeStyleboxOverride("normal", Plate(fill, edge, 9, 3));
+        b.AddThemeStyleboxOverride("hover", Plate(fill.Lightened(.11f), edge.Lightened(.07f), 9, 3));
+        b.AddThemeStyleboxOverride("pressed", Plate(fill.Lightened(.18f), edge, 9, 3));
+    }
 
     private static StyleBoxFlat Gauge(Color color)
     {
