@@ -186,6 +186,7 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
+        _recoveryBagMarks.Clear();
         Vector2 size = GetViewportRect().Size;
         if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || (!DrawSystemBackdrop(size) && !DrawMapBackdrop(size))))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
@@ -194,6 +195,8 @@ public partial class WorldRenderer : Node2D
         {
             return;
         }
+
+        ObserveWaterContact();
 
         if (SystemView)
         {
@@ -238,7 +241,9 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
+        PaintWetHullLine(body, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
 
@@ -343,8 +348,8 @@ public partial class WorldRenderer : Node2D
         {
             switch (layer)
             {
-                case SurfaceLayer.Water when water is not null:
-                    DrawColoredPolygon(water, WaterColor);
+                case SurfaceLayer.Water when water is not null && profile.WaterRadius is double seaRadius:
+                    PaintWater(water, body, ship, center, scale, seaRadius, closure);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, GroundColor);
@@ -483,6 +488,7 @@ public partial class WorldRenderer : Node2D
 
         if (active)
         {
+            BeginRecoveryClusterPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
         }
@@ -537,11 +543,31 @@ public partial class WorldRenderer : Node2D
             }
 
             if (active && ShowRecoveryArt && part.ParachuteDeployed)
-                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
-            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
-                DrawColoredPolygon(corners, color);
-            else
-                DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            {
+                if (part.Definition.Id == CentralRecoveryModule.Id)
+                    DrawRecoveryCluster(simulator, part, corners, reference, center, scale, referenceAngle);
+                else
+                    DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
+            }
+            RecoverySunLight? moduleSun = active && ShowRecoveryArt && IsCentralRecoveryAssembly(simulator.Vessel, part)
+                ? ClusterSun(simulator, reference, center, scale, referenceAngle) : null;
+            // El paquete integrado se representa en la silueta de la
+            // cápsula, pero conserva aquí su marca de pieza seleccionable.
+            if (!(ShowRecoveryArt && DrawFlushCentralPackage(simulator.Vessel, part)))
+            {
+                PartInstance? flushPack = FlushCentralPackForCabin(simulator.Vessel, part);
+                Color? capPaint = flushPack?.CustomColor is not null ? PartColorOf(flushPack) : null;
+                if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White, moduleSun,
+                    flushPack is not null, capPaint))
+                    DrawColoredPolygon(corners, color);
+                else
+                {
+                    Color flange = moduleSun is RecoverySunLight sun
+                        ? SolarTint(sun, Vector2.Up) * (tint ?? Colors.White) : tint ?? Colors.White;
+                    DrawRecoveryMount(simulator.Vessel, part, corners, flange);
+                }
+            }
+            DrawRecoveryFloatBags(simulator, part, corners, active, tint ?? Colors.White);
 
             if (active)
             {
@@ -763,6 +789,8 @@ public partial class WorldRenderer : Node2D
             else DrawPolyline(highlighted, new Color(.51f, .75f, .95f, .92f), 1.7f, true);
         }
 
+        PaintSystemFlightRoute(size, center, frame, overview);
+
         // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
         // antes que al hijo y deja a los hermanos en el orden en que se declararon.
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
@@ -898,6 +926,11 @@ public partial class WorldRenderer : Node2D
                             + Sim.RigidBody.Velocity.Normalized * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.02, 1.0);
 
         if (double.IsFinite(chartLimit) && (shipAbsolute - frame.Center).Magnitude > chartLimit) return;
+        if (SystemExplorerEnabled)
+        {
+            PaintSystemFlightVectors(size, center, frame, overview, shipAbsolute - frame.Center, shipPoint);
+            return;
+        }
         DrawLine(
             shipPoint,
             ProjectSystem(velocityTip - frame.Center, center, frame, overview),
@@ -1318,6 +1351,7 @@ public partial class WorldRenderer : Node2D
 
     private void DrawMap(Vector2 size)
     {
+        BeginObjectiveSlotFrame(size);
         CelestialBody body = Sim.CurrentBody;
         ConicOrbit? orbit = Sim.CurrentOrbit;
 
@@ -1540,6 +1574,7 @@ public partial class WorldRenderer : Node2D
             points[i] = ToScreen(absolute - origin, Vec2d.Zero, center, mapScale, 0.0);
         }
 
+        RecordObjectivePath(points);
         var color = MapForecastTraceInk;
         if (ReadableOrbitalMap)
             DrawStyledOrbitalTrace(points, color, PredictedMapPattern);
@@ -1637,6 +1672,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
+        RecordObjectivePath(points);
         if (planned)
             DrawStyledOrbitalTrace(points, color, PlannedMapPattern);
         else

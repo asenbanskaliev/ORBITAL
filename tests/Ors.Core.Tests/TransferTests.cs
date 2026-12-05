@@ -180,6 +180,52 @@ public class TransferTests
         Assert.True(plan!.DepartureDeltaV < 0, $"dv de salida = {plan.DepartureDeltaV}");
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.1)]
+    [InlineData(2.7)]
+    [InlineData(-2.7)]
+    public void OrbitasCircularesCercanas_EncuentraLaPrimeraVentanaAunqueTardeMuchosPeriodos(double phase)
+    {
+        const double r1 = 1_000_000, r2 = 1_001_000;
+        var ship = ConicOrbit.Circular(r1, EarthMu);
+        var target = ConicOrbit.Circular(r2, EarthMu, phase: phase);
+        var plan = TransferPlanner.TryHohmann(ship, target, EarthMu, now: 0)!;
+        // Oráculo: la velocidad angular de la órbita interior es mayor.
+        // La fase decrece de forma lineal; la siguiente raíz se obtiene
+        // recorriendo menos de una vuelta relativa.
+        double n1 = Math.Sqrt(EarthMu / (r1 * r1 * r1));
+        double n2 = Math.Sqrt(EarthMu / (r2 * r2 * r2));
+        double delta = (phase - plan.RequiredPhaseAngle) % Math.Tau;
+        if (delta < 0) delta += Math.Tau;
+        double expected = delta / (n1 - n2);
+        Assert.True(plan.HasWindow);
+        Assert.InRange(Math.Abs(plan.NextWindowTime - expected), 0, .001);
+        Assert.InRange(Math.Abs(MathUtil.AngleDifference(
+            TransferPlanner.PhaseAt(ship, target, plan.NextWindowTime), plan.RequiredPhaseAngle)), 0, 1e-7);
+        Assert.True(plan.WaitTime(0) <= Math.Tau / (n1 - n2));
+    }
+
+    [Fact]
+    public void VentanaCircularExacta_NoEsperaOtraRevolucion()
+    {
+        var ship = ConicOrbit.Circular(1_000_000, EarthMu);
+        var target = ConicOrbit.Circular(2_000_000, EarthMu);
+        var plan = TransferPlanner.TryHohmann(ship, target, EarthMu, 0)!;
+        var aligned = ConicOrbit.Circular(2_000_000, EarthMu, phase: plan.RequiredPhaseAngle);
+        var now = TransferPlanner.TryHohmann(ship, aligned, EarthMu, 0)!;
+        Assert.Equal(0d, now.NextWindowTime);
+    }
+
+    [Fact]
+    public void ParametroNoFinito_RechazaSinCrearConicaInvalida()
+    {
+        Assert.Equal(TransferBlock.UnknownCentralMass,
+            TransferPlanner.TryPlan(LowEarthOrbit(), MoonOrbit(), double.NaN, 0).Rejection);
+        Assert.Equal(TransferBlock.UnknownCentralMass,
+            TransferPlanner.TryPlan(LowEarthOrbit(), MoonOrbit(), double.PositiveInfinity, 0).Rejection);
+    }
+
     [Fact]
     public void OrbitasCoincidentes_NoProducenPlan()
     {

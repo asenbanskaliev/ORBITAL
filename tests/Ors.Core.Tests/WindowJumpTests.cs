@@ -111,30 +111,33 @@ public class WindowJumpTests
         Assert.Equal(plan.NextWindowTime, atTop.Time);
     }
 
-    /// <summary>
-    /// Un plan sin ventana tampoco tiene instante destino: el planificador la
-    /// dejo en infinito porque no la encontro dentro de su horizonte, y la
-    /// regla lo dice en vez de saltar hacia un infinito. Con dos orbitas casi
-    /// iguales la ventana tarda mucho mas que ese horizonte.
-    /// </summary>
     [Fact]
     public void SinVentana_SeRechaza()
     {
-        var target = ConicOrbit.Circular(
-            314_970.0 + 100_000.0 + 5.0,
-            EarthMu,
-            time: 0.0,
-            phase: System.Math.PI / 2.0);
-
-        var plan = TransferPlanner.TryHohmann(LowEarthOrbit(), target, EarthMu, 0.0);
-        Assert.NotNull(plan);
-        Assert.False(plan!.HasWindow);
-
-        var jump = WindowJump.TryPlan(plan, now: 0.0, WindowJump.MaxJumpSeconds);
-
+        // El contrato del salto no depende del método de búsqueda del
+        // planificador. Construir un plan sin ventana conserva esta guarda.
+        var existing = EarthToMoon(0)!;
+        var plan = new TransferPlan(existing.FromRadius, existing.ToRadius,
+            existing.DepartureDeltaV, existing.ArrivalDeltaV, existing.TransferTime,
+            existing.RequiredPhaseAngle, double.PositiveInfinity, existing.TransferOrbit);
+        Assert.False(plan.HasWindow);
+        var jump = WindowJump.TryPlan(plan, 0, WindowJump.MaxJumpSeconds);
         Assert.False(jump.CanJump);
         Assert.Equal("El plan no tiene ventana de salida.", jump.Rejection);
-        Assert.Equal(0.0, jump.Time);
+        Assert.Equal(0d, jump.Time);
+    }
+
+    [Fact]
+    public void VentanaLejanaCircular_ExistePeroNoSaltaFueraDelTope()
+    {
+        var target = ConicOrbit.Circular(414_975, EarthMu, phase: Math.PI / 2);
+        var plan = TransferPlanner.TryHohmann(LowEarthOrbit(), target, EarthMu, 0)!;
+        Assert.True(plan.HasWindow);
+        Assert.True(plan.WaitTime(0) > WindowJump.MaxJumpSeconds);
+        var jump = WindowJump.TryPlan(plan, 0, WindowJump.MaxJumpSeconds);
+        Assert.False(jump.CanJump);
+        Assert.Equal("La ventana queda fuera del tope de warp.", jump.Rejection);
+        Assert.Equal(0d, jump.Time);
     }
 
     /// <summary>

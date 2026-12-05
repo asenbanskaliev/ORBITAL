@@ -237,7 +237,9 @@ public partial class Hud
         _systemReference.Visible = _systemRenderer.HasSystemReferenceChart;
         _systemReference.Text = reference
             ? (narrow ? (es ? "Vuelo" : "Flight") : (es ? "Mapa de vuelo" : "Flight map"))
-            : (narrow ? (es ? "Ref." : "Ref.") : (es ? "Referencia" : "Reference"));
+            : (narrow ? (es ? "Planetas" : "Planets") : (es ? "Vista de planetas" : "Planet view"));
+        _systemReference.AccessibilityName = reference ? (es ? "Mapa de vuelo" : "Flight map")
+            : (es ? "Vista de planetas" : "Planet view");
         _systemReference.TooltipText = reference
             ? (es ? "Volver al mapa de vuelo para fijar destinos" : "Return to the flight map to set destinations")
             : (es ? "Abrir el mapa de referencia sin alterar la partida" : "Open the reference map without changing the flight");

@@ -351,7 +351,7 @@ public class LocalizationTests
         Assert.Equal(
             "La dificultad escala las piezas nuevas del editor y el sistema solar al construirlo.",
             Localization.Get("difficulty.help"));
-        Assert.Equal("La eleccion se aplica al construir.", Localization.Get("difficulty.status"));
+        Assert.Equal("Cambios al construir; no modifica tus partidas guardadas.", Localization.Get("difficulty.status"));
         Assert.Equal("Fácil", Localization.Get("difficulty.easy"));
         Assert.Equal("Normal", Localization.Get("difficulty.normal"));
         Assert.Equal("Difícil", Localization.Get("difficulty.hard"));
