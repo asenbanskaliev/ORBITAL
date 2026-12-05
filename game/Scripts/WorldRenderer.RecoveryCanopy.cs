@@ -50,6 +50,9 @@ public partial class WorldRenderer
         }
     }
 
+    internal bool ShowLegacyRecoveryCanvasForAudit { get; set; }
+    private Texture2D? _legacyRecoveryCanvasTexture;
+
     private void DrawRecoveryCanopy(FlightSimulator sim, PartInstance part, Vector2[] corners,
         Vec2d reference, Vector2 center, double scale, double referenceAngle)
     {
@@ -62,17 +65,87 @@ public partial class WorldRenderer
             - center).Normalized();
         if (axis == Vector2.Zero) return;
 
-        Vector2 anchor = (corners[0] + corners[2]) * .5f;
-        Vector2 across = new(-axis.Y, axis.X);
         bool full = ParachuteRules.PhaseOf(sim) == ParachutePhase.Full;
-        float width = Mathf.Clamp((float)scale * (full ? 6.4f : 2.8f), 18, full ? 188 : 90);
-        float height = width * .40f;
-        float cord = Mathf.Clamp((float)scale * 4.1f, 27, 128);
-        Vector2 skirt = anchor + axis * cord;
-        for (int i = 0; i <= 4; i++)
-            DrawLine(anchor, skirt + across * (width * (.5f - i * .25f)), new Color(.78f, .74f, .60f, .83f), 1f, true);
+        if (ShowLegacyRecoveryCanvasForAudit)
+        {
+            DrawLegacyRecoveryCanvas((corners[0] + corners[2]) * .5f, axis, scale, full);
+            return;
+        }
+
+        // Una campana por unidad desplegada. Si hay varias, se escalonan
+        // ligeramente en abanico; esto no modifica el arrastre ni la trayectoria.
+        int count = 0, index = 0;
+        foreach (var other in sim.Vessel.Parts)
+        {
+            if (!RecoveryCanopyVisible(sim, other)) continue;
+            if (other.Id == part.Id) index = count;
+            count++;
+        }
+
+        Vector2 anchor = (corners[2] + corners[3]) * .5f;
+        Vector2 mount = (corners[0] + corners[1]) * .5f;
+        if ((anchor - mount).Dot(axis) < 0)
+            anchor = (anchor + mount) * .5f;
+
+        float rank = index - (count - 1) * .5f;
+        float phase = (float)(sim.Time % 40) * 1.26f + index * 1.73f;
+        float fan = Mathf.Clamp(rank * .45f, -.75f, .75f);
+        float drift = Mathf.Sin(phase * .70f + .30f) * .066f;
+        Vector2 cordAxis = axis.Rotated(fan + drift);
+        Vector2 canopyAxis = cordAxis.Rotated(
+            Mathf.Clamp(rank * .07f, -.16f, .16f) + .09f * Mathf.Sin(phase - .40f));
+        Vector2 across = new(-canopyAxis.Y, canopyAxis.X);
+
+        float width = Mathf.Clamp((float)scale * (full ? 10.1f : 4.55f), 18, full ? 338 : 153);
+        if (count > 1) width *= .83f;
+        float airFit = AvailableRecoveryRoom(anchor, cordAxis, GetViewportRect().Size);
+        width = Mathf.Max(12f, Mathf.Min(width, airFit / (full ? 1.17f : 1.58f)));
+        float height = width * (full ? .49f : .59f)
+            * (1f + .027f * Mathf.Sin(phase * 1.70f + .8f));
+        float cord = width * (full ? .67f : .98f) * (1f + .04f * Mathf.Abs(rank));
+        Vector2 skirt = anchor + cordAxis * cord;
+
+        // Los ramales parten de dos puntos del paquete y se abren hacia la falda.
+        // Se dibujan antes de la lona y de la nave, no por encima del casco.
+        Vector2 attach = (corners[3] - corners[2]) * .065f;
+        for (int i = 0; i < 9; i++)
+        {
+            float u = (i - 4f) / 4f;
+            Vector2 root = anchor + attach * Mathf.Sign(u);
+            Vector2 tip = skirt + across * (width * .465f * u)
+                - canopyAxis * (height * (.10f + .085f * u * u));
+            Color line = new(.83f, .84f, .83f, i % 2 == 0 ? .65f : .49f);
+            DrawLine(root, tip, line, 1f, true);
+        }
         _recoveryCanvasTexture ??= GD.Load<Texture2D>("res://Assets/Flight/Recovery/canopy.svg");
         if (_recoveryCanvasTexture is not Texture2D canvas) return;
+        DrawSetTransform(skirt, canopyAxis.Angle() + Mathf.Pi * .5f);
+        DrawTextureRect(canvas, new Rect2(-width * .5f, -height, width, height), false);
+        DrawSetTransform(Vector2.Zero);
+    }
+
+    private static float AvailableRecoveryRoom(Vector2 p, Vector2 axis, Vector2 viewport)
+    {
+        const float epsilon = .01f;
+        float left = viewport.X * .12f, right = viewport.X * .88f;
+        float top = viewport.Y * .105f, bottom = viewport.Y * .82f;
+        float x = Mathf.Abs(axis.X) <= epsilon ? float.PositiveInfinity
+            : ((axis.X > 0 ? right : left) - p.X) / axis.X;
+        float y = Mathf.Abs(axis.Y) <= epsilon ? float.PositiveInfinity
+            : ((axis.Y > 0 ? bottom : top) - p.Y) / axis.Y;
+        return Mathf.Max(20f, Mathf.Min(x, y));
+    }
+
+    private void DrawLegacyRecoveryCanvas(Vector2 anchor, Vector2 axis, double scale, bool full)
+    {
+        Vector2 across = new(-axis.Y, axis.X);
+        float width = Mathf.Clamp((float)scale * (full ? 6.4f : 2.8f), 18, full ? 188 : 90);
+        float height = width * .40f;
+        Vector2 skirt = anchor + axis * Mathf.Clamp((float)scale * 4.1f, 27, 128);
+        for (int i = 0; i <= 4; i++)
+            DrawLine(anchor, skirt + across * (width * (.5f - i * .25f)), new Color(.78f, .74f, .60f, .83f), 1f, true);
+        _legacyRecoveryCanvasTexture ??= GD.Load<Texture2D>("res://Assets/Flight/Recovery/canopy-anterior.svg");
+        if (_legacyRecoveryCanvasTexture is not Texture2D canvas) return;
         DrawSetTransform(skirt, axis.Angle() + Mathf.Pi * .5f);
         DrawTextureRect(canvas, new Rect2(-width * .5f, -height, width, height), false);
         DrawSetTransform(Vector2.Zero);
