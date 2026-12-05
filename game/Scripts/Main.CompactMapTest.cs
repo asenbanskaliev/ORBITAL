@@ -1045,6 +1045,16 @@ public partial class Main
                     && viewport.Encloses(plain.GetGlobalRect()),
                     "faltan nombres claros en el detalle o quedaron fuera de pantalla");
 
+                var alarmButton = Find<Button>("MapAlarm");
+                var alarmDelay = Find<OptionButton>("MapAlarmDelay");
+                alarmDelay.Select(0);
+                double alarmStart = _sim.Time;
+                await Click(alarmButton);
+                Need(_fleet?.AlarmTime is double alarm && Math.Abs(alarm - alarmStart - 60) < 1,
+                    "la alarma del mapa no programó un minuto");
+                Need(alarmDelay.Disabled, "la cuenta atrás no bloqueó el selector");
+                await Click(alarmButton);
+                Need(_fleet?.AlarmTime is null && !alarmDelay.Disabled, "la alarma no se canceló");
                 int startIndex = _sim.Warp.Index;
                 await Click(increase);
                 Need(_sim.Warp.Index == startIndex + 1 && clock.Text == "×2", "el ratón no pasó a ×2");
