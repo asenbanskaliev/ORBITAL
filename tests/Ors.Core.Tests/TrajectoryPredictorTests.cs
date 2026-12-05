@@ -1,5 +1,6 @@
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
+using Ors.Core.Physics;
 using Ors.Core.World;
 using Xunit;
 
@@ -13,6 +14,58 @@ namespace Ors.Core.Tests;
 public class TrajectoryPredictorTests
 {
     private static readonly SolarSystem World = DefaultSolarSystem.Create();
+
+    [Fact]
+    public void CambioDeInfluenciaLejano_NoPierdeMetrosNiVelocidadLocal()
+    {
+        var world = new SolarSystem();
+        var root = world.Add("Raíz", 1e8, 100);
+        var planet = world.Add("Planeta", 10, 10);
+        planet.Parent = root;
+        planet.Orbit = ConicOrbit.Circular(1e18, root.Mass);
+        var moon = world.Add("Luna", 1, 1);
+        moon.Parent = planet;
+        moon.Orbit = ConicOrbit.Circular(40, planet.Mass);
+        world.Seal();
+        moon.SphereOfInfluence = 6;
+        planet.SphereOfInfluence = 100;
+        var local = moon.Orbit.PositionAt(0) + new Vec2d(3, 0);
+        var speed = moon.Orbit.VelocityAt(0) + new Vec2d(0, .125);
+        Assert.Equal(moon, world.GetBodyAt(planet, local, 0));
+        Assert.Equal(planet, world.GetBodyAt(planet, moon.Orbit.PositionAt(0) + new Vec2d(7, 0), 0));
+
+        var sim = new FlightSimulator(world, TestVessels.SingleStage(), planet, new OrbitalState(0, local, speed));
+        sim.EnterSphereOfInfluence(moon);
+        Assert.Equal(new Vec2d(3, 0), sim.RigidBody.Position);
+        Assert.True(sim.RigidBody.Velocity.IsApproximately(new Vec2d(0, .125), 1e-12));
+        sim.EnterSphereOfInfluence(planet);
+        Assert.Equal(local, sim.RigidBody.Position);
+        Assert.True(sim.RigidBody.Velocity.IsApproximately(speed, 1e-12));
+    }
+
+    [Fact]
+    public void PrediccionLejana_EnlazaEstadosLocalesEnElMismoInstante()
+    {
+        var world = new SolarSystem();
+        var root = world.Add("Raíz", 1e8, 100);
+        var planet = world.Add("Planeta", 10, 10);
+        planet.Parent = root;
+        planet.Orbit = ConicOrbit.Circular(1e18, root.Mass);
+        world.Seal();
+        planet.SphereOfInfluence = 100;
+        var state = new OrbitalState(0, new Vec2d(20, 0), new Vec2d(0, 15));
+        var route = TrajectoryPredictor.Predict(world, planet, state, maxSegments: 2);
+        Assert.Equal(2, route.Count);
+        Assert.Equal(root, route[0].NextBody);
+        double time = route[0].EndTime;
+        var from = route[0].Orbit.StateAt(time);
+        var to = route[1].Orbit.StateAt(time);
+        // En el marco de raíz se conserva la posición y velocidad hasta la
+        // precisión representable de ese marco; el estado no cambia de fecha.
+        Assert.Equal(time, route[1].StartTime);
+        Assert.True(to.Position.IsApproximately(planet.PositionRelativeTo(root, time) + from.Position, 1024));
+        Assert.True(to.Velocity.IsApproximately(planet.VelocityRelativeTo(root, time) + from.Velocity, 1e-7));
+    }
 
     [Fact]
     public void UnaOrbitaCircular_EsUnSoloTramo()

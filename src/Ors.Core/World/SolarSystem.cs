@@ -135,7 +135,15 @@ public sealed class SolarSystem
     /// en coordenadas del sistema solar. Si ninguno la contiene, devuelve la raiz.
     /// </summary>
     public CelestialBody GetBodyAt(Vec2d solarSystemPosition, double time)
+        => GetBodyAt(Root, solarSystemPosition, time);
+
+    /// <summary>
+    /// Resuelve la esfera desde el marco que contiene el estado de vuelo.
+    /// No suma y resta las posiciones absolutas de ancestros compartidos.
+    /// </summary>
+    public CelestialBody GetBodyAt(CelestialBody reference, Vec2d position, double time)
     {
+        ArgumentNullException.ThrowIfNull(reference);
         CelestialBody best = Root;
 
         foreach (var body in _bodies)
@@ -145,8 +153,8 @@ public sealed class SolarSystem
                 continue;
             }
 
-            Vec2d center = body.SolarSystemPosition(time);
-            if ((solarSystemPosition - center).Magnitude < body.SphereOfInfluence)
+            Vec2d offset = reference.PositionRelativeTo(body, time) + position;
+            if (offset.Magnitude < body.SphereOfInfluence)
             {
                 // Gana el cuerpo mas profundo de la jerarquia (la luna sobre el planeta).
                 if (Depth(body) > Depth(best))
