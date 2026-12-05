@@ -18,10 +18,9 @@ public partial class Main
         var moon = _sim.World.Require("Moon");
         const double time = 0;
         var position = moon.SolarSystemPosition(time) - body.SolarSystemPosition(time)
-            + new Vec2d(moon.SphereOfInfluence * 1.05, 0);
-        var velocity = moon.SolarSystemVelocity(time) - body.SolarSystemVelocity(time) - new Vec2d(2000, 0);
-        int warp = Math.Min(1, _sim.Warp.MaxIndex);
-        _sim.RestoreState(time, position, velocity, 0, FlightMode.OnRails, warp);
+            + new Vec2d(moon.SphereOfInfluence * 1.65, 0);
+        var velocity = moon.SolarSystemVelocity(time) - body.SolarSystemVelocity(time) + new Vec2d(-2000, 650);
+        _sim.RestoreState(time, position, velocity, 0, FlightMode.Physics, 0);
         _prediction = null;
         UpdatePrediction();
         _renderer.QueueRedraw();
@@ -49,8 +48,12 @@ public partial class Main
         double encounterTime = prediction![0].EndTime;
         double previewTime = (encounterTime - time) * .55;
         Vector2 start = ActivePoint();
+        var options = find("MapOptions");
+        if (!options.ButtonPressed) await click(options);
+        await click(find("MapWarp25"));
+        if (options.ButtonPressed) await click(options);
         double speed = _sim.Warp.Speed;
-        Need(speed > 1, "El reloj no está acelerado");
+        Need(speed == 25 && !_sim.Warp.IsPhysicsMode, "El ratón no puso el reloj en ×25 sobre rieles");
         _sim.Advance(previewTime / speed);
         _prediction = null;
         UpdatePrediction();

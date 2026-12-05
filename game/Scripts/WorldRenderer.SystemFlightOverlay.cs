@@ -98,13 +98,14 @@ public partial class WorldRenderer
 
         if (!hasArrows && _systemFlightRoutes == 0 && _systemFlightEncounter is null) return;
         bool es = Localization.Current != Language.English;
-        Vector2 key = new(16, 79);
-        DrawRect(new Rect2(key - new Vector2(6, 12), new Vector2(246, 64)), new Color(.018f, .031f, .057f, .87f));
+        Vector2 key = new(16, 97);
+        DrawRect(new Rect2(key - new Vector2(6, 12), new Vector2(246, _systemFlightEncounter.HasValue ? 79 : 64)), new Color(.018f, .031f, .057f, .87f));
         Label(es ? "Morro" : "Nose", 0, SystemFlightNose);
         Label(es ? "Movimiento (respecto al foco)" : "Motion (relative to focus)", 15, SystemFlightVelocity);
         Label(es ? "Trayectoria prevista, sin empuje" : "Predicted path, no thrust", 30, SystemFlightCurve);
+        Label((es ? "Influencia actual: " : "Current influence: ") + LocalizedBodyName(Sim.CurrentBody), 45, new Color(.86f, .9f, .96f));
         if (_systemFlightEncounter is { } e)
-            Label((es ? "Influencia prevista: " : "Influence predicted: ") + LocalizedBodyName(e.Body), 45, SystemFlightEncounter);
+            Label((es ? "Influencia prevista: " : "Influence predicted: ") + LocalizedBodyName(e.Body), 60, SystemFlightEncounter);
 
         void Label(string value, int dy, Color color)
         {
