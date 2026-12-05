@@ -96,22 +96,21 @@ public partial class WorldRenderer
             _waterTint = new Color[outline.Length];
         }
 
-        float t = (float)(Sim.Time % 1800.0);
-        float shift = 0.12f * Mathf.Sin(0.37f * t) + 0.032f * Mathf.Sin(0.79f * t);
-        float top = 0.008f + 0.010f * (1 + Mathf.Sin(0.68f * t));
+        float shift = 0.12f * Mathf.Sin(WaterPhase(0.37)) + 0.032f * Mathf.Sin(WaterPhase(0.79));
+        float top = 0.008f + 0.010f * (1 + Mathf.Sin(WaterPhase(0.68)));
         float bottom = top + (float)((seaRadius - closureRadius) * scale / (center.Y * 1.3));
         float specularCenter = 0.50f + light.Side * 0.34f;
-        Color cold = new(0.32f, 0.40f, 0.58f);
-        Color noon = new(0.86f, 0.96f, 1.0f);
+        Color cold = new(0.30f, 0.37f, 0.56f);
+        Color noon = new(0.81f, 0.96f, 0.98f);
         var ambient = cold.Lerp(noon, light.Day);
-        var amber = new Color(0.99f, 0.82f, 0.57f);
+        var amber = new Color(1.0f, 0.83f, 0.43f);
 
         for (int i = 0; i < outline.Length; i++)
         {
             float x = Mathf.Clamp(outline[i].X / (2 * center.X), -0.5f, 1.5f);
             float reflect = Mathf.Exp(-8.5f * (x - specularCenter) * (x - specularCenter));
             float hot = light.Dusk * reflect;
-            Color tint = ambient.Lerp(amber, hot * 0.48f);
+            Color tint = ambient.Lerp(amber, hot * 0.67f);
             float intensity = (0.86f + 0.19f * reflect) * (0.86f + 0.14f * light.Day);
             _waterTint[i] = new(tint.R * intensity, tint.G * intensity, tint.B * intensity);
             _waterUv[i] = new(0.20f + 0.57f * x + shift, i < surfaceCount ? top : bottom);
@@ -127,7 +126,7 @@ public partial class WorldRenderer
             Vector2 a = outline[i], b = outline[i + 2];
             if (b.X < 0 || a.X > center.X * 2 || a.Y > center.Y * 2 || b.DistanceTo(a) < 2)
                 continue;
-            float crest = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(i * 0.33f - t * 1.9f), 3.0f);
+            float crest = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(i * 0.33f - WaterPhase(1.9)), 3.0f);
             float alpha = crest * (0.07f + 0.15f * light.Day + 0.08f * light.Dusk);
             if (alpha < 0.035f)
                 continue;
@@ -136,7 +135,38 @@ public partial class WorldRenderer
             WaterDrawCalls++;
         }
 
+        if (light.Dusk > 0.03f && Sim.AltitudeAboveSeaLevel < 3500)
+            PaintDuskGleam(outline, surfaceCount, center, specularCenter, light.Dusk);
         PaintWaterPulse(body, ship, center, scale, light);
+    }
+
+    private float WaterPhase(double frequency) => (float)((Sim.Time * frequency) % Math.Tau);
+
+    private void PaintDuskGleam(Vector2[] outline, int surfaceCount, Vector2 center, float azimuth, float dusk)
+    {
+        float mid = center.X * 2 * azimuth;
+        // Sólo pequeñas facetas discontinuas en la dirección del Sol; la
+        // amplitud se ensancha y cae hacia primer plano, no pinta todo el mar.
+        for (int i = 0; i < 13; i++)
+        {
+            float depth = i / 12f;
+            float radius = 13 + depth * 65;
+            float x = mid + radius * Mathf.Sin(2.78f * i + WaterPhase(.57));
+            int j = 0;
+            while (j + 1 < surfaceCount && outline[j + 1].X < x)
+                j++;
+            if (j + 1 >= surfaceCount || outline[j].X > x || outline[j + 1].X <= outline[j].X)
+                continue;
+            float y = Mathf.Lerp(outline[j].Y, outline[j + 1].Y, (x - outline[j].X) / (outline[j + 1].X - outline[j].X));
+            float glint = Mathf.Pow(0.5f + 0.5f * Mathf.Sin(i * 2.73f - WaterPhase(1.48)), 1.6f);
+            float alpha = dusk * (1 - 0.55f * depth) * (.023f + .17f * glint);
+            if (alpha < .024f)
+                continue;
+            Vector2 start = new(x, y + 2.5f + depth * depth * center.Y * .42f);
+            DrawLine(start, start + new Vector2((3f + glint * 8f) * (1 + depth), -.20f),
+                new Color(.83f, .56f, .31f, alpha), 1.1f, true);
+            WaterDrawCalls++;
+        }
     }
 
     private ImageTexture BuildWaterTexture()
@@ -154,13 +184,15 @@ public partial class WorldRenderer
             for (int ix = 0; ix < width; ix++)
             {
                 float x = ix / (width - 1f) * Mathf.Tau;
-                float curve = 1.3f * Mathf.Sin(2 * x + v * 8) + 0.48f * Mathf.Sin(7 * x - v * 14);
-                float ripple = 0.5f + 0.5f * Mathf.Cos(bands + curve + 0.72f * Mathf.Sin(3 * x + v * 8));
-                float crest = Mathf.Pow(ripple, 11);
-                float fragment = Mathf.SmoothStep(0.18f, 0.88f,
-                    0.54f + .27f * Mathf.Sin(7 * x + v * 18) + .19f * Mathf.Cos(11 * x - v * 22));
-                float cross = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(bands * 0.59f - 2 * x - curve * 0.7f), 3);
-                float sheen = crest * fragment * (0.48f + 0.37f * depth) + 0.11f * cross;
+                float curve = 1.48f * Mathf.Sin(4 * x + v * 11) + 0.80f * Mathf.Sin(10 * x - v * 28)
+                    + .24f * Mathf.Sin(19 * x + v * 27);
+                float ripple = 0.5f + 0.5f * Mathf.Cos(bands + curve);
+                float crest = Mathf.Pow(ripple, 14);
+                float fragment = Mathf.SmoothStep(0.42f, 0.87f,
+                    0.50f + .28f * Mathf.Sin(16 * x + v * 38) + .18f * Mathf.Cos(27 * x - v * 53));
+                float scatter = .56f + .36f * Mathf.Sin(37 * x + v * 93 + .62f * Mathf.Cos(3 * x));
+                float cross = Mathf.Pow(0.5f + 0.5f * Mathf.Cos(bands * 0.68f - 3 * x - curve * 0.81f), 5);
+                float sheen = crest * fragment * (0.43f + 0.33f * depth) * scatter + 0.045f * cross;
                 float horizon = Mathf.Exp(-v * 8.0f);
                 int p = (iy * width + ix) * 3;
                 rgb[p] = WaterByte(0.050f + 0.14f * horizon + 0.19f * sheen);

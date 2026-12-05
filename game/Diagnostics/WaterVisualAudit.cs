@@ -66,7 +66,8 @@ public partial class WaterVisualAudit : Node
         bool IsOpen(double a, bool wet) => Enumerable.Range(-4, 9).All(i => Water(a + half * i / 4) == wet);
         var sites = Enumerable.Range(0, 2048).Select(i => i * Math.Tau / 2048).ToArray();
         double day = sites.Where(a => Light(a) > .70f && IsOpen(a, true)).First();
-        double dusk = sites.Where(a => Light(a) > -.10f && Light(a) < .16f && IsOpen(a, true)).First();
+        double dusk = sites.Where(a => Light(a) > -.10f && Light(a) < .16f && IsOpen(a, true))
+            .OrderBy(a => Math.Abs(Light(a) - .025f)).First();
         double night = sites.Where(a => Light(a) < -.68f && IsOpen(a, true)).First();
         double land = sites.Where(a => IsOpen(a, false)).First();
 
@@ -161,7 +162,7 @@ public partial class WaterVisualAudit : Node
             renderer.DetailedWaterEnabled = true;
             var detailed = await Capture(name + "-B");
             Need(state == ReadState(), "El efecto alteró el simulador.");
-            Need(renderer.WaterDrawCalls <= 82 && renderer.WaterTextureBuilds == 1, "Órdenes o texturas fuera de presupuesto.");
+            Need(renderer.WaterDrawCalls <= 95 && renderer.WaterTextureBuilds == 1, "Órdenes o texturas fuera de presupuesto.");
             return (Changes(baseline, detailed), detailed);
         }
 
@@ -189,7 +190,7 @@ public partial class WaterVisualAudit : Node
         renderer.Zoom = 1;
 
         int initialContacts = renderer.WaterContactEvents;
-        renderer.Sim = Seed(day, true, 2.8, 4.5);
+        renderer.Sim = Seed(day, true, 1.2, 2.8);
         await Draw();
         Need(renderer.WaterContactEvents == initialContacts, "Hubo salpicadura antes de llegar al agua.");
         for (int i = 0; i < 140 && renderer.Sim.Mode == FlightMode.Physics; i++)
@@ -198,7 +199,7 @@ public partial class WaterVisualAudit : Node
         await Draw();
         Need(renderer.WaterContactEvents == initialContacts + 1 && renderer.WaterContactAge == 0,
             "El contacto debe sembrar exactamente un pulso.");
-        renderer.Sim.AdvancePhysics(.22);
+        renderer.Sim.AdvancePhysics(.12);
         var splash = await AB("capsula-agua");
         double warmContactAge = renderer.WaterContactAge;
         var still = await Capture("capsula-pausa", false);
