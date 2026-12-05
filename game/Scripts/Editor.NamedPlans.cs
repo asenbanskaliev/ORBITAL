@@ -16,7 +16,7 @@ public partial class Editor
     private Label _namedPlansNotice = null!;
     private LineEdit _namedPlanName = null!;
     private ItemList _namedPlanItems = null!;
-    private Button _namedPlanSave = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
+    private Button _namedPlanSave = null!, _namedPlanSaveGroup = null!, _namedPlanCopyGroup = null!, _namedPlanOpen = null!, _namedPlanClose = null!;
     private Panel _namedPlanPreview = null!;
     private readonly Dictionary<Guid, PlanPreviewPiece[]> _planPreviewCache = new();
     private PlanPreviewPiece[] _planPreviewPieces = Array.Empty<PlanPreviewPiece>();
@@ -95,10 +95,16 @@ public partial class Editor
         saveRow.AddChild(_namedPlanName);
         _namedPlanSave = UtilityAction(saveRow, "PlansSave", SaveNamedPlan);
         _namedPlanSave.Text = DeckText("Guardar como…", "Save as…");
+        _namedPlanSaveGroup = UtilityAction(saveRow, "PlansSaveGroup", SaveNamedGroup);
+        _namedPlanSaveGroup.Text = DeckText("Guardar grupo", "Save group");
+        _namedPlanSaveGroup.TooltipText = DeckText("Solo las piezas seleccionadas con Ctrl + clic.", "Only the parts selected with Ctrl + click.");
 
         var actionRow = new HBoxContainer();
         stack.AddChild(actionRow);
         _namedPlanOpen = UtilityAction(actionRow, "PlansOpen", OpenNamedPlan);
+        _namedPlanCopyGroup = UtilityAction(actionRow, "PlansCopyGroup", CopyNamedGroup);
+        _namedPlanCopyGroup.Text = DeckText("Copiar bloque", "Copy block");
+        _namedPlanCopyGroup.TooltipText = DeckText("Prepara el plano para pegarlo con Ctrl+V sin sustituir el borrador.", "Prepare the blueprint for Ctrl+V without replacing the draft.");
         _namedPlanClose = UtilityAction(actionRow, "PlansClose", CancelNamedPlan);
         GetViewport().SizeChanged += LayoutNamedPlans;
         LayoutNamedPlans();
@@ -115,6 +121,8 @@ public partial class Editor
 
     public override void _Input(InputEvent @event)
     {
+        if (@event is InputEventMouse pointer && pointer.Position.IsFinite())
+            _placementCursor = pointer.Position;
         if (_namedPlansOverlay is not { Visible: true })
             return;
 
@@ -211,6 +219,10 @@ public partial class Editor
         bool confirming = _namedPlanPending is not null;
         _namedPlanSave.Disabled = confirming || _vessel.Parts.Count == 0
             || !NamedVesselDesignStore.IsValidName(_namedPlanName.Text);
+        RefreshGroupSelection();
+        _namedPlanSaveGroup.Disabled = confirming || _groupSelection.Count == 0 || _groupSelection.Count > DesignClipboard.MaxParts
+            || !NamedVesselDesignStore.IsValidName(_namedPlanName.Text);
+        _namedPlanCopyGroup.Disabled = confirming || SelectedNamedPlan() is not { PartCount: > 0 and <= DesignClipboard.MaxParts };
         _namedPlanOpen.Disabled = SelectedNamedPlan() is null;
         _namedPlanOpen.Text = confirming ? DeckText("Descartar y abrir", "Discard and open") : DeckText("Abrir copia", "Open copy");
         _namedPlanClose.Text = confirming ? DeckText("Cancelar", "Cancel") : DeckText("Cerrar", "Close");
@@ -231,6 +243,42 @@ public partial class Editor
         catch (Exception error) when (error is ArgumentException or DesignException or IOException or UnauthorizedAccessException)
         {
             _namedPlansNotice.Text = DeckText("No se pudo guardar la copia.", "The copy could not be saved.");
+        }
+    }
+
+    private void SaveNamedGroup()
+    {
+        if (_namedPlanSaveGroup.Disabled) return;
+        try
+        {
+            var plan = NamedVesselDesignStore.SaveGroup(NamedPlansDirectory, _namedPlanName.Text, _vessel, _groupSelection);
+            _namedPlanName.Text = string.Empty;
+            RefreshNamedPlans(plan.Id);
+            if (_namedPlansNotice.Text.Length == 0)
+                _namedPlansNotice.Text = DeckText("Bloque guardado.", "Block saved.");
+        }
+        catch (Exception error) when (error is ArgumentException or DesignException or IOException or UnauthorizedAccessException)
+        {
+            _namedPlansNotice.Text = DeckText("No se pudo guardar el grupo.", "The group could not be saved.");
+        }
+    }
+
+    private void CopyNamedGroup()
+    {
+        if (_namedPlanCopyGroup.Disabled || SelectedNamedPlan() is not NamedVesselDesign plan) return;
+        try
+        {
+            _groupClipboard = NamedVesselDesignStore.OpenGroup(NamedPlansDirectory, plan.Id);
+            _namedPlanName.ReleaseFocus();
+            _namedPlanCopyGroup.ReleaseFocus();
+            _namedPlansOverlay.Hide();
+            _notice = DeckText("Bloque copiado. Ctrl+V para colocarlo.", "Block copied. Ctrl+V to place it.");
+            UpdateStatus(allowTutorialRecord: false);
+            QueueRedraw();
+        }
+        catch (Exception error) when (error is ArgumentException or DesignException or IOException or UnauthorizedAccessException)
+        {
+            _namedPlansNotice.Text = DeckText("No se pudo copiar el bloque.", "The block could not be copied.");
         }
     }
 
