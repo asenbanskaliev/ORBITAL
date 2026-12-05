@@ -23,3 +23,12 @@ Mantener el anillo simple existente del mapa del sistema. Para una vista cercana
 ## Movimiento y luz
 
 La primera vista se hornea estática por perfil con exposición editorial. Se declaran entradas `sun_direction` (+X derecha, +Y arriba, +Z cámara), `surface_longitude` en radianes y `cloud_phase` opcional para el futuro contrato; no están conectadas aún a la física del juego. Para el siguiente corte usar vector solar proyectado y tiempo simulado, no `TIME` del shader ni ciclos de velocidad aparente arbitrarios como dato astronómico. Si se anima, usar bandas de distintas velocidades de deriva sutil, cuantizar fase y luz por buckets, respetar pausa y ocultación. Al warp alto congelar o estabilizar presentación para evitar estrobo, sin avanzar animación del software fuera del tiempo del juego.
+
+## Luz y giro de Júpiter, Urano y Neptuno en el mapa cercano
+
+Se reutilizan las tres texturas originales ya citadas, sin importar imágenes
+adicionales. La dirección solar proviene del sistema del juego y el sentido de
+giro de sus períodos existentes (incluido Urano retrógrado). La deriva visual
+de bandas no es viento medido. El dibujo comparte el cielo con el mapa;
+se congela en pausa y a velocidades de tiempo mayores de ×5, y lejos o en
+vista del sistema vuelve al retrato anterior. Saturno y sus anillos no cambian.

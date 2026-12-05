@@ -187,7 +187,7 @@ public partial class WorldRenderer : Node2D
     {
         SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
         Vector2 size = GetViewportRect().Size;
-        if (Sim is null || (!SystemView && !MapMode) || !DrawMapBackdrop(size))
+        if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || !DrawMapBackdrop(size)))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
 
         if (Sim is null)
@@ -1260,7 +1260,8 @@ public partial class WorldRenderer : Node2D
         // órbitas: su plano lejano queda debajo y el cercano sobre el disco.
         var saturnRing = GetSaturnRingLayers(body, center, disc.Radius, size);
         DrawSaturnRingFar(saturnRing, center, disc.Radius);
-        DrawMapBodyDisc(body, center, disc.Radius, size);
+        if (!MapGiantLiveVisible)
+            DrawMapBodyDisc(body, center, disc.Radius, size);
         DrawMapSun(body, center, disc.Radius, size);
         DrawSaturnRingNear(saturnRing, center, disc.Radius);
 
