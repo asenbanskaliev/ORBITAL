@@ -12,10 +12,20 @@ jobs:
   visual-windows:
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: candidato
+            ref: ''
+          - build: control-anterior
+            ref: ccc236bcdf9ca3522c87f26e73341a0b8539a72c
+          - build: control-actual
+            ref: 46d09736f0f7217611fe0a3e54b0a529fc6eb58a
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ matrix.ref || github.sha }}
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -27,6 +37,8 @@ jobs:
           include-templates: true
       - name: Exportar y comprobar la ficha en el mismo ejecutable
         shell: pwsh
+        env:
+          ORS_AERO_VARIANT: ${{ matrix.build }}
         run: |
           dotnet build game/Ors.Game.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
@@ -46,7 +58,9 @@ jobs:
           }
           $before = @(ExportHashes)
           $out = (New-Item -ItemType Directory -Path 'orbital-editor-aero-evidence').FullName
-          @("SHA=$env:GITHUB_SHA") + $before | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          $checked = git rev-parse HEAD
+          @("SHA=$checked", "VARIANTE=$env:ORS_AERO_VARIANT") + $before | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          $failures = [System.Collections.Generic.List[string]]::new()
           foreach ($case in @(@{Size='1280x720'; Locale='es'}, @{Size='1920x1080'; Locale='en'})) {
             $folder = (New-Item -ItemType Directory -Path (Join-Path $out "$($case.Size)-$($case.Locale)")).FullName
             $profile = (New-Item -ItemType Directory -Path (Join-Path $work ([guid]::NewGuid().ToString()))).FullName
@@ -58,7 +72,9 @@ jobs:
             $run.Environment['LOCALAPPDATA'] = $profile
             $run.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
             $run.Environment['ORS_EDITOR_VISUAL_SIZE'] = $case.Size
-            $run.Environment['ORS_EDITOR_AERO_EVIDENCE'] = '1'
+            if ($env:ORS_AERO_VARIANT -eq 'candidato') {
+              $run.Environment['ORS_EDITOR_AERO_EVIDENCE'] = '1'
+            }
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-test')) {
               $run.ArgumentList.Add($arg)
             }
@@ -67,12 +83,16 @@ jobs:
               if (!$proc.WaitForExit(160000)) { throw "Tiempo agotado: $($case.Size)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
+              $aeroOk = $env:ORS_AERO_VARIANT -like 'control-*' -or
+                ($trace -match 'EDITORAERODATOS ok=True' -and
+                 (Test-Path -LiteralPath (Join-Path $folder "atlas-$($case.Size)-datos-aerodinamicos.png")))
               if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
-                  $trace -notmatch 'EDITORTEST OK' -or $trace -notmatch 'EDITORAERODATOS ok=True' -or
-                  $trace -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
-                  !(Test-Path -LiteralPath (Join-Path $folder "atlas-$($case.Size)-datos-aerodinamicos.png"))) {
-                throw "No se validó la ficha visible en $($case.Size)"
+                  $trace -notmatch 'EDITORTEST OK' -or !$aeroOk -or
+                  $trace -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True') {
+                throw "No se validó el editor en $($case.Size)"
               }
+            } catch {
+              $failures.Add($_.Exception.Message)
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
               $proc.Dispose()
@@ -81,11 +101,12 @@ jobs:
           $after = @(ExportHashes)
           if (Compare-Object $before $after) { throw 'El ensayo modificó la exportación' }
           'Exportación intacta al acabar ambas revisiones.' | Add-Content (Join-Path $out 'manifiesto.txt')
+          if ($failures.Count -gt 0) { throw ($failures -join '; ') }
       - name: Publicar evidencia sin ejecutables
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-editor-aero-windows
+          name: orbital-editor-aero-windows-${{ matrix.build }}
           path: orbital-editor-aero-evidence/
           if-no-files-found: warn
           retention-days: 7
