@@ -963,7 +963,8 @@ public partial class Main : Node2D, IFixedKeySink
         // actualiza al final del fotograma. Con el campo, el mismo fotograma de
         // la salida todavia veia tripulacion a bordo y la nave recibia el giro
         // y el traslado que el jugador tenia apretados al bajarse.
-        bool evaActive = CrewRoster.Of(_vessel).Outside is not null;
+        _outside = CrewRoster.Of(_vessel).Outside;
+        bool evaActive = _outside is not null;
 
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
@@ -1084,6 +1085,8 @@ public partial class Main : Node2D, IFixedKeySink
             bool spanish = Localization.Current != Language.English;
             _hud.ShowMessage(stoppedFleet.LastWarpStop switch
             {
+                VesselFleet.WarpStopReason.Eva => spanish
+                    ? "Tiempo real: tripulante afuera." : "Real time: crew outside.",
                 VesselFleet.WarpStopReason.ClockMismatch => spanish
                     ? "Tiempo real: relojes de flota distintos." : "Real time: fleet clocks differ.",
                 VesselFleet.WarpStopReason.Alarm => spanish
@@ -1111,7 +1114,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         TryDock();
         AnnounceFlightEvents();
-        AdvanceCrew(delta);
+        AdvanceCrew();
         AdvanceChallenge();
         _hud.CareerText = Hud.FundsLine(_income?.Career.Funds);
         AdvanceFlightTutorial();
@@ -1923,7 +1926,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
     }
 
-    private void AdvanceCrew(double delta)
+    private void AdvanceCrew()
     {
         CrewRoster roster = CrewRoster.Of(_vessel);
 
@@ -1951,18 +1954,11 @@ public partial class Main : Node2D, IFixedKeySink
             }
         }
 
+        // El núcleo ya ha integrado la EVA en todos los subpasos.
+        if (_outside is { State: CrewState.Lost } lost)
+            _hud.ShowMessage($"{lost.Name} se quedo sin oxigeno.");
         CrewMember? outside = roster.Outside;
         _outside = outside;
-
-        if (outside is not null)
-        {
-            EvaRules.Advance(outside, _sim, delta);
-
-            if (outside.State == CrewState.Lost)
-            {
-                _hud.ShowMessage($"{outside.Name} se quedo sin oxigeno.");
-            }
-        }
 
         _hud.CrewText = roster.Count == 0
             ? string.Empty
