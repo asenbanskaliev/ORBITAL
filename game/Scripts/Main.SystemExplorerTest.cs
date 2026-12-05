@@ -40,6 +40,8 @@ public partial class Main
         await Click(FindButton("FlightOpenMap"));
 
         bool skyAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_SKY_AB") == "1";
+        bool depthAB = System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_DEPTH_AB") == "1";
+        if (skyAB || depthAB) _renderer.SystemChartDepthEnabled = false;
         if (skyAB)
         {
             _renderer.SystemBackdropEnabled = false;
@@ -170,6 +172,7 @@ public partial class Main
                 "El cielo cambió con el foco Saturno.");
         }
         Need(_renderer.LastDrawnSystemGuideSelection == "Titan", "No se dibujó la guía de Titán al seleccionarlo.");
+        if (depthAB) await AuditSystemDepth();
         foreach (var moon in new[] { "Titan", "Enceladus", "Tethys", "Rhea", "Iapetus" })
         {
             await Click(FindButton("Explore" + moon));
@@ -208,6 +211,45 @@ public partial class Main
             .Dot((referenceSun.Point - referenceEarth.Point).Normalized()) > .9999f,
             "La luz de la Tierra no apunta al Sol de la carta.");
         await Capture("carta-jpl-inicial");
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_OBLIQUE") == "1") await AuditOblique();
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_DOCK") == "1")
+        {
+            var bar = _hud.FindChild("SystemSelection", true, false) as Control;
+            var help = _hud.FindChild("SystemInfoPanel", true, false) as Control;
+            var copy = _hud.FindChild("SystemInfoBody", true, false) as Label;
+            var modeLabel = _hud.FindChild("SystemContext", true, false) as Label;
+            var info = FindButton("SystemInfo");
+            var viewport = GetViewport().GetVisibleRect();
+            Need(bar is not null && help is not null && copy is not null && modeLabel is not null,
+                "Faltan elementos de la barra inferior de Sistema.");
+            var bounds = bar!.GetGlobalRect();
+            var controls = bar.FindChildren("*", "Button", true, false).OfType<Button>().Where(b => b.IsVisibleInTree()).ToArray();
+            Need(bounds.Size.Y <= 44 && bounds.Size.X <= 650 && viewport.Encloses(bounds) && viewport.End.Y - bounds.End.Y <= 12
+                && controls.Length >= 4 && controls.All(b => bounds.Encloses(b.GetGlobalRect()) && b.Icon is not null)
+                && !help!.IsVisibleInTree() && !modeLabel!.IsVisibleInTree()
+                && !string.IsNullOrWhiteSpace(info.AccessibilityName),
+                "La barra no es compacta, falta un icono o la explicación no empieza plegada.");
+            for (int i = 0; i < controls.Length; i++)
+                Need(controls.Skip(i + 1).All(b => !controls[i].GetGlobalRect().Intersects(b.GetGlobalRect())),
+                    "Se solaparon controles de Sistema.");
+            await Click(info);
+            Need(info.ButtonPressed && help!.IsVisibleInTree(), "El clic no abrió la información de Sistema.");
+            Need(viewport.Encloses(help!.GetGlobalRect()) && !help.GetGlobalRect().Intersects(bounds)
+                && bounds == bar.GetGlobalRect(), "La información se sale de pantalla o mueve la barra.");
+            Need(modeLabel!.IsVisibleInTree()
+                && modeLabel.Text == (es ? "Mapa de referencia · 2026-01-01" : "Reference map · 2026-01-01")
+                && copy!.Text.Contains("JPL", StringComparison.Ordinal)
+                && copy.Text.Contains(es ? "ocho planetas" : "eight planets", StringComparison.Ordinal)
+                && copy.Text.Contains(es ? "modelo del juego" : "game model", StringComparison.Ordinal)
+                && scale!.Text.Contains(es ? "esquemáticos" : "schematic", StringComparison.OrdinalIgnoreCase),
+                "La información no explica el origen JPL, su alcance y la escala esquemática.");
+            await Capture("barra-sistema-info");
+            await Click(info);
+            Need(!help!.IsVisibleInTree() && !info.ButtonPressed && bounds == bar.GetGlobalRect()
+                && _sim.Time == time && _target == target && _renderer.SystemReferenceChartActive,
+                "Cerrar información alteró la carta o el vuelo.");
+            GD.Print($"SYSTEMDOCK OK size={size.X}x{size.Y} width={bounds.Size.X:F0} height={bounds.Size.Y:F0} buttons={controls.Length} helpMouse=True dateOnDemand=True flightUnchanged=True");
+        }
         var venus = referenceStart.Single(m => m.Body.CodeName == "Venus").Body;
         double spinEarth = _renderer.SystemChartSpinAngle(referenceEarth.Body);
         double spinVenus = _renderer.SystemChartSpinAngle(venus);
@@ -317,12 +359,175 @@ public partial class Main
             return GetViewport().GetTexture().GetImage();
         }
 
-        double OrbitCueContrast(Image frame)
+        async Task AuditOblique()
+        {
+            _renderer.SystemChartInclinationEnabled = false;
+            using (await ReadFrame()) { }
+            var flat = CheckLabelLayout("Sun").ToDictionary(m => m.Body.CodeName);
+            var flatOrbits = _renderer.LastSystemOrbitStart.ToDictionary(p => p.Key, p => p.Value);
+            await Capture("carta-jpl-oblicua-antes");
+            _renderer.SystemChartInclinationEnabled = true;
+            using (await ReadFrame()) { }
+            var slanted = CheckLabelLayout("Sun").ToDictionary(m => m.Body.CodeName);
+            var slantedOrbits = _renderer.LastSystemOrbitStart;
+            Vector2 center = flat["Sun"].Point;
+            Vector2 Lens(Vector2 point) => center + (point - center) * new Vector2(1f, WorldRenderer.SystemChartInclinationY);
+            Need(center == slanted["Sun"].Point && flat.Keys.All(code => slanted[code].Radius == flat[code].Radius
+                && Lens(flat[code].Point).DistanceTo(slanted[code].Point) < .003f)
+                && flatOrbits.Keys.All(code => Lens(flatOrbits[code]).DistanceTo(slantedOrbits[code]) < .003f),
+                "La oblicua no aplica la misma proyección a órbitas, centros y discos.");
+            await Capture("carta-jpl-oblicua-despues");
+
+            Vector2 earthPoint = slanted["Earth"].Point;
+            await InjectChartButton(MouseButton.Left, true, earthPoint);
+            await InjectChartButton(MouseButton.Left, false, earthPoint);
+            Need(_systemSelection?.CodeName == "Earth", "El clic directo no seleccionó el disco proyectado.");
+            await InjectChartButton(MouseButton.WheelUp, true, earthPoint);
+            Vector2 zoomedEarth = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
+            Need(_renderer.SystemChartCameraZoom > 1f && zoomedEarth.DistanceTo(earthPoint) < .01f,
+                "La rueda no ancla el acercamiento al puntero.");
+            Vector2 sky = new(size.X * .12f, size.Y * .42f);
+            Vector2 shift = new(31f, -18f);
+            await InjectChartButton(MouseButton.Middle, true, sky);
+            Vector2 device = GetViewport().GetFinalTransform() * (sky + shift);
+            Vector2 relative = device - GetViewport().GetFinalTransform() * sky;
+            Input.ParseInputEvent(new InputEventMouseMotion
+            {
+                ButtonMask = MouseButtonMask.Middle, Position = device, GlobalPosition = device, Relative = relative
+            });
+            Input.FlushBufferedEvents();
+            await Frames();
+            await InjectChartButton(MouseButton.Middle, false, sky + shift);
+            Vector2 pannedEarth = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
+            Need(pannedEarth.DistanceTo(zoomedEarth + shift) < .01f,
+                "El arrastre no movió discos y trazas con la misma cámara.");
+            await Click(FindButton("SystemCenter"));
+            Need(_renderer.SystemFocus?.CodeName == "Earth" && _renderer.SystemChartCameraZoom == 1
+                && _renderer.SystemChartCameraPan == Vector2.Zero, "El nuevo encuadre heredó la cámara manual.");
+            await Click(FindButton("SystemHome"));
+            await Click(FindButton("ExploreSaturn"));
+            await Click(FindButton("SystemCenter"));
+            await Click(FindButton("ExploreTitan"));
+            Need(_renderer.SystemFocus?.CodeName == "Saturn" && _systemSelection?.CodeName == "Titan"
+                && _renderer.LastDrawnSystemOrbits.Contains("Titan"), "La oblicua no conserva el acceso a Saturno y Titán.");
+            CheckLabelLayout("Saturn");
+            using var obliqueSaturn = await ReadFrame();
+            double selectedCue = OrbitCueContrast(obliqueSaturn, "Titan");
+            double quietCue = OrbitCueContrast(obliqueSaturn, "Iapetus");
+            Need(selectedCue >= .035 && quietCue >= .009 && selectedCue >= quietCue * 1.65,
+                $"La perspectiva perdió trazas finas (Titán={selectedCue:F3}, Jápeto={quietCue:F3}).");
+            await Capture("carta-jpl-oblicua-saturno");
+            await Click(FindButton("SystemHome"));
+
+            await Click(FindButton("SystemReference"));
+            using var flightA = await ReadFrame();
+            _renderer.SystemChartInclinationEnabled = false;
+            using var flightB = await ReadFrame();
+            Need(flightA.GetData().SequenceEqual(flightB.GetData()), "La oblicua alteró el mapa de vuelo.");
+            _renderer.SystemChartInclinationEnabled = true;
+            await InjectChartButton(MouseButton.WheelUp, true, sky);
+            Need(_renderer.SystemChartCameraZoom == 1 && _renderer.SystemChartCameraPan == Vector2.Zero,
+                "La cámara de referencia respondió en el mapa de vuelo.");
+            await Click(FindButton("SystemReference"));
+            Need(_renderer.SystemReferenceChartActive && _renderer.SystemFocus is null
+                && savedPhysics == (_sim.Time, _sim.RigidBody.Position, _sim.RigidBody.Velocity, _sim.RigidBody.Angle, _sim.Mode, _sim.Warp.Index)
+                && _target == target, "La cámara alteró el reloj, destino o estado de vuelo.");
+            GD.Print(FormattableString.Invariant(
+                $"SYSTEMOBLIQUE OK orbitasY=.82 titan={selectedCue:F3} japeto={quietCue:F3} clicReal=True zoomAnclado=True pan=True encuadreLimpio=True vueloIdentico=True"));
+        }
+
+        async Task InjectChartButton(MouseButton button, bool pressed, Vector2 canvas)
+        {
+            Vector2 point = GetViewport().GetFinalTransform() * canvas;
+            Input.ParseInputEvent(new InputEventMouseButton
+            {
+                ButtonIndex = button, Pressed = pressed, Position = point, GlobalPosition = point
+            });
+            Input.FlushBufferedEvents();
+            await Frames();
+        }
+
+        async Task AuditSystemDepth()
+        {
+            var markersA = _renderer.GetSystemMarkers(size).ToArray();
+            var orbitA = _renderer.LastSystemOrbitStart.ToArray();
+            double light = _renderer.SystemChartLightAngle(markersA.Single(m => m.Body.CodeName == "Titan").Body);
+            await Capture("saturno-profundidad-antes");
+            using var before = await ReadFrame();
+            double onA = OrbitCueContrast(before, "Titan");
+            double offA = OrbitCueContrast(before, "Iapetus");
+            double timeA = await MedianDrawFrame();
+            _renderer.SystemChartDepthEnabled = true;
+            using (await ReadFrame()) { }
+            await Frames();
+            var moving = _renderer.SystemBackdropCamera;
+            Need(moving.Z is > 0 and < 8, "No arrancó una transición acotada.");
+            _renderer.MapPlanetMotionPaused = true;
+            await Frames();
+            Need(_renderer.SystemBackdropCamera == moving, "El cielo se desplazó en pausa.");
+            _renderer.MapPlanetMotionPaused = false;
+            for (int i = 0; i < 6; i++) await Frames();
+            var settled = _renderer.SystemBackdropCamera;
+            Need(settled.Z == 8f && new Vector2(settled.X, settled.Y).Length() <= 5.01f
+                && settled.Z > Math.Max(Math.Abs(settled.X), Math.Abs(settled.Y)),
+                "El paralaje excede el margen que asegura cubrir la ventana.");
+            using var after = await ReadFrame();
+            double onB = OrbitCueContrast(after, "Titan");
+            double offB = OrbitCueContrast(after, "Iapetus");
+            Need(onB >= .035 && onB >= onA * .92 && onB >= offB * 1.65
+                && offB >= .009 && offB <= offA * .98,
+                $"Contraste insuficiente (Titán {onA:F3}→{onB:F3}; Jápeto {offA:F3}→{offB:F3}).");
+            Need(markersA.SequenceEqual(_renderer.GetSystemMarkers(size)) && orbitA.SequenceEqual(_renderer.LastSystemOrbitStart)
+                && light == _renderer.SystemChartLightAngle(markersA.Single(m => m.Body.CodeName == "Titan").Body),
+                "El tratamiento alteró marcadores, órbitas o luz.");
+            Need(!SkyCorner(before).SequenceEqual(SkyCorner(after)), "El plano de fondo no cambió.");
+            await Capture("saturno-profundidad-despues");
+            double timeB = await MedianDrawFrame();
+            double timeB2 = await MedianDrawFrame();
+            await Frames();
+            Need(settled == _renderer.SystemBackdropCamera && _renderer.SystemBackdropBuilds == 1,
+                "El cielo no se estabilizó o regeneró la textura.");
+
+            _renderer.SystemBackdropMotionReduced = true;
+            using var still = await ReadFrame();
+            Need(_renderer.SystemBackdropCamera == Vector3.Zero
+                && SkyCorner(still).SequenceEqual(SkyCorner(before)),
+                "Movimiento reducido no recuperó el cielo estático.");
+            _renderer.SystemChartDepthEnabled = false;
+            using (await ReadFrame()) { }
+            double timeA2 = await MedianDrawFrame();
+            double baseline = (timeA + timeA2) * .5, variant = (timeB + timeB2) * .5;
+            Need(variant <= Math.Max(baseline * 1.40, baseline + 7),
+                $"Cadencia A/B fuera de límite: {baseline:F2}→{variant:F2}ms.");
+            _renderer.SystemBackdropMotionReduced = false;
+            // Tras medir A2 se reanuda con la variante de producción. Así
+            // la navegación posterior y la ayuda no se comprueban sobre A.
+            _renderer.SystemChartDepthEnabled = true;
+            GD.Print(FormattableString.Invariant(
+                $"SYSTEMDEPTH AB titan={onA:F3}/{onB:F3} japeto={offA:F3}/{offB:F3} tiempoMedioMs={baseline:F2}/{variant:F2} movimientoPx={new Vector2(settled.X, settled.Y).Length():F2} textura=1 geometriaIgual=True pausa=True reducido=True"));
+        }
+
+        async Task<double> MedianDrawFrame()
+        {
+            double[] samples = new double[12];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                _renderer.QueueRedraw();
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+            Array.Sort(samples);
+            return (samples[5] + samples[6]) * .5;
+        }
+
+        double OrbitCueContrast(Image frame, string code = "Jupiter")
         {
             var samples = new List<double>();
             for (int step = 4; step < 128; step += 8)
             {
-                Vector2 trace = _renderer.ChartOrbitSampleForTest("Jupiter", step, size);
+                Vector2 trace = _renderer.ChartOrbitSampleForTest(code, step, size);
+                if (trace.X < 6 || trace.Y < 6 || trace.X > size.X - 7 || trace.Y > size.Y - 7) continue;
                 Vector2 normal = (trace - new Vector2(size.X * .5f, (size.Y - 32) * .5f)).Normalized();
                 var point = (Vector2I)trace.Round();
                 double peak = 0;
@@ -333,6 +538,7 @@ public partial class Main
                 samples.Add(peak - (inside + outside) * .5);
             }
             samples.Sort();
+            Need(samples.Count >= 8, "No hay muestras de contraste suficientes: " + code);
             return samples[samples.Count / 2];
         }
 

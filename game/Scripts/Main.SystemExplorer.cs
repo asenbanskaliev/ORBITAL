@@ -7,6 +7,44 @@ namespace Ors.Game;
 public partial class Main
 {
     private CelestialBody? _systemSelection;
+    private bool _systemChartDragging;
+
+    private void ResetSystemChartCamera()
+    {
+        _systemChartDragging = false;
+        _renderer.ResetSystemChartCamera();
+    }
+
+    private bool HandleSystemChartCameraInput(InputEvent input)
+    {
+        if (_paused || !_renderer.SystemChartCameraActive)
+        {
+            _systemChartDragging = false;
+            return false;
+        }
+        var size = GetViewport().GetVisibleRect().Size;
+        if (input is InputEventMouseButton mouse)
+        {
+            if (mouse.ButtonIndex == MouseButton.Middle)
+            {
+                _systemChartDragging = mouse.Pressed;
+                return true;
+            }
+            if (mouse.Pressed && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            {
+                _renderer.ZoomSystemChartCamera(mouse.ButtonIndex == MouseButton.WheelUp, mouse.Position, size);
+                return true;
+            }
+        }
+        if (input is not InputEventMouseMotion motion || !_systemChartDragging) return false;
+        if ((motion.ButtonMask & MouseButtonMask.Middle) == 0)
+        {
+            _systemChartDragging = false; // Puede soltarse sobre un control de la barra.
+            return false;
+        }
+        _renderer.MoveSystemChartCamera(motion.Relative, size);
+        return true;
+    }
 
     private void InstallSystemExplorer()
     {
@@ -28,6 +66,7 @@ public partial class Main
     {
         if (_paused || !_renderer.SystemView) return;
         if (body is null || body == _sim.World.Root) _renderer.SystemInnerPlanets = false;
+        ResetSystemChartCamera();
         _renderer.SystemFocus = body;
         _systemSelection = null;
         _renderer.SystemGuideSelection = null;
@@ -38,6 +77,7 @@ public partial class Main
     {
         if (_paused || !_renderer.SystemView || _renderer.SystemFocusBody() != _sim.World.Root
             || (inner && !_renderer.HasSystemInnerPlanets)) return;
+        ResetSystemChartCamera();
         _renderer.SystemInnerPlanets = inner;
         if (_systemSelection is { } selected && !_renderer.IsBodyInSystemChart(selected))
         {
@@ -56,7 +96,8 @@ public partial class Main
         foreach (var m in _renderer.GetSystemMarkers(GetViewport().GetVisibleRect().Size))
         {
             float distance = m.Point.DistanceSquaredTo(position);
-            if (distance >= nearest) continue;
+            float reach = _renderer.SystemChartCameraActive ? Mathf.Max(14, m.Radius) : 14;
+            if (distance >= reach * reach || selected is not null && distance >= nearest) continue;
             selected = m.Body;
             nearest = distance;
         }
@@ -68,6 +109,7 @@ public partial class Main
     private void ToggleSystemReference()
     {
         if (_paused || !_renderer.SystemView || !_renderer.HasSystemReferenceChart) return;
+        ResetSystemChartCamera();
         _renderer.SystemReferenceChart = !_renderer.SystemReferenceChart;
         _renderer.QueueRedraw();
     }

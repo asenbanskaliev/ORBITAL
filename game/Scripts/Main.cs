@@ -1080,6 +1080,12 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (HandleSystemChartCameraInput(@event))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
             && TrySelectSystemBody(systemClick.Position))
         {
@@ -3742,6 +3748,7 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
+        if (_renderer.SystemView != systemAfter) ResetSystemChartCamera();
         _renderer.MapMode = mapAfter;
         _renderer.SystemView = systemAfter;
         _renderer.QueueRedraw();

@@ -15,11 +15,81 @@ public partial class WorldRenderer
     internal ImageTexture? SystemBackdropTexture => _systemBackdrop;
     private ImageTexture? _systemBackdrop;
 
+    internal bool SystemChartDepthEnabled { get; set; } = true;
+    internal bool SystemBackdropMotionReduced { get; set; } = OS.GetEnvironment("ORS_REDUCE_MOTION") == "1";
+
+    // La cámara local produce sólo un pequeño paralaje decorativo. No es
+    // deriva galáctica, ni depende de que corra el reloj de la simulación.
+    // La órbita real del Sol tarda unos 230 millones de años (NASA Science,
+    // https://science.nasa.gov/sun/facts/); no es la animación de esta vista.
+    internal Vector3 SystemBackdropCamera { get; private set; }
+    private Vector3 _systemBackdropFrom, _systemBackdropGoal;
+    private Ors.Core.World.CelestialBody? _systemBackdropFocus;
+    private bool _systemBackdropInner;
+    private double _systemBackdropProgress;
+    private const double SystemBackdropSeconds = .32;
+
+    private void ResetSystemBackdropCamera()
+    {
+        if (_systemBackdropFocus is null && SystemBackdropCamera == Vector3.Zero) return;
+        _systemBackdropFocus = null;
+        SystemBackdropCamera = Vector3.Zero;
+        SetProcess(false);
+    }
+
+    private void TrackSystemBackdropCamera()
+    {
+        if (!SystemChartDepthEnabled || SystemBackdropMotionReduced)
+        {
+            ResetSystemBackdropCamera();
+            return;
+        }
+        if (MapPlanetMotionPaused || GetTree().Paused) return;
+        var focus = SystemFocusBody();
+        bool inner = IsInnerSystemFocus(focus);
+        if (ReferenceEquals(_systemBackdropFocus, focus) && _systemBackdropInner == inner) return;
+        _systemBackdropFocus = focus;
+        _systemBackdropInner = inner;
+        _systemBackdropFrom = SystemBackdropCamera;
+        _systemBackdropGoal = Vector3.Zero;
+        if (focus.Parent is { } parent && focus.Orbit is { } orbit)
+        {
+            var radial = orbit.PositionAt(Sim.Time).Normalized;
+            float pad = parent == Sim.World.Root ? 8f : 10f;
+            _systemBackdropGoal = new Vector3((float)radial.X * -5f, (float)radial.Y * 5f, pad);
+        }
+        else if (inner)
+        {
+            _systemBackdropGoal = new Vector3(2f, -2f, 5f);
+        }
+        _systemBackdropProgress = 0;
+        SetProcess(_systemBackdropFrom != _systemBackdropGoal);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!SystemView || !SystemChartDepthEnabled || !SystemBackdropEnabled || SystemBackdropMotionReduced)
+        {
+            ResetSystemBackdropCamera();
+            SetProcess(false);
+            return;
+        }
+        if (MapPlanetMotionPaused || GetTree().Paused) return;
+        _systemBackdropProgress = Math.Min(1, _systemBackdropProgress + delta / SystemBackdropSeconds);
+        float t = (float)_systemBackdropProgress;
+        SystemBackdropCamera = _systemBackdropFrom.Lerp(_systemBackdropGoal, t * t * (3 - 2 * t));
+        QueueRedraw();
+        if (t >= 1) SetProcess(false);
+    }
+
     private bool DrawSystemBackdrop(Vector2 size)
     {
         if (!SystemView || !SystemExplorerEnabled || !SystemBackdropEnabled
             || MapSkyBenchmark != MapSkyMeasureMode.Production || size.X <= 0f || size.Y <= 0f)
+        {
+            ResetSystemBackdropCamera();
             return false;
+        }
         if (_systemBackdrop is null)
         {
             long start = Stopwatch.GetTimestamp();
@@ -27,7 +97,13 @@ public partial class WorldRenderer
             SystemBackdropBuildMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             SystemBackdropBuilds++;
         }
-        DrawTextureRect(_systemBackdrop, new Rect2(Vector2.Zero, size), false);
+        TrackSystemBackdropCamera();
+        var camera = SystemBackdropCamera;
+        Vector2 overscan = Vector2.One * camera.Z;
+        // El margen es mayor que todo desplazamiento, incluidos los cuadros
+        // intermedios. Sigue siendo la única pasada de fondo.
+        DrawTextureRect(_systemBackdrop, new Rect2(new Vector2(camera.X, camera.Y) - overscan,
+            size + overscan * 2f), false);
         return true;
     }
 

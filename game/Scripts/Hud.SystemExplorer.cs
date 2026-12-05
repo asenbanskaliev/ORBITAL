@@ -16,7 +16,10 @@ public partial class Hud
     private Action? _setSystemDestination;
     private PanelContainer _systemCard = null!;
     private Label _systemPath = null!;
-    private Label _systemContext = null!;
+    private Label _systemMode = null!;
+    private PanelContainer _systemInfoPanel = null!;
+    private Label _systemInfoBody = null!;
+    private Button _systemInfo = null!;
     private Button _systemHome = null!;
     private Button _systemWhole = null!;
     private Button _systemInner = null!;
@@ -38,24 +41,25 @@ public partial class Hud
         _systemExplorer = new Control { Name = "SystemExplorer", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         AddChild(_systemExplorer);
         _systemCard = new PanelContainer { Name = "SystemSelection" };
-        _systemCard.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .95f)));
+        var dock = MapSurface(new Color(.034f, .060f, .100f, .94f));
+        dock.ContentMarginTop = dock.ContentMarginBottom = 2;
+        dock.ContentMarginLeft = dock.ContentMarginRight = 5;
+        dock.SetCornerRadiusAll(9);
+        dock.BorderColor = new Color(.29f, .45f, .61f, .73f);
+        _systemCard.AddThemeStyleboxOverride("panel", dock);
         _systemExplorer.AddChild(_systemCard);
-        var column = new VBoxContainer();
-        column.AddThemeConstantOverride("separation", 3);
-        _systemCard.AddChild(column);
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        row.AddThemeConstantOverride("separation", 3);
+        _systemCard.AddChild(row);
+
         _systemPath = MapLabel("SystemPath");
-        _systemPath.AddThemeColorOverride("font_color", new Color(.82f, .90f, .98f));
-        column.AddChild(_systemPath);
-        _systemContext = MapLabel("SystemContext");
-        _systemContext.AddThemeFontSizeOverride("font_size", 12);
-        column.AddChild(_systemContext);
-        _systemScale = MapLabel("SystemScale");
-        _systemScale.AddThemeFontSizeOverride("font_size", 11);
-        _systemScale.Modulate = new Color(.65f, .77f, .90f);
-        column.AddChild(_systemScale);
-        var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        row.AddThemeConstantOverride("separation", 6);
-        column.AddChild(row);
+        _systemPath.AddThemeFontSizeOverride("font_size", 12);
+        _systemPath.AddThemeColorOverride("font_color", new Color(.68f, .81f, .94f));
+        _systemPath.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _systemPath.VerticalAlignment = VerticalAlignment.Center;
+        _systemPath.MouseFilter = Control.MouseFilterEnum.Pass;
+        row.AddChild(_systemPath);
+
         _systemHome = MapButton(row, "SystemHome", () => _centerSystemBody!(null));
         _systemWhole = MapButton(row, "SystemWhole", () => setExtent(false));
         _systemInner = MapButton(row, "SystemInner", () => setExtent(true));
@@ -67,7 +71,86 @@ public partial class Hud
         });
         _systemTarget = MapButton(row, "SystemTarget", () => _setSystemDestination!());
         _systemReference = MapButton(row, "SystemReference", toggleReference);
-        foreach (var b in new[] { _systemHome, _systemWhole, _systemInner, _systemParent, _systemCenter, _systemTarget, _systemReference }) SetSystemFocusStyle(b);
+        _systemInfo = MapButton(row, "SystemInfo", () => _systemInfoPanel.Visible = !_systemInfoPanel.Visible);
+        TuneToolbarButton(_systemHome, "home");
+        TuneToolbarButton(_systemWhole, "whole");
+        TuneToolbarButton(_systemInner, "inner");
+        TuneToolbarButton(_systemParent, "back");
+        TuneToolbarButton(_systemCenter, "focus");
+        TuneToolbarButton(_systemTarget, "target");
+        TuneToolbarButton(_systemReference, "swap");
+        TuneToolbarButton(_systemInfo, "info");
+        _systemInfo.CustomMinimumSize = new Vector2(34, 29);
+        _systemInfo.ToggleMode = true;
+
+        // La explicación aparece sólo al pedirla y no mueve la barra ni el mapa.
+        _systemInfoPanel = new PanelContainer { Name = "SystemInfoPanel", Visible = false };
+        _systemInfoPanel.AddThemeStyleboxOverride("panel", MapSurface(new Color(.055f, .094f, .149f, .99f)));
+        _systemExplorer.AddChild(_systemInfoPanel);
+        var help = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        help.AddThemeConstantOverride("separation", 4);
+        _systemInfoPanel.AddChild(help);
+        _systemMode = MapLabel("SystemContext");
+        _systemMode.AddThemeFontSizeOverride("font_size", 14);
+        _systemMode.AddThemeColorOverride("font_color", new Color(.84f, .94f, 1f));
+        help.AddChild(_systemMode);
+        _systemInfoBody = MapLabel("SystemInfoBody");
+        _systemInfoBody.AddThemeFontSizeOverride("font_size", 12);
+        _systemInfoBody.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        help.AddChild(_systemInfoBody);
+        _systemScale = MapLabel("SystemScale");
+        _systemScale.AddThemeFontSizeOverride("font_size", 11);
+        _systemScale.Modulate = new Color(.65f, .77f, .90f);
+        help.AddChild(_systemScale);
+    }
+
+    private static void TuneToolbarButton(Button button, string glyph)
+    {
+        SetSystemFocusStyle(button);
+        button.CustomMinimumSize = new Vector2(34, 29);
+        button.AddThemeFontSizeOverride("font_size", 13);
+        button.Icon = SystemToolbarIcon(glyph);
+        button.AddThemeConstantOverride("h_separation", 5);
+        button.AddThemeColorOverride("font_color", new Color(.82f, .90f, .98f));
+        button.AddThemeColorOverride("font_disabled_color", new Color(.43f, .53f, .63f));
+        button.AddThemeColorOverride("icon_disabled_color", new Color(.52f, .59f, .68f, .61f));
+
+        StyleBoxFlat Surface(Color fill, Color edge)
+        {
+            var style = MapSurface(fill);
+            style.ContentMarginLeft = style.ContentMarginRight = 7;
+            style.ContentMarginTop = style.ContentMarginBottom = 3;
+            style.BorderColor = edge;
+            return style;
+        }
+        button.AddThemeStyleboxOverride("normal", Surface(Colors.Transparent, Colors.Transparent));
+        button.AddThemeStyleboxOverride("disabled", Surface(Colors.Transparent, Colors.Transparent));
+        button.AddThemeStyleboxOverride("hover", Surface(new Color(.100f, .183f, .286f), new Color(.31f, .48f, .64f)));
+        button.AddThemeStyleboxOverride("pressed", Surface(new Color(.126f, .254f, .387f), new Color(.43f, .65f, .83f)));
+        button.AddThemeStyleboxOverride("hover_pressed", Surface(new Color(.155f, .294f, .440f), new Color(.49f, .71f, .87f)));
+    }
+
+    private static readonly Dictionary<string, Texture2D> SystemToolbarIcons = new();
+
+    private static Texture2D SystemToolbarIcon(string glyph)
+    {
+        if (SystemToolbarIcons.TryGetValue(glyph, out var cached)) return cached;
+        string path = glyph switch
+        {
+            "home" => "M2 7.5 8 2l6 5.5V14h-4V9H6v5H2z",
+            "whole" => "M14.4 8a6.4 6.4 0 1 1-12.8 0 6.4 6.4 0 1 1 12.8 0z M8.7 8a.7.7 0 1 1-1.4 0 .7.7 0 1 1 1.4 0z",
+            "inner" => "M12.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0z M8.7 8a.7.7 0 1 1-1.4 0 .7.7 0 1 1 1.4 0z",
+            "back" => "M12 8H3l4-4M3 8l4 4",
+            "focus" => "M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4 M8 6v4M6 8h4",
+            "target" => "M8 14l-3.6-4.1a4.4 4.4 0 1 1 7.2 0L8 14z M8.8 6.8a.8.8 0 1 1-1.6 0 .8.8 0 1 1 1.6 0z",
+            "swap" => "M2.5 5h11l-2.7-2.7m2.7 2.7-2.7 2.7M13.5 11h-11l2.7-2.7M2.5 11l2.7 2.7",
+            _ => "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0z M8 7.4v3.7m0-6.2v.1",
+        };
+        using var img = new Image();
+        img.LoadSvgFromString($"<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'><path d='{path}' fill='none' stroke='#9ec4e9' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+        var icon = ImageTexture.CreateFromImage(img);
+        SystemToolbarIcons.Add(glyph, icon);
+        return icon;
     }
 
     private static void SetSystemFocusStyle(Button button)
@@ -83,7 +166,11 @@ public partial class Hud
     {
         if (_systemRenderer is null || _systemExplorer is null) return;
         _systemExplorer.Visible = active;
-        if (!active) return;
+        if (!active)
+        {
+            _systemInfoPanel.Hide();
+            return;
+        }
 
         CelestialBody focus = _systemRenderer.SystemFocusBody();
         CelestialBody? chosen = _readSystemSelection!();
@@ -114,62 +201,78 @@ public partial class Hud
             b.SetPressedNoSignal(body == chosen);
         }
 
-        string home = es ? "Sistema Solar" : "Solar system";
+        string home = es ? "Sistema solar" : "Solar system";
         var route = new Stack<string>();
         for (CelestialBody? node = focus; node?.Parent is not null; node = node.Parent)
             route.Push(WorldRenderer.LocalizedBodyName(node));
         bool showExtents = focus == Sim.World.Root && _systemRenderer.HasSystemInnerPlanets;
         bool inner = _systemRenderer.IsInnerSystemFocus(focus);
-        var names = new List<string> { inner ? (es ? "Planetas interiores" : "Inner planets") : home };
-        names.AddRange(route);
+        var names = new List<string>(route);
         if (chosen is not null && chosen != focus) names.Add(WorldRenderer.LocalizedBodyName(chosen));
         _systemPath.Text = string.Join(" › ", names);
-        _systemContext.Text = chosen is null
-            ? (es ? "Selecciona un cuerpo para explorarlo" : "Select a body to explore")
-            : fixedTarget ? (es ? "Destino fijado" : "Destination set") : (es ? "Vista previa • sin cambiar el vuelo" : "Preview • flight unchanged");
-        var described = chosen ?? focus;
-        int children = described == focus ? markers.Count - 1 : Sim.World.Bodies.Count(b => b.Parent == described);
-        if (children > 0)
-        {
-            string bodies = children == 1 ? (es ? "1 cuerpo en órbita" : "1 orbiting body")
-                : (es ? $"{children} cuerpos en órbita" : $"{children} orbiting bodies");
-            _systemContext.Text += " · " + bodies;
-        }
-        _systemScale.Text = _systemRenderer.UsesSystemOverviewScale(size)
-            ? (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
-            : (es ? "Distancias proporcionales · tamaños esquemáticos" : "Proportional distances · schematic sizes");
+        _systemPath.TooltipText = _systemPath.Text;
+        bool narrow = size.X < 650;
+        _systemPath.Visible = !narrow && names.Count > 0;
+        _systemPath.CustomMinimumSize = new Vector2(Mathf.Clamp(12 + _systemPath.Text.Length * 7, 45, 154), 0);
         _systemHome.Visible = !showExtents;
-        _systemHome.Text = home;
+        _systemHome.Text = narrow ? (es ? "Sistema" : "System") : home;
         _systemWhole.Visible = _systemInner.Visible = showExtents;
-        _systemWhole.Text = es ? "Sistema completo" : "Whole system";
-        _systemInner.Text = es ? "Planetas interiores" : "Inner planets";
+        _systemWhole.Text = narrow ? (es ? "Sistema" : "System") : (es ? "Sistema completo" : "Whole system");
+        _systemInner.Text = narrow ? (es ? "Interiores" : "Inner planets") : (es ? "Planetas interiores" : "Inner planets");
         _systemWhole.TooltipText = es ? "Ver el sistema completo, sin cambiar el destino" : "Show the whole system without changing destination";
         _systemInner.TooltipText = es ? "Acercar la carta a Mercurio, Venus, Tierra y Marte" : "Frame Mercury, Venus, Earth and Mars";
         _systemWhole.SetPressedNoSignal(!inner);
         _systemInner.SetPressedNoSignal(inner);
         _systemParent.Visible = focus.Parent?.Parent is not null;
         _systemParent.Text = focus.Parent is { } parent && _systemParent.Visible
-            ? "‹ " + WorldRenderer.LocalizedBodyName(parent) : "";
+            ? narrow ? "" : WorldRenderer.LocalizedBodyName(parent) : "";
+        _systemParent.AccessibilityName = focus.Parent is { } level
+            ? (es ? "Volver a " : "Back to ") + WorldRenderer.LocalizedBodyName(level) : "";
+        _systemParent.TooltipText = focus.Parent is { } parentBody
+            ? (es ? "Volver a " : "Back to ") + WorldRenderer.LocalizedBodyName(parentBody) : "";
         _systemCenter.Text = es ? "Centrar" : "Focus";
         _systemCenter.Disabled = chosen is null || chosen == focus;
+        _systemCenter.TooltipText = es ? "Centrar el cuerpo seleccionado" : "Focus the selected body";
         bool reference = _systemRenderer.SystemReferenceChartActive;
         _systemReference.Visible = _systemRenderer.HasSystemReferenceChart;
-        _systemReference.Text = reference ? (es ? "Mapa de vuelo" : "Flight map") : (es ? "Carta JPL" : "JPL chart");
-        _systemReference.TooltipText = es
-            ? "Comparar posiciones planetarias sin alterar la partida" : "Compare planetary positions without changing the flight";
+        _systemReference.Text = reference
+            ? (narrow ? (es ? "Vuelo" : "Flight") : (es ? "Mapa de vuelo" : "Flight map"))
+            : (narrow ? (es ? "Ref." : "Ref.") : (es ? "Referencia" : "Reference"));
+        _systemReference.TooltipText = reference
+            ? (es ? "Volver al mapa de vuelo para fijar destinos" : "Return to the flight map to set destinations")
+            : (es ? "Abrir el mapa de referencia sin alterar la partida" : "Open the reference map without changing the flight");
         _systemTarget.Visible = !reference;
-        if (reference)
-        {
-            _systemContext.Text = (es ? "JPL aprox. · 8 planetas · " : "Approx. JPL · 8 planets · ") + _systemRenderer.SystemChartDateLabel;
-            _systemReference.TooltipText = es ? "Volver al mapa de vuelo para fijar destinos" : "Return to the flight map to set destinations";
-            _systemScale.Text = es ? "Escala esquemática · resto de cuerpos del juego" : "Schematic scale · other bodies from the game";
-        }
+        _systemMode.Text = reference
+            ? (es ? "Mapa de referencia · " : "Reference map · ") + _systemRenderer.SystemChartDateLabel
+            : (es ? "Mapa de vuelo" : "Flight map");
+        _systemScale.Text = _systemRenderer.UsesSystemOverviewScale(size)
+            ? (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
+            : (es ? "Distancias proporcionales · tamaños esquemáticos" : "Proportional distances · schematic sizes");
+        _systemInfo.AccessibilityName = es ? "Información del mapa" : "Map information";
+        _systemInfo.TooltipText = es ? "Información del mapa" : "Map information";
+        _systemInfoBody.Text = reference
+            ? (es ? "Posiciones de ocho planetas: JPL aproximado.\nLos demás cuerpos usan el modelo del juego.\nLa nave y los destinos están en el mapa de vuelo."
+                  : "Positions of eight planets: approximate JPL data.\nOther bodies use the game model.\nYour ship and destinations are on the flight map.")
+            : (es ? "Centra un cuerpo o fíjalo como destino.\nLa vista de referencia no cambia tu vuelo."
+                  : "Focus a body or set it as a destination.\nReference view does not change your flight.");
+        _systemInfo.AccessibilityDescription = _systemMode.Text + ". " + _systemInfoBody.Text + " " + _systemScale.Text;
         _systemTarget.Text = fixedTarget
             ? (es ? "Quitar destino" : "Clear destination") : (es ? "Fijar destino" : "Set destination");
         _systemTarget.Disabled = !fixedTarget && (chosen is null || chosen.Parent is null || chosen == Sim.CurrentBody);
-        _systemCard.Size = _systemCard.GetCombinedMinimumSize();
-        _systemCard.Position = new Vector2(Mathf.Max(12, (size.X - _systemCard.Size.X) * .5f),
-            Mathf.Max(0, size.Y - 12 - _systemCard.Size.Y));
+        Vector2 minimum = _systemCard.GetCombinedMinimumSize();
+        _systemCard.Size = minimum;
+        _systemCard.Position = new Vector2((size.X - _systemCard.Size.X) * .5f,
+            Mathf.Max(0, size.Y - 10 - _systemCard.Size.Y));
+        _systemInfo.SetPressedNoSignal(_systemInfoPanel.Visible);
+        if (_systemInfoPanel.Visible)
+        {
+            float helpWidth = Math.Max(1f, Math.Min(330f, size.X - 24f));
+            _systemInfoBody.CustomMinimumSize = new Vector2(Math.Max(1f, helpWidth - 18f), 0);
+            _systemInfoPanel.Size = new Vector2(helpWidth, _systemInfoPanel.GetCombinedMinimumSize().Y);
+            _systemInfoPanel.Position = new Vector2(Mathf.Clamp(_systemCard.Position.X + _systemCard.Size.X
+                    - _systemInfoPanel.Size.X, 12f, Math.Max(12f, size.X - 12f - _systemInfoPanel.Size.X)),
+                Mathf.Max(0, _systemCard.Position.Y - _systemInfoPanel.Size.Y - 6));
+        }
     }
 
     private Button MapButtonProxy(CelestialBody body)
@@ -193,6 +296,7 @@ public partial class Hud
         SetSystemFocusStyle(b);
         b.Pressed += () => _selectSystemBody!(body);
         _systemExplorer!.AddChild(b);
+        _systemExplorer.MoveChild(b, _systemCard.GetIndex());
         return b;
     }
 }
