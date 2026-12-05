@@ -98,7 +98,7 @@ public partial class Main
                 && flight.Throttle == 0 && peri is >= 9_000 and < 26_000
                 && Math.Abs(C22Shadow(shield, shadow) - 1) < 1e-8 && C22Shadow(command, shadow) < 1e-8
                 && chutes.All(part => C22Shadow(part, shadow) < 1e-8),
-                "Espacio no dejo la capsula seca con todas las campanas geometricamente protegidas");
+                FormattableString.Invariant($"Separacion: peri={peri:F3} descartadas={discarded.All(part => !part.Attached)} combustible={ship.FuelMass:F6} alcanzable={ship.HasReachableFuel} potencia={flight.Throttle:F6} escudo={C22Shadow(shield, shadow):F6} mando={C22Shadow(command, shadow):F6} campanas={string.Join(",", chutes.Select(part => C22Shadow(part, shadow)))}"));
             GD.Print(FormattableString.Invariant(
                 $"MOONROUNDTRIPTST CAPSULE SEPARATION OK sameFlight=True retained={expectedCapsule} detached=5 peri={peri:F3} fuel=0 shieldedChutes={expectedChutes}"));
             await CoastHigh();
