@@ -1,3 +1,4 @@
+using Ors.Core.Crew;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
 using Ors.Core.World;
@@ -20,6 +21,46 @@ namespace Ors.Core.Physics;
 public sealed class VesselFleet
 {
     private readonly List<FlightSimulator> _simulators = new();
+    // Memoria reutilizada sólo durante la planificación en rieles.
+    private readonly List<FlightSimulator> _railsLive = new();
+    private readonly List<double> _railsCuts = new();
+    private readonly List<ConicOrbit?> _railsOrbits = new();
+    /// <summary>Distancia mínima de seguridad entre centros antes de volver a física.</summary>
+    public const double RailsProximityMargin = 100.0;
+    /// <summary>Motivo del último corte automático, válido hasta el siguiente avance.</summary>
+    public WarpStopReason LastWarpStop { get; private set; }
+    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm, ClockMismatch, Eva }
+
+    /// <summary>Instante absoluto de la alarma, en segundos de misión.</summary>
+    public double? AlarmTime { get; private set; }
+
+    public bool TrySetAlarm(double delaySeconds)
+    {
+        if (Active is not { Mode: not FlightMode.Destroyed } active
+            || !double.IsFinite(delaySeconds) || delaySeconds <= 0) return false;
+        double time = active.Time + delaySeconds;
+        if (!double.IsFinite(time) || time <= active.Time) return false;
+        AlarmTime = time;
+        return true;
+    }
+
+    public void CancelAlarm() => AlarmTime = null;
+
+    /// <summary>Restaura el instante absoluto; una alarma vencida se resolverá en el siguiente avance.</summary>
+    public void RestoreAlarm(double? time)
+    {
+        if (time is double value && (!double.IsFinite(value) || value < 0))
+            throw new ArgumentOutOfRangeException(nameof(time));
+        AlarmTime = time;
+    }
+
+    private void FinishAlarm()
+    {
+        AlarmTime = null;
+        Warp.Reset();
+        foreach (var simulator in _simulators) simulator.StopFleetRails();
+        LastWarpStop = WarpStopReason.Alarm;
+    }
     private readonly SolarSystem _system;
     private FlightDifficulty _difficulty = FlightDifficulty.Default;
     private SandboxOptions _sandbox = SandboxOptions.None;
@@ -120,6 +161,11 @@ public sealed class VesselFleet
     public void Clear()
     {
         _simulators.Clear();
+        _railsLive.Clear();
+        _railsCuts.Clear();
+        _railsOrbits.Clear();
+        LastWarpStop = WarpStopReason.None;
+        CancelAlarm();
         Active = null;
     }
 
@@ -151,9 +197,60 @@ public sealed class VesselFleet
     /// </summary>
     public void Advance(double realDeltaSeconds)
     {
-        if (realDeltaSeconds <= 0)
+        LastWarpStop = WarpStopReason.None;
+        if (!double.IsFinite(realDeltaSeconds) || realDeltaSeconds <= 0)
         {
             return;
+        }
+
+        // Un índice solo representa el mismo factor si todas las escaleras
+        // tienen el mismo límite físico, incluido el elegido en ajustes.
+        foreach (var simulator in _simulators)
+        {
+            if (simulator.Warp.MaxPhysicsIndex != Warp.MaxPhysicsIndex)
+                simulator.Warp.SetMaxPhysicsIndex(Warp.MaxPhysicsIndex);
+        }
+
+        // La EVA de cualquier nave viva impide acelerar toda la flota.
+        if (Warp.Index != 0 && _simulators.Any(s => s.Mode != FlightMode.Destroyed
+            && CrewRoster.Find(s.Vessel)?.Outside is not null))
+        {
+            Warp.Reset();
+            LastWarpStop = WarpStopReason.Eva;
+        }
+
+        // No se propaga en rieles una flota cuyos relojes ya divergen:
+        // el salto independiente no puede reparar la diferencia existente.
+        if (!Warp.IsPhysicsMode && !IsSynchronized)
+        {
+            Warp.Reset();
+            LastWarpStop = WarpStopReason.ClockMismatch;
+        }
+
+        // Antes de mover ninguna nave, una negativa inmediata a los rieles
+        // obliga a toda la flota viva a usar el mismo tiempo real.
+        if (!Warp.IsPhysicsMode && _simulators.Count(s => s.Mode != FlightMode.Destroyed) > 1
+            && _simulators.Any(s => s.Mode != FlightMode.Destroyed
+                && (s.Mode is FlightMode.Landed or FlightMode.Splashed
+                    || s.CurrentBody.IsInsideAtmosphere(s.RigidBody.Position)
+                    || !Warp.CanWarpAtAltitude(s.CurrentBody, s.AltitudeAboveSeaLevel, s.VerticalSpeed >= 0)
+                    || s.CurrentOrbit is null)))
+        {
+            Warp.Reset();
+            LastWarpStop = WarpStopReason.Restriction;
+        }
+
+        // Recorta el avance, no adelanta el reloj a mano. Los cortes de
+        // seguridad anteriores a la alarma siguen teniendo prioridad.
+        if (AlarmTime is double alarm && Active is { Mode: not FlightMode.Destroyed } active)
+        {
+            double remaining = alarm - active.Time;
+            if (remaining <= 1e-8)
+            {
+                FinishAlarm();
+                return;
+            }
+            realDeltaSeconds = Math.Min(realDeltaSeconds, remaining / Warp.Speed);
         }
 
         foreach (var simulator in _simulators)
@@ -161,12 +258,100 @@ public sealed class VesselFleet
             simulator.Warp.SetIndex(Warp.Index);
         }
 
-        foreach (var simulator in _simulators)
+        if (Warp.IsPhysicsMode || !TryAdvanceSharedRails(realDeltaSeconds))
         {
-            simulator.Advance(realDeltaSeconds);
+            bool requestedRails = !Warp.IsPhysicsMode;
+            foreach (var simulator in _simulators)
+                simulator.Advance(realDeltaSeconds);
+            if (requestedRails && _simulators.Any(s => s.Mode != FlightMode.Destroyed && s.Warp.IsPhysicsMode))
+            {
+                Warp.Reset();
+                LastWarpStop = WarpStopReason.Restriction;
+                foreach (var simulator in _simulators) simulator.StopFleetRails();
+            }
         }
 
+        if (AlarmTime is double deadline && Active is { } clock && clock.Time >= deadline - 1e-8)
+            FinishAlarm();
+
         ResolveCollisions();
+    }
+
+    private bool TryAdvanceSharedRails(double realDeltaSeconds)
+    {
+        _railsLive.Clear();
+        _railsCuts.Clear();
+        _railsOrbits.Clear();
+        foreach (var simulator in _simulators)
+            if (simulator.Mode != FlightMode.Destroyed) _railsLive.Add(simulator);
+
+        // No se oculta una desincronización previa moviendo una nave en el tiempo.
+        if (_railsLive.Count <= 1)
+        {
+            _railsLive.Clear();
+            return false;
+        }
+        double now = _railsLive[0].Time;
+        foreach (var simulator in _railsLive)
+        {
+            if (System.Math.Abs(simulator.Time - now) < 1e-6) continue;
+            _railsLive.Clear();
+            return false;
+        }
+
+        double target = now + realDeltaSeconds * Warp.Speed;
+        double first = target;
+        bool blocked = false;
+        foreach (var simulator in _railsLive)
+        {
+            double cut = simulator.PreviewRailsBlockingTime(target);
+            _railsCuts.Add(cut);
+            _railsOrbits.Add(simulator.Mode == FlightMode.OnRails ? simulator.RailsOrbit ?? simulator.CurrentOrbit : simulator.CurrentOrbit);
+            if (double.IsFinite(cut) && cut <= first)
+            {
+                first = cut;
+                blocked = true;
+            }
+        }
+
+        // Se anticipa el encuentro con otra nave en el mismo marco orbital.
+        // La búsqueda conserva el horizonte más corto, incluidos los cortes de cuerpos.
+        for (int i = 0; i < _railsLive.Count; i++)
+        {
+            for (int j = i + 1; j < _railsLive.Count; j++)
+            {
+                if (_railsLive[i].CurrentBody != _railsLive[j].CurrentBody) continue;
+                if (_railsOrbits[i] is not { } a || _railsOrbits[j] is not { } b) continue;
+                double limit = Math.Max(RailsProximityMargin,
+                    VesselCollision.BoundingRadius(_railsLive[i].Vessel)
+                    + VesselCollision.BoundingRadius(_railsLive[j].Vessel) + RailsProximityMargin);
+                double near = RailsEncounterBoundary.FirstEntryOrSafeLimit(a, b, limit, now, first);
+                if (!double.IsFinite(near) || near > first) continue;
+                first = near;
+                blocked = true;
+                LastWarpStop = WarpStopReason.VesselProximity;
+            }
+        }
+
+        for (int i = 0; i < _railsLive.Count; i++)
+        {
+            double cut = _railsCuts[i];
+            _railsLive[i].AdvanceFleetRailsTo(first,
+                double.IsFinite(cut) && cut <= first ? cut : double.NaN);
+            blocked |= _railsLive[i].Warp.IsPhysicsMode;
+        }
+
+        if (blocked)
+        {
+            if (LastWarpStop == WarpStopReason.None) LastWarpStop = WarpStopReason.OrbitalEvent;
+            Warp.Reset();
+            foreach (var simulator in _railsLive) simulator.StopFleetRails();
+        }
+
+        _railsLive.Clear();
+        _railsCuts.Clear();
+        _railsOrbits.Clear();
+        return true;
     }
 
     /// <summary>
@@ -179,19 +364,20 @@ public sealed class VesselFleet
     ///
     /// Se resuelve una sola vez por paso: <see cref="VesselCollision.Resolve"/>
     /// ya corrige la posicion la penetracion medida, asi que el contacto no se
-    /// repite en el paso siguiente. No hace falta filtrar el modo aqui: el
-    /// propio <see cref="VesselCollision.Resolve"/> solo actua sobre naves en
-    /// fisica y sobre el mismo cuerpo central.
+    /// repite en el paso siguiente. Se filtra antes de consultar el atraque:
+    /// el contacto sólo puede actuar entre naves en física del mismo cuerpo.
     /// </summary>
     private void ResolveCollisions()
     {
         for (int i = 0; i < _simulators.Count; i++)
         {
             FlightSimulator first = _simulators[i];
+            if (first.Mode != FlightMode.Physics) continue;
 
             for (int j = i + 1; j < _simulators.Count; j++)
             {
                 FlightSimulator second = _simulators[j];
+                if (second.Mode != FlightMode.Physics || first.CurrentBody != second.CurrentBody) continue;
 
                 if (DockingRules.CanDock(
                         first.Vessel,
@@ -208,19 +394,21 @@ public sealed class VesselFleet
         }
     }
 
-    /// <summary>Todas las naves comparten el mismo instante de mision.</summary>
+    /// <summary>Las naves vivas comparten el mismo instante de misión.</summary>
     /// <remarks>Se queda: la comprueban las pruebas de flota; el HUD de flota deberia avisar si se desincronizan.</remarks>
     public bool IsSynchronized
     {
         get
         {
-            if (_simulators.Count <= 1)
+            double? first = null;
+            foreach (var simulator in _simulators)
             {
-                return true;
+                if (simulator.Mode == FlightMode.Destroyed) continue;
+                if (!double.IsFinite(simulator.Time)) return false;
+                first ??= simulator.Time;
+                if (System.Math.Abs(simulator.Time - first.Value) >= 1e-6) return false;
             }
-
-            double first = _simulators[0].Time;
-            return _simulators.All(s => System.Math.Abs(s.Time - first) < 1e-6);
+            return true;
         }
     }
 }

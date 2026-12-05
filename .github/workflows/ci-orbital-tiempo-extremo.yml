@@ -1,0 +1,148 @@
+name: ORBITAL · Tiempo extremo en ventana Windows
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'game/Scripts/**'
+      - 'src/Ors.Core/Physics/**'
+      - 'src/Ors.Core/World/CelestialBody.cs'
+      - 'tests/Ors.Core.Tests/*Warp*.cs'
+      - 'tests/Ors.Core.Tests/*Rails*.cs'
+      - 'tests/Ors.Core.Tests/FleetAlarmTests.cs'
+      - 'tools/auditar-mutaciones-tiempo.ps1'
+      - '.github/workflows/ci-orbital-tiempo-extremo.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'game/Scripts/SelfTest.Fps.cs'
+      - 'game/Scripts/Hud.CompactMap.cs'
+      - 'game/Scripts/Main.CompactMapTest.cs'
+      - 'game/Scripts/WorldRenderer.MapReadability.cs'
+      - 'src/Ors.Core/Physics/VesselFleet.cs'
+      - 'src/Ors.Core/Physics/Rails*.cs'
+      - 'src/Ors.Core/Physics/FlightSimulator.cs'
+      - 'src/Ors.Core/Physics/TimeWarpController.cs'
+      - 'src/Ors.Core/World/CelestialBody.cs'
+      - 'tests/Ors.Core.Tests/*Warp*.cs'
+      - 'tests/Ors.Core.Tests/*Rails*.cs'
+      - 'tests/Ors.Core.Tests/FleetAlarmTests.cs'
+      - 'tools/auditar-mutaciones-tiempo.ps1'
+      - '.github/workflows/ci-orbital-tiempo-extremo.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tiempo-extremo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GODOT_VERSION: '4.7.2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx --configuration Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Force -Path (Join-Path $env:RUNNER_TEMP 'ors-tiempo-export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Falló la exportación' }
+          "ORS_TIME_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Comprobar mandos de tiempo y alarmas en dos tamaños
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Force -Path 'evidencia-tiempo').FullName
+          foreach ($language in @('es','en')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-tiempo-" + [guid]::NewGuid()))).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_MAIN_MAP_READABILITY='1'
+            $env:ORS_MAIN_MAP_WARP_STEPS='1'
+            $env:ORS_MAIN_MAP_ENGLISH=if ($language -eq 'en') { '1' } else { '0' }
+            $env:ORS_MAIN_MAP_CAPTURE_DIR=$out
+            $env:ORS_MAIN_MAP_CAPTURE_NAME="reloj-$language"
+            $log=Join-Path $out "reloj-$language.log"
+            $p=Start-Process -FilePath $env:ORS_TIME_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_TIME_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--main-compact-map-test')
+            try {
+              if (!$p.WaitForExit(240000)) { throw "Tiempo agotado $language" }
+              $p.Refresh()
+              $trace=Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPWARPSTEPS OK' -or $trace -notmatch 'MAINCOMPACTMAP OK') { throw "Falló el mapa $language" }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+              Remove-Item -LiteralPath $profile -Recurse -Force
+            }
+          }
+      - name: Medir ocho naves a máxima aceleración sin FPS artificiales
+        if: always() && env.ORS_TIME_EXE != ''
+        shell: pwsh
+        run: |
+          Remove-Item Env:ORS_MAIN_MAP_READABILITY,Env:ORS_MAIN_MAP_WARP_STEPS,Env:ORS_MAIN_MAP_ENGLISH,Env:ORS_MAIN_MAP_CAPTURE_DIR,Env:ORS_MAIN_MAP_CAPTURE_NAME -ErrorAction SilentlyContinue
+          $out=(New-Item -ItemType Directory -Force -Path 'evidencia-tiempo').FullName
+          $profile=(New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-fps-" + [guid]::NewGuid()))).FullName
+          $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+          $log=Join-Path $out 'rieles-max.log'
+          $p=Start-Process -FilePath $env:ORS_TIME_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_TIME_EXE) -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--log-file',('"{0}"' -f $log),'--','--fps-instrument','--fps-escenario=rieles-max','--fps-ventana-s=10')
+          try {
+            if (!$p.WaitForExit(120000)) { throw 'Tiempo agotado en el banco FPS' }
+            $p.Refresh()
+            $trace=Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or $trace -notmatch 'FPSTEST escenario=rieles-max .*naves=8 .*sincronizadas=True .*ok=True') { throw 'No se acreditó la medición' }
+            if ($trace -match 'fps_medios=([0-9.]+)') {
+              $fps=[double]::Parse($Matches[1], [cultureinfo]::InvariantCulture)
+              "FPS del agente: $fps; objetivo 60; alcanzado=$($fps -ge 60). No equivale al equipo del jugador." | Tee-Object -FilePath (Join-Path $out 'resultado.txt')
+            }
+          } finally {
+            if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+            $p.Dispose()
+            Remove-Item -LiteralPath $profile -Recurse -Force
+          }
+      - name: Conservar las evidencias
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-tiempo-extremo
+          path: evidencia-tiempo/
+          if-no-files-found: warn
+          retention-days: 7
+
+  mutaciones:
+    name: Auditoría negativa del tiempo acelerado
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Exigir fallos reales y restaurar el código
+        shell: pwsh
+        run: pwsh -File tools/auditar-mutaciones-tiempo.ps1
+      - name: Conservar pruebas base, mutaciones y restauración
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mutaciones-tiempo
+          path: evidencia-mutaciones-tiempo/
+          if-no-files-found: warn
+          retention-days: 7

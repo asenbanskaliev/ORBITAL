@@ -1345,7 +1345,23 @@ public static partial class SelfTest
             Key.H, evaKeySim, evaKeyVessel, out bool evaBackExited, out string evaBackMessage);
         bool evaInside = evaKeyRoster.Outside is null;
         bool evaOtherKey = !Main.ApplyEvaKey(Key.G, evaKeySim, evaKeyVessel, out _, out _);
-
+        // Mismo mando tras reabrir el vuelo: salir en H, guardar la EVA
+        // y comprobar que el viaje de vuelta sólo se produce en su escotilla.
+        bool evaSecondExit = Main.ApplyEvaKey(Key.H, evaKeySim, evaKeyVessel,
+            out bool evaSecondExited, out _);
+        var evaSavedMember = evaKeyRoster.Outside;
+        if (evaSavedMember is not null)
+        {
+            evaSavedMember.ConsumeOxygen(7);
+            evaSavedMember.ConsumePropellant(5);
+        }
+        var reopenedEva = SaveGameService.Load(
+            SaveGameService.ToJson(SaveGameService.Capture(evaKeySim)), system);
+        var reopenedRoster = CrewRoster.Of(reopenedEva.Vessel);
+        var reopenedMember = reopenedRoster.Outside;
+        bool evaReopened = evaSecondExit && evaSecondExited && reopenedMember is not null
+            && reopenedMember.OxygenSeconds == evaSavedMember?.OxygenSeconds
+            && reopenedMember.Propellant == evaSavedMember?.Propellant;
         var emptyCrewVessel = new Vessel("Sin tripulacion");
         emptyCrewVessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
         var emptyCrewSim = new FlightSimulator(
@@ -1360,16 +1376,33 @@ public static partial class SelfTest
         bool emptyEvaHandled = Main.ApplyEvaKey(
             Key.H, emptyCrewSim, emptyCrewVessel, out bool emptyEvaExited, out string emptyEvaMessage);
 
+        var reopenedFleet = new VesselFleet(system);
+        reopenedFleet.Adopt(reopenedEva);
+        reopenedFleet.Adopt(emptyCrewSim);
+        var focusedNeighbor = Main.CycleFleetToNext(reopenedFleet, reopenedEva);
+        bool evaNeighborHandled = Main.ApplyEvaKey(Key.H, focusedNeighbor, focusedNeighbor.Vessel,
+            out bool evaNeighborExited, out _);
+        var focusedOwner = Main.CycleFleetToNext(reopenedFleet, focusedNeighbor);
+        bool evaFocusIsolated = focusedNeighbor == emptyCrewSim && focusedOwner == reopenedEva
+            && evaNeighborHandled && !evaNeighborExited && reopenedRoster.Outside == reopenedMember;
+        bool evaReopenedHandled = Main.ApplyEvaKey(Key.H, focusedOwner, focusedOwner.Vessel,
+            out bool evaReopenedExited, out string evaReopenedMessage);
+        bool evaReopenedBack = evaReopenedHandled && !evaReopenedExited
+            && reopenedRoster.Outside is null && reopenedMember?.State == CrewState.Inside
+            && evaReopenedMessage == "Tripulante 1 volvio a bordo.";
+
         bool evaOk = evaHandled && evaExited && evaOutside
                      && evaExitMessage == "Tripulante 1 salio de la nave."
                      && evaBackHandled && !evaBackExited && evaInside
                      && evaBackMessage == "Tripulante 1 volvio a bordo."
                      && evaOtherKey
+                     && evaReopened && evaFocusIsolated && evaReopenedBack
                      && emptyEvaHandled && !emptyEvaExited
                      && emptyEvaMessage == "No queda tripulacion a bordo.";
 
         bool keysOk = pauseOk && targetOk && nodeOk && transferOk && evaOk;
 
+        GD.Print($"MIXEDTEST EVA GUARDADA reapertura={evaReopened} foco={evaFocusIsolated} regreso={evaReopenedBack}");
         GD.Print($"MIXEDTEST 11 teclas pausa={pauseOk} destino={targetOk} " +
                  $"ejecutar={nodeOk} transferir={transferOk} eva={evaOk} ok={keysOk}");
         GD.Print($"MIXEDTEST 11a destino={firstTarget?.CodeName}->{secondTarget?.CodeName}->" +
@@ -1979,8 +2012,24 @@ public static partial class SelfTest
         double windowWait = windowPlan?.WaitTime(windowNow) ?? -1.0;
         int windowWarpBefore = windowSim.Warp.Index;
 
+        var windowFleet = new VesselFleet(system);
+        windowFleet.Adopt(windowSim);
+        var lowVessel = new Vessel("Ventana bloqueada");
+        lowVessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        var lowFlight = windowFleet.Add(lowVessel, earth,
+            new OrbitalState(windowNow, new Vec2d(earth.Radius + 1000, 0), Vec2d.Zero));
+        bool lowHandled = Main.ApplyWindowKey(Key.G, true, windowSim, windowPlan,
+            out double lowJumped, out string lowMessage, windowFleet);
+        bool windowBlocked = lowHandled && lowJumped == 0 && windowSim.Time == windowNow
+            && lowFlight.Time == windowNow && lowMessage.StartsWith("Salto no disponible:");
+        windowFleet.Remove(lowFlight);
+
+        var companion = new Vessel("Compañera");
+        companion.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        var companionOrbit = ConicOrbit.Circular(earth.Radius + 100_000, earth.Mass, windowNow, 1);
+        var companionFlight = windowFleet.Add(companion, earth, companionOrbit.Origin);
         bool windowHandled = Main.ApplyWindowKey(
-            Key.G, shiftHeld: true, windowSim, windowPlan, out double windowJumped, out string windowMessage);
+            Key.G, shiftHeld: true, windowSim, windowPlan, out double windowJumped, out string windowMessage, windowFleet);
 
         double windowArrived = windowSim.Time;
         int windowWarpAfter = windowSim.Warp.Index;
@@ -2009,7 +2058,10 @@ public static partial class SelfTest
                           && windowEmptyArrived == windowBeforeEmpty
                           && windowEmptyMessage == "No hay plan de transferencia.";
 
-        bool windowKeyOk = windowArrives && windowIdle && windowPlainKey && windowOtherKey;
+        bool windowKeyOk = windowArrives && windowIdle && windowPlainKey && windowOtherKey
+            && windowBlocked && windowFleet.IsSynchronized
+            && System.Math.Abs(companionFlight.Time - windowArrived) < 1e-6;
+        GD.Print($"MIXEDTEST 16b flota sincronizada={windowFleet.IsSynchronized} bloqueo={windowBlocked} ok={windowKeyOk}");
 
         GD.Print($"MIXEDTEST 16 ventana salto={windowHandled} plan={windowPlan is not null} " +
                  $"espera={windowWait:0} s saltado={windowJumped:0} s " +

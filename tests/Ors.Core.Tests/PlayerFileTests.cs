@@ -55,6 +55,100 @@ public class PlayerFileTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VersionFutura_SobreviveVariosGuardadosSinPerderSusBytes(bool fleet)
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        string future = fleet
+            ? """{"Version":2,"Vessels":[{"Version":99,"Unknown":"dato futuro"},{"Version":6}]}"""
+            : """{"Version":99,"Unknown":"dato futuro"}""";
+        string current = fleet
+            ? """{"Vessels":[{"Version":6}]}"""
+            : """{"Version":6}""";
+        // Un archivo con BOM y codificación distinta debe conservarse byte a byte.
+        System.IO.File.WriteAllText(path, future, System.Text.Encoding.Unicode);
+        byte[] expected = System.IO.File.ReadAllBytes(path);
+        for (int i = 0; i < 4; i++) PlayerFile.Write(path, current);
+
+        string[] archives = System.IO.Directory.GetFiles(scratch.Root, "*.future-*");
+        Assert.Single(archives);
+        Assert.Equal(expected, System.IO.File.ReadAllBytes(archives[0]));
+        Assert.Equal(current, System.IO.File.ReadAllText(path));
+        Assert.Equal(current, System.IO.File.ReadAllText(path + PlayerFile.BackupSuffix));
+    }
+
+    [Fact]
+    public void RespaldoFuturoYaExistente_NoSePierdeAlRotar()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("carrera.json");
+        const string current = """{"Version":1,"Funds":100}""";
+        PlayerFile.Write(path, current);
+        string backup = path + PlayerFile.BackupSuffix;
+        System.IO.File.WriteAllText(backup, """{"Version":42,"Funds":98765,"Extra":true}""");
+        byte[] expected = System.IO.File.ReadAllBytes(backup);
+
+        PlayerFile.Write(path, current);
+
+        string archive = Assert.Single(System.IO.Directory.GetFiles(scratch.Root, "*.future-*"));
+        Assert.Equal(expected, System.IO.File.ReadAllBytes(archive));
+        Assert.Equal(current, System.IO.File.ReadAllText(backup));
+    }
+
+    [Fact]
+    public void ArchivoFuturo_NoSeSobrescribeSiNoPuedeArchivarse()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        const string future = """{"Version":99,"Extra":true}""";
+        const string current = """{"Version":6}""";
+        System.IO.File.WriteAllText(path, future);
+        byte[] bytes = System.IO.File.ReadAllBytes(path);
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        System.IO.Directory.CreateDirectory(path + ".future-" + hash);
+
+        Assert.ThrowsAny<System.IO.IOException>(() => PlayerFile.Write(path, current));
+        Assert.Equal(bytes, System.IO.File.ReadAllBytes(path));
+        Assert.False(System.IO.File.Exists(path + PlayerFile.BackupSuffix));
+    }
+
+    [Fact]
+    public void TemporalConIgualLongitudPeroBytesDistintos_NoSePublica()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        PlayerFile.Write(path, "anterior");
+        PlayerFile.Write(path, "vigente");
+        byte[] live = System.IO.File.ReadAllBytes(path);
+        byte[] backup = System.IO.File.ReadAllBytes(path + PlayerFile.BackupSuffix);
+        PlayerFile.FlushCompletedHook = temp => System.IO.File.WriteAllText(temp, "cambiado");
+        try
+        {
+            Assert.Throws<System.IO.IOException>(() => PlayerFile.Write(path, "propuesto"[..8]));
+        }
+        finally { PlayerFile.FlushCompletedHook = null; }
+        Assert.Equal(live, System.IO.File.ReadAllBytes(path));
+        Assert.Equal(backup, System.IO.File.ReadAllBytes(path + PlayerFile.BackupSuffix));
+        Assert.False(System.IO.File.Exists(path + PlayerFile.TempSuffix));
+    }
+
+    [Fact]
+    public void EscrituraPorEncimaDelLimite_NoDestruyeUnaPartidaValida()
+    {
+        using var scratch = new Scratch();
+        string path = scratch.File("partida.json");
+        PlayerFile.Write(path, "anterior");
+        PlayerFile.Write(path, "vigente");
+        Assert.Throws<PlayerFileTooLargeException>(() =>
+            PlayerFile.Write(path, new string('x', 1_048_577)));
+        Assert.Equal("vigente", System.IO.File.ReadAllText(path));
+        Assert.Equal("anterior", System.IO.File.ReadAllText(path + PlayerFile.BackupSuffix));
+        Assert.False(System.IO.File.Exists(path + PlayerFile.TempSuffix));
+    }
+
     [Fact]
     public void Escritura_DejaLaVersionAnteriorEnElRespaldo()
     {

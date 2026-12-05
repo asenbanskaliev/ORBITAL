@@ -126,6 +126,37 @@ public class PersistenceTests
         Assert.Equal(4, loaded.Warp.Index);
     }
 
+    [Theory]
+    [InlineData(4)]
+    [InlineData(8)]
+    public void GuardarEnRieles_ContinuaComoUnVueloSinInterrupcion(int index)
+    {
+        var world = DryWorld();
+        var body = world.Require("Tierra");
+        var orbit = ConicOrbit.Circular(body.Radius + 300_000, body.Mass);
+        var original = new FlightSimulator(world, TestVessels.SingleStage(), body,
+            new OrbitalState(0, orbit.PositionAt(0), orbit.VelocityAt(0)));
+        original.Warp.SetIndex(index);
+        const double frame = 1.0 / 60.0;
+        for (int i = 0; i < 120; i++) original.Advance(frame);
+        Assert.Equal(FlightMode.OnRails, original.Mode);
+
+        var loaded = SaveGameService.Load(
+            SaveGameService.ToJson(SaveGameService.Capture(original)), world);
+        Assert.Equal(index, loaded.Warp.Index);
+        for (int i = 0; i < 120; i++)
+        {
+            original.Advance(frame);
+            loaded.Advance(frame);
+        }
+
+        Assert.Equal(FlightMode.OnRails, loaded.Mode);
+        Assert.Equal(original.Time, loaded.Time, 6);
+        Assert.InRange((original.RigidBody.Position - loaded.RigidBody.Position).Magnitude, 0, .01);
+        Assert.InRange((original.RigidBody.Velocity - loaded.RigidBody.Velocity).Magnitude, 0, 1e-5);
+        Assert.Equal(original.Vessel.FuelMass, loaded.Vessel.FuelMass, 6);
+    }
+
     [Fact]
     public void GuardarYCargar_ConservaElAngulo()
     {

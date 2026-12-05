@@ -123,10 +123,18 @@ píxeles de la nave y necesita framebuffer, por eso se abre con ventana.
   última medición registrada del ciclo C23 deja 9 de 34 criterios visuales con
   veredicto medido y la matriz de recorrido de jugador sigue en 0 de 36 casos
   ejecutables (ítem 742).
-- **Persistencia**: un respaldo `.bak` escrito por una versión más nueva se
-  pierde en el segundo guardado (ítem 739) y la secuencia de escritura de
-  varios archivos no es atómica (ítem 740). Son decisiones abiertas del
-  propietario, con opciones y coste medidos en `analisis/DECISIONES-PENDIENTES.md`.
+- **Persistencia**: el PR #395 protege las versiones futuras explícitas del
+  archivo vivo y del respaldo con copias verificadas SHA-256, sin eliminar los
+  datos desconocidos (ítem 739). El PR #396 publica primero un diario íntegro
+  para recuperar conjuntamente las compras del editor (carrera, mejoras y
+  desafíos). Los lectores de esta compilación completan la transacción antes
+  de acceder al progreso; los archivos independientes no son atómicos para
+  lectores externos. El PR #400 extiende el diario a partida y desafíos;
+  el #401 verifica diez terminaciones reales del proceso y la recuperación
+  de una sola generación. El #402 añade ranuras de vuelo, autoguardado
+  configurable y transferencia de partidas; el #404, transferencia de planos.
+  Las ranuras no revierten la carrera ni los desafíos globales. Falta la
+  revisión externa y no se acredita resistencia a cortes eléctricos físicos.
 - **Exportación**: el exportador de Godot no emite el archivo de licencias, hay
   que redactarlo aparte (ciclo C24, tarea C24-A), el entorno limpio sigue
   abierto (ítem 730) y la regresión sobre el binario exportado no encontró

@@ -244,6 +244,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         Vessel? built = GameFlow.TakeVessel();
         bool wantsSave = GameFlow.TakeStartFromSave();
+        PreparedArchive? archive = GameFlow.TakeArchive();
 
         // El mundo y el progreso de tutoriales que dicta la partida solo se leen
         // al continuar. Una partida nueva arranca con los ajustes vigentes y el
@@ -251,32 +252,45 @@ public partial class Main : Node2D, IFixedKeySink
         WorldSettings factoryWorld = FactoryWorld(wantsSave, GameFlow.Settings.Difficulty);
 
         string? systemError = null;
-        _world = WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
-        _system = LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
+        _world = archive?.Loaded.World ?? WorldForStart(GameFlow.SavePath, wantsSave, factoryWorld);
+        _system = archive?.Loaded.SolarSystem ?? LoadSolarSystem(GameFlow.SystemPath, _world, out systemError);
 
-        GameFlow.BeginTutorials(GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
+        GameFlow.BeginTutorials(archive?.Tutorials ?? GameFlow.TutorialsForStart(GameFlow.SavePath, wantsSave));
 
         List<FlightSimulator> loadedVessels = new();
         string? loadError = null;
         string? backupNotice = null;
         int? careerMissionsAtSave = null;
+        int activeIndexAtSave = 0;
+        double? alarmAtSave = null;
 
-        if (built is null && wantsSave)
+        if (archive is not null)
+        {
+            built = null;
+            loadedVessels = archive.Loaded.Vessels;
+            careerMissionsAtSave = archive.Loaded.CareerMissions;
+            activeIndexAtSave = archive.Loaded.ActiveIndex;
+            alarmAtSave = archive.Loaded.AlarmTime;
+            if (archive.FromBackup)
+                backupNotice = Localization.Current == Language.English ? "Backup loaded." : "Copia de respaldo cargada.";
+        }
+        else if (built is null && wantsSave)
         {
             try
             {
                 loadedVessels = LoadStartVessels(
-                    GameFlow.SavePath, _system, out bool fromBackup, out careerMissionsAtSave);
+                    GameFlow.SavePath, _system, out bool fromBackup, out careerMissionsAtSave,
+                    out activeIndexAtSave, out alarmAtSave);
                 backupNotice = BackupNoticeFor(fromBackup, GameFlow.SavePath);
             }
             catch (System.Exception error) when (
-                error is SaveGameException or FleetSaveException or System.IO.IOException)
+                error is SaveGameException or FleetSaveException or System.IO.IOException or System.UnauthorizedAccessException)
             {
                 loadError = error.Message;
             }
         }
 
-        FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[0] : null;
+        FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[activeIndexAtSave] : null;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
         _sim = loaded ?? new FlightSimulator(_system, _vessel, _system.Require("Earth"), SpawnState(_vessel));
@@ -311,6 +325,8 @@ public partial class Main : Node2D, IFixedKeySink
             _fleet.Adopt(_sim);
         }
 
+        _fleet.SetActive(activeIndexAtSave);
+        _fleet.RestoreAlarm(alarmAtSave);
         _renderer.Fleet = _fleet.Vessels;
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
@@ -332,6 +348,7 @@ public partial class Main : Node2D, IFixedKeySink
         _pause.ResumeRequested += ResumeGame;
         _pause.SaveRequested += SaveGame;
         _pause.LoadRequested += LoadGame;
+        _pause.ArchivesRequested += OpenFlightArchives;
         _pause.EditorRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Editor.tscn");
         _pause.MenuRequested += () => GetTree().ChangeSceneToFile("res://Scenes/Menu.tscn");
 
@@ -494,16 +511,14 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     internal static WorldSettings WorldForStart(string savePath, bool wantsSave, WorldSettings factory)
     {
-        if (!wantsSave || !System.IO.File.Exists(savePath))
-        {
-            return factory;
-        }
+        if (!wantsSave) return factory;
 
         try
         {
+            if (!PlayerFile.Exists(savePath)) return factory;
             return PlayerFile.Read(savePath, ReadWorldForStart, out _);
         }
-        catch (System.Exception exception) when (exception is SaveGameException or System.IO.IOException)
+        catch (System.Exception exception) when (exception is SaveGameException or System.IO.IOException or System.UnauthorizedAccessException)
         {
             return factory;
         }
@@ -584,6 +599,11 @@ public partial class Main : Node2D, IFixedKeySink
     internal static List<FlightSimulator> LoadStartVessels(
         string savePath, SolarSystem system, out bool fromBackup, out int? careerMissions)
         => FleetSaveService.LoadFile(savePath, system, out fromBackup, out careerMissions);
+
+    internal static List<FlightSimulator> LoadStartVessels(
+        string savePath, SolarSystem system, out bool fromBackup, out int? careerMissions,
+        out int activeIndex, out double? alarmTime)
+        => FleetSaveService.LoadFile(savePath, system, out fromBackup, out careerMissions, out activeIndex, out alarmTime);
 
     /// <summary>
     /// Aviso del respaldo con el que arranca la escena, o nulo si la partida se
@@ -852,14 +872,10 @@ public partial class Main : Node2D, IFixedKeySink
     {
         notice = null;
 
-        if (!System.IO.File.Exists(careerPath))
-        {
-            return CareerRules.NewCareer();
-        }
-
         CareerState career;
         try
         {
+            if (!PlayerFile.Exists(careerPath)) return CareerRules.NewCareer();
             // El lector del nucleo es el unico que abre el respaldo cuando el
             // archivo vivo no valida (items 709 y 716); la escena solo recoge si
             // hubo que usarlo para avisarlo.
@@ -875,13 +891,9 @@ public partial class Main : Node2D, IFixedKeySink
             return CareerRules.NewCareer();
         }
 
-        if (!System.IO.File.Exists(upgradePath))
-        {
-            return career;
-        }
-
         try
         {
+            if (!PlayerFile.Exists(upgradePath)) return career;
             CareerUpgrades.LoadFile(upgradePath, career, out bool fromBackup);
             string? upgradeNotice = BackupNoticeFor(fromBackup, upgradePath, localizeNotice);
 
@@ -951,7 +963,8 @@ public partial class Main : Node2D, IFixedKeySink
         // actualiza al final del fotograma. Con el campo, el mismo fotograma de
         // la salida todavia veia tripulacion a bordo y la nave recibia el giro
         // y el traslado que el jugador tenia apretados al bajarse.
-        bool evaActive = CrewRoster.Of(_vessel).Outside is not null;
+        _outside = CrewRoster.Of(_vessel).Outside;
+        bool evaActive = _outside is not null;
 
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
@@ -1067,6 +1080,24 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _fleet?.Advance(delta);
+        if (_fleet is { LastWarpStop: not VesselFleet.WarpStopReason.None } stoppedFleet)
+        {
+            bool spanish = Localization.Current != Language.English;
+            _hud.ShowMessage(stoppedFleet.LastWarpStop switch
+            {
+                VesselFleet.WarpStopReason.Eva => spanish
+                    ? "Tiempo real: tripulante afuera." : "Real time: crew outside.",
+                VesselFleet.WarpStopReason.ClockMismatch => spanish
+                    ? "Tiempo real: relojes de flota distintos." : "Real time: fleet clocks differ.",
+                VesselFleet.WarpStopReason.Alarm => spanish
+                    ? "Alarma: tiempo real." : "Alarm: real time.",
+                VesselFleet.WarpStopReason.VesselProximity => spanish
+                    ? "Tiempo real: otra nave próxima." : "Real time: nearby vessel.",
+                VesselFleet.WarpStopReason.OrbitalEvent => spanish
+                    ? "Tiempo real: evento orbital." : "Real time: orbital event.",
+                _ => spanish ? "Tiempo real: límite de seguridad." : "Real time: safety limit."
+            });
+        }
 
         // El motivo de la traccion lo produce el paso que acaba de correr: la
         // rueda solo se consulta con la nave apoyada, asi que en el aire el
@@ -1083,7 +1114,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         TryDock();
         AnnounceFlightEvents();
-        AdvanceCrew(delta);
+        AdvanceCrew();
         AdvanceChallenge();
         _hud.CareerText = Hud.FundsLine(_income?.Career.Funds);
         AdvanceFlightTutorial();
@@ -1100,6 +1131,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         _renderer.MapGiantWarpSpeed = Warp.Speed;
         _renderer.QueueRedraw();
+        TickAutoSave(delta);
     }
 
     public override void _UnhandledInput(InputEvent @event)
@@ -1190,7 +1222,7 @@ public partial class Main : Node2D, IFixedKeySink
         // la prueba de escena. Decrease ya existia en el nucleo y no tenia
         // llamador: el jugador podia subir y volver a x1, pero no bajar un
         // escalon sin reiniciar la escala.
-        if (ApplyTimeWarpKey(Warp, key.Keycode))
+        if (HandleManualWarpKey(key.Keycode))
         {
             return;
         }
@@ -1219,7 +1251,9 @@ public partial class Main : Node2D, IFixedKeySink
                 out LoadedSave? loadedGame,
                 out bool loadOk,
                 out string saveMessage,
-                GameFlow.Tutorials))
+                GameFlow.Tutorials,
+                _income?.Career.CompletedMissions,
+                _challengeProgress))
         {
             HandleSaveOutcome(loadedGame, loadOk, saveMessage);
             return;
@@ -1275,7 +1309,7 @@ public partial class Main : Node2D, IFixedKeySink
                 _sim,
                 _plan,
                 out _,
-                out string windowMessage))
+                out string windowMessage, _fleet))
         {
             _hud.ShowMessage(windowMessage);
             return;
@@ -1892,7 +1926,7 @@ public partial class Main : Node2D, IFixedKeySink
         }
     }
 
-    private void AdvanceCrew(double delta)
+    private void AdvanceCrew()
     {
         CrewRoster roster = CrewRoster.Of(_vessel);
 
@@ -1920,18 +1954,11 @@ public partial class Main : Node2D, IFixedKeySink
             }
         }
 
+        // El núcleo ya ha integrado la EVA en todos los subpasos.
+        if (_outside is { State: CrewState.Lost } lost)
+            _hud.ShowMessage($"{lost.Name} se quedo sin oxigeno.");
         CrewMember? outside = roster.Outside;
         _outside = outside;
-
-        if (outside is not null)
-        {
-            EvaRules.Advance(outside, _sim, delta);
-
-            if (outside.State == CrewState.Lost)
-            {
-                _hud.ShowMessage($"{outside.Name} se quedo sin oxigeno.");
-            }
-        }
 
         _hud.CrewText = roster.Count == 0
             ? string.Empty
@@ -2068,6 +2095,13 @@ public partial class Main : Node2D, IFixedKeySink
     /// cumplido: el tutorial no es un examen, es una guía, y el jugador tiene que
     /// enterarse de que lo logró sin ir a leer nada.
     /// </summary>
+    private void ResetFlightTutorialAfterLoad()
+    {
+        _flightTutorial = FlightTutorial.Create();
+        _flightTutorialRecorded = GameFlow.Tutorials.IsCompleted(FlightTutorial.TutorialId);
+        _hud.TutorialText = string.Empty;
+    }
+
     private void AdvanceFlightTutorial()
     {
         // Una partida que ya trae el tutorial de vuelo completado no lo vuelve a
@@ -2358,7 +2392,7 @@ public partial class Main : Node2D, IFixedKeySink
             List<FlightSimulator> vessels,
             SolarSystem solarSystem,
             WorldSettings world,
-            int? careerMissions)
+            int? careerMissions, int activeIndex = 0, double? alarmTime = null)
         {
             System.ArgumentNullException.ThrowIfNull(vessels);
             System.ArgumentNullException.ThrowIfNull(solarSystem);
@@ -2368,6 +2402,9 @@ public partial class Main : Node2D, IFixedKeySink
             SolarSystem = solarSystem;
             World = world;
             CareerMissions = careerMissions;
+            if (activeIndex < 0 || activeIndex >= vessels.Count) throw new System.ArgumentOutOfRangeException(nameof(activeIndex));
+            ActiveIndex = activeIndex;
+            AlarmTime = alarmTime;
         }
 
         /// <summary>Naves del archivo, ya construidas en <see cref="SolarSystem"/>.</summary>
@@ -2386,6 +2423,8 @@ public partial class Main : Node2D, IFixedKeySink
         /// después de ese archivo (item 712).
         /// </summary>
         public int? CareerMissions { get; }
+        public int ActiveIndex { get; }
+        public double? AlarmTime { get; }
     }
 
     /// <summary>
@@ -2448,7 +2487,8 @@ public partial class Main : Node2D, IFixedKeySink
         out bool ok,
         out string message,
         TutorialProgress? tutorials = null,
-        int? careerMissions = null)
+        int? careerMissions = null,
+        ChallengeProgress? challenges = null)
     {
         System.ArgumentNullException.ThrowIfNull(sim);
         System.ArgumentNullException.ThrowIfNull(system);
@@ -2467,7 +2507,7 @@ public partial class Main : Node2D, IFixedKeySink
                     // Se guarda la flota completa: si el jugador dejo dos naves
                     // en vuelo, perder una al cargar seria perder progreso sin
                     // avisar.
-                    SaveSlotService.Save(sim, fleet, path, tutorials, careerMissions);
+                    SaveSlotService.Save(sim, fleet, path, tutorials, careerMissions, challenges);
 
                     ok = true;
                     message = $"Partida guardada en {path}";
@@ -2480,14 +2520,13 @@ public partial class Main : Node2D, IFixedKeySink
                 return true;
 
             case KeyAction.Load:
-                if (!System.IO.File.Exists(path))
-                {
-                    message = "Todavia no hay ninguna partida guardada (F5 para guardar).";
-                    return true;
-                }
-
                 try
                 {
+                    if (!PlayerFile.Exists(path))
+                    {
+                        message = "Todavia no hay ninguna partida guardada (F5 para guardar).";
+                        return true;
+                    }
                     // El mundo del archivo manda tambien por esta puerta: es el
                     // mismo lector que usa el arranque al continuar, asi que las
                     // dos formas del archivo (partida individual y sobre de
@@ -2505,7 +2544,7 @@ public partial class Main : Node2D, IFixedKeySink
                     }
 
                     List<FlightSimulator> vessels = FleetSaveService.LoadFile(
-                        path, loadSystem, out _, out int? missionsAtSave);
+                        path, loadSystem, out _, out int? missionsAtSave, out int activeIndex, out double? alarmTime);
 
                     if (vessels.Count == 0)
                     {
@@ -2513,12 +2552,12 @@ public partial class Main : Node2D, IFixedKeySink
                         return true;
                     }
 
-                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave);
+                    loaded = new LoadedSave(vessels, loadSystem, loadSystem.Settings, missionsAtSave, activeIndex, alarmTime);
                     ok = true;
                     message = LoadMessage(worldChanged, systemNotice);
                 }
                 catch (System.Exception error) when (
-                    error is SaveGameException or FleetSaveException or System.IO.IOException)
+                    error is SaveGameException or FleetSaveException or System.IO.IOException or System.UnauthorizedAccessException)
                 {
                     message = $"No se pudo cargar: {error.Message}";
                 }
@@ -2803,7 +2842,8 @@ public partial class Main : Node2D, IFixedKeySink
         FlightSimulator sim,
         TransferPlan? plan,
         out double jumpedSeconds,
-        out string message)
+        out string message,
+        VesselFleet? fleet = null)
     {
         System.ArgumentNullException.ThrowIfNull(sim);
 
@@ -2823,18 +2863,44 @@ public partial class Main : Node2D, IFixedKeySink
             return true;
         }
 
+        var warp = fleet?.Warp ?? sim.Warp;
+        var candidate = new TimeWarpController(warp.MaxPhysicsIndex);
+        candidate.SetIndex(candidate.MaxIndex);
+        var live = fleet is null ? new[] { sim } :
+            fleet.Vessels.Where(v => v.Mode != FlightMode.Destroyed).ToArray();
+        if (sim.Mode == FlightMode.Destroyed || !live.Contains(sim)
+            || live.Any(v => System.Math.Abs(v.Time - sim.Time) >= 1e-6
+                || v.Mode is FlightMode.Landed or FlightMode.Splashed
+                || BlockRails(v, candidate, true) is not null))
+        {
+            message = "Salto no disponible: una nave no admite rieles o los relojes no coinciden.";
+            return true;
+        }
+
         double before = sim.Time;
         double planned = jump.Time - before;
-        int previousIndex = sim.Warp.Index;
+        int previousIndex = warp.Index;
 
-        sim.Warp.SetIndex(sim.Warp.MaxIndex);
-        sim.Advance(planned / sim.Warp.Speed);
-        sim.Warp.SetIndex(previousIndex);
+        warp.SetIndex(warp.MaxIndex);
+        if (fleet is null) sim.Advance(planned / warp.Speed);
+        else fleet.Advance(planned / warp.Speed);
 
         jumpedSeconds = sim.Time - before;
+        bool arrived = live.All(v => System.Math.Abs(v.Time - jump.Time) < 1e-6);
+        bool interrupted = !arrived || warp.IsPhysicsMode || live.Any(v => v.Warp.IsPhysicsMode);
+        if (interrupted)
+        {
+            warp.Reset();
+            foreach (var vessel in live) vessel.Warp.Reset();
+        }
+        else
+        {
+            warp.SetIndex(previousIndex);
+            foreach (var vessel in live) vessel.Warp.SetIndex(previousIndex);
+        }
 
-        message = jumpedSeconds + 1.0 < planned
-            ? $"Salto cortado en {jumpedSeconds:0} s: la trayectoria cruza la atmosfera o el terreno."
+        message = interrupted
+            ? $"Salto cortado en {jumpedSeconds:0} s: límite de seguridad orbital."
             : $"Salto a la ventana: {jumpedSeconds:0} s";
 
         return true;
@@ -4575,38 +4641,21 @@ public partial class Main : Node2D, IFixedKeySink
         notice = null;
         var progress = new ChallengeProgress();
 
-        if (System.IO.File.Exists(challengePath))
+        try
         {
-            try
+            if (PlayerFile.Exists(challengePath))
             {
                 progress = ChallengeProgress.LoadFile(challengePath, out bool fromBackup);
                 notice = BackupNoticeFor(fromBackup, challengePath);
             }
-            catch (System.Exception error) when (error is ChallengeException or System.IO.IOException)
-            {
-                progress = new ChallengeProgress();
-                notice = $"No se pudo leer el progreso de desafios ({error.Message}). Se empieza sin progreso.";
-            }
+        }
+        catch (System.Exception error) when (error is ChallengeException or System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            progress = new ChallengeProgress();
+            notice = $"No se pudo leer el progreso de desafios ({error.Message}). Se empieza sin progreso.";
         }
 
         return progress;
-    }
-
-    /// <summary>
-    /// Escribe el progreso de desafios en su archivo. Falla sin tirar el
-    /// guardado de la partida: si no se puede escribir, la partida ya esta
-    /// guardada y el aviso lo dice.
-    /// </summary>
-    private void SaveChallengeProgress()
-    {
-        try
-        {
-            PlayerFile.Write(GameFlow.ChallengePath, _challengeProgress.ToJson());
-        }
-        catch (System.Exception error)
-        {
-            _hud.ShowMessage($"La partida se guardo, pero no el progreso de desafios: {error.Message}");
-        }
     }
 
     /// <summary>
@@ -4681,46 +4730,38 @@ public partial class Main : Node2D, IFixedKeySink
             out bool ok,
             out string message,
             GameFlow.Tutorials,
-            _income?.Career.CompletedMissions);
+            _income?.Career.CompletedMissions,
+            _challengeProgress);
 
         HandleSaveOutcome(loaded, ok, message);
     }
 
     /// <summary>
-    /// Aplica lo que devolvio la tabla de la partida: reemplaza el vuelo cuando
-    /// hubo carga, escribe el progreso de desafios cuando hubo guardado y
-    /// muestra el aviso, que ya viene redactado por la tabla.
-    ///
-    /// El progreso de desafios va en su propio archivo, al lado de la partida:
-    /// <see cref="SaveGameService"/> no lo conoce y perderlo al cerrar el juego
-    /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
-    /// guardado salio bien.
+    /// Aplica la carga y muestra su aviso. El guardado confirma el vuelo y
+    /// los desafíos en la misma transacción antes de informar éxito.
     /// </summary>
     private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
     {
         if (loaded is not null)
         {
             ApplyLoadedFlight(loaded);
+            _autoSaveClock.Reset();
 
             // La economia no se relee al cargar: el saldo ya pago el aterrizaje
             // que este vuelo repite si la carrera tiene mas misiones que la foto
             // del archivo. La marca evita que se cobre dos veces (item 712).
             if (_income is not null && loaded.Vessels.Count > 0)
             {
-                _income.MarkLandingPaidIfCareerAdvanced(loaded.Vessels[0], loaded.CareerMissions);
+                _income.MarkLandingPaidIfCareerAdvanced(loaded.Vessels[loaded.ActiveIndex], loaded.CareerMissions);
             }
 
             // La partida que se acaba de cargar trae su propio progreso de
             // tutoriales: la memoria tenia el de la partida anterior.
             GameFlow.ReloadTutorials();
+            ResetFlightTutorialAfterLoad();
         }
 
         _hud.ShowMessage(message);
-
-        if (ok && loaded is null)
-        {
-            SaveChallengeProgress();
-        }
     }
 
     /// <summary>
@@ -4792,7 +4833,9 @@ public partial class Main : Node2D, IFixedKeySink
         // es el unico punto que cambia de mando. Dejarlos vivos hacia que el
         // piloto quemara en el lugar equivocado, o que reventara al ver el reloj
         // retrocedido.
-        ActivateFlight(loadedVessels[0]);
+        _fleet?.SetActive(loaded.ActiveIndex);
+        _fleet?.RestoreAlarm(loaded.AlarmTime);
+        ActivateFlight(loadedVessels[loaded.ActiveIndex]);
 
         // El simulador nuevo nace con los valores de fabrica: hay que
         // volver a aplicar dificultad termica y limite de tiempo acelerado.
@@ -4834,7 +4877,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         HandleSaveOutcome(loaded, ok: true, message: "Partida cargada (prueba).");
 
-        FlightSimulator expected = loaded.Vessels[0];
+        FlightSimulator expected = loaded.Vessels[loaded.ActiveIndex];
         var fallas = new System.Collections.Generic.List<string>();
 
         if (!ReferenceEquals(_sim, expected))

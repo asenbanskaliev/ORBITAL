@@ -4,6 +4,8 @@ using System.Globalization;
 using Godot;
 using Ors.Core.Numerics;
 using Ors.Core.Orbital;
+using Ors.Core.Physics;
+using Ors.Core.World;
 using Ors.Core.Text;
 
 namespace Ors.Game;
@@ -80,6 +82,53 @@ public partial class WorldRenderer
         // Una retícula hueca no se confunde con la flecha llena de la nave.
         DrawLine(center + new Vector2(-1.6f, 0), center + new Vector2(1.6f, 0), MapManeuverTraceInk, 1f, true);
         DrawLine(center + new Vector2(0, -1.6f), center + new Vector2(0, 1.6f), MapManeuverTraceInk, 1f, true);
+    }
+
+    internal readonly record struct WarpTransition(Vec2d Position, double Time);
+
+    // Predicción geométrica, no promesa de vuelo libre: empuje, encuentros y
+    // otras naves pueden obligar a abandonar rieles antes.
+    internal static WarpTransition? PredictWarpTransition(
+        ConicOrbit? orbit, CelestialBody body, double now, double horizon)
+    {
+        if (orbit is null || !double.IsFinite(now) || !(horizon > now)) return null;
+        double radius = body.TimewarpRadiusDescend;
+        if (orbit.PositionAt(now).Magnitude <= radius) return null;
+        double time = RailsRadialBoundary.FirstDescendingCrossing(orbit, radius, now, horizon);
+        if (!double.IsFinite(time)) return null;
+        return new WarpTransition(orbit.PositionAt(time), time);
+    }
+
+    private WarpTransition? CurrentWarpTransition()
+    {
+        if (!ReadableOrbitalMap || Sim.Mode is not (FlightMode.Physics or FlightMode.OnRails)
+            || Sim.CurrentOrbit is not { } orbit) return null;
+        double horizon = orbit.IsClosed ? Sim.Time + orbit.Period : orbit.PeriapsisPassageTime;
+        if (Prediction is { Count: > 0 } && Prediction[0].Body == Sim.CurrentBody
+            && Prediction[0].NextBody is not null && Prediction[0].EndTime > Sim.Time)
+            horizon = Math.Min(horizon, Prediction[0].EndTime);
+        return PredictWarpTransition(orbit, Sim.CurrentBody, Sim.Time, horizon);
+    }
+
+    private static readonly Color WarpTransitionInk = new(1f, .8f, .4f);
+
+    private void AddWarpTransitionLabel(MapDisc disc, Vector2 size)
+    {
+        if (CurrentWarpTransition() is not { } point) return;
+        Vector2 pixel = MapPoint(disc, point.Position);
+        if (new Rect2(Vector2.Zero, size).Grow(-8).HasPoint(pixel))
+            AddMapLabel(Localization.Current == Language.English ? "Physics ahead (est.)" : "Física prevista",
+                pixel + new Vector2(8, 0), size, WarpTransitionInk);
+    }
+
+    private void DrawWarpTransition(MapDisc disc, Vector2 size)
+    {
+        if (CurrentWarpTransition() is not { } point) return;
+        Vector2 pixel = MapPoint(disc, point.Position);
+        if (!new Rect2(Vector2.Zero, size).Grow(-8).HasPoint(pixel)) return;
+        DrawArc(pixel, 6, 0, Mathf.Tau, 24, WarpTransitionInk, 1.5f, true);
+        DrawLine(pixel + new Vector2(0, -3), pixel + new Vector2(0, 1), WarpTransitionInk, 1.5f, true);
+        DrawCircle(pixel + new Vector2(0, 3), 1, WarpTransitionInk);
     }
 
     internal readonly record struct ApsisReadout(Vec2d Position, double Altitude);

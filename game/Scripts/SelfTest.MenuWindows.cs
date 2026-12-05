@@ -73,7 +73,7 @@ public static partial class SelfTest
             var pause = new PauseMenu { Layer = 100 };
             parent.AddChild(pause);
             pause.Open();
-            await Capture("pausa", pause.PanelColumn, 6);
+            await Capture("pausa", pause.PanelColumn, 7);
             pause.Close();
             parent.RemoveChild(pause);
             pause.QueueFree();

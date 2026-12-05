@@ -40,17 +40,32 @@ public static class SaveSlotService
         VesselFleet? fleet,
         string path,
         TutorialProgress? tutorials = null,
-        int? careerMissions = null)
+        int? careerMissions = null,
+        Ors.Core.Challenges.ChallengeProgress? challenges = null)
     {
         ArgumentNullException.ThrowIfNull(simulator);
         ArgumentNullException.ThrowIfNull(path);
 
-        if (WritesFleetEnvelope(fleet))
-        {
-            FleetSaveService.Save(fleet!, path, tutorials, careerMissions);
-            return;
-        }
+        string content = CaptureJson(simulator, fleet, tutorials, careerMissions);
 
-        SaveGameService.Save(simulator, path, tutorials, careerMissions);
+        if (challenges is not null)
+        {
+            // Validar el vuelo con su propio sistema antes de confirmar el diario.
+            // La recuperación posterior comprueba integridad y esquema.
+            _ = FleetSaveService.Restore(FleetSaveService.FromJson(content), simulator.World);
+            ProgressTransaction.SaveFlight(path, content, challenges);
+        }
+        else
+            PlayerFile.Write(path, content);
+    }
+
+    internal static string CaptureJson(FlightSimulator simulator, VesselFleet? fleet,
+        TutorialProgress? tutorials, int? careerMissions)
+    {
+        if (WritesFleetEnvelope(fleet))
+            return FleetSaveService.ToJson(FleetSaveService.Capture(fleet!, tutorials, careerMissions));
+        var save = SaveGameService.Capture(simulator, tutorials, careerMissions);
+        save.AlarmTime = fleet?.AlarmTime;
+        return SaveGameService.ToJson(save);
     }
 }

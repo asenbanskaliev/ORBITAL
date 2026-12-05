@@ -16,6 +16,10 @@ public partial class Hud
     private readonly Button[] _compactWarpButtons = new Button[MapWarpRates.Length];
     private Func<int, MapWarpChoice>? _readMapWarpChoice;
     private Label _compactWarpReason = null!;
+    private Func<double?>? _readMapAlarm;
+    private Button _mapAlarmButton = null!;
+    private OptionButton _mapAlarmDelay = null!;
+    private static readonly int[] MapAlarmMinutes = { 1, 5, 15, 60, 360 };
 
 
     private Func<(MapHudView View, double Clock, bool Physics)>? _mapPresentation;
@@ -29,6 +33,7 @@ public partial class Hud
     private Label _compactMapAltitude = null!;
     private Label _compactMapFuel = null!;
     private Label _compactMapClock = null!;
+    private Label _compactWarpMode = null!;
     private Label _compactMapStatus = null!;
     private Label _compactMapTarget = null!;
     private Label _compactMapApproach = null!;
@@ -53,13 +58,15 @@ public partial class Hud
         Action realTime, Action switchView, Action nextTarget, Action clearTarget,
         Func<bool> apsidesVisible, Action toggleApsides, Func<int, MapWarpChoice> readWarpChoice,
         Action<int> selectWarp, Func<bool> hasProjectedTrace, Func<int, MapWarpChoice> readWarpStep,
-        Action<int> selectWarpStep, Action openMap, Func<bool> canOpenMap)
+        Action<int> selectWarpStep, Action openMap, Func<bool> canOpenMap,
+        Func<double?> readAlarm, Action<double> setAlarm)
     {
         _hasProjectedTrace = hasProjectedTrace;
         _readMapWarpStep = readWarpStep;
         _mapPresentation = readPresentation;
         _apsidesVisible = apsidesVisible;
         _readMapWarpChoice = readWarpChoice;
+        _readMapAlarm = readAlarm;
         _canOpenFlightMap = canOpenMap;
         _flightMapEntry = new HBoxContainer { Name = "FlightMapEntry", Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
         AddChild(_flightMapEntry);
@@ -95,6 +102,9 @@ public partial class Hud
         _compactMapClock.CustomMinimumSize = new Vector2(30, 0);
         readings.AddChild(_compactMapClock);
         _compactWarpIncrease = MapStepButton(readings, "MapWarpIncrease", "+", () => selectWarpStep(1));
+        _compactWarpMode = MapLabel("MapWarpMode");
+        _compactWarpMode.AddThemeFontSizeOverride("font_size", 11);
+        readings.AddChild(_compactWarpMode);
 
         var actions = new VBoxContainer { Name = "MapActions", MouseFilter = Control.MouseFilterEnum.Ignore };
         actions.AddThemeConstantOverride("separation", 5);
@@ -140,6 +150,18 @@ public partial class Hud
         _compactWarpReason.AddThemeFontSizeOverride("font_size", 12);
         _compactWarpReason.AddThemeColorOverride("font_color", new Color(.73f, .8f, .89f));
         detail.AddChild(_compactWarpReason);
+        var alarms = new HBoxContainer { Name = "MapAlarmControls" };
+        detail.AddChild(alarms);
+        _mapAlarmDelay = new OptionButton { Name = "MapAlarmDelay", FocusMode = Control.FocusModeEnum.Click };
+        foreach (int minutes in MapAlarmMinutes) _mapAlarmDelay.AddItem(minutes + " min");
+        _mapAlarmDelay.Select(1);
+        alarms.AddChild(_mapAlarmDelay);
+        _mapAlarmButton = MapButton(alarms, "MapAlarm", () =>
+        {
+            if (_readMapAlarm?.Invoke() is not null) setAlarm(0);
+            else setAlarm(MapAlarmMinutes[_mapAlarmDelay.Selected] * 60.0);
+        });
+        _mapAlarmButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         _compactMapTarget = MapLabel("MapTarget");
         detail.AddChild(_compactMapTarget);
         _compactMapApproach = MapLabel("MapApproach");
@@ -229,6 +251,9 @@ public partial class Hud
         _compactMapClock.TooltipText = es
             ? "Tiempo efectivo · " + (physics ? "Física" : "Rieles")
             : "Effective time · " + (physics ? "Physics" : "On rails");
+        _compactWarpMode.Text = es ? (physics ? "Física" : "Rieles") : (physics ? "Physics" : "Rails");
+        _compactWarpMode.AddThemeColorOverride("font_color", physics
+            ? new Color(.73f, .8f, .89f) : new Color(.68f, .85f, 1f));
         RefreshWarpStep(_compactWarpDecrease, -1, es ? "Reducir velocidad del tiempo" : "Decrease time speed");
         RefreshWarpStep(_compactWarpIncrease, 1, es ? "Aumentar velocidad del tiempo" : "Increase time speed");
 
@@ -254,6 +279,14 @@ public partial class Hud
             }
             _compactWarpReason.Text = reason;
             _compactWarpReason.Visible = reason.Length > 0;
+            double? remainingAlarm = _readMapAlarm?.Invoke();
+            _mapAlarmDelay.Disabled = remainingAlarm.HasValue;
+            _mapAlarmDelay.TooltipText = es ? "Minutos de misión hasta la alarma" : "Mission minutes until alarm";
+            _mapAlarmButton.Text = remainingAlarm is double remaining
+                ? (es ? "Cancelar · " : "Cancel · ") + Number(Math.Max(0, remaining) / 60, culture) + " min"
+                : es ? "Fijar alarma" : "Set alarm";
+            _mapAlarmButton.TooltipText = es ? "La alarma vuelve a tiempo real. Sólo durante esta sesión."
+                : "Alarm returns to real time. Current session only.";
             bool reference = view == MapHudView.System && _systemRenderer?.SystemReferenceChartActive == true;
             _compactMapTarget.Visible = !reference;
             _compactMapTarget.Text = Target is null ? (es ? "Sin destino" : "No destination")

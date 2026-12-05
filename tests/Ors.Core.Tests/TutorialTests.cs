@@ -108,6 +108,31 @@ public class TutorialTests
         Assert.Equal("tank", tutorial.Current!.Id);
     }
 
+    [Theory]
+    [InlineData(FlightMode.Destroyed)]
+    [InlineData(FlightMode.Splashed)]
+    public void ElTutorialDeVuelo_NoConfundeFracasoOAmerizajeConDespegue(FlightMode mode)
+    {
+        var simulator = InFlight(TestVessels.TwoStage(), AlturaInsuficiente, mode);
+        Tutorial tutorial = FlightTutorial.Create();
+        FlightTutorial.Evaluate(tutorial, simulator);
+        Assert.Empty(tutorial.CompletedStepIds);
+        Assert.Equal("launch", tutorial.Current!.Id);
+    }
+
+    [Fact]
+    public void ElTutorialDeVuelo_NoPremiaAltitudEnNaveDestruida()
+    {
+        var simulator = InFlight(TestVessels.TwoStage(), AlturaInsuficiente, FlightMode.Physics);
+        Tutorial tutorial = FlightTutorial.Create();
+        FlightTutorial.Evaluate(tutorial, simulator);
+        simulator.RestoreState(0, new Vec2d(simulator.CurrentBody.Radius + AlturaDeAscenso, 0),
+            Vec2d.Zero, 0, FlightMode.Destroyed, 0);
+        FlightTutorial.Evaluate(tutorial, simulator);
+        Assert.Equal("altitude", tutorial.Current!.Id);
+        Assert.Single(tutorial.CompletedStepIds);
+    }
+
     [Fact]
     public void ElTutorialDeVuelo_NoDaPorAterrizadoSinHaberSubido()
     {
@@ -242,7 +267,7 @@ public class TutorialTests
 
         // El archivo declara la versión del formato que esta compilación escribe
         // y el progreso viaja en su bloque.
-        Assert.Contains("\"Version\": 6", json, System.StringComparison.Ordinal);
+        Assert.Contains("\"Version\": 7", json, System.StringComparison.Ordinal);
         Assert.Contains("\"Tutorials\"", json, System.StringComparison.Ordinal);
         Assert.Contains("\"CompletedTutorials\"", json, System.StringComparison.Ordinal);
 

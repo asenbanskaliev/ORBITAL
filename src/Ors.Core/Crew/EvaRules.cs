@@ -219,6 +219,14 @@ public static class EvaRules
             return false;
         }
 
+        // Estar junto a otra escotilla no transfiere el plantel. Se compara
+        // la instancia, no el nombre: puede haber homónimos en la flota.
+        if (!CrewRoster.Of(simulator.Vessel).Members.Any(crew => ReferenceEquals(crew, member)))
+        {
+            reason = "el tripulante pertenece a otra nave";
+            return false;
+        }
+
         if (simulator.Mode == FlightMode.Destroyed)
         {
             reason = "la nave está destruida";
@@ -247,6 +255,15 @@ public static class EvaRules
         if (distance > MaxReturnDistance)
         {
             reason = $"el tripulante está a {distance:0.#} m de la escotilla y el máximo es {MaxReturnDistance:0} m";
+            return false;
+        }
+
+        // En órbita importa la velocidad respecto a la escotilla, no la
+        // velocidad de ambos objetos respecto al planeta.
+        if (simulator.Mode == FlightMode.Physics && simulator.InOrbit
+            && (member.Velocity - simulator.RigidBody.VelocityAtPoint(hatch)).Magnitude > MaxExitSpeed)
+        {
+            reason = "la velocidad relativa a la escotilla es demasiado alta";
             return false;
         }
 
@@ -561,6 +578,8 @@ public static class EvaRules
             return true;
         }
 
-        return simulator.Speed < MaxExitSpeed;
+        // En una órbita estable y sin empuje, el tripulante hereda la velocidad
+        // orbital de la escotilla. La velocidad absoluta no impide salir.
+        return simulator.Speed < MaxExitSpeed || (simulator.InOrbit && simulator.Throttle == 0);
     }
 }

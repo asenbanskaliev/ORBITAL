@@ -6,6 +6,7 @@ using System.Text;
 // temporal, que desde afuera no se puede provocar (ver el comentario de
 // TempMoveHook y analisis/cambios/646-vuelta-atras.md).
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Ors.Core.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Ors.Persistence.Probe")]
 
 namespace Ors.Core.Persistence;
 
@@ -309,6 +310,26 @@ public static class PlayerFile
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(parse);
+        var result = ProgressTransaction.Run(path, () =>
+        {
+            T value = ReadCore(path, parse, out bool recovered);
+            return (value, recovered);
+        });
+        fromBackup = result.recovered;
+        return result.value;
+    }
+
+    /// <summary>Consulta la existencia después de recuperar una compra pendiente.</summary>
+    public static bool Exists(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return ProgressTransaction.Run(path, () => File.Exists(path));
+    }
+
+    private static T ReadCore<T>(string path, Func<string, T> parse, out bool fromBackup)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(parse);
 
         string target = Path.GetFullPath(path);
 
@@ -386,6 +407,23 @@ public static class PlayerFile
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(content);
+        ProgressTransaction.Run(path, () =>
+        {
+            WriteCore(path, content);
+            return true;
+        });
+    }
+
+    internal static void WriteCore(string path, string content, long maxBytes = MaxFileBytes)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(content);
+
+        // El límite de lectura también se aplica antes de sustituir un
+        // archivo válido por otro que esta compilación no podría reabrir.
+        long size = Encoding.UTF8.GetByteCount(content);
+        if (size > maxBytes)
+            throw new PlayerFileTooLargeException(path, size, maxBytes);
 
         string target = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(target) ?? ".";
@@ -427,10 +465,21 @@ public static class PlayerFile
 
                 // Punto de medida del orden: completo y la referencia, vivo intacto.
                 FlushCompletedHook?.Invoke(temp);
+                // Una alteración posterior a la escritura, incluso de igual
+                // longitud, no puede llegar a la ruta viva ni al respaldo.
+                EnsureTempComplete(temp, content);
 
                 // `live` sigue abierto: lo que el reemplazo mueve al respaldo es
                 // exactamente el contenido que se valido, no el que haya en la
                 // ruta en este instante (item 724).
+                // El respaldo ordinario puede rotar, pero una versión futura
+                // no puede desaparecer ni siquiera en el segundo guardado.
+                if (SchemaVersion(content) is int version)
+                {
+                    PreserveFutureVersion(target, target, version);
+                    PreserveFutureVersion(target + BackupSuffix, target, version);
+                }
+
                 Swap(temp, target, apartarDanado);
 
                 // Item 710: el guardado solo puede devolver exito si el archivo
@@ -440,7 +489,7 @@ public static class PlayerFile
                 // Item 724: la verificacion deja el handle abierto y la puerta lo
                 // sostiene hasta retornar, asi que un escritor ajeno no puede
                 // cambiar el archivo entre la lectura de vuelta y el exito.
-                published = EnsureLiveComplete(target, content);
+                published = EnsureLiveComplete(target, content, maxBytes);
 
                 // Ventana entre la verificacion y el retorno (item 724).
                 LiveVerifiedHook?.Invoke(target);
@@ -622,15 +671,18 @@ public static class PlayerFile
     /// </summary>
     private static void EnsureTempComplete(string temp, string content)
     {
-        long expected = Encoding.UTF8.GetByteCount(content);
-        long written = new FileInfo(temp).Length;
-
-        if (written != expected)
-        {
+        byte[] expected = Encoding.UTF8.GetBytes(content);
+        using var stream = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read);
+        long written = stream.Length;
+        if (written != expected.Length)
             throw new IOException(
                 $"El temporal de {Path.GetFileName(temp)} quedo con {written} bytes "
-                + $"y se esperaban {expected}; no se publica.");
-        }
+                + $"y se esperaban {expected.Length}; no se publica.");
+
+        byte[] actual = new byte[expected.Length];
+        stream.ReadExactly(actual);
+        if (!actual.AsSpan().SequenceEqual(expected))
+            throw new IOException($"El temporal de {Path.GetFileName(temp)} no coincide con los bytes esperados; no se publica.");
     }
 
     /// <summary>
@@ -740,6 +792,92 @@ public static class PlayerFile
         writer.Write(content);
         writer.Flush();
         stream.Flush(flushToDisk: true);
+    }
+
+    // La versión de una flota vive en sus naves, no en la raíz histórica
+    // del sobre. Se toma la mayor para no perder una nave de versión futura.
+    private static int? SchemaVersion(string text)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            var root = document.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object) return null;
+            if (root.TryGetProperty("Vessels", out var vessels)
+                && vessels.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                int? version = null;
+                foreach (var vessel in vessels.EnumerateArray())
+                {
+                    if (ReadVersion(vessel) is int number)
+                        version = version is int previous ? Math.Max(previous, number) : number;
+                }
+                return version;
+            }
+            return ReadVersion(root);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static int? ReadVersion(System.Text.Json.JsonElement element)
+        => element.ValueKind == System.Text.Json.JsonValueKind.Object
+            && element.TryGetProperty("Version", out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.Number
+            && value.TryGetInt32(out int version) && version > 0 ? version : null;
+
+    // Copia inmutable identificada por SHA-256. No reserializa el archivo:
+    // conserva campos desconocidos, codificación y cualquier espacio original.
+    // Si la copia no se puede acreditar, se cancela la rotación.
+    private static void PreserveFutureVersion(string source, string target, int currentVersion)
+    {
+        if (!File.Exists(source)) return;
+        byte[] bytes;
+        string text;
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete))
+        {
+            if (input.Length > MaxFileBytes)
+                throw new PlayerFileTooLargeException(source, input.Length, MaxFileBytes);
+            bytes = new byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            using var reader = new StreamReader(new MemoryStream(bytes), Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true);
+            text = reader.ReadToEnd();
+        }
+
+        if (SchemaVersion(text) is not int version || version <= currentVersion) return;
+        string hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        string archive = target + ".future-" + hash;
+        if (Directory.Exists(archive))
+            throw new IOException("No se puede conservar la versión futura: el destino es una carpeta.");
+        if (File.Exists(archive))
+        {
+            if (new FileInfo(archive).Length != bytes.Length
+                || !File.ReadAllBytes(archive).AsSpan().SequenceEqual(bytes))
+                throw new IOException("La copia de versión futura no coincide; no se sobrescribe.");
+            return;
+        }
+
+        string temp = archive + "." + Guid.NewGuid().ToString("N") + TempSuffix;
+        try
+        {
+            using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                output.Write(bytes);
+                output.Flush(flushToDisk: true);
+            }
+            if (!File.ReadAllBytes(temp).AsSpan().SequenceEqual(bytes))
+                throw new IOException("La copia de versión futura quedó incompleta.");
+            File.Move(temp, archive);
+        }
+        finally
+        {
+            Discard(temp);
+        }
     }
 
     /// <summary>
@@ -880,7 +1018,7 @@ public static class PlayerFile
     /// <exception cref="System.IO.IOException">
     /// El archivo vivo no existe o no tiene el contenido escrito.
     /// </exception>
-    private static LiveFile EnsureLiveComplete(string target, string content)
+    private static LiveFile EnsureLiveComplete(string target, string content, long maxBytes)
     {
         FileStream stream;
 
@@ -918,7 +1056,7 @@ public static class PlayerFile
 
         try
         {
-            live = ReadDecoded(stream, target);
+            live = ReadDecoded(stream, target, maxBytes);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -1077,12 +1215,12 @@ public static class PlayerFile
     /// <exception cref="PlayerFileTooLargeException">
     /// El archivo supera <see cref="MaxFileBytes"/>; no se lee.
     /// </exception>
-    private static string ReadDecoded(FileStream stream, string path)
+    private static string ReadDecoded(FileStream stream, string path, long maxBytes = MaxFileBytes)
     {
         long size = stream.Length;
-        if (size > MaxFileBytes)
+        if (size > maxBytes)
         {
-            throw new PlayerFileTooLargeException(path, size, MaxFileBytes);
+            throw new PlayerFileTooLargeException(path, size, maxBytes);
         }
 
         using var reader = new StreamReader(
@@ -1126,7 +1264,7 @@ public sealed class PlayerFileTooLargeException : System.IO.IOException
         : base(
             $"{System.IO.Path.GetFileName(path)} ocupa {actualBytes} bytes "
             + $"y el limite por archivo del jugador es {limitBytes} bytes "
-            + $"(1 MiB); no se carga.")
+            + (limitBytes == PlayerFile.MaxFileBytes ? "(1 MiB); no se carga." : "no se carga."))
     {
         FilePath = path;
         ActualBytes = actualBytes;

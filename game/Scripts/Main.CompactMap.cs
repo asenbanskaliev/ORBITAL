@@ -1,3 +1,4 @@
+using Godot;
 using Ors.Core.Physics;
 using Ors.Core.Settings;
 using Ors.Core.Text;
@@ -54,7 +55,33 @@ public partial class Main
             selectWarpStep: SelectCompactMapWarpStep,
             openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
             canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
-                && !_renderer.MapMode && !_renderer.SystemView);
+                && !_renderer.MapMode && !_renderer.SystemView,
+            readAlarm: () => _fleet?.AlarmTime is double deadline ? deadline - _sim.Time : null,
+            setAlarm: seconds =>
+            {
+                if (_paused || _fleet is null) return;
+                if (seconds == 0) _fleet.CancelAlarm();
+                else _fleet.TrySetAlarm(seconds);
+            });
+    }
+
+    // El teclado y el ratón consultan la misma política. Una reducción
+    // siempre es segura; una subida rechazada conserva el factor anterior.
+    private bool HandleManualWarpKey(Key key)
+    {
+        var candidate = new TimeWarpController(Warp.MaxPhysicsIndex);
+        candidate.SetIndex(Warp.Index);
+        if (!ApplyTimeWarpKey(candidate, key)) return false;
+        if (candidate.Index <= Warp.Index)
+        {
+            Warp.SetIndex(candidate.Index);
+            return true;
+        }
+
+        var choice = ValidateCompactMapWarp(candidate);
+        if (choice.Available) Warp.SetIndex(candidate.Index);
+        else _hud.ShowMessage(choice.Reason);
+        return true;
     }
 
     private Hud.MapWarpChoice ReadCompactMapWarp(int rate)
@@ -99,6 +126,8 @@ public partial class Main
         // la simulación sigue comprobándolas durante cada paso.
         if (_fleet is not null)
         {
+            if (!_fleet.IsSynchronized)
+                return new(false, es ? "Relojes de flota distintos" : "Fleet clocks differ");
             foreach (var flight in _fleet.Vessels)
             {
                 if (flight.Mode == FlightMode.Destroyed) continue;

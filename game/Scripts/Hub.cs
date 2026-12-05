@@ -1,3 +1,4 @@
+using Ors.Core.Persistence;
 using System.Linq;
 using Godot;
 using Ors.Core.Career;
@@ -178,19 +179,18 @@ public partial class Hub : Control
     {
         WriteLabels();
 
-        HasCareer = System.IO.File.Exists(GameFlow.CareerPath);
-
         // Misma puerta que el vuelo y el editor (item 477): carrera y mejoras
         // salen de un solo lector validado, no de un lector nuevo.
         Career = Main.LoadCareerProgress(
             GameFlow.CareerPath, GameFlow.UpgradePath, out string? careerNotice, localizeNotice: true);
         Notice = careerNotice ?? string.Empty;
+        HasCareer = System.IO.File.Exists(GameFlow.CareerPath);
 
         Challenges = new ChallengeProgress();
 
-        if (System.IO.File.Exists(GameFlow.ChallengePath))
+        try
         {
-            try
+            if (PlayerFile.Exists(GameFlow.ChallengePath))
             {
                 // Misma puerta que el vuelo (items 709 y 716): el lector del
                 // nucleo abre el respaldo cuando el vivo no valida, y la pantalla
@@ -204,16 +204,16 @@ public partial class Hub : Control
                     Notice = Notice.Length == 0 ? backupNotice : Notice + " " + backupNotice;
                 }
             }
-            catch (System.Exception error)
-                when (error is ChallengeException or System.IO.IOException
-                      or System.UnauthorizedAccessException)
-            {
-                Challenges = new ChallengeProgress();
-                string challengeError = Main.HubReadNotice("hub.notice.challengesRead", error);
-                Notice = Notice.Length == 0
-                    ? challengeError
-                    : Notice + " " + challengeError;
-            }
+        }
+        catch (System.Exception error)
+            when (error is ChallengeException or System.IO.IOException
+                  or System.UnauthorizedAccessException)
+        {
+            Challenges = new ChallengeProgress();
+            string challengeError = Main.HubReadNotice("hub.notice.challengesRead", error);
+            Notice = Notice.Length == 0
+                ? challengeError
+                : Notice + " " + challengeError;
         }
 
         _detailsButtons.Clear();
@@ -246,7 +246,7 @@ public partial class Hub : Control
         _resume.Text = Localization.Get("hub.action.resume");
         _settings.Text = Localization.Get("hub.action.settings");
         _back.Text = Localization.Get("hub.action.back");
-        _resume.Disabled = !System.IO.File.Exists(GameFlow.SavePath);
+        _resume.Disabled = !GameFlow.HasSavedFlight();
         _resume.Visible = !_resume.Disabled;
         _resumeHint.Visible = _resume.Disabled;
         _resumeHint.Text = Text("Sin partida guardada.", "No saved game.");
@@ -599,7 +599,7 @@ public partial class Hub : Control
     /// </summary>
     private void OnResume()
     {
-        if (!System.IO.File.Exists(GameFlow.SavePath))
+        if (!GameFlow.HasSavedFlight())
         {
             _resume.Disabled = true;
             return;

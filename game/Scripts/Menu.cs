@@ -89,7 +89,7 @@ public partial class Menu : Control
         };
 
         column.AddThemeConstantOverride("separation", 3);
-        bool hasSave = System.IO.File.Exists(GameFlow.SavePath);
+        bool hasSave = GameFlow.HasSavedFlight();
         var primary = MakeButton("menu.continue", OnContinue, hasSave ? MenuButtonRole.Primary : MenuButtonRole.Secondary);
         var build = MakeButton("menu.build", OnBuild, hasSave ? MenuButtonRole.Secondary : MenuButtonRole.Primary);
         column.AddChild(hasSave ? primary : build);
@@ -117,6 +117,8 @@ public partial class Menu : Control
         browse.Icon = MenuTheme.Icon("examples");
         side.AddChild(browse);
         side.AddChild(examples);
+        var archives = MakeButton("menu.archives", OnArchives);
+        side.AddChild(archives);
         var examplesTitle = new Label { Text = Localization.Get("menu.examples.launchHint") };
         MenuTheme.Text(examplesTitle, 13, subdued: true);
         Remember(examplesTitle, "menu.examples.launchHint");
@@ -136,10 +138,12 @@ public partial class Menu : Control
             browse.AccessibilityDescription = Localization.Get(open ? "menu.examples.expanded" : "menu.examples.collapsed");
             quick.FocusNext = quick.GetPathTo(browse);
             browse.FocusPrevious = browse.GetPathTo(quick);
-            browse.FocusNext = browse.GetPathTo(open ? choices[0] : career);
-            career.FocusPrevious = career.GetPathTo(open ? choices[^1] : browse);
+            browse.FocusNext = browse.GetPathTo(open ? choices[0] : archives);
+            archives.FocusPrevious = archives.GetPathTo(open ? choices[^1] : browse);
+            archives.FocusNext = archives.GetPathTo(career);
+            career.FocusPrevious = career.GetPathTo(archives);
             choices[0].FocusPrevious = choices[0].GetPathTo(browse);
-            choices[^1].FocusNext = choices[^1].GetPathTo(career);
+            choices[^1].FocusNext = choices[^1].GetPathTo(archives);
         }
         browse.Toggled += LinkExamples;
         LinkExamples(false);
@@ -321,6 +325,7 @@ public partial class Menu : Control
             "menu.build" => "build",
             "menu.quick" => "flight",
             "menu.career" => "career",
+            "menu.archives" => "career",
             "menu.settings" => "settings",
             "menu.difficulty" => "difficulty",
             "menu.quit" => "exit",
@@ -387,11 +392,24 @@ public partial class Menu : Control
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
     }
 
+    private void OnArchives()
+    {
+        FlightArchivePanel.ShowFor(this, id =>
+        {
+            GameFlow.PendingArchive = Main.PrepareArchive(id);
+            GameFlow.PendingVessel = null;
+            GameFlow.StartFromSave = false;
+            if (GetTree().ChangeSceneToFile("res://Scenes/Main.tscn") != Error.Ok)
+            {
+                GameFlow.PendingArchive = null;
+                throw new System.IO.IOException("No se pudo abrir la escena de vuelo.");
+            }
+        }, Main.ArchiveWorld);
+    }
+
     private void OnContinue()
     {
-        string path = GameFlow.SavePath;
-
-        if (!System.IO.File.Exists(path))
+        if (!GameFlow.HasSavedFlight())
         {
             _statusKey = "menu.noSave";
             _status.Text = Localization.Get(_statusKey);

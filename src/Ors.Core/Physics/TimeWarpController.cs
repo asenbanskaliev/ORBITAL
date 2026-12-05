@@ -105,8 +105,9 @@ public sealed class TimeWarpController
             return 1.0;
         }
 
-        double[] baseSpeeds = { 1.0, 5.0, 25.0 };
-        return baseSpeeds[railsIndex % 3] * System.Math.Pow(100.0, railsIndex / 3);
+        // No se crea un array en cada consulta de velocidad del fotograma.
+        double baseSpeed = (railsIndex % 3) switch { 0 => 1.0, 1 => 5.0, _ => 25.0 };
+        return baseSpeed * System.Math.Pow(100.0, railsIndex / 3);
     }
 
     /// <summary>

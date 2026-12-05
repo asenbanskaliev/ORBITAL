@@ -95,6 +95,7 @@ public partial class Main
         string? tempDataDir = null;
         Main? flightScene = null;
         string fleetParts = "";
+        double warpStart = 0;
 
         try
         {
@@ -143,6 +144,11 @@ public partial class Main
                 {
                     fleetParts = FpsFleetParts(mainScene);
                 }
+                if (scenario == "rieles-max")
+                {
+                    warpStart = mainScene._sim.Time;
+                    fleetParts = FpsRailsEvidence(mainScene, false);
+                }
             }
 
             // Solo con el identificador activo se pide quitar el sincronismo;
@@ -169,6 +175,13 @@ public partial class Main
             if (scenario == "flota")
             {
                 fleetParts = $" piezas_flota_inicio={fleetParts} piezas_flota_fin={FpsFleetParts(flightScene!)}";
+            }
+            if (scenario == "rieles-max")
+            {
+                double elapsed = flightScene!._sim.Time - warpStart;
+                if (!(elapsed > 1_000_000))
+                    throw new System.InvalidOperationException("No se avanzó suficiente tiempo en rieles.");
+                fleetParts = $" {FpsRailsEvidence(flightScene, true)} tiempo_simulado_s={G(elapsed)}";
             }
 
             if (effective != DisplayServer.VSyncMode.Disabled ||
@@ -239,7 +252,7 @@ public partial class Main
     }
 
     private static bool IsSupportedFpsScenario(string scenario)
-        => scenario is "vuelo" or "lanzamiento" or "mapa" or "warp" or "flota" or "menu" or "editor";
+        => scenario is "vuelo" or "lanzamiento" or "mapa" or "warp" or "flota" or "menu" or "editor" or "rieles-max";
 
     private static void ConfigureMainScenario(Main scene, string scenario)
     {
@@ -262,6 +275,27 @@ public partial class Main
             case "warp":
                 scene.TeleportToOrbit();
                 scene.Warp.SetIndex(System.Math.Min(2, scene.Warp.MaxIndex));
+                scene._renderer.MapMode = true;
+                return;
+
+            case "rieles-max":
+                if (scene._fleet is null)
+                    throw new System.InvalidOperationException("No hay flota para el banco de rieles.");
+                scene._fleet.Clear();
+                var body = scene._system.Require("Earth");
+                for (int i = 0; i < 8; i++)
+                {
+                    double altitude = 160_000 + i * 30_000;
+                    var orbit = ConicOrbit.Circular(body.Radius + altitude, body.Mass, 0, i * .7);
+                    var ship = BuildRepresentativeCatalogVessel();
+                    ship.Name = $"Rieles {i + 1}";
+                    scene._fleet.Add(ship, body, orbit.Origin);
+                }
+                scene._renderer.Fleet = scene._fleet.Vessels;
+                scene.ActivateFlight(scene._fleet.Active!);
+                scene.ApplySettings();
+                scene.Warp.SetIndex(scene.Warp.MaxIndex);
+                scene._renderer.SystemView = false;
                 scene._renderer.MapMode = true;
                 return;
 
@@ -293,6 +327,26 @@ public partial class Main
         }
     }
 
+    private static string FpsRailsEvidence(Main scene, bool requireRails)
+    {
+        var fleet = scene._fleet;
+        if (fleet is null || fleet.Vessels.Count != 8 || !fleet.IsSynchronized
+            || fleet.Warp.Index != fleet.Warp.MaxIndex || !scene._renderer.MapMode)
+            throw new System.InvalidOperationException("El banco no mantuvo ocho naves y aceleración máxima.");
+        int parts = 0;
+        foreach (var ship in fleet.Vessels)
+        {
+            if (requireRails && ship.Mode != FlightMode.OnRails)
+                throw new System.InvalidOperationException("Una nave abandonó rieles durante la medición.");
+            foreach (var part in ship.Vessel.Parts)
+            {
+                if (!part.Attached) throw new System.InvalidOperationException("Se desprendió una pieza del banco.");
+                parts++;
+            }
+        }
+        return $"naves=8 piezas={parts} factor={G(fleet.Warp.Speed)} sincronizadas=True gpu=\"{RenderingServer.GetVideoAdapterName()}\"";
+    }
+
     private static string FpsFleetParts(Main scene)
     {
         var fleet = scene._fleet;
@@ -314,10 +368,10 @@ public partial class Main
                 }
             }
 
-            if (sim.Vessel.Parts.Count != 30 || attached != 30)
+            if (sim.Vessel.Parts.Count != PartCatalog.All.Count || attached != PartCatalog.All.Count)
             {
                 throw new System.InvalidOperationException(
-                    $"El escenario FPS requiere 30 piezas unidas por nave: piezas={sim.Vessel.Parts.Count} unidas={attached}.");
+                    $"El escenario FPS requiere {PartCatalog.All.Count} piezas unidas por nave: piezas={sim.Vessel.Parts.Count} unidas={attached}.");
             }
 
             counts += counts.Length == 0 ? attached.ToString() : $",{attached}";
@@ -327,12 +381,12 @@ public partial class Main
     }
 
     /// <summary>
-    /// Construye una nave representativa de 30 piezas del catalogo para medir el
+    /// Construye una nave representativa con todas las piezas del catalogo para medir el
     /// editor y la flota multi-nave sin depender de archivos en disco.
     /// </summary>
     private static Vessel BuildRepresentativeCatalogVessel()
     {
-        var vessel = new Vessel("Representativa 30");
+        var vessel = new Vessel("Representativa del catálogo");
         int y = 0;
         foreach (PartDefinition def in PartCatalog.All)
         {

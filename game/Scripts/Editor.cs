@@ -2122,15 +2122,15 @@ public partial class Editor : Node2D
     /// <summary>Carga la carrera del disco; si no existe, arranca una nueva.</summary>
     private void LoadCareer()
     {
-        if (!System.IO.File.Exists(_careerPath))
-        {
-            _career = CareerRules.NewCareer();
-            return;
-        }
-
         try
         {
-            _career = CareerState.FromJson(System.IO.File.ReadAllText(_careerPath));
+            if (!PlayerFile.Exists(_careerPath))
+            {
+                _career = CareerRules.NewCareer();
+                return;
+            }
+            _career = CareerState.LoadFile(_careerPath, out bool recovered);
+            if (recovered) _notice = PlayerFile.BackupNotice(_careerPath);
         }
         catch (System.Exception error)
         {
@@ -2196,9 +2196,14 @@ public partial class Editor : Node2D
     /// </summary>
     private void SaveProgress()
     {
-        SaveCareer();
-        SaveUpgrades();
-        SaveChallenges();
+        try
+        {
+            ProgressTransaction.Save(System.IO.Path.GetDirectoryName(_careerPath)!, _career, _challenges);
+        }
+        catch (System.Exception error)
+        {
+            _notice = string.Format(Localization.Get("editor.notice.careerSave"), error.Message);
+        }
     }
 
     /// <summary>
@@ -2210,14 +2215,11 @@ public partial class Editor : Node2D
     {
         _challenges = new ChallengeProgress();
 
-        if (!System.IO.File.Exists(_challengePath))
-        {
-            return;
-        }
-
         try
         {
-            _challenges = ChallengeProgress.FromJson(System.IO.File.ReadAllText(_challengePath));
+            if (!PlayerFile.Exists(_challengePath)) return;
+            _challenges = ChallengeProgress.LoadFile(_challengePath, out bool recovered);
+            if (recovered) _notice = PlayerFile.BackupNotice(_challengePath);
         }
         catch (System.Exception error) when (error is ChallengeException or System.IO.IOException)
         {
@@ -2242,12 +2244,8 @@ public partial class Editor : Node2D
     /// <summary>Asocia a la carrera las mejoras del archivo indicado, si existe.</summary>
     private static void ReadUpgrades(CareerState career, string path)
     {
-        if (!System.IO.File.Exists(path))
-        {
-            return;
-        }
-
-        CareerUpgrades.FromJson(System.IO.File.ReadAllText(path), career);
+        if (!PlayerFile.Exists(path)) return;
+        CareerUpgrades.LoadFile(path, career, out _);
     }
 
     /// <summary>Escribe las mejoras de la carrera en el archivo indicado.</summary>

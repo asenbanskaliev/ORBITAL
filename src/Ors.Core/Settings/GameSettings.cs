@@ -17,6 +17,10 @@ public sealed class GameSettings
     /// <summary>Audio silenciado.</summary>
     public bool Muted { get; set; }
 
+    /// <summary>Autoguardado independiente: 0 desactivado; 60, 180 o 300 segundos reales.</summary>
+    public int AutoSaveIntervalSeconds { get; set; }
+
+
     /// <summary>
     /// Ultimo escalon de tiempo acelerado que sigue calculando fisica.
     /// De 0 a 3: 1x, 2x, 3x y 5x.
@@ -141,6 +145,8 @@ public sealed class GameSettings
         clamped.CopyFrom(this);
 
         clamped.MasterVolume = System.Math.Clamp(clamped.MasterVolume, 0.0, 1.0);
+        if (clamped.AutoSaveIntervalSeconds is not (0 or 60 or 180 or 300))
+            clamped.AutoSaveIntervalSeconds = 0;
         clamped.MaxPhysicsTimewarpIndex = System.Math.Clamp(clamped.MaxPhysicsTimewarpIndex, 0, 3);
         clamped.HeatDifficulty = System.Math.Clamp(clamped.HeatDifficulty, 0.25, 3.0);
         clamped.ParachuteDifficulty = System.Math.Clamp(clamped.ParachuteDifficulty, 0.25, 3.0);
@@ -191,6 +197,7 @@ public sealed class GameSettings
         // antes de escribirlo.
         MasterVolume = other.MasterVolume;
         Muted = other.Muted;
+        AutoSaveIntervalSeconds = other.AutoSaveIntervalSeconds;
         MaxPhysicsTimewarpIndex = other.MaxPhysicsTimewarpIndex;
         HeatDifficulty = other.HeatDifficulty;
         ParachuteDifficulty = other.ParachuteDifficulty;

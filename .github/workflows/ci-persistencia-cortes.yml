@@ -1,0 +1,81 @@
+name: ORBITAL · Persistencia ante cierre real
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/Ors.Core/Persistence/**'
+      - 'tools/Ors.Persistence.Probe/**'
+      - 'tools/audit-persistence-mutations.ps1'
+      - 'tests/Ors.Core.Tests/**'
+      - '.github/workflows/ci-persistencia-cortes.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/Ors.Core/Persistence/**'
+      - 'tools/Ors.Persistence.Probe/**'
+      - 'tools/audit-persistence-mutations.ps1'
+      - 'tests/Ors.Core.Tests/**'
+      - '.github/workflows/ci-persistencia-cortes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: persistencia-cortes-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cortes:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compilar la sonda
+        run: dotnet build tools/Ors.Persistence.Probe/Ors.Persistence.Probe.csproj -c Release --nologo
+      - name: Terminar procesos y recuperar archivos
+        shell: pwsh
+        run: |
+          dotnet tools/Ors.Persistence.Probe/bin/Release/net8.0/Ors.Persistence.Probe.dll | Tee-Object -FilePath cortes.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $log = Get-Content cortes.log -Raw
+          if ([regex]::Matches($log, 'CORTE_REAL OK').Count -ne 10 -or
+              $log -notmatch 'PERSISTENCIA_CORTES OK casos=10 proceso_terminado=True') {
+            throw 'Faltan cortes acreditados'
+          }
+      - name: Medir guardado y carga de flota grande
+        shell: pwsh
+        run: |
+          dotnet tools/Ors.Persistence.Probe/bin/Release/net8.0/Ors.Persistence.Probe.dll --benchmark | Tee-Object -FilePath rendimiento.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content rendimiento.log -Raw) -notmatch 'PERSISTENCIA_RENDIMIENTO OK naves=25 piezas=525 muestras=12') { throw 'Faltan medidas verificadas' }
+      - name: Conservar evidencia
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: persistencia-cortes-reales
+          path: |
+            cortes.log
+            rendimiento.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  mutaciones:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Auditoria negativa de persistencia
+        shell: pwsh
+        run: ./tools/audit-persistence-mutations.ps1
+      - name: Conservar evidencia de mutaciones
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: persistencia-mutaciones
+          path: evidencia-mutaciones-persistencia/
+          if-no-files-found: warn
+          retention-days: 7

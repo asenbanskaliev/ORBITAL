@@ -70,6 +70,27 @@ public static class GameFlow
     /// <summary>Ruta del archivo de partida en la carpeta de usuario del juego.</summary>
     public static string SavePath => System.IO.Path.Combine(UserDataDir, "partida.json");
 
+    public static string ArchiveDirectory => System.IO.Path.Combine(UserDataDir, "mis-partidas");
+    internal static Main.PreparedArchive? PendingArchive { get; set; }
+    internal static Main.PreparedArchive? TakeArchive()
+    {
+        var archive = PendingArchive;
+        PendingArchive = null;
+        return archive;
+    }
+
+    /// <summary>Comprueba el guardado tras recuperar una confirmación interrumpida.</summary>
+    public static bool HasSavedFlight()
+    {
+        try { return PlayerFile.Exists(SavePath); }
+        catch (System.Exception error) when (error is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            GD.PushWarning("No se pudo recuperar el progreso pendiente: " + error.GetType().Name);
+            // Si existe una partida, permitir entrar para ver el aviso de carga.
+            return System.IO.File.Exists(SavePath);
+        }
+    }
+
     /// <summary>Ruta del archivo donde vive el cohete en construccion.</summary>
     public static string DesignPath => System.IO.Path.Combine(UserDataDir, "diseno.json");
 
@@ -340,13 +361,11 @@ public static class GameFlow
     /// </summary>
     public static TutorialProgress TutorialsForStart(string savePath, bool fromSave)
     {
-        if (!fromSave || !System.IO.File.Exists(savePath))
-        {
-            return new TutorialProgress();
-        }
+        if (!fromSave) return new TutorialProgress();
 
         try
         {
+            if (!PlayerFile.Exists(savePath)) return new TutorialProgress();
             return PlayerFile.Read(savePath, SaveGameService.ReadTutorials, out _);
         }
         catch (System.Exception error) when (
