@@ -16,7 +16,7 @@ El control de reloj no se mueve ni comparte estados. Para una comparación A/B d
 
 ## Presupuesto de maniobra
 
-La ficha del nodo muestra la reserva ideal de los motores líquidos encendidos, la duración a plena potencia y el inicio centrado en el instante del nodo. Distingue motor apagado/ausente, falta de control, combustible insuficiente y tiempo de inicio pasado. La lectura no enciende motores ni cambia la trayectoria. No incluye pérdidas por gravedad, giro, separación ni consumo de sólidos. El núcleo excluye el combustible sólido de la reserva líquida y conserva su masa en la estimación. La prueba nativa de mapa verifica la ficha y conserva las capturas del nodo.
+La ficha del nodo muestra la reserva ideal de los motores líquidos activables de la etapa, incluso apagados, la duración a plena potencia y el inicio centrado en el instante del nodo. Distingue necesidad de encender motores, ausencia de motores libres, falta de control, combustible insuficiente y tiempo de inicio pasado. El margen se muestra entre paréntesis. La lectura no enciende motores ni cambia la trayectoria. No incluye pérdidas por gravedad, giro, separación ni consumo de sólidos. El núcleo excluye el combustible sólido de la reserva líquida y conserva su masa en la estimación. La prueba nativa de mapa verifica la ficha y conserva las capturas del nodo.
 
 ## Ventanas de transferencia bajo demanda
 

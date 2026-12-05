@@ -46,9 +46,23 @@ public sealed class ManoeuvreBudgetTests
         Vessel vessel = SampleVessel.Demo();
         vessel.SetEngines(false);
         var estimate = ManoeuvreBudget.Evaluate(Node(100), vessel);
-        Assert.Equal(ManoeuvreBudgetState.NoEngine, estimate.State);
-        Assert.Null(estimate.StartTime);
+        Assert.Equal(ManoeuvreBudgetState.Ready, estimate.State);
+        Assert.True(estimate.RequiresEngineEnable);
+        Assert.NotNull(estimate.StartTime);
         Assert.All(vessel.Parts, p => Assert.False(p.EngineOn));
+        vessel.SetEngines(true);
+        var enabled = ManoeuvreBudget.Evaluate(Node(100), vessel);
+        Assert.False(enabled.RequiresEngineEnable);
+        Assert.Equal(enabled.AvailableDeltaV!.Value, estimate.AvailableDeltaV!.Value, 8);
+        Assert.Equal(enabled.Duration!.Value, estimate.Duration!.Value, 8);
+    }
+
+    [Fact]
+    public void CapsulaSinMotor_NoOfreceQuema()
+    {
+        Vessel vessel = new("Cápsula");
+        vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        Assert.Equal(ManoeuvreBudgetState.NoEngine, ManoeuvreBudget.Evaluate(Node(100), vessel).State);
     }
 
     [Fact]
