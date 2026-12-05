@@ -106,6 +106,7 @@ jobs:
                 $editor.Text -notmatch 'EDITORSPATIAL ready=True blocked=True guard=True placement=True reduced=True softField=True' -or
                 $editor.Text -notmatch 'EDITORREVIEW multiple=True career=True lockedClick=True warning=True' -or
                 $editor.Text -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
+                $editor.Text -notmatch 'EDITORSTAGEBUDGET OK rows=2 visible=True' -or
                 @(Get-ChildItem -LiteralPath $editor.Folder -Filter '*.png').Count -ne 14 -or
                 !(Test-Path -LiteralPath (Join-Path $editor.Folder 'atlas-960x540-menu-reducido.png'))) {
               throw "Evidencia incompleta del editor en $($case.Label)"
@@ -118,11 +119,13 @@ jobs:
               }
               if ($warp -eq '1') { $mapVariables.ORS_MAIN_MAP_WARP_STEPS = '1' }
               $map = Invoke-Scenario "mapa/$($case.Label)-$body" '--main-compact-map-test' $case.Size $mapVariables 90000
-              $expected = if ($warp -eq '1') { 8 } else { 6 }
+              $expected = $(if ($warp -eq '1') { 9 } else { 7 }) + $(if ($body -eq 'Earth') { 1 } else { 0 })
               if ($map.Text -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                   $map.Text -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                   $map.Text -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                   $map.Text -notmatch 'MAINMAPNODE PIXELS actual=[0-9]+ result=[0-9]+' -or
+                  $map.Text -notmatch 'MAINMAPDRAG OK time=True preview=True noBurn=True released=True' -or
+                  ($body -eq 'Earth' -and ($map.Text -notmatch 'MAINMAPAPPROACH OK' -or $map.Text -notmatch 'MAINMAPWINDOWS OK cells=25 valid=[0-9]+ selection=True fuel=True noBurn=True')) -or
                   ($warp -eq '1' -and $map.Text -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True") -or
                   @(Get-ChildItem -LiteralPath $map.Folder -Filter '*.png').Count -ne $expected) {
                 throw "Evidencia incompleta del mapa en $($case.Label)/$body"
