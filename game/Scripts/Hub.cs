@@ -246,7 +246,7 @@ public partial class Hub : Control
         _resume.Text = Localization.Get("hub.action.resume");
         _settings.Text = Localization.Get("hub.action.settings");
         _back.Text = Localization.Get("hub.action.back");
-        _resume.Disabled = !System.IO.File.Exists(GameFlow.SavePath);
+        _resume.Disabled = !GameFlow.HasSavedFlight();
         _resume.Visible = !_resume.Disabled;
         _resumeHint.Visible = _resume.Disabled;
         _resumeHint.Text = Text("Sin partida guardada.", "No saved game.");
@@ -599,7 +599,7 @@ public partial class Hub : Control
     /// </summary>
     private void OnResume()
     {
-        if (!System.IO.File.Exists(GameFlow.SavePath))
+        if (!GameFlow.HasSavedFlight())
         {
             _resume.Disabled = true;
             return;
