@@ -113,12 +113,12 @@ public class DebrisTests
         StageSeparation separation = sim.SeparateStage();
         Assert.True(separation.DeltaV > 0, "un separador pirotecnico empuja");
 
-        // La nave acelera hacia adelante y la etapa se queda atras: la diferencia
-        // de velocidad entre ambas tiene que ser la de separacion.
+        // Ambos cuerpos reciben impulsos opuestos. La distancia aumenta
+        // a la suma de las dos velocidades relativas al centro previo.
         Debris debris = sim.Debris[0];
         Vec2d relative = sim.RigidBody.Velocity - debris.Body.Velocity;
 
-        Assert.Equal(separation.DeltaV, relative.Magnitude, 6);
+        Assert.Equal(separation.DeltaV + separation.SeparationSpeed, relative.Magnitude, 6);
     }
 
     [Fact]

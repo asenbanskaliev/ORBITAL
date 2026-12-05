@@ -3,10 +3,9 @@ namespace Ors.Core.Parts;
 /// <summary>
 /// Resultado de separar una etapa.
 ///
-/// El impulso del separador se aplica a lo que queda de la nave; la etapa
-/// descartada conserva la velocidad que tenia, asi que la distancia entre las
-/// dos crece a la velocidad de separacion. Es lo que hace un separador
-/// pirotecnico.
+/// El separador comunica impulsos lineales opuestos. SeparationSpeed es
+/// la rapidez que gana hacia atrás la etapa descartada; DeltaV es la rapidez
+/// hacia delante que gana la nave restante. Se conserva el momento lineal.
 /// </summary>
 public readonly record struct StageSeparation(
     IReadOnlyList<PartInstance> Parts,

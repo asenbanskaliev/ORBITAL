@@ -1484,8 +1484,8 @@ public sealed class Vessel
     /// Separa la etapa activa con un impulso real.
     ///
     /// El impulso del separador se aplica solo a la nave que queda: la etapa
-    /// descartada conserva la velocidad que tenia y por eso la distancia entre
-    /// las dos crece a la velocidad de separacion. La magnitud sale del
+    /// descartada recibe la velocidad contraria; el simulador aplica ambos
+    /// impulsos para conservar el momento lineal. La magnitud sale del
     /// separador de la etapa y el delta-v depende de las masas: descartar mucho
     /// peso empuja mas.
     /// </summary>
