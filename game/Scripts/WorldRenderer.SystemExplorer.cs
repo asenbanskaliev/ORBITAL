@@ -11,6 +11,24 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     internal bool SystemExplorerEnabled { get; set; }
+    internal bool SystemInnerPlanets { get; set; }
+    internal bool HasSystemInnerPlanets => Sim.World.Bodies.Any(b => b.Parent == Sim.World.Root
+        && b.Orbit is { IsClosed: true, Period: > 0 } && IsInnerPlanet(b));
+
+    private static bool IsInnerPlanet(CelestialBody body)
+        => body.CodeName is "Mercury" or "Venus" or "Earth" or "Mars";
+
+    internal bool IsInnerSystemFocus(CelestialBody focus)
+        => SystemExplorerEnabled && SystemInnerPlanets && focus == Sim.World.Root;
+
+    private bool IsChildInSystemChart(CelestialBody body, CelestialBody focus)
+        => body.Parent == focus && (!IsInnerSystemFocus(focus) || IsInnerPlanet(body));
+
+    internal bool IsBodyInSystemChart(CelestialBody body)
+    {
+        var focus = SystemFocusBody();
+        return body == focus || IsChildInSystemChart(body, focus);
+    }
     internal CelestialBody? SystemFocus { get; set; }
     internal CelestialBody? SystemGuideSelection { get; set; }
     internal string? LastDrawnSystemFocus { get; private set; }
@@ -63,7 +81,7 @@ public partial class WorldRenderer
         int count = 0;
         foreach (var child in Sim.World.Bodies)
         {
-            if (child.Parent != frame.Focus || child.Orbit is not { IsClosed: true, Period: > 0 } orbit
+            if (!IsChildInSystemChart(child, frame.Focus) || child.Orbit is not { IsClosed: true, Period: > 0 } orbit
                 || !double.IsFinite(orbit.Apoapsis) || orbit.Periapsis <= 0) continue;
             edge = Math.Max(edge, orbit.Apoapsis);
             nearest = Math.Min(nearest, orbit.Periapsis);
@@ -145,7 +163,7 @@ public partial class WorldRenderer
     {
         var frame = GetSystemFrame(size);
         var center = SystemCenter(size);
-        var bodies = Sim.World.BodiesByDepth().Where(b => b == frame.Focus || b.Parent == frame.Focus).ToArray();
+        var bodies = Sim.World.BodiesByDepth().Where(b => b == frame.Focus || IsChildInSystemChart(b, frame.Focus)).ToArray();
         const float width = 90, height = 28, gap = 7;
         const float top = 72, edge = 12;
         float bottom = Math.Max(top, size.Y - 130 - height);

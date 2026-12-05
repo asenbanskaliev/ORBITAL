@@ -59,6 +59,49 @@ public partial class Main
         await Capture("sistema");
         Need(_renderer.LastDrawnSystemGuideSelection is null, "Se dibujó una guía seleccionada sin selección.");
         var target = _target;
+        var inner = FindButton("SystemInner");
+        var whole = FindButton("SystemWhole");
+        Need(whole.ButtonPressed && !inner.ButtonPressed, "No se anuncia el encuadre completo inicial.");
+        await Click(inner);
+        Need(inner.ButtonPressed && !whole.ButtonPressed && _renderer.SystemFocus is null
+            && _systemSelection is null && _target == target, "El encuadre interior cambió foco o destino.");
+        var innerMarkers = CheckLabelLayout("Sun", 5);
+        var innerSun = innerMarkers.Single(m => m.Body.CodeName == "Sun");
+        var closeNames = planets.Take(4);
+        Need(closeNames.All(p => innerMarkers.Any(m => m.Body.CodeName == p))
+            && _renderer.LastDrawnSystemOrbits.SetEquals(closeNames)
+            && _hud.FindChild("ExploreSaturn", true, false) is null,
+            "El encuadre interior mezcla cuerpos exteriores, órbitas o zonas de clic.");
+        CheckGeometry(innerMarkers, innerSun);
+        Vector2 innerEarth = innerMarkers.Single(m => m.Body.CodeName == "Earth").Point;
+        Vector2 wholeEarth = markers.Single(m => m.Body.CodeName == "Earth").Point;
+        Need(innerEarth.DistanceTo(innerSun.Point) > 1.65f * wholeEarth.DistanceTo(sun.Point),
+            "El atajo interior no amplió de verdad la órbita de la Tierra.");
+        await Capture("planetas-interiores");
+        await Click(whole);
+        var outer = _sim.World.Find("Saturn");
+        await Click(FindButton("ExploreSaturn"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target == outer, "No se preparó un destino exterior para probar el encuadre.");
+        await Click(inner);
+        Need(inner.ButtonPressed && !_renderer.LastDrawnSystemOrbits.Contains("Saturn")
+            && _systemSelection is null && _target == outer, "El encuadre borró un destino exterior o dejó su selección activa.");
+        await Click(options);
+        await Click(FindButton("MapBlueprints"));
+        var innerOverlay = _hud.FindChild("MapBlueprintsOverlay", true, false) as Control;
+        await Click(whole);
+        await Click(FindButton("ExploreEarth"));
+        Need(innerOverlay?.IsVisibleInTree() == true && inner.ButtonPressed && _systemSelection is null
+            && _target == outer && _sim.Time == time, "Los clics atravesaron Mis planos en el encuadre interior.");
+        await Click(FindButton("MapBlueprintsClose"));
+        await Click(FindButton("ExploreEarth"));
+        Need(_systemSelection?.CodeName == "Earth", "No se selecciona la Tierra al acercarla.");
+        await Click(whole);
+        Need(whole.ButtonPressed && !inner.ButtonPressed && _target == outer && _systemSelection?.CodeName == "Earth"
+            && _renderer.LastDrawnSystemOrbits.Contains("Saturn"), "Al volver se perdió selección, destino u órbita.");
+        await Click(FindButton("ExploreSaturn"));
+        await Click(FindButton("SystemTarget"));
+        Need(_target == target, "La prueba de encuadre no restauró el destino inicial.");
         await Click(FindButton("ExploreSaturn"));
         Need(_target == target && _renderer.SystemFocus is null, "Seleccionar cambió foco o destino.");
         await Click(FindButton("SystemCenter"));
@@ -113,15 +156,15 @@ public partial class Main
         await Click(FindButton("SystemHome"));
         Need(_renderer.SystemFocus is null && ReferenceEquals(flight, _sim) && _sim.CurrentBody == body
             && _sim.Time == time && _sim.Warp.Index == warp && _sim.Throttle == throttle && _target is null, "La exploración cambió el vuelo.");
-        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1} panAirePx={moonClearance:F1}");
+        GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1} panAirePx={moonClearance:F1} interior=4 encuadresSinDestino=True");
         tree.Quit(0);
 
-        WorldRenderer.SystemMarker[] CheckLabelLayout(string focusName)
+        WorldRenderer.SystemMarker[] CheckLabelLayout(string focusName, int? expectedCount = null)
         {
             var viewport = GetViewport().GetVisibleRect();
             var items = _renderer.GetSystemMarkers(viewport.Size).ToArray();
             var focus = _sim.World.Find(focusName);
-            Need(focus is not null && items.Length == 1 + _sim.World.Bodies.Count(body => body.Parent == focus),
+            Need(focus is not null && items.Length == (expectedCount ?? (1 + _sim.World.Bodies.Count(body => body.Parent == focus))),
                 "Hay cuerpos sin rótulo pulsable en " + focusName);
             var card = _hud.FindChild("SystemSelection", true, false) as Control;
             Need(card is not null, "Falta la ficha del cuerpo enfocado.");

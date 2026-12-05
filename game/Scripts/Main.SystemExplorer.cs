@@ -12,7 +12,7 @@ public partial class Main
     {
         _renderer.SystemExplorerEnabled = true;
         _hud.InstallSystemExplorer(_renderer, () => _systemSelection, SelectSystemBody,
-            CenterSystemBody, SetSystemDestination);
+            CenterSystemBody, SetSystemDestination, SetSystemChartExtent);
     }
 
     private void SelectSystemBody(CelestialBody body)
@@ -26,9 +26,24 @@ public partial class Main
     private void CenterSystemBody(CelestialBody? body)
     {
         if (_paused || !_renderer.SystemView) return;
+        if (body is null || body == _sim.World.Root) _renderer.SystemInnerPlanets = false;
         _renderer.SystemFocus = body;
         _systemSelection = null;
         _renderer.SystemGuideSelection = null;
+        _renderer.QueueRedraw();
+    }
+
+    private void SetSystemChartExtent(bool inner)
+    {
+        if (_paused || !_renderer.SystemView || _renderer.SystemFocusBody() != _sim.World.Root
+            || (inner && !_renderer.HasSystemInnerPlanets)) return;
+        _renderer.SystemInnerPlanets = inner;
+        if (_systemSelection is { } selected && !_renderer.IsBodyInSystemChart(selected))
+        {
+            _systemSelection = null;
+            _renderer.SystemGuideSelection = null;
+        }
+        // Cambia únicamente lo que se encuadra; no toca el destino ni la nave.
         _renderer.QueueRedraw();
     }
 

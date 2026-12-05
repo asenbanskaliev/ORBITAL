@@ -684,7 +684,7 @@ public partial class WorldRenderer : Node2D
         // igual que antes.
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
-            if (body.Parent != frame.Focus || body.Orbit is null || body.Orbit.Period <= 0)
+            if (!IsChildInSystemChart(body, frame.Focus) || body.Orbit is null || body.Orbit.Period <= 0)
             {
                 continue;
             }
@@ -711,7 +711,7 @@ public partial class WorldRenderer : Node2D
         foreach (CelestialBody body in Sim.World.BodiesByDepth())
         {
             bool isFocus = body == frame.Focus;
-            bool isChild = body.Parent == frame.Focus;
+            bool isChild = IsChildInSystemChart(body, frame.Focus);
 
             if (!isFocus && !isChild)
             {
@@ -814,14 +814,16 @@ public partial class WorldRenderer : Node2D
         // otra existia en el mundo y no aparecia aca. La proyeccion es la del
         // sistema (ejes del mundo, sin rotar) y la marca es la misma del mapa.
         Vec2d shipAbsolute = Sim.CurrentBody.SolarSystemPosition(Sim.Time) + Sim.RigidBody.Position;
+        double chartLimit = IsInnerSystemFocus(frame.Focus) && overview is { } interior ? interior.Edge : double.PositiveInfinity;
         Vector2 shipPoint = DrawFleetMarkers(
             frame.Center,
             relative => ProjectSystem(relative, center, frame, overview),
-            shipAbsolute);
+            shipAbsolute, maximumChartDistance: chartLimit);
 
         Vec2d velocityTip = shipAbsolute
                             + Sim.RigidBody.Velocity.Normalized * System.Math.Max(Sim.RigidBody.Position.Magnitude * 0.02, 1.0);
 
+        if (double.IsFinite(chartLimit) && (shipAbsolute - frame.Center).Magnitude > chartLimit) return;
         DrawLine(
             shipPoint,
             ProjectSystem(velocityTip - frame.Center, center, frame, overview),
@@ -1364,7 +1366,7 @@ public partial class WorldRenderer : Node2D
         Vec2d origin,
         System.Func<Vec2d, Vector2> project,
         Vec2d activeAbsolute,
-        bool focusedOrbitalMarker = false)
+        bool focusedOrbitalMarker = false, double maximumChartDistance = double.PositiveInfinity)
     {
         _mapMarkers.Clear();
 
@@ -1381,7 +1383,9 @@ public partial class WorldRenderer : Node2D
                 // depende de que eso siga siendo cierto.
                 Vec2d absolute = vessel.CurrentBody.SolarSystemPosition(vessel.Time)
                                  + vessel.RigidBody.Position;
-                Vector2 point = project(absolute - origin);
+                Vec2d relative = absolute - origin;
+                if (double.IsFinite(maximumChartDistance) && relative.Magnitude > maximumChartDistance) continue;
+                Vector2 point = project(relative);
                 bool isActive = ReferenceEquals(vessel, Sim);
 
                 if (isActive)
@@ -1404,7 +1408,7 @@ public partial class WorldRenderer : Node2D
 
         // La escena puede no haber cargado la flota todavia, o la nave activa
         // puede no estar en la lista: la vista nunca deja de marcar al que pilota.
-        if (!activePlaced)
+        if (!activePlaced && (!double.IsFinite(maximumChartDistance) || (activeAbsolute - origin).Magnitude <= maximumChartDistance))
         {
             activePoint = project(activeAbsolute - origin);
             if (!focusedOrbitalMarker)

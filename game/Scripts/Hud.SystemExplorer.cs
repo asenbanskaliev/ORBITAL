@@ -18,6 +18,8 @@ public partial class Hud
     private Label _systemPath = null!;
     private Label _systemContext = null!;
     private Button _systemHome = null!;
+    private Button _systemWhole = null!;
+    private Button _systemInner = null!;
     private Button _systemParent = null!;
     private Label _systemScale = null!;
     private Button _systemCenter = null!;
@@ -25,7 +27,7 @@ public partial class Hud
     private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
 
     internal void InstallSystemExplorer(WorldRenderer renderer, Func<CelestialBody?> selected,
-        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination)
+        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination, Action<bool> setExtent)
     {
         _systemRenderer = renderer;
         _readSystemSelection = selected;
@@ -54,13 +56,16 @@ public partial class Hud
         row.AddThemeConstantOverride("separation", 6);
         column.AddChild(row);
         _systemHome = MapButton(row, "SystemHome", () => _centerSystemBody!(null));
+        _systemWhole = MapButton(row, "SystemWhole", () => setExtent(false));
+        _systemInner = MapButton(row, "SystemInner", () => setExtent(true));
+        foreach (var extent in new[] { _systemWhole, _systemInner }) extent.ToggleMode = true;
         _systemParent = MapButton(row, "SystemParent", () => _centerSystemBody!(_systemRenderer!.SystemFocusBody().Parent));
         _systemCenter = MapButton(row, "SystemCenter", () =>
         {
             if (_readSystemSelection!() is { } body) _centerSystemBody!(body);
         });
         _systemTarget = MapButton(row, "SystemTarget", () => _setSystemDestination!());
-        foreach (var b in new[] { _systemHome, _systemParent, _systemCenter, _systemTarget }) SetSystemFocusStyle(b);
+        foreach (var b in new[] { _systemHome, _systemWhole, _systemInner, _systemParent, _systemCenter, _systemTarget }) SetSystemFocusStyle(b);
     }
 
     private static void SetSystemFocusStyle(Button button)
@@ -111,7 +116,9 @@ public partial class Hud
         var route = new Stack<string>();
         for (CelestialBody? node = focus; node?.Parent is not null; node = node.Parent)
             route.Push(WorldRenderer.LocalizedBodyName(node));
-        var names = new List<string> { home };
+        bool showExtents = focus == Sim.World.Root && _systemRenderer.HasSystemInnerPlanets;
+        bool inner = _systemRenderer.IsInnerSystemFocus(focus);
+        var names = new List<string> { inner ? (es ? "Planetas interiores" : "Inner planets") : home };
         names.AddRange(route);
         if (chosen is not null && chosen != focus) names.Add(WorldRenderer.LocalizedBodyName(chosen));
         _systemPath.Text = string.Join(" › ", names);
@@ -119,7 +126,7 @@ public partial class Hud
             ? (es ? "Selecciona un cuerpo para explorarlo" : "Select a body to explore")
             : fixedTarget ? (es ? "Destino fijado" : "Destination set") : (es ? "Vista previa • sin cambiar el vuelo" : "Preview • flight unchanged");
         var described = chosen ?? focus;
-        int children = Sim.World.Bodies.Count(b => b.Parent == described);
+        int children = described == focus ? markers.Count - 1 : Sim.World.Bodies.Count(b => b.Parent == described);
         if (children > 0)
         {
             string bodies = children == 1 ? (es ? "1 cuerpo en órbita" : "1 orbiting body")
@@ -129,7 +136,15 @@ public partial class Hud
         _systemScale.Text = _systemRenderer.UsesSystemOverviewScale(size)
             ? (es ? "Distancias y tamaños esquemáticos" : "Schematic distances and sizes")
             : (es ? "Distancias proporcionales · tamaños esquemáticos" : "Proportional distances · schematic sizes");
+        _systemHome.Visible = !showExtents;
         _systemHome.Text = home;
+        _systemWhole.Visible = _systemInner.Visible = showExtents;
+        _systemWhole.Text = es ? "Sistema completo" : "Whole system";
+        _systemInner.Text = es ? "Planetas interiores" : "Inner planets";
+        _systemWhole.TooltipText = es ? "Ver el sistema completo, sin cambiar el destino" : "Show the whole system without changing destination";
+        _systemInner.TooltipText = es ? "Acercar la carta a Mercurio, Venus, Tierra y Marte" : "Frame Mercury, Venus, Earth and Mars";
+        _systemWhole.SetPressedNoSignal(!inner);
+        _systemInner.SetPressedNoSignal(inner);
         _systemParent.Visible = focus.Parent?.Parent is not null;
         _systemParent.Text = focus.Parent is { } parent && _systemParent.Visible
             ? "‹ " + WorldRenderer.LocalizedBodyName(parent) : "";
