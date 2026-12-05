@@ -35,6 +35,8 @@ public static partial class SelfTest
             var difficulty = new DifficultySelector { Layer = 100 };
             parent.AddChild(difficulty);
             var difficultyColumn = difficulty.GetChildren().OfType<VBoxContainer>().Single();
+            if (!baseline && !ColumnFits(OccupiedRect(difficultyColumn), view))
+                throw new InvalidOperationException($"Dificultad se sale de la ventana antes de la primera composición: {OccupiedRect(difficultyColumn)}");
             await Capture("dificultad", difficultyColumn, 6, baseline);
             if (baseline)
             {

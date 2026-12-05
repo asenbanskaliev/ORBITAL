@@ -63,6 +63,8 @@ public partial class DifficultySelector : CanvasLayer
         var help = new Label
         {
             Text = Localization.Get("difficulty.help"),
+            Size = new Vector2(600, 20),
+            CustomMinimumSize = new Vector2(440, 0),
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         MenuTheme.Text(help, 14, subdued: true);
@@ -91,7 +93,8 @@ public partial class DifficultySelector : CanvasLayer
             Name = "Status",
             Text = Localization.Get(OwnSystem ? "difficulty.statusOwn" : "difficulty.status"),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(0, 22),
+            Size = new Vector2(600, 22),
+            CustomMinimumSize = new Vector2(440, 22),
         };
         MenuTheme.Text(_status, 13, subdued: true);
         column.AddChild(_status);
@@ -142,7 +145,8 @@ public partial class DifficultySelector : CanvasLayer
         {
             Text = Describe(level),
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
-            CustomMinimumSize = new Vector2(0, 42),
+            Size = new Vector2(254, 42),
+            CustomMinimumSize = new Vector2(200, 42),
         };
         MenuTheme.Text(detail, 13, subdued: true);
         body.AddChild(detail);
