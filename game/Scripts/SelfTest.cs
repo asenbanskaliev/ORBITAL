@@ -49,6 +49,8 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--flight-sky-test"))
+            return StartFlightSky();
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-tres-luz-test"))
