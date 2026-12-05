@@ -186,6 +186,7 @@ public partial class WorldRenderer : Node2D
     public override void _Draw()
     {
         SaturnRingOrbitContrastOrdersInCurrentDraw = 0;
+        _recoveryBagMarks.Clear();
         Vector2 size = GetViewportRect().Size;
         if (!TryDrawLiveGiant(size) && (Sim is null || (!SystemView && !MapMode) || (!DrawSystemBackdrop(size) && !DrawMapBackdrop(size))))
             DrawRect(new Rect2(Vector2.Zero, size), SkyColor);
@@ -194,6 +195,8 @@ public partial class WorldRenderer : Node2D
         {
             return;
         }
+
+        ObserveWaterContact();
 
         if (SystemView)
         {
@@ -238,7 +241,9 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
+        PaintWetHullLine(body, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);
 
@@ -343,8 +348,8 @@ public partial class WorldRenderer : Node2D
         {
             switch (layer)
             {
-                case SurfaceLayer.Water when water is not null:
-                    DrawColoredPolygon(water, WaterColor);
+                case SurfaceLayer.Water when water is not null && profile.WaterRadius is double seaRadius:
+                    PaintWater(water, body, ship, center, scale, seaRadius, closure);
                     break;
                 case SurfaceLayer.Ground:
                     DrawColoredPolygon(polygon, GroundColor);
@@ -542,6 +547,7 @@ public partial class WorldRenderer : Node2D
                 DrawColoredPolygon(corners, color);
             else
                 DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+            DrawRecoveryFloatBags(simulator, part, corners, active, tint ?? Colors.White);
 
             if (active)
             {
