@@ -76,6 +76,9 @@ public static partial class SelfTest
             Need(!empty.Vessel.TryDeployParachutes(empty, out _) && !empty.Vessel.Parts.Any(p => p.ParachuteDeployed)
                 && ParachuteRules.EffectiveDeployedArea(empty) == 0, "La Luna no debe desplegar ni frenar.");
             using Image lunar = await Take("luna-sin-lona");
+            if (System.Environment.GetEnvironmentVariable("ORS_RECOVERY_CANOPY_AUDIT") == "1")
+                await CompareCanopies();
+
             GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True");
             tree.Quit(0);
 
@@ -91,16 +94,16 @@ public static partial class SelfTest
                 return vessel;
             }
 
-            FlightSimulator Below(CelestialBody body, double height, Vessel vessel)
+            FlightSimulator Below(CelestialBody body, double height, Vessel vessel, double now = 0, double motion = 0)
             {
                 // Perfil ficticio: velocidad de descenso respecto al aire del
                 // juego y altura sobre el terreno representado por el juego.
                 const double angle = .62;
                 double soil = system.TerrainHeightAt(body, angle);
                 Vec2d pos = Vec2d.FromAngle(angle, body.Radius + soil + height);
-                Vec2d falling = Vec2d.FromAngle(angle, -38);
+                Vec2d falling = Vec2d.FromAngle(angle + motion, -38);
                 var sim = new FlightSimulator(system, vessel, body,
-                    new OrbitalState(0, pos, CoRotation.VelocityAt(body, pos) + falling));
+                    new OrbitalState(now, pos, CoRotation.VelocityAt(body, pos) + falling));
                 sim.RigidBody.Angle = angle - Math.PI / 2;
                 renderer.Sim = sim;
                 // Misma escala para contrastar la anchura de ambas fases.
@@ -130,6 +133,39 @@ public static partial class SelfTest
                         { min = Math.Min(min, x); max = Math.Max(max, x); }
                 Need(max > min, "No hay lona en la franja sobre la cápsula.");
                 return max - min;
+            }
+
+            async Task CompareCanopies()
+            {
+                var sim = Below(earth, 250, Build("montaje"));
+                Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre el escenario común de comparación.");
+                renderer.ShowLegacyRecoveryCanvasForAudit = true;
+                using Image old = await Take("lona-anterior");
+                renderer.ShowLegacyRecoveryCanvasForAudit = false;
+                using Image current = await Take("lona-volumen");
+                using Image paused = await Take("lona-pausa");
+                Need(Different(old, current) > 700 && Different(current, paused) == 0,
+                    "No cambia la lona o late a reloj de pared en la escena congelada.");
+                foreach (var (name, motion, now) in new[] {
+                    ("lona-inclinada-izquierda", -.38, 1.0),
+                    ("lona-inclinada-derecha", .46, 1.0),
+                    ("lona-movimiento", 0d, 2.0) })
+                {
+                    sim = Below(earth, 250, Build("montaje"), now, motion);
+                    Need(sim.Vessel.TryDeployParachutes(sim, out _), "No abre la muestra: " + name);
+                    using Image shifted = await Take(name);
+                    Need(Different(current, shifted) > 300, "La lona queda inmóvil en: " + name);
+                }
+                var multiple = Build("montaje");
+                multiple.AddPart(PartCatalog.Require("capsule_small"), 1, 0);
+                multiple.AddPart(PartCatalog.Require("parachute_2x1"), 1, 2);
+                Need(multiple.Validate().IsValid, "El montaje visual de dos unidades no es válido.");
+                sim = Below(earth, 250, multiple, .6);
+                Need(multiple.TryDeployParachutes(sim, out _)
+                    && multiple.Parts.Count(p => WorldRenderer.RecoveryCanopyVisible(sim, p)) == 2,
+                    "El banco no tiene dos unidades visibles y en uso.");
+                using Image dual = await Take("lona-doble");
+                GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
             }
 
             void CheckMount(PartInstance pack, PartInstance cabin, Image image)
