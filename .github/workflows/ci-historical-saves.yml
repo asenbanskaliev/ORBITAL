@@ -1,0 +1,52 @@
+name: ORBITAL · Compatibilidad con escritor histórico
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/Ors.Core/Persistence/**'
+      - 'tools/Ors.Legacy.Probe/**'
+      - '.github/workflows/ci-historical-saves.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibilidad:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 8.0.x
+      - name: Compilar escritor histórico sin modificar sus fuentes
+        shell: pwsh
+        run: |
+          $sha='d8c077c77c5e2e60e2aba2f8018790e47125d2fe'
+          $old=Join-Path $env:RUNNER_TEMP 'ors-historical'
+          git worktree add --detach $old $sha
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el escritor histórico' }
+          $probe=Join-Path $old 'tools/Ors.Legacy.Probe'
+          New-Item -ItemType Directory -Force $probe | Out-Null
+          Copy-Item tools/Ors.Legacy.Probe/*.cs,tools/Ors.Legacy.Probe/*.csproj $probe
+          $out=(New-Item -ItemType Directory -Force evidencia-historica).FullName
+          dotnet run --project "$probe/Ors.Legacy.Probe.csproj" -c Release -- write $out | Tee-Object "$out/escritor.log"
+          if ($LASTEXITCODE -ne 0 -or (Get-Content "$out/escritor.log" -Raw) -notmatch 'ESCRITOR_HISTORICO OK version=6 archivos=2') { throw 'Falló escritor histórico' }
+          $sha | Set-Content "$out/sha-escritor.txt"
+          git -C $old diff --exit-code -- src/Ors.Core
+          if ($LASTEXITCODE -ne 0) { throw 'Se modificó el escritor histórico' }
+      - name: Abrir los mismos archivos con el lector vigente
+        shell: pwsh
+        run: |
+          $out=(Resolve-Path evidencia-historica).Path
+          dotnet run --project tools/Ors.Legacy.Probe/Ors.Legacy.Probe.csproj -c Release -- read $out | Tee-Object "$out/lector.log"
+          if ($LASTEXITCODE -ne 0 -or ([regex]::Matches((Get-Content "$out/lector.log" -Raw),'LECTOR_HISTORICO OK')).Count -ne 2) { throw 'Falló compatibilidad' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: partidas-escritor-historico-v6
+          path: evidencia-historica/
+          if-no-files-found: warn
+          retention-days: 7
