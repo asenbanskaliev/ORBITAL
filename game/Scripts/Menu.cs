@@ -89,7 +89,7 @@ public partial class Menu : Control
         };
 
         column.AddThemeConstantOverride("separation", 3);
-        bool hasSave = System.IO.File.Exists(GameFlow.SavePath);
+        bool hasSave = GameFlow.HasSavedFlight();
         var primary = MakeButton("menu.continue", OnContinue, hasSave ? MenuButtonRole.Primary : MenuButtonRole.Secondary);
         var build = MakeButton("menu.build", OnBuild, hasSave ? MenuButtonRole.Secondary : MenuButtonRole.Primary);
         column.AddChild(hasSave ? primary : build);
@@ -389,9 +389,7 @@ public partial class Menu : Control
 
     private void OnContinue()
     {
-        string path = GameFlow.SavePath;
-
-        if (!System.IO.File.Exists(path))
+        if (!GameFlow.HasSavedFlight())
         {
             _statusKey = "menu.noSave";
             _status.Text = Localization.Get(_statusKey);
