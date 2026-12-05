@@ -1,0 +1,3 @@
+# Estabilidad de recuperación
+
+Banco de ocho casos con cápsula aislada y con módulo central, inclinaciones de ambos signos y cercanas a la inversión. Cada caso avanza 80 segundos con las fuerzas reales, sin modificar la pose, y exige estado de amerizaje conservado, ausencia de segundo impacto, valores finitos y reducción del error angular en los últimos 20 segundos. Umbral propuesto: media inferior a 0,75 rad y reducción de al menos 25 %. Es un criterio de juego, no certificación física tridimensional. Un fallo obliga a estudiar fuerzas, centros de masa y arrastre; no se sustituye el resultado por una pose visual. Pendiente de ejecución.

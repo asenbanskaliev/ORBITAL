@@ -21,14 +21,25 @@ public static class RecoveryFloatBags
 
     private static readonly double[] Sides = { -.70, -.34, 0, .34, .70 };
 
-    public static BagShape Shape(PartInstance capsule, int index, double inflation)
+    // Si hay un paquete central sobre la cápsula, los inflables salen de
+    // su tapa, no del interior de la pieza. La geometría física y visual
+    // usa el mismo desplazamiento; una pieza separada no lo aporta.
+    public static double MountLift(Vessel vessel, PartInstance capsule)
+    {
+        foreach (var module in vessel.Parts)
+            if (CentralRecoveryModule.Fits(module, capsule))
+                return module.Definition.Height + capsule.Definition.Height * .07;
+        return 0;
+    }
+
+    public static BagShape Shape(PartInstance capsule, int index, double inflation, double mountLift = 0)
     {
         if (index < 0 || index >= Count || !double.IsFinite(inflation)) return default;
         double f = MathUtil.Clamp01(inflation);
         double width = capsule.Definition.Width, height = capsule.Definition.Height;
         double side = Sides[index];
         bool rear = index is 1 or 3;
-        double ax = side * width * .27, ay = height * .43;
+        double ax = side * width * .27, ay = height * .43 + mountLift;
         return new(ax, ay, ax + side * width * .52 * f,
             ay + width * (.12 + (rear ? .60 : .45) * f),
             width * (rear ? .23 : .25) * f, width * (rear ? .31 : .27) * f, side * .25);
@@ -57,11 +68,12 @@ public static class RecoveryFloatBags
             Vec2d right = -Vec2d.FromAngle(angle), nose = Vec2d.FromAngle(angle + Math.PI / 2);
             Vec2d center = rigid.LocalPointToWorld(capsule.LocalCenter - rigid.LocalCenterOfMass);
             double massShare = Math.Min(capsule.CurrentMass, rigid.Mass) / Count;
+            double mountLift = MountLift(sim.Vessel, capsule);
             for (int i = 0; i < Count; i++)
             {
                 double f = Inflation(sim, capsule, i);
                 if (f <= 0) continue;
-                var shape = Shape(capsule, i, f);
+                var shape = Shape(capsule, i, f, mountLift);
                 Vec2d point = center + right * shape.X + nose * shape.Y;
                 Vec2d radial = point.Normalized;
                 reach = Math.Max(reach, (point - rigid.Position).Magnitude + Math.Max(shape.RadiusX, shape.RadiusY));
