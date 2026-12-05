@@ -31,22 +31,37 @@ public static partial class SelfTest
             var renderer = new WorldRenderer();
             tree.Root.AddChild(renderer);
 
-            foreach (string label in new[] { "escudo", "paracaidas", "montaje" })
+            foreach (string label in new[] { "capsula", "escudo", "paracaidas", "montaje" })
             {
                 var sim = Below(earth, 1000, Build(label));
-                renderer.ShowCivilFlightArt = false;
-                using Image flat = await Take(label + "-bloques");
+                renderer.ShowCivilFlightArt = true;
+                renderer.ShowRecoveryExterior = false;
+                using Image previous = await Take(label + "-aspecto-anterior");
+                if (label != "capsula") renderer.ShowCivilFlightArt = false;
+                using Image? flat = label == "capsula" ? null : await Take(label + "-bloques");
                 var original = renderer.PartMarks.ToDictionary(mark => mark.PartId, mark => mark.Corners.ToArray());
                 renderer.ShowCivilFlightArt = true;
+                renderer.ShowRecoveryExterior = true;
                 using Image art = await Take(label + "-perfil");
-                Need(Different(flat, art) > 200 && renderer.PartMarks.Count == original.Count &&
+                Need(Different(previous, art) > 200 && (flat is null || Different(flat, art) > 200)
+                    && renderer.PartMarks.Count == original.Count &&
                     renderer.PartMarks.All(mark => original[mark.PartId].SequenceEqual(mark.Corners)),
                     "Los perfiles no conservan la huella o no se dibujan: " + label);
-                if (label != "escudo")
+                if (label is "escudo" or "montaje")
+                {
+                    var shield = sim.Vessel.Parts.Single(p => p.Definition.Id == "heat_shield_2x1");
+                    Need(Material(shield, previous, .50f, .52f) && !Material(shield, art, .50f, .52f)
+                         && Material(shield, art, .50f, .07f),
+                        "El escudo fino no muestra piel en la base o sigue formando otro piso.");
+                }
+                if (label is "paracaidas" or "montaje")
                 {
                     var pack = sim.Vessel.Parts.Single(p => p.Definition.Id == "parachute_2x1");
                     var cabin = sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
                     CheckMount(pack, cabin, art);
+                    Need(Material(pack, previous, .20f, .82f) && !Material(pack, art, .20f, .82f)
+                         && Material(pack, art, .50f, .82f),
+                        "La tapa aún sobresale o ya no se ve concentrada en el morro.");
                     pack.GridY += 1;
                     Need(!WorldRenderer.RecoveryMountFits(pack, cabin), "Dibujaría una unión sobre una celda vacía.");
                     pack.GridY -= 1;
@@ -76,7 +91,7 @@ public static partial class SelfTest
             Need(!empty.Vessel.TryDeployParachutes(empty, out _) && !empty.Vessel.Parts.Any(p => p.ParachuteDeployed)
                 && ParachuteRules.EffectiveDeployedArea(empty) == 0, "La Luna no debe desplegar ni frenar.");
             using Image lunar = await Take("luna-sin-lona");
-            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True");
+            GD.Print($"RECUPERACIONARTE OK size={size.X}x{size.Y} escudo=True montaje=True fases={partial}/{full} lunaBloqueada=True unionVisual=True exteriorV2=True");
             tree.Quit(0);
 
             static Vessel Build(string label)
@@ -130,6 +145,15 @@ public static partial class SelfTest
                         { min = Math.Min(min, x); max = Math.Max(max, x); }
                 Need(max > min, "No hay lona en la franja sobre la cápsula.");
                 return max - min;
+            }
+
+            bool Material(PartInstance part, Image image, float u, float v)
+            {
+                var corners = renderer.PartMarks.Single(m => m.PartId == part.Id).Corners;
+                var (center, size, angle) = WorldRenderer.CivilFlightFrame(part.Rotation, corners);
+                var sample = center + new Vector2((u - .5f) * size.X, (v - .5f) * size.Y).Rotated(angle);
+                var pixel = image.GetPixel((int)sample.X, (int)sample.Y);
+                return pixel.R > .14f && pixel.G > .14f;
             }
 
             void CheckMount(PartInstance pack, PartInstance cabin, Image image)

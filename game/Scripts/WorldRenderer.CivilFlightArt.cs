@@ -8,6 +8,9 @@ public partial class WorldRenderer
 {
     internal bool ShowCivilFlightArt { get; set; } = true;
 
+    // Control A/B del banco visual: solo alterna los tres perfiles de recuperación.
+    internal bool ShowRecoveryExterior { get; set; } = true;
+
     private readonly Dictionary<string, Texture2D?> _civilFlightProfiles = new();
 
     // Reusa exclusivamente perfiles originales de ORBITAL que ya son
@@ -34,9 +37,12 @@ public partial class WorldRenderer
             _ => null
         };
         if (profile is null) return false;
+        bool recoveryExterior = ShowRecoveryExterior &&
+            part.Definition.Id is ("capsule_small" or "heat_shield_2x1" or "parachute_2x1");
+        if (recoveryExterior) profile += "-v2";
         if (!_civilFlightProfiles.TryGetValue(profile, out Texture2D? art))
         {
-            string directory = part.Definition.Id is ("heat_shield_2x1" or "parachute_2x1")
+            string directory = recoveryExterior || part.Definition.Id is ("heat_shield_2x1" or "parachute_2x1")
                 ? "Flight/Recovery" : "Editor/Parts/Assembly/Civil";
             art = GD.Load<Texture2D>($"res://Assets/{directory}/{profile}.svg");
             if (art is not null && (art.GetWidth() != part.Definition.Width * 64
