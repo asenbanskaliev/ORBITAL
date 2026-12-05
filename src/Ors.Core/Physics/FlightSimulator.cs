@@ -1588,8 +1588,6 @@ public sealed class FlightSimulator
             return true;
         }
 
-        Vec2d absolute = CurrentBody.SolarSystemPosition(time) + position;
-
         foreach (CelestialBody child in _system.Bodies)
         {
             if (child.Parent != CurrentBody)
@@ -1597,7 +1595,7 @@ public sealed class FlightSimulator
                 continue;
             }
 
-            if ((absolute - child.SolarSystemPosition(time)).Magnitude
+            if ((CurrentBody.PositionRelativeTo(child, time) + position).Magnitude
                 < child.SphereOfInfluence * SphereOfInfluenceSampleMargin)
             {
                 return true;
@@ -1726,12 +1724,10 @@ public sealed class FlightSimulator
     /// </summary>
     private bool ResolveBodyChange()
     {
-        Vec2d absolute = CurrentBody.SolarSystemPosition(Time) + _rigidBody.Position;
-
         // Salir de la esfera actual.
         if (CurrentBody.IsOutsideSphereOfInfluence(_rigidBody.Position))
         {
-            CelestialBody next = _system.GetBodyAt(absolute, Time);
+            CelestialBody next = _system.GetBodyAt(CurrentBody, _rigidBody.Position, Time);
             if (next != CurrentBody)
             {
                 EnterSphereOfInfluence(next);
@@ -1750,7 +1746,7 @@ public sealed class FlightSimulator
                 continue;
             }
 
-            Vec2d offset = absolute - child.SolarSystemPosition(Time);
+            Vec2d offset = CurrentBody.PositionRelativeTo(child, Time) + _rigidBody.Position;
             if (offset.Magnitude < child.SphereOfInfluence * entryMargin)
             {
                 EnterSphereOfInfluence(child);
@@ -1764,10 +1760,8 @@ public sealed class FlightSimulator
     /// <summary>Cambia el cuerpo central recalculando la velocidad relativa.</summary>
     public void EnterSphereOfInfluence(CelestialBody next)
     {
-        Vec2d relativePosition = _rigidBody.Position + CurrentBody.SolarSystemPosition(Time)
-                                 - next.SolarSystemPosition(Time);
-        Vec2d relativeVelocity = _rigidBody.Velocity + CurrentBody.SolarSystemVelocity(Time)
-                                 - next.SolarSystemVelocity(Time);
+        Vec2d relativePosition = CurrentBody.PositionRelativeTo(next, Time) + _rigidBody.Position;
+        Vec2d relativeVelocity = CurrentBody.VelocityRelativeTo(next, Time) + _rigidBody.Velocity;
 
         CurrentBody = next;
         _rigidBody.Position = relativePosition;

@@ -94,16 +94,13 @@ public static class TrajectoryPredictor
                 break;
             }
 
-            // Estado absoluto en el instante del cambio y paso al cuerpo nuevo.
+            // Cambio de marco al mismo instante, sin pasar por coordenadas
+            // absolutas del sistema que pueden perder metros de una órbita local.
             OrbitalState exitState = orbit.StateAt(change.Time);
-            Vec2d absolutePosition = currentBody.SolarSystemPosition(change.Time) + exitState.Position;
-            Vec2d absoluteVelocity = currentBody.SolarSystemVelocity(change.Time) + exitState.Velocity;
-
+            var position = currentBody.PositionRelativeTo(change.Body, change.Time) + exitState.Position;
+            var velocity = currentBody.VelocityRelativeTo(change.Body, change.Time) + exitState.Velocity;
             currentBody = change.Body;
-            current = new OrbitalState(
-                change.Time,
-                absolutePosition - currentBody.SolarSystemPosition(change.Time),
-                absoluteVelocity - currentBody.SolarSystemVelocity(change.Time));
+            current = new OrbitalState(change.Time, position, velocity);
         }
 
         return segments;
@@ -126,8 +123,7 @@ public static class TrajectoryPredictor
         double exit = FindExitTime(body, orbit, from, horizon);
         if (!double.IsNaN(exit))
         {
-            Vec2d absolute = body.SolarSystemPosition(exit) + orbit.PositionAt(exit);
-            CelestialBody? next = system.GetBodyAt(absolute, exit);
+            CelestialBody? next = system.GetBodyAt(body, orbit.PositionAt(exit), exit);
 
             if (next is not null && next != body)
             {
@@ -214,7 +210,7 @@ public static class TrajectoryPredictor
         if (!(speed > 0) || !MathUtil.IsFinite(speed)) return double.NaN;
 
         double Distance(double t)
-            => (body.SolarSystemPosition(t) + orbit.PositionAt(t) - child.SolarSystemPosition(t)).Magnitude;
+            => (body.PositionRelativeTo(child, t) + orbit.PositionAt(t)).Magnitude;
         bool Inside(double t) => Distance(t) < limit;
 
         double end = from + horizon;
