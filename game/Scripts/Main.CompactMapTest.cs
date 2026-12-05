@@ -1176,7 +1176,40 @@ public partial class Main
                 }
                 await Frames();
                 await Capture("maniobra", verifyTraces: true);
-                if (warpSteps) await Click(Find<Button>("MapApsides"));
+                if (_node is { ReferenceOrbit.IsClosed: true } planned)
+                {
+                    if (warpSteps) await Click(Find<Button>("MapApsides"));
+                    await Click(options); // despeja la marca antes de arrastrar
+                    var disk = _renderer.MapDiscFor(viewport.Size);
+                    Vector2 marker = _renderer.MapNodeScreenPoint(planned, viewport.Size);
+                    var transform = GetViewport().GetFinalTransform();
+                    var direction = planned.NodeState.Position.Normalized.Rotate(.6);
+                    Vector2 end = disk.Center + new Vector2((float)direction.Y, -(float)direction.X)
+                        * marker.DistanceTo(disk.Center);
+                    Need(viewport.HasPoint(marker) && viewport.HasPoint(end), "nodo fuera del mapa para la prueba de arrastre");
+                    double previousTime = planned.Time;
+                    Input.ParseInputEvent(new InputEventMouseButton
+                    { ButtonIndex = MouseButton.Left, Pressed = true, Position = transform * marker, GlobalPosition = transform * marker });
+                    Input.FlushBufferedEvents();
+                    await Frames();
+                    Input.ParseInputEvent(new InputEventMouseMotion
+                    { ButtonMask = MouseButtonMask.Left, Position = transform * end, GlobalPosition = transform * end });
+                    Input.FlushBufferedEvents();
+                    await Frames();
+                    Input.ParseInputEvent(new InputEventMouseButton
+                    { ButtonIndex = MouseButton.Left, Pressed = false, Position = transform * end, GlobalPosition = transform * end });
+                    Input.FlushBufferedEvents();
+                    await Frames();
+                    Need(_node is { } moved && Math.Abs(moved.Time - previousTime) > 1
+                        && (moved.NodeState.Position.Normalized - direction).Magnitude < .02
+                        && moved.Time > _sim.Time && _nodePrograde == 100 && _nodeRadial == 0
+                        && _burnPilot is null && _sim.Vessel.FuelMass == fuelBefore && _mapNodeDrag is null,
+                        "arrastrar no modificó la fecha prevista o alteró la nave");
+                    await Capture("nodo-arrastrado");
+                    await Click(options);
+                    GD.Print("MAINMAPDRAG OK time=True preview=True noBurn=True released=True");
+                }
+                else if (warpSteps) await Click(Find<Button>("MapApsides"));
                 await Press(KeyMap.KeyFor(KeyAction.NodeClear));
                 Need(_node is null && !card.IsVisibleInTree() && _burnPilot is null,
                     "borrar el nodo dejó una ficha obsoleta o arrancó el piloto");

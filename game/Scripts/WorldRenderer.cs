@@ -1587,11 +1587,23 @@ public partial class WorldRenderer : Node2D
     }
 
     /// <summary>Marca del nodo: punto de encendido y direccion de la quema.</summary>
+    internal const float MapNodeHitRadius = 14f;
+
+    internal Vector2 MapNodeScreenPoint(ManoeuvreNode node, Vector2 size)
+    {
+        var disk = MapDiscFor(size);
+        return ToScreen(node.NodeState.Position, Vec2d.Zero, disk.Center, disk.Scale, 0);
+    }
+
     private void DrawNodeMarker(ManoeuvreNode node, Vector2 center, double mapScale)
     {
         Vector2 point = ToScreen(node.NodeState.Position, Vec2d.Zero, center, mapScale, 0.0);
         if (ReadableOrbitalMap)
+        {
             DrawMapNodeReticle(point);
+            if (node.ReferenceOrbit.IsClosed && node.Time > Sim.Time)
+                DrawArc(point, 11, 0, Mathf.Tau, 24, new Color(1f, .74f, .42f, .65f), 1.2f, true);
+        }
         else
             DrawCircle(point, 5.0f, PlannedColor);
 

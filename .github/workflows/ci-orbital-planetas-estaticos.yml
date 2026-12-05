@@ -151,12 +151,12 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            $captures = @('apsides','maniobra','menu','plegado','superficie','tiempo-activo','tiempo-bloqueado','vuelo')
+            $captures = @('apsides','maniobra','menu','plegado','superficie','tiempo-activo','tiempo-bloqueado','vuelo','nodo-arrastrado')
             if ($body -eq 'Earth') { $captures += 'ventanas' }
             $actual = @(Get-ChildItem -LiteralPath $folder -Filter '*.png' | ForEach-Object Name | Sort-Object)
             $required = @($captures | ForEach-Object { "$($case.Label)-$_.png" } | Sort-Object)
             if (Compare-Object $actual $required) { throw "Capturas distintas a las previstas en $($case.Label) $body" }
-            if ($p.ExitCode -ne 0 -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
+            if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPDRAG OK time=True preview=True noBurn=True released=True' -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                 $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or

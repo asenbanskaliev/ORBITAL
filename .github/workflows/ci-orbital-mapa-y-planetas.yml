@@ -1,7 +1,7 @@
 name: ORBITAL · Mapa y planetas · verificación final Windows
 on:
   push:
-    branches: [candidate/orbital-mapa-y-planetas-final-20261204, candidate/orbital-maniobras-ventanas-20261205, candidate/orbital-mapa-presupuesto-maniobra-20261205, candidate/orbital-mapa-ventanas-visuales-20261205, main, candidate/orbital-mapa-aproximacion-20261205]
+    branches: [candidate/orbital-mapa-y-planetas-final-20261204, candidate/orbital-maniobras-ventanas-20261205, candidate/orbital-mapa-presupuesto-maniobra-20261205, candidate/orbital-mapa-ventanas-visuales-20261205, main, candidate/orbital-mapa-aproximacion-20261205, candidate/orbital-mapa-nodo-arrastre-20261205]
     paths:
       - '.github/workflows/ci-orbital-mapa-y-planetas.yml'
       - 'game/Scripts/Hud*'
@@ -107,13 +107,17 @@ jobs:
             $p.Refresh()
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
+            $captures = @('apsides','maniobra','menu','plegado','superficie','tiempo-activo','tiempo-bloqueado','vuelo','nodo-arrastrado')
+            if ($body -eq 'Earth') { $captures += 'ventanas' }
+            $actual = @(Get-ChildItem -LiteralPath $folder -Filter '*.png' | ForEach-Object Name | Sort-Object)
+            $required = @($captures | ForEach-Object { "$($case.Label)-$_.png" } | Sort-Object)
+            if (Compare-Object $actual $required) { throw "Capturas distintas a las previstas en $($case.Label) $body" }
+            if ($p.ExitCode -ne 0 -or $trace -notmatch 'MAINMAPDRAG OK time=True preview=True noBurn=True released=True' -or ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPAPPROACH OK') -or $trace -notmatch 'MAINCOMPACTMAP OK .*folded=True alert=True clock=True target=True system=True flightRestored=True' -or
                 $trace -notmatch "MAINMAPREADABLE OK body=$body active=True apsides=True bounds=True warp=1,5,25,100 nearSurfaceBlocked=True atmosphere=" -or
                 $trace -notmatch "MAINMAPNODE OK body=$body actual=True preview=True independentFuture=(True|False) noBurn=True" -or
                 $trace -notmatch 'MAINMAPNODE PIXELS actual=\d+ result=\d+' -or
                 $trace -notmatch "MAINMAPWARPSTEPS OK body=$body click=True shortcuts=True effective=True nearSurfaceBlocked=True plainApsides=True warmMarker=True heading=True" -or
-                ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPWINDOWS OK cells=25 valid=\d+ selection=True fuel=True noBurn=True') -or
-                (Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne $(if ($body -eq 'Earth') { 9 } else { 8 })) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
+                ($body -eq 'Earth' -and $trace -notmatch 'MAINMAPWINDOWS OK cells=25 valid=\d+ selection=True fuel=True noBurn=True')) { throw "Prueba de mapa incompleta en $($case.Label) $body" }
           }
           }
           if ((Get-FileHash -LiteralPath $env:ORS_VISUAL_EXE).Hash -ne $env:ORS_VISUAL_SHA) { throw 'El ejecutable cambió' }
