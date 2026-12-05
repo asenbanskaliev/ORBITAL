@@ -208,9 +208,53 @@ public static partial class SelfTest
                 double deployedArea = ParachuteRules.EffectiveDeployedArea(sim);
                 using Image stable = await Take("lona-tres-pausa");
                 Need(Different(full, stable) == 0, "La foto de tres telas no se congela al pausar.");
-                if (!large) await TresEnMovimiento(triple, basis, deployedArea);
+                if (!large)
+                {
+                    await TresEnMovimiento(triple, basis, deployedArea);
+                    await TresSobreElAgua(triple);
+                }
                 GD.Print($"LONARECUPERACION OK size={size.X}x{size.Y} lonaNueva=True pausa=True angulos=2 unidades=2");
                 GD.Print($"VELASDESPLIEGUE OK size={size.X}x{size.Y} control=1 total=3 pausa=True area={deployedArea:F3}");
+
+                async Task TresSobreElAgua(Vessel rig)
+                {
+                    // Simulación real de flotación/impacto, sin reposicionar al tocar.
+                    double water = Enumerable.Range(0, 720).Select(i => i * Math.Tau / 720)
+                        .First(a => system.IsWaterAt(earth, a));
+                    Vec2d position = Vec2d.FromAngle(water, system.SurfaceRadiusAt(earth, water) + 35);
+                    Vec2d fall = Vec2d.FromAngle(water, -20);
+                    rig.Parts.Single(p => p.Definition.Id == "heat_shield_2x1").GridX = 1;
+                    foreach (var pack in rig.Parts) pack.ParachuteDeployed = false;
+                    var flight = new FlightSimulator(system, rig, earth,
+                        new OrbitalState(0, position, CoRotation.VelocityAt(earth, position) + fall));
+                    flight.RigidBody.Angle = water - Math.PI / 2;
+                    renderer.Sim = flight;
+                    Need(rig.TryDeployParachutes(flight, out _), "No abre el conjunto sobre el agua.");
+                    using Image aire = await Capture("velas-tres-antes-del-agua");
+                    Need(renderer.RecoveryCanopyMarks.Count == 3, "No hay tres velas antes del amerizaje.");
+                    for (int i = 0; i < 1600 && flight.Mode == FlightMode.Physics; i++)
+                        flight.AdvancePhysics(.025);
+                    Need(flight.Mode == FlightMode.Splashed, "El conjunto no amerizó en la prueba.");
+                    using Image contacto = await Capture("velas-tres-contacto");
+                    Need(renderer.RecoveryCanopyMarks.Count == 3, "Alguna tela desaparece en el contacto.");
+                    var contact = renderer.RecoveryCanopyMarks.OrderBy(m => m.Anchor.X).ToArray();
+                    flight.AdvancePhysics(1.23);
+                    using Image caida = await Capture("velas-tres-colapso");
+                    var collapsed = renderer.RecoveryCanopyMarks.OrderBy(m => m.Anchor.X).ToArray();
+                    Need(collapsed.Length == 3 && collapsed.Max(m => m.Alpha) - collapsed.Min(m => m.Alpha) > .10f
+                        && collapsed.Zip(contact, (a, b) => a.Skirt.DistanceTo(a.Anchor) / b.Skirt.DistanceTo(b.Anchor))
+                            .All(ratio => ratio < .91f), "El colapso triple no es visible ni escalonado.");
+                    flight.AdvancePhysics(1.10);
+                    using Image retirada = await Capture("velas-tres-retirada");
+                    Need(renderer.RecoveryCanopyMarks.Count == 0, "Cuelga una tela después del efecto.");
+                    GD.Print($"VELASTRESAGUA OK contacto=3 colapso=3 retirada=0 impacto={flight.LastImpactSpeed:F3}");
+
+                    async Task<Image> Capture(string name)
+                    {
+                        renderer.Zoom = (Math.Max(0, flight.Altitude) + 14) / 14 * 1.65;
+                        return await Take(name);
+                    }
+                }
 
                 async Task TresEnMovimiento(Vessel rig, WorldRenderer.RecoveryCanopyPoseMark[] original, double area)
                 {

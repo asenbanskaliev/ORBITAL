@@ -109,8 +109,8 @@ jobs:
             )
             if ($case.Label -eq '720-es') {
               $markers += 'RECUPERACIONCONTINUA OK caliente=True parcial=True completa=True amerizo=True'
-              $markers += 'SECUENCIAVELAS OK cuadros=18 fps=12 anclajes=True fases=True area=True','VELASAMERIZAJE OK contacto=True colapso=True retirada=True'
-              $captures += 'reentrada-continua','apertura-continua-parcial','apertura-continua-completa','amerizaje-continuo','amerizaje-lona-caida','amerizaje-lona-disipada'
+              $markers += 'SECUENCIAVELAS OK cuadros=18 fps=12 anclajes=True fases=True area=True','VELASAMERIZAJE OK contacto=True colapso=True retirada=True','VELASTRESAGUA OK contacto=3 colapso=3 retirada=0'
+              $captures += 'reentrada-continua','apertura-continua-parcial','apertura-continua-completa','amerizaje-continuo','amerizaje-lona-caida','amerizaje-lona-disipada','velas-tres-antes-del-agua','velas-tres-contacto','velas-tres-colapso','velas-tres-retirada'
             }
             Test-Render $case 'recuperacion' '--piel-recuperacion-test' @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'
