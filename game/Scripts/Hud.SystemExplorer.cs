@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using Ors.Core.World;
+
+namespace Ors.Game;
+
+public partial class Hud
+{
+    private Control? _systemExplorer;
+    private WorldRenderer? _systemRenderer;
+    private Func<CelestialBody?>? _readSystemSelection;
+    private Action<CelestialBody>? _selectSystemBody;
+    private Action<CelestialBody?>? _centerSystemBody;
+    private Action? _setSystemDestination;
+    private PanelContainer _systemCard = null!;
+    private Label _systemPath = null!;
+    private Label _systemContext = null!;
+    private Button _systemHome = null!;
+    private Button _systemCenter = null!;
+    private Button _systemTarget = null!;
+    private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
+
+    internal void InstallSystemExplorer(WorldRenderer renderer, Func<CelestialBody?> selected,
+        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination)
+    {
+        _systemRenderer = renderer;
+        _readSystemSelection = selected;
+        _selectSystemBody = select;
+        _centerSystemBody = center;
+        _setSystemDestination = setDestination;
+        _systemExplorer = new Control { Name = "SystemExplorer", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        AddChild(_systemExplorer);
+        _systemCard = new PanelContainer { Name = "SystemSelection" };
+        _systemCard.AddThemeStyleboxOverride("panel", MapSurface(new Color(.058f, .095f, .155f, .95f)));
+        _systemExplorer.AddChild(_systemCard);
+        var column = new VBoxContainer();
+        column.AddThemeConstantOverride("separation", 3);
+        _systemCard.AddChild(column);
+        _systemPath = MapLabel("SystemPath");
+        column.AddChild(_systemPath);
+        _systemContext = MapLabel("SystemContext");
+        _systemContext.AddThemeFontSizeOverride("font_size", 12);
+        column.AddChild(_systemContext);
+        var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        row.AddThemeConstantOverride("separation", 6);
+        column.AddChild(row);
+        _systemHome = MapButton(row, "SystemHome", () => _centerSystemBody!(null));
+        _systemCenter = MapButton(row, "SystemCenter", () =>
+        {
+            if (_readSystemSelection!() is { } body) _centerSystemBody!(body);
+        });
+        _systemTarget = MapButton(row, "SystemTarget", () => _setSystemDestination!());
+        foreach (var b in new[] { _systemHome, _systemCenter, _systemTarget }) SetSystemFocusStyle(b);
+    }
+
+    private static void SetSystemFocusStyle(Button button)
+    {
+        button.FocusMode = Control.FocusModeEnum.All;
+        var focus = MapSurface(Colors.Transparent);
+        focus.BorderColor = new Color(.57f, .82f, 1);
+        focus.SetBorderWidthAll(2);
+        button.AddThemeStyleboxOverride("focus", focus);
+    }
+
+    private void RefreshSystemExplorer(Vector2 size, bool active, bool es)
+    {
+        if (_systemRenderer is null || _systemExplorer is null) return;
+        _systemExplorer.Visible = active;
+        if (!active) return;
+
+        CelestialBody focus = _systemRenderer.SystemFocusBody();
+        CelestialBody? chosen = _readSystemSelection!();
+        bool fixedTarget = chosen is not null && chosen == Target;
+        var markers = _systemRenderer.GetSystemMarkers(size);
+        var visible = markers.Select(m => m.Body).ToHashSet();
+        foreach (var old in _systemButtons.Keys.Where(b => !visible.Contains(b)).ToArray())
+        {
+            Button button = _systemButtons[old];
+            _systemExplorer.RemoveChild(button);
+            button.QueueFree();
+            _systemButtons.Remove(old);
+        }
+        foreach (var marker in markers)
+        {
+            CelestialBody body = marker.Body;
+            if (!_systemButtons.TryGetValue(body, out Button? b))
+            {
+                b = MapButtonProxy(body);
+                _systemButtons.Add(body, b);
+            }
+            b.Text = WorldRenderer.LocalizedBodyName(body);
+            b.TooltipText = b.Text;
+            b.Position = marker.Label.Position;
+            b.Size = marker.Label.Size;
+            b.SetPressedNoSignal(body == chosen);
+        }
+
+        string home = es ? "Sistema Solar" : "Solar system";
+        var route = new Stack<string>();
+        for (CelestialBody? node = focus; node?.Parent is not null; node = node.Parent)
+            route.Push(WorldRenderer.LocalizedBodyName(node));
+        var names = new List<string> { home };
+        names.AddRange(route);
+        if (chosen is not null && chosen != focus) names.Add(WorldRenderer.LocalizedBodyName(chosen));
+        _systemPath.Text = string.Join(" › ", names);
+        _systemContext.Text = chosen is null
+            ? (es ? "Tamaños esquemáticos • selecciona un cuerpo" : "Schematic sizes • select a body")
+            : fixedTarget ? (es ? "Destino fijado" : "Destination set") : (es ? "Vista previa • sin cambiar el vuelo" : "Preview • flight unchanged");
+        _systemHome.Text = home;
+        _systemCenter.Text = es ? "Centrar" : "Focus";
+        _systemCenter.Disabled = chosen is null || chosen == focus;
+        _systemTarget.Text = fixedTarget
+            ? (es ? "Quitar destino" : "Clear destination") : (es ? "Fijar destino" : "Set destination");
+        _systemTarget.Disabled = !fixedTarget && (chosen is null || chosen.Parent is null || chosen == Sim.CurrentBody);
+        _systemCard.Size = _systemCard.GetCombinedMinimumSize();
+        _systemCard.Position = new Vector2(Mathf.Max(12, (size.X - _systemCard.Size.X) * .5f),
+            Mathf.Max(0, size.Y - 12 - _systemCard.Size.Y));
+    }
+
+    private Button MapButtonProxy(CelestialBody body)
+    {
+        var b = new Button
+        {
+            Name = "Explore" + body.CodeName, ToggleMode = true,
+            TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis,
+        };
+        b.AddThemeFontSizeOverride("font_size", 13);
+        b.AddThemeStyleboxOverride("normal", MapSurface(new Color(.065f, .114f, .178f, .92f)));
+        b.AddThemeStyleboxOverride("hover", MapSurface(new Color(.12f, .23f, .36f)));
+        b.AddThemeStyleboxOverride("pressed", MapSurface(new Color(.16f, .28f, .39f)));
+        SetSystemFocusStyle(b);
+        b.Pressed += () => _selectSystemBody!(body);
+        _systemExplorer!.AddChild(b);
+        return b;
+    }
+}

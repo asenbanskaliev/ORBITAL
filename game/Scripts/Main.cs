@@ -299,7 +299,15 @@ public partial class Main : Node2D, IFixedKeySink
 
         _hud = new Hud { Sim = _sim, Vessel = _vessel, Fleet = _fleet.Vessels };
         AddChild(_hud);
+        _hud.InstallCompactFlight(startsOnPad: loaded is null,
+            openMap: () => HandleViewKey(FixedKey(KeyBindings.Fixed.Map)),
+            canOpenMap: () => !_paused && !(_sandboxPanel?.IsOpen ?? false)
+                && !_renderer.MapMode && !_renderer.SystemView,
+            readAscent: ReadFlightAscent, toggleAscent: UseFlightAscent,
+            readParachute: ReadFlightParachute, deployParachute: UseFlightParachute);
         InstallCompactMapHud();
+        InstallMapPilot();
+        InstallSystemExplorer();
 
         // El vuelo del arranque entra por la misma puerta que el relevo, revertir
         // y cargar: es lo que le elige su bitacora y la deja en el panel.
@@ -322,6 +330,7 @@ public partial class Main : Node2D, IFixedKeySink
         _sandboxPanel = new SandboxPanel();
         AddChild(_sandboxPanel);
         InstallSandboxScreen(_sandboxPanel, _pause, _hud);
+        InstallStageControls();
 
         // La carrera se lee una sola vez (item 477): de ese estado salen la
         // tolerancia de aterrizaje que hereda la flota y la economia que paga
@@ -354,6 +363,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--map-flight-controls-test"))
+            CallDeferred(nameof(RunMapFlightControlsTest));
+        if (SelfTest.HasFlag("--manual-flight-staging-test"))
+            CallDeferred(nameof(RunManualFlightStagingTest));
     }
 
     /// <summary>
@@ -910,6 +923,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _Process(double delta)
     {
+        RefreshStageControls();
         if (_renderer is null || _paused)
         {
             return;
@@ -929,7 +943,13 @@ public partial class Main : Node2D, IFixedKeySink
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
 
-        if (evaActive)
+        bool readOnlyMap = _hud.MapNamedPlansVisible;
+        if (readOnlyMap)
+        {
+            _turn = 0;
+            _translate = Vec2d.Zero;
+        }
+        else if (evaActive)
         {
             DriveEva(delta);
         }
@@ -956,6 +976,8 @@ public partial class Main : Node2D, IFixedKeySink
                 _turn -= 1;
             }
 
+            ApplyMapPilotInput(delta);
+
             // Traslado con el RCS: la flecha arriba empuja la nave hacia el morro
             // y la de abajo hacia la cola, sin girarla. Es el eje direccional que
             // en la referencia comparte el mando con el giro; aca las flechas
@@ -972,7 +994,7 @@ public partial class Main : Node2D, IFixedKeySink
         // Traccion de ruedas: solo actua con la nave apoyada y con ruedas
         // (el nucleo lo decide). Las flechas no chocan con el giro, y con Shift
         // pasan al RCS lateral: la misma pulsacion no puede pedir las dos cosas.
-        _drive = ManualDrive(
+        _drive = readOnlyMap ? 0 : ManualDrive(
             shiftHeld,
             left: Input.IsKeyPressed(Key.Left),
             right: Input.IsKeyPressed(Key.Right));
@@ -1074,8 +1096,18 @@ public partial class Main : Node2D, IFixedKeySink
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (_renderer is not null && _hud.ConsumeMapNamedPlanInput(@event))
+            return;
+
         if (_renderer is null)
         {
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left, AltPressed: false } systemClick
+            && TrySelectSystemBody(systemClick.Position))
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
 
@@ -1106,6 +1138,9 @@ public partial class Main : Node2D, IFixedKeySink
             _sandboxPanel.Close();
             return;
         }
+
+        if (HandleStageShelfKey(key.Keycode))
+            return;
 
         if (ApplyPauseKey(key.Keycode, _paused, out bool pausedAfter))
         {
@@ -1201,41 +1236,23 @@ public partial class Main : Node2D, IFixedKeySink
             return;
         }
 
-        if (ApplyManoeuvreKey(
-                key.Keycode,
-                _sim,
-                _vessel,
-                _node,
-                out BurnAutopilot? nodePilot,
-                out string nodeMessage))
-        {
-            HandleManoeuvreOutcome(nodePilot, nodeMessage);
+        if (HandleManeuverInput(key.Keycode) || HandleManualStagingKey(key))
             return;
-        }
 
         // El salto a la ventana se despacha por tabla, igual que el resto: la
         // prueba de escena aprieta Shift+G, la misma tecla del jugador, asi que
         // el salto no puede quedar sin llamador sin que el mixed test lo note.
         // Va antes que la transferencia porque comparte la tecla: sin Shift, la
         // tecla sigue siendo G transferir.
-        if (ApplyWindowKey(
-                key.Keycode,
-                key.ShiftPressed,
-                _sim,
-                _plan,
-                out _,
-                out string windowMessage))
-        {
-            _hud.ShowMessage(windowMessage);
+        if (HandleMapTransferJump(key.Keycode, key.ShiftPressed))
             return;
-        }
 
         if (ApplyTransferKey(
                 key.Keycode,
                 _sim,
                 _vessel,
                 _target,
-                _plan,
+                IsCurrentMapWindowArrival ? _mapWindowArrivalPlan : _plan,
                 out TransferAutopilot? transferPilot,
                 out string transferMessage))
         {
@@ -1257,8 +1274,10 @@ public partial class Main : Node2D, IFixedKeySink
 
         // Espacio: separa la etapa activa. El sonido de la separacion se oye
         // siempre, como antes, aunque no hubiera etapa que descartar.
-        if (ApplySeparateKey(key.Keycode, _sim, out _))
+        if (ApplySeparateKey(key.Keycode, _sim, out StageSeparation separation))
         {
+            if (separation.Separated)
+                RetireCompletedLaunchNotice();
             _audio.PlayStage();
             return;
         }
@@ -1318,7 +1337,7 @@ public partial class Main : Node2D, IFixedKeySink
         // el jugador y el aviso queda cubierto.
         if (ApplyParachuteKey(key.Keycode, _vessel, _sim, out string parachuteMessage))
         {
-            _hud.ShowMessage(parachuteMessage);
+            _hud.ShowMessage(LocalizeFlightParachuteNotice(parachuteMessage));
             return;
         }
 
@@ -1445,6 +1464,12 @@ public partial class Main : Node2D, IFixedKeySink
         ActivationZone? zone = ActivationZones.Zones(_vessel, _sim, _fleet!)
             .FirstOrDefault(candidate => ReferenceEquals(candidate.Part, picked));
 
+        if (BlockUnscheduledEngineClick(picked))
+        {
+            _hud.ShowMessage(StageDirectIgnitionHint());
+            return;
+        }
+
         if (!ActivationZones.TryActivate(_vessel, picked, _sim, _fleet!, out string reason))
         {
             _hud.ShowMessage($"{picked.Definition.DisplayName}: {reason}");
@@ -1458,6 +1483,7 @@ public partial class Main : Node2D, IFixedKeySink
 
     private void PauseGame()
     {
+        _mapPilot?.CancelInteraction();
         _paused = true;
         if (_renderer is not null) _renderer.MapPlanetMotionPaused = true;
         _pause.Open(DescribeStatus());
@@ -1552,23 +1578,38 @@ public partial class Main : Node2D, IFixedKeySink
             : Localization.Get("sandbox.refilledNone"));
     }
 
+    // Misma referencia que la lectura principal de cabina: altura sobre
+    // el terreno o el agua local, no sobre el radio medio del cuerpo.
     private string DescribeStatus()
         => Hud.PauseStatusLine(
-            _sim.AltitudeAboveSeaLevel,
+            _sim.Altitude,
             _sim.Speed,
             _sim.CurrentOrbit,
             _sim.CurrentBody.Radius);
 
     private void ToggleAutopilot()
     {
-        _guidance = _guidance is null ? new AscentGuidance() : null;
-        _hud.Guidance = _guidance;
-
+        if (StageAssistanceBlock() is { } stageBlock)
+        {
+            _hud.ShowMessage(stageBlock);
+            return;
+        }
         if (_guidance is not null)
         {
-            _sim.Launch();
-            _vessel.SetEngines(true);
+            ReleaseAscentControl();
+            return;
         }
+        // Una asistencia no desplaza silenciosamente otra ya en curso.
+        if (_transferPilot is not null || _burnPilot is not null)
+        {
+            _hud.ShowMessage(StageText("Ya hay un piloto asistido al mando.", "Another autopilot is already in control."));
+            return;
+        }
+
+        _guidance = new AscentGuidance();
+        _hud.Guidance = _guidance;
+        _sim.Launch();
+        _vessel.SetEngines(true);
     }
 
     /// <summary>
@@ -1606,6 +1647,11 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (cancelled)
         {
+            if (_burnPilot is not null)
+            {
+                ForgetManualAxes(ref _throttle, ref _turn, ref _drive, ref _translate);
+                _sim.Throttle = 0;
+            }
             _burnPilot?.Cancel();
             _burnPilot = null;
             _hud.Burn = null;
@@ -2010,7 +2056,7 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (!ReferenceEquals(before, _flightTutorial.Current) && before is not null)
         {
-            _hud.ShowMessage(Hud.StepDoneNotice(before.Title));
+            ShowCompletedFlightTutorialNotice(before.TitleKey, Hud.StepDoneNotice(before.Title));
         }
 
         TutorialStep? current = _flightTutorial.Current;
@@ -2602,10 +2648,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// <paramref name="pilot"/> el piloto nuevo (null cuando no hay nodo o no
     /// hay motor) y en <paramref name="message"/> el aviso ya redactado.
     ///
-    /// El encendido del motor va aca y no en la escena porque
-    /// <see cref="Vessel.MassFlow"/> suma solo motores encendidos: sin encender
-    /// primero, la duracion de la quema sale infinita y la tecla se rechazaria a
-    /// si misma. Es el mismo orden que tenia el caso del <c>switch</c>.
+    /// Comprueba los motores que se podrían utilizar sin encenderlos. Sólo
+    /// arma la etapa si hay una quema físicamente calculable y a tiempo.
     /// </summary>
     internal static bool ApplyManoeuvreKey(
         Key keycode,
@@ -2626,24 +2670,20 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
-        if (node is null)
+        ManeuverGuard preflight = CheckManeuverPreflight(sim, vessel, node, out double burn);
+        if (preflight != ManeuverGuard.Ready)
         {
-            message = "No hay ningun nodo planificado (N para crear uno).";
+            message = ManeuverPreflightMessage(preflight);
             return true;
         }
 
+        // La validación no muta nada. Solo esta acción explícita arma los
+        // motores del nodo; el piloto controla el instante y el acelerador.
         vessel.SetEngines(true);
 
-        double burn = node.BurnDuration(vessel.EffectiveIsp, vessel.MassFlow, vessel.TotalMass);
-
-        if (double.IsInfinity(burn))
-        {
-            message = "Sin motor en la etapa activa no hay quema posible.";
-            return true;
-        }
-
-        pilot = new BurnAutopilot(node, burn);
-        message = $"Ejecutando {node.TotalDeltaV:0} m/s: quema de {burn:0.0} s en {node.TimeUntil(sim.Time):0} s";
+        pilot = new BurnAutopilot(node!, burn);
+        message = StageText($"Ejecutando {node!.TotalDeltaV:0} m/s: quema de {burn:0.0} s en {node.TimeUntil(sim.Time):0} s",
+            $"Executing {node.TotalDeltaV:0} m/s: burn of {burn:0.0} s in {node.TimeUntil(sim.Time):0} s");
         return true;
     }
 
@@ -2898,6 +2938,12 @@ public partial class Main : Node2D, IFixedKeySink
             return false;
         }
 
+        ExecuteLaunch(sim, vessel, revert);
+        return true;
+    }
+
+    private static void ExecuteLaunch(FlightSimulator sim, Vessel vessel, RevertStack revert)
+    {
         if (sim.Mode == FlightMode.Landed)
         {
             revert.BeginFlight(sim);
@@ -2905,7 +2951,6 @@ public partial class Main : Node2D, IFixedKeySink
 
         sim.Launch();
         vessel.SetEngines(true);
-        return true;
     }
 
     /// <summary>
@@ -3735,7 +3780,10 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _renderer.MapMode = mapAfter;
+        if (!mapAfter)
+            _mapPilot?.CancelInteraction();
         _renderer.SystemView = systemAfter;
+        _renderer.QueueRedraw();
 
         if (message.Length > 0)
         {
@@ -3958,6 +4006,8 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void ActivateFlight(FlightSimulator sim)
     {
+        if (!ReferenceEquals(_sim, sim))
+            ResetManualStageControls();
         _sim = sim;
         _vessel = sim.Vessel;
 
@@ -4290,7 +4340,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     private void UpdateTransferPlan()
     {
-        if (_target is null)
+        if (_target is null || _target.Parent != _sim.CurrentBody)
         {
             _plan = null;
             ApplyTarget();
@@ -4317,6 +4367,7 @@ public partial class Main : Node2D, IFixedKeySink
         _renderer.Transfer = _plan;
         _hud.Target = _target;
         _hud.Transfer = _plan;
+        ApplyMapWindowRoute();
     }
 
     /// <summary>
@@ -4598,7 +4649,7 @@ public partial class Main : Node2D, IFixedKeySink
             GameFlow.Tutorials,
             _income?.Career.CompletedMissions);
 
-        HandleSaveOutcome(loaded, ok, message);
+        HandleSaveOutcome(loaded, ok, message, action);
     }
 
     /// <summary>
@@ -4611,7 +4662,7 @@ public partial class Main : Node2D, IFixedKeySink
     /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
     /// guardado salio bien.
     /// </summary>
-    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
+    private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message, KeyAction? action = null)
     {
         if (loaded is not null)
         {
@@ -4631,6 +4682,22 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
+        if (_pause?.IsOpen == true)
+        {
+            // El HUD conserva el detalle original. La pausa muestra un
+            // resultado breve, sin convertir la ruta del fichero en un rótulo.
+            bool english = Localization.Current == Language.English;
+            string summary = !ok ? message
+                : loaded is null ? (english ? "Game saved." : "Partida guardada.")
+                : (english ? "Game loaded." : "Partida cargada.");
+            if (!ok && action == KeyAction.Load && !System.IO.File.Exists(GameFlow.SavePath))
+            {
+                string key = KeyMap.Label(KeyAction.Save);
+                summary = english ? $"No saved game yet. Use Save ({key})."
+                    : $"Todavía no hay una partida guardada. Usa Guardar ({key}).";
+            }
+            _pause.ShowFileResult(summary, ok, DescribeStatus());
+        }
 
         if (ok && loaded is null)
         {

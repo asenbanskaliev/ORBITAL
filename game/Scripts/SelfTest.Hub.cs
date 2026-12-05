@@ -159,7 +159,7 @@ public static partial class SelfTest
                     text.StartsWith(returnChallenge.Name + " ", System.StringComparison.Ordinal)
                     && text.Contains("pendiente", System.StringComparison.Ordinal));
             bool activeShown = texts.Any(text =>
-                text == $"Desafio activo: {orbitChallenge.Name}");
+                text == $"Desafío activo: {orbitChallenge.Name}");
             bool challengesOk = namesShown && completedShown && pendingShown && activeShown;
 
             // 3. Mejoras: las seis con su precio, agrupadas bajo las tres raices
@@ -170,7 +170,7 @@ public static partial class SelfTest
 
             bool namesAndPrices = upgrades.All(upgrade =>
                 texts.Any(text => text.StartsWith(upgrade.Name + " ", System.StringComparison.Ordinal)
-                                  && text.Contains($"{upgrade.Cost} creditos", System.StringComparison.Ordinal)));
+                                  && text.Contains($"{upgrade.Cost} créditos", System.StringComparison.Ordinal)));
             bool purchasedShown = texts.Any(text =>
                 text.StartsWith(rcs.Name + " ", System.StringComparison.Ordinal)
                 && text.EndsWith("comprada", System.StringComparison.Ordinal));
@@ -260,9 +260,14 @@ public static partial class SelfTest
             Vector2 viewport = hub.GetViewport().GetVisibleRect().Size;
 
             Rect2 BlockRect(string name)
-                => hub.FindChild(name, true, false) is Control control
-                    ? OccupiedRect(control)
-                    : new Rect2(0, 0, float.MaxValue, float.MaxValue);
+            {
+                if (hub.FindChild(name, true, false) is not Control control)
+                    return new Rect2(0, 0, float.MaxValue, float.MaxValue);
+                // Las acciones viven en la cabecera. Mide el margen en el
+                // marco del viewport, no respecto a su contenedor inmediato.
+                Rect2 measured = OccupiedRect(control);
+                return new Rect2(control.GetGlobalRect().Position, measured.Size);
+            }
 
             Rect2 occupied = BlockRect("Header")
                 .Merge(BlockRect("Challenges"))
@@ -415,7 +420,7 @@ public static partial class SelfTest
     private static bool ReportHubTitles(Hub hub)
     {
         string[] keys = { "hub.title.career", "hub.title.challenges", "hub.title.upgrades" };
-        string[] spanish = { "CARRERA", "DESAFIOS", "MEJORAS" };
+        string[] spanish = { "CARRERA", "DESAFÍOS", "MEJORAS" };
 
         Language previous = Localization.Current;
         var missingEnglish = new List<string>();
@@ -482,19 +487,19 @@ public static partial class SelfTest
     /// </summary>
     private static readonly (string Key, string Spanish)[] HubLanguagePhoto =
     {
-        ("hub.header.funds", "Saldo: {0:0} creditos"),
+        ("hub.header.funds", "Saldo: {0:0} créditos"),
         ("hub.header.missions", "Misiones completadas: {0}"),
         ("hub.noCareer", "Sin carrera iniciada"),
-        ("hub.noCareer.body", "Desafios y mejoras se muestran sin progreso guardado."),
-        ("hub.notice.challengesRead", "No se pudo leer el progreso de desafios: {0}"),
-        ("hub.challenge.active", "Desafio activo: {0}"),
+        ("hub.noCareer.body", "Desafíos y mejoras se muestran sin progreso guardado."),
+        ("hub.notice.challengesRead", "No se pudo leer el progreso de desafíos: {0}"),
+        ("hub.challenge.active", "Desafío activo: {0}"),
         ("hub.challenge.row", "{0}   {1}   {2} de {3} pasos"),
         ("hub.challenge.state.completed", "cumplido"),
         ("hub.challenge.state.failed", "fallido"),
         ("hub.challenge.state.pending", "pendiente"),
         ("hub.upgrades.bought", "Mejoras compradas: {0} de {1}"),
         ("hub.upgrades.branch", "Rama: {0}   {1} de {2}"),
-        ("hub.upgrades.row", "{0}   {1} creditos   {2}"),
+        ("hub.upgrades.row", "{0}   {1} créditos   {2}"),
         ("hub.upgrades.owned", "comprada"),
         ("hub.upgrades.notOwned", "no comprada"),
         ("hub.action.build", "Construir"),
@@ -620,7 +625,7 @@ public static partial class SelfTest
             List<string> afterSettings = TextsOf(hub);
             settingsOk = ajustes is not null && panel is not null
                          && HubBodyLines(hub).All(afterSettings.Contains)
-                         && !afterSettings.Contains("Saldo: 4321 creditos");
+                         && !afterSettings.Contains("Saldo: 4321 créditos");
         }
         finally
         {
@@ -748,7 +753,7 @@ public static partial class SelfTest
         {
             "No se pudo leer la carrera (El estado de carrera no es JSON válido.). Se empieza de nuevo.",
             "No se pudo leer el progreso de mejoras (El progreso de mejoras no es JSON válido.). Se vuela sin mejoras.",
-            "No se pudo leer el progreso de desafios: El progreso de desafíos no es JSON válido.",
+            "No se pudo leer el progreso de desafíos: El progreso de desafíos no es JSON válido.",
         };
         string[] english =
         {
@@ -843,7 +848,7 @@ public static partial class SelfTest
             hub.Reload();
             List<string> espanol = TextsOf(hub);
             espanolOk = espanol.Contains("Sin carrera iniciada")
-                        && espanol.Contains("Desafios y mejoras se muestran sin progreso guardado.");
+                        && espanol.Contains("Desafíos y mejoras se muestran sin progreso guardado.");
 
             Localization.SetLanguage(Language.English);
             hub.Reload();
@@ -851,7 +856,7 @@ public static partial class SelfTest
             englishOk = english.Contains(Localization.Get("hub.noCareer"))
                         && english.Contains(Localization.Get("hub.noCareer.body"))
                         && !english.Contains("Sin carrera iniciada")
-                        && !english.Contains("Desafios y mejoras se muestran sin progreso guardado.");
+                        && !english.Contains("Desafíos y mejoras se muestran sin progreso guardado.");
             englishText = string.Join(" | ", english.Where(text =>
                 text == Localization.Get("hub.noCareer")
                 || text == Localization.Get("hub.noCareer.body")));

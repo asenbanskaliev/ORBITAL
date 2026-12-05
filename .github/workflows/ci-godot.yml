@@ -9,7 +9,7 @@ name: CI del juego y exportacion
 
 on:
   push:
-    branches: [main]
+    branches: [main, candidate/orbital-ci-base-sana-20261204]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -33,12 +33,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Obtener el codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Preparar.NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Preparar los SDK de .NET 8 y 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: "8.0.x"
+          # El juego conserva net8.0; Ors.slnx necesita un SDK desde 9.0.200.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Restaurar paquetes
         run: dotnet restore Ors.slnx
@@ -54,12 +57,15 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Obtener el codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Preparar.NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Preparar los SDK de .NET 8 y 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: "8.0.x"
+          # El juego conserva net8.0; Ors.slnx necesita un SDK desde 9.0.200.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Verificacion del nucleo
         run: pwsh -File tools/verify.ps1 -SoloNucleo
@@ -70,15 +76,18 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Obtener el codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Preparar.NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Preparar los SDK de .NET 8 y 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: "8.0.x"
+          # El juego conserva net8.0; Ors.slnx necesita un SDK desde 9.0.200.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Preparar Godot 4.7.2 mono
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
         with:
           version: ${{ env.GODOT_VERSION }}
           use-dotnet: true
@@ -86,16 +95,63 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
-          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontró Godot Mono: $consola"
+          }
+          "RUTA_GODOT=$consola" >> $env:GITHUB_ENV
           & $consola --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Importar los recursos de las escenas
+        run: |
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verificacion completa (build, suite y escenas)
-        run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
+        shell: pwsh
+        run: |
+          # El agente hospedado no tiene dispositivo WASAPI. No se cambia
+          # el proyecto compilado ni se ocultan errores del HUD.
+          $ajustes = Join-Path $PWD 'game/override.cfg'
+          if (Test-Path -LiteralPath $ajustes) { throw 'Ya existe override.cfg en la copia de prueba' }
+          @('[audio]', 'driver/driver="Dummy"') | Set-Content -LiteralPath $ajustes -Encoding utf8
+          try {
+            pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
+            $resultado = $LASTEXITCODE
+            if ($resultado -ne 0) {
+              # Separar el cierre normal del banco, manteniendo el veredicto original.
+              foreach ($modo in @('normal','banco')) {
+                $perfil = Join-Path $env:RUNNER_TEMP ("orbital-hud-$modo-" + [guid]::NewGuid().ToString("N"))
+                $null = New-Item -ItemType Directory -Path $perfil
+                $env:APPDATA=$perfil; $env:LOCALAPPDATA=$perfil
+                $salida = Join-Path $perfil 'godot.log'
+                $errores = Join-Path $perfil 'godot-error.log'
+                $opciones = @('--path','game','--verbose','--audio-driver','Dummy')
+                if ($modo -eq 'normal') { $opciones += @('--quit-after','240','res://Scenes/Main.tscn') }
+                else { $opciones += @('--quit-after','200000','--','--hud-test') }
+                $p = Start-Process -FilePath $env:RUTA_GODOT -ArgumentList $opciones -PassThru `
+                  -RedirectStandardOutput $salida -RedirectStandardError $errores
+                try {
+                  if (!$p.WaitForExit(45000)) {
+                    $p.Kill($true); $null = $p.WaitForExit(5000)
+                    Write-Host "CI HUD DIAGNOSTICO modo=$modo timeout=True"
+                  } else {
+                    $p.Refresh()
+                    Write-Host "CI HUD DIAGNOSTICO modo=$modo salida=$($p.ExitCode)"
+                  }
+                  foreach ($archivo in @($salida,$errores)) {
+                    Get-Content -LiteralPath $archivo | Select-String -Pattern 'leak|Leaked instance|Orphan StringName|HUDTEST|ERROR' |
+                      Select-Object -Last 80 | ForEach-Object { Write-Host $_.Line }
+                  }
+                } finally { $p.Dispose() }
+              }
+            }
+          } finally {
+            Remove-Item -LiteralPath $ajustes
+          }
+          exit $resultado
 
   export-windows:
     name: Exportacion Windows x64
@@ -103,15 +159,18 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Obtener el codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Preparar.NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Preparar los SDK de .NET 8 y 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: "8.0.x"
+          # El juego conserva net8.0; Ors.slnx necesita un SDK desde 9.0.200.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Preparar Godot 4.7.2 mono con plantillas
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
         with:
           version: ${{ env.GODOT_VERSION }}
           use-dotnet: true
@@ -120,12 +179,14 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
-          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontró Godot Mono: $consola"
+          }
+          "RUTA_GODOT=$consola" >> $env:GITHUB_ENV
+          & $consola --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compilar la solucion
         run: dotnet build Ors.slnx --configuration Release --nologo
@@ -133,8 +194,13 @@ jobs:
       - name: Exportar el ejecutable
         shell: pwsh
         run: |
-          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" export/OrbitalRocketSimulator.exe
-          if (-not (Test-Path -LiteralPath "export/OrbitalRocketSimulator.exe")) {
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $carpeta = (New-Item -ItemType Directory -Force -Path 'export').FullName
+          $exe = Join-Path $carpeta 'OrbitalRocketSimulator.exe'
+          & $env:RUTA_GODOT --headless --path game --export-release "Windows Desktop" $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw 'La exportacion no produjo export/OrbitalRocketSimulator.exe'
           }
 
@@ -142,31 +208,33 @@ jobs:
         run: pwsh -File tools/copiar-creditos-mapa.ps1 -CarpetaExportacion export
 
       - name: Publicar el ejecutable
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: orbital-rocket-simulator-windows-x64
           path: export/
           retention-days: 14
 
   estabilidad:
-    # Campana corta de instrumentacion. Las campanas largas de 120, 600 y
-    # 1800 s y las mediciones de rendimiento reales exigen una maquina local
-    # exclusiva: aqui solo corre una senal y su salida se publica.
+    # La campaña mínima de 120 s es sólo exploratoria. Los ensayos de
+    # 600/1800 s y la aceptación de rendimiento requieren un equipo exclusivo.
     name: Campana de instrumentacion (informe)
     runs-on: windows-latest
     timeout-minutes: 45
     continue-on-error: true
     steps:
       - name: Obtener el codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Preparar.NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Preparar los SDK de .NET 8 y 10
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
-          dotnet-version: "8.0.x"
+          # El juego conserva net8.0; Ors.slnx necesita un SDK desde 9.0.200.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Preparar Godot 4.7.2 mono
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
         with:
           version: ${{ env.GODOT_VERSION }}
           use-dotnet: true
@@ -174,27 +242,42 @@ jobs:
       - name: Localizar el ejecutable de Godot
         shell: pwsh
         run: |
-          $godot = (Get-Command godot -ErrorAction SilentlyContinue).Source
-          if (-not $godot) { $godot = (Get-Command godot4 -ErrorAction SilentlyContinue).Source }
-          if (-not $godot) { throw 'No se encontro el ejecutable de Godot en el PATH.' }
-          $consola = [System.IO.Path]::ChangeExtension($godot, '_console.exe')
-          if (-not (Test-Path -LiteralPath $consola)) { $consola = $godot }
-          "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $consola = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $consola -PathType Leaf)) {
+            throw "No se encontró Godot Mono: $consola"
+          }
+          "RUTA_GODOT=$consola" >> $env:GITHUB_ENV
+          & $consola --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Compilar la solucion
         run: dotnet build Ors.slnx --configuration Release --nologo
+
+      - name: Importar los recursos de la campaña
+        run: |
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Instrumentacion de vuelo
         shell: pwsh
         continue-on-error: true
         run: |
-          & $env:RUTA_GODOT --headless --path game -- --c21-instrument 2>&1 |
+          $perfil = Join-Path $env:RUNNER_TEMP ("orbital-c21-" + [guid]::NewGuid().ToString("N"))
+          $null = New-Item -ItemType Directory -Path $perfil
+          $env:APPDATA = $perfil
+          $env:LOCALAPPDATA = $perfil
+          $env:ORS_C21_ISOLATED_APPDATA = $perfil
+          & $env:RUTA_GODOT --headless --path game res://Scenes/Main.tscn -- --c21-instrument `
+            --c21-duration=120 --c21-sample-seconds=5 --c21-warp-index=0 --c21-orbit-altitude-m=150000 2>&1 |
             Tee-Object -FilePath campana-instrumentacion.txt
-          "codigo_de_salida=$LASTEXITCODE" | Tee-Object -FilePath campana-instrumentacion.txt -Append
+          $resultado = $LASTEXITCODE
+          "codigo_de_salida=$resultado" | Tee-Object -FilePath campana-instrumentacion.txt -Append
+          if ($resultado -ne 0) { exit $resultado }
 
       - name: Publicar el informe
-        if: always
-        uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: campana-instrumentacion
           path: campana-instrumentacion.txt

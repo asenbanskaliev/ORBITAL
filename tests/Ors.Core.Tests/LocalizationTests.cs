@@ -92,7 +92,9 @@ public class LocalizationTests
         Assert.Equal("Guardar partida  (F5)", string.Format(Localization.Get("pause.save"), "F5"));
         Assert.Equal("Cargar partida  (F9)", string.Format(Localization.Get("pause.load"), "F9"));
         Assert.Equal("Volver al editor", Localization.Get("pause.editor"));
-        Assert.Equal("Menu principal", Localization.Get("pause.menu"));
+        Assert.Equal("Menú principal", Localization.Get("pause.menu"));
+        Assert.Equal("DESAFÍOS", Localization.Get("hub.title.challenges"));
+        Assert.Equal("Saldo: {0:0} créditos", Localization.Get("hub.header.funds"));
     }
 
     /// <summary>
@@ -421,7 +423,7 @@ public class LocalizationTests
             ("hud.telemetry.challenge.done", "completado"),
             ("hud.telemetry.challenge.failed", "fallido"),
             ("hud.telemetry.tutorial", "\nTutorial {0}/{1}: {2} - {3}"),
-            ("hud.pause.status", "Altura {0:0} m   velocidad {1:0} m/s   {2}"),
+            ("hud.pause.status", "Altura {0}   velocidad {1:0} m/s   {2}"),
             ("hud.pause.status.orbit", "apoapsis {0} m"),
             ("hud.notice.stepDone", "{0} — listo."),
             ("hud.notice.audioOn", "Audio activado"),
@@ -437,6 +439,10 @@ public class LocalizationTests
             Assert.True(Localization.Has(clave), $"falta {clave} en alguna de las dos tablas");
             Assert.Equal(texto, Localization.Get(clave));
         }
+
+        Assert.Equal("Altura 12.1 m   velocidad 48 m/s   apoapsis 1528 m",
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, Localization.Get("hud.pause.status"),
+                "12.1 m", 48, "apoapsis 1528 m"));
 
         Localization.SetLanguage(Language.English);
 
@@ -455,6 +461,10 @@ public class LocalizationTests
                 Assert.NotEqual(textoEspanol, enIngles);
             }
         }
+
+        Assert.Equal("Altitude 12.1 m   speed 48 m/s   apoapsis 1528 m",
+            string.Format(System.Globalization.CultureInfo.InvariantCulture, Localization.Get("hud.pause.status"),
+                "12.1 m", 48, "apoapsis 1528 m"));
 
         Localization.SetLanguage(Language.Spanish);
     }

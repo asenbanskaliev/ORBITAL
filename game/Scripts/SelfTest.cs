@@ -43,6 +43,40 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--escombros-proyeccion-test"))
+        {
+            bool ok = RunDebrisProjectionAudit();
+            if (Engine.GetMainLoop() is SceneTree scene)
+                scene.Quit(ok ? 0 : 1);
+            return true;
+        }
+        if (HasFlag("--mision-lunar-raton-auditoria"))
+        {
+            if (!TryPrepareMissionAudit())
+                return true;
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMissionMouseEntryAudit();
+            return false;
+        }
+        if (HasFlag("--mision-lunar-completa-raton-test"))
+        {
+            if (!TryPrepareMissionAudit())
+                return true;
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMissionMouseRoundTrip();
+            return false;
+        }
+        if (HasFlag("--mision-lunar-integral-test"))
+        {
+            if (!TryPrepareMissionAudit())
+                return true;
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.StartMissionAudit();
+            return false;
+        }
         if (HasFlag("--catalogo-planetas-estaticos-test"))
             return StartStaticPlanetCatalog();
         if (HasFlag("--gigantes-tres-luz-test"))
@@ -67,7 +101,7 @@ public static partial class SelfTest
             return StartMapPlanetVolumeBackport();
         }
 
-        if (HasFlag("--editor-test"))
+        if (HasFlag("--editor-test") || HasFlag("--editor-pieza-arte-test"))
         {
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
         }
@@ -164,7 +198,7 @@ public static partial class SelfTest
             return true;
         }
 
-        if (HasFlag("--main-compact-map-test"))
+        if (HasFlag("--main-compact-map-test") || HasFlag("--map-flight-controls-test") || HasFlag("--manual-flight-staging-test"))
         {
             return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
         }
