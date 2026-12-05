@@ -94,7 +94,8 @@ public partial class MenuScreenAudit : Node
                 Need(language.GetThemeStylebox("focus") is StyleBoxFlat { BorderWidthLeft: >= 2 }, "No hay contorno de foco visible.");
             }
             await Capture("ajustes");
-            if (!_before) await VerifyControls(panel);
+            if (!_before) await VerifyBackdrop(panel);
+            await VerifyControls(panel);
 
             Need(File.ReadAllText(_settingsPath) == original, "Consultar Ajustes modificó sus datos.");
             await Click(back);
@@ -102,7 +103,7 @@ public partial class MenuScreenAudit : Node
             Need(File.ReadAllText(_settingsPath) == original, "Volver alteró los ajustes restaurados.");
             if (!_before) Need(GetViewport().GuiGetFocusOwner() == settings, "No devuelve el foco al cerrar Ajustes.");
             Need(!File.Exists(GameFlow.SavePath) && !File.Exists(GameFlow.CareerPath), "El menú escribió archivos de juego.");
-            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas={(_before ? 2 : 5)}");
+            GD.Print($"MENUNATIVO OK {_size.X}x{_size.Y} idioma={_language} antes={_before} capturas=5");
             GetTree().Quit();
         }
         catch (Exception ex)
@@ -110,6 +111,30 @@ public partial class MenuScreenAudit : Node
             GD.PushError($"MENUNATIVO FALLO: {ex}");
             GetTree().Quit(1);
         }
+    }
+
+    private async Task VerifyBackdrop(SettingsPanel panel)
+    {
+        var backing = Require<ColorRect>(panel, "SettingsBackdrop");
+        Need(backing.Material is ShaderMaterial { Shader.ResourcePath: "res://Shaders/settings-orbital-quiet.gdshader" }
+            && Mathf.IsEqualApprox(backing.Color.A, 1), "No hay una ilustración propia y opaca en Ajustes.");
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var a = GetTree().Root.GetTexture().GetImage();
+        await Frames(22);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var b = GetTree().Root.GetTexture().GetImage();
+        Need(a.GetData().SequenceEqual(b.GetData()), "La ilustración de Ajustes se mueve.");
+        float min = 1, max = 0;
+        for (int y = 87; y <= 97; y++)
+        for (int x = 81; x <= 98; x++)
+        {
+            Color pixel = a.GetPixel(x * _size.X / 100, y * _size.Y / 100);
+            float luma = .2126f * pixel.R + .7152f * pixel.G + .0722f * pixel.B;
+            min = Mathf.Min(min, luma);
+            max = Mathf.Max(max, luma);
+        }
+        Need(max - min >= .036f && max < .34f, $"El limbo no se distingue o domina la zona libre ({min:F3}–{max:F3}).");
+        GD.Print($"AJUSTESORBITA estático=True opaco=True limbo={min:F3}..{max:F3}");
     }
 
     private async Task VerifyControls(SettingsPanel panel)

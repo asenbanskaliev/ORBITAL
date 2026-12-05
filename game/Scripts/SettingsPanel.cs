@@ -126,12 +126,7 @@ public partial class SettingsPanel : CanvasLayer
 
         Vector2 size = GetViewport().GetVisibleRect().Size;
 
-        var dim = new ColorRect
-        {
-            Name = "SettingsBackdrop",
-            Color = MenuTheme.Backdrop,
-            Size = size,
-        };
+        var dim = CreateSettingsBackdrop(size);
         AddChild(dim);
         _settingsDim = dim;
 
@@ -328,6 +323,28 @@ public partial class SettingsPanel : CanvasLayer
         RepositionSettings();
         Callable.From(RepositionSettings).CallDeferred();
         if (!SelfTest.HasFlag("--menu-test")) _language.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private static ColorRect CreateSettingsBackdrop(Vector2 size)
+    {
+        var backdrop = new ColorRect
+        {
+            Name = "SettingsBackdrop",
+            Color = MenuTheme.Backdrop,
+            Size = size,
+        };
+        // Presentación estática. Sin tiempo, animación ni captura de Inicio.
+        // Evita cargar texturas cuando no hay renderizador.
+        if (DisplayServer.GetName() == "headless") return backdrop;
+        var shader = GD.Load<Shader>("res://Shaders/settings-orbital-quiet.gdshader");
+        var earth = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-surface.jpg");
+        var clouds = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-detail.jpg");
+        if (shader is null || earth is null || clouds is null) return backdrop;
+        var illustration = new ShaderMaterial { Shader = shader };
+        illustration.SetShaderParameter("earth_albedo", earth);
+        illustration.SetShaderParameter("earth_clouds", clouds);
+        backdrop.Material = illustration;
+        return backdrop;
     }
 
     private void SettingsResized()
