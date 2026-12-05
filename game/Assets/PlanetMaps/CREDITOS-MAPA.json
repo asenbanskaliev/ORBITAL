@@ -26,6 +26,15 @@
       ]
     },
     {
+      "id": "mola",
+      "es": "Luz y relieve de Mercurio y Marte",
+      "en": "Light and relief of Mercury and Mars",
+      "aviso": "Assets/PlanetMaps/ROCKY-MOTION.md",
+      "recursos": [
+        "Assets/PlanetMaps/mars-mola-relief.webp"
+      ]
+    },
+    {
       "id": "enanos",
       "es": "Ceres y Plutón",
       "en": "Ceres and Pluto",
