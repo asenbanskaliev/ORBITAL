@@ -90,7 +90,7 @@ jobs:
                 $expected = "$($mode.Marker) $($case.Size) lang=$($case.Lang) captures=$($mode.Count) $($mode.Claims)"
                 $count = @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count
                 $errorInTrace = $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)'
-                $speedMarker = 'SPEEDFRAME OK plataforma=True orbita=True suelo=True agua=True estrecha=True impactoSeparado=True'
+                $speedMarker = 'SPEEDFRAME OK plataforma=True orbita=True sueloTierra=True sueloLuna=True agua=True estrecha=True impactoSeparado=True'
                 if ($p.ExitCode -ne 0 -or $errorInTrace -or !$trace.Contains($expected) -or !$trace.Contains($speedMarker) -or $count -ne $mode.Count) {
                   throw "Evidencia incompleta para $($case.Label)"
                 }

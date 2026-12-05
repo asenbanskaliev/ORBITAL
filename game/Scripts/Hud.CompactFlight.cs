@@ -183,7 +183,8 @@ public partial class Hud
         double height = Sim.Altitude;
         string alt = Math.Abs(height) < 1_000 ? $"{N(height)} m" : $"{N(height / 1_000, "0.#")} km";
         var speed = ReadSpeedFrame(Sim);
-        string frame = speed.Surface ? T("Vel. superficie", "Surface speed") : T("Vel. orbital", "Orbital speed");
+        string frame = Sim.Mode == FlightMode.Splashed ? T("Vel. en agua", "Speed in water")
+            : speed.Surface ? T("Vel. superficie", "Surface speed") : T("Vel. orbital", "Orbital speed");
         _flightKinematics.Text = T($"Altura {alt}     {frame} {N(speed.Speed)} m/s",
             $"Height {alt}     {frame} {N(speed.Speed)} m/s");
         _flightKinematics.TooltipText = speed.Surface
@@ -280,12 +281,16 @@ public partial class Hud
         string N(double n, string pattern = "0") => double.IsFinite(n) ? n.ToString(pattern, culture) : "—";
         string Join(params string[] rows) => string.Join("\n", rows.Select(row => row.Trim()).Where(row => row.Length > 0));
         var speed = ReadSpeedFrame(Sim);
-        string frame = speed.Surface ? T("superficie", "surface") : T("orbital", "orbital");
+        string frame = Sim.Mode == FlightMode.Splashed ? T("agua", "water")
+            : speed.Surface ? T("superficie", "surface") : T("orbital", "orbital");
         return group switch
         {
             DataGroup.Flight => Join(
                 $"Vertical {N(speed.Vertical)} m/s · Horizontal {N(speed.Horizontal)} m/s ({frame})",
                 OrbitLine(Sim.CurrentOrbit, Sim.CurrentBody.Radius),
+                Sim.Mode is FlightMode.Landed or FlightMode.Splashed && Sim.LastImpactSpeed > 0
+                    ? T($"Impacto registrado: {N(Sim.LastImpactSpeed, "0.0")} m/s",
+                        $"Recorded impact: {N(Sim.LastImpactSpeed, "0.0")} m/s") : "",
                 DescentText(), DockingText(),
                 Node is { } node ? NodeLine(node.TimeUntil(Sim.Time), node.ProgradeDeltaV, node.RadialDeltaV,
                     node.TotalDeltaV, node.BurnDuration(Vessel.EffectiveIsp, Vessel.MassFlow, Vessel.TotalMass)) : ""),

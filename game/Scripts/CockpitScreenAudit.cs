@@ -166,27 +166,35 @@ public partial class CockpitScreenAudit : Node
             Need(flight.AuditMessage.Contains("No se pudo cargar", StringComparison.Ordinal),
                 $"la carga corrupta no mostró su aviso de recuperación: {flight.AuditMessage}");
             await Capture("10-carga-danada", "Guardado JSON roto sólo en el perfil QA: error nativo al intentar cargar durante la sesión, sin sustituir el vuelo.");
-            foreach (bool water in new[] { false, true })
+            foreach ((bool water, bool terrestrialSoil) in new[] { (false, true), (false, false), (true, false) })
             {
-                flight.AuditWriteContactFixture(water);
+                flight.AuditWriteContactFixture(water, terrestrialSoil);
                 await KeyPress(KeyMap.KeyFor(KeyAction.Load));
                 for (int i = 0; i < 300 && flight.AuditMode == FlightMode.Physics; i++)
                     await Frames(1);
                 var contact = water ? FlightMode.Splashed : FlightMode.Landed;
                 string status = Localization.Get(water ? "hud.telemetry.mode.splashed" : "hud.telemetry.mode.landed");
                 Need(ReferenceEquals(Current, flight) && !flight.AuditMap && flight.AuditMode == contact
-                    && flight.AuditBody == (water ? "Earth" : "Moon") && flight.AuditImpact > 0
+                    && flight.AuditBody == (water || terrestrialSoil ? "Earth" : "Moon") && flight.AuditImpact > 0
                     && CabinaShows(status) && !CabinaShows(padText),
                     $"La cabina no distingue el contacto {status}: modo={flight.AuditMode} cuerpo={flight.AuditBody} impacto={flight.AuditImpact:0.00}");
-                await CheckSpeed(flight, surface: true, water ? "agua" : "suelo");
-                await Capture(water ? "16-cabina-agua" : "15-cabina-suelo",
-                    $"Descenso corto de prueba desde un archivo aislado. Contacto físico {status}, impacto {flight.AuditImpact:0.00} m/s; mapa cerrado.");
+                string surfaceCase = water ? "agua" : terrestrialSoil ? "suelo-terrestre" : "suelo-lunar";
+                await CheckSpeed(flight, surface: true, surfaceCase, still: !water);
+                await Press(Controls<Button>(Current).Single(p => p.Name == "FlightData"));
+                string impactText = _english ? "Recorded impact: " : "Impacto registrado: ";
+                var impactCulture = CultureInfo.GetCultureInfo(_english ? "en-US" : "es-ES");
+                Need(data.Text.Contains(impactText + flight.AuditImpact.ToString("0.0", impactCulture) + " m/s",
+                    StringComparison.Ordinal), "Los datos no distinguen el impacto histórico en " + surfaceCase);
+                await Press(Controls<Button>(Current).Single(p => p.Name == "FlightData"));
+                if (!terrestrialSoil)
+                    await Capture(water ? "16-cabina-agua" : "15-cabina-suelo",
+                        $"Descenso corto de prueba desde un archivo aislado. Contacto físico {status}, impacto {flight.AuditImpact:0.00} m/s; mapa cerrado.");
             }
 
             bool CabinaShows(string value) => Controls<Label>(Current).Any(label => label.Name == "FlightPriority"
                 && label.IsVisibleInTree() && label.Text.Contains(value, StringComparison.Ordinal));
 
-            GD.Print("SPEEDFRAME OK plataforma=True orbita=True suelo=True agua=True estrecha=True impactoSeparado=True");
+            GD.Print("SPEEDFRAME OK plataforma=True orbita=True sueloTierra=True sueloLuna=True agua=True estrecha=True impactoSeparado=True");
             GD.Print($"VISUALSCREENS OK {_expected.X}x{_expected.Y} lang={(_english ? "en" : "es")} captures={_manifest.Count} clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True");
             GetTree().Quit();
         }
@@ -298,10 +306,11 @@ public partial class CockpitScreenAudit : Node
         {
             var label = Controls<Label>(Current).Single(p => p.Name == "FlightKinematics");
             var panel = Controls<PanelContainer>(Current).Single(p => p.Name == "FlightReadings");
-            string frame = surface ? (_english ? "Surface speed " : "Vel. superficie ")
+            string frame = state == "agua" ? (_english ? "Speed in water " : "Vel. en agua ")
+                : surface ? (_english ? "Surface speed " : "Vel. superficie ")
                 : (_english ? "Orbital speed " : "Vel. orbital ");
             int start = label.Text.IndexOf(frame, StringComparison.Ordinal);
-            var expected = surface ? flight.AuditSurfaceSpeed : flight.AuditOrbitalSpeed;
+            var expected = surface ? flight.AuditMapMotion : flight.AuditOrbitalSpeed;
             Need(start >= 0 && label.Text.EndsWith(" m/s", StringComparison.Ordinal),
                 $"{state}: marco no explícito: {label.Text}");
             string reading = label.Text[(start + frame.Length)..^4];
@@ -310,16 +319,16 @@ public partial class CockpitScreenAudit : Node
                 && Math.Abs(visible - expected) <= 1.5,
                 $"{state}: marcador {visible:0.000} m/s; esperado {expected:0.000} m/s");
             if (still)
-                Need(visible <= 1 && flight.AuditOrbitalSpeed > 25,
-                    "La plataforma sigue mostrando la velocidad de rotación terrestre o la nave no está quieta.");
+                Need(visible <= 1 && (flight.AuditBody != "Earth" || flight.AuditGroundRotationSpeed > 25),
+                    "El reposo en tierra no es coherente con el verdadero movimiento del mapa.");
             if (state == "agua")
-                Need(flight.AuditOrbitalSpeed > 25 && Math.Abs(visible - flight.AuditOrbitalSpeed) > 20,
-                    "El caso de contacto con agua no distingue la rotación terrestre de la velocidad local.");
+                Need(flight.AuditGroundRotationSpeed > 25 && flight.AuditImpact > 0,
+                    "El caso de agua no discrimina referencia, movimiento actual e impacto histórico.");
             Need(GetViewport().GetVisibleRect().Encloses(panel.GetGlobalRect())
                 && panel.GetGlobalRect().Encloses(label.GetGlobalRect()), "Velocidad recortada: " + state);
             GD.Print($"SPEEDFRAME {state} {GetViewport().GetVisibleRect().Size} visible={visible:0.000} " +
-                $"marco={frame.Trim()} local={flight.AuditSurfaceSpeed:0.000} " +
-                $"inercial={flight.AuditOrbitalSpeed:0.000} impacto={flight.AuditImpact:0.000}");
+                $"marco={frame.Trim()} velMapa={flight.AuditMapMotion:0.000} " +
+                $"rotacionSuelo={flight.AuditGroundRotationSpeed:0.000} impacto={flight.AuditImpact:0.000}");
         }
     }
 

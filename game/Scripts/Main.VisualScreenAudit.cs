@@ -20,14 +20,15 @@ public partial class Main
     internal string AuditBody => _sim.CurrentBody.CodeName;
     internal double AuditImpact => _sim.LastImpactSpeed;
     internal double AuditOrbitalSpeed => _sim.Speed;
-    internal double AuditSurfaceSpeed => (_sim.RigidBody.Velocity
-        - CoRotation.VelocityAt(_sim.CurrentBody, _sim.RigidBody.Position)).Magnitude;
+    internal double AuditMapMotion => _sim.RigidBody.Velocity.Magnitude;
+    internal double AuditGroundRotationSpeed => CoRotation.VelocityAt(
+        _sim.CurrentBody, _sim.RigidBody.Position).Magnitude;
 
     // Prepara un escenario de caída corta para probar presentación, no una
     // misión. F9 usa después la carga normal y la física hace el contacto.
-    internal void AuditWriteContactFixture(bool water)
+    internal void AuditWriteContactFixture(bool water, bool terrestrialSoil = false)
     {
-        var body = _system.Require(water ? "Earth" : "Moon");
+        var body = _system.Require(water || terrestrialSoil ? "Earth" : "Moon");
         double angle = Enumerable.Range(0, 720).Select(i => i * Math.PI / 360.0)
             .First(candidate => _system.IsWaterAt(body, candidate) == water);
         var up = Vec2d.FromAngle(angle);
