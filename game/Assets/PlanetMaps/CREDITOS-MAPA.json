@@ -117,6 +117,15 @@
       "recursos": [
         "Assets/PlanetMaps/sun_photosphere.png"
       ]
+    },
+    {
+      "id": "triton",
+      "es": "Tritón",
+      "en": "Triton",
+      "aviso": "Assets/PlanetMaps/TRITON-CREDITO.md",
+      "recursos": [
+        "Assets/PlanetMaps/triton-encounter.webp"
+      ]
     }
   ]
 }
