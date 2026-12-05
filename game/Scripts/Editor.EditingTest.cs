@@ -155,7 +155,6 @@ public partial class Editor
         await ControlKey(Key.C);
         Need(_groupClipboard?.Count == 2 && VesselDesignStore.ToJson(_vessel) == design, "copiar grupo");
         var destination = ToScreen(-2.5, 8.5);
-        GetViewport().WarpMouse(destination);
         MoveMouse(destination);
         await Frames();
         int before = _designHistory.UndoCount;
