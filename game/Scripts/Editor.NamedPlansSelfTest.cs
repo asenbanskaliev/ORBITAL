@@ -135,7 +135,7 @@ public partial class Editor
                     "la ficha no identifica el plano seleccionado");
                 CheckNamedPlans(_namedPlanPreview.GetGlobalRect().Encloses(_namedPlanSheetTitle!.GetGlobalRect())
                     && _namedPlanPreview.Size.X > _namedPlanItems.Size.X
-                    && _namedPlanPreview.Position.X < _namedPlanItems.Position.X, "la mesa no prioriza el plano");
+                    && _namedPlanPreview.GetGlobalRect().End.X <= _namedPlanItems.GetGlobalRect().Position.X, $"la mesa no prioriza el plano: ficha={_namedPlanPreview.GetGlobalRect()}; lista={_namedPlanItems.GetGlobalRect()}; texto={_namedPlanSheetTitle.GetGlobalRect()}");
             }
             Rect2 panel = _namedPlansPanel.GetGlobalRect();
             foreach (Control control in new Control[] { _namedPlanItems, _namedPlanPreview, _namedPlansNotice,
