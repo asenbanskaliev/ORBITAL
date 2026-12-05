@@ -219,6 +219,14 @@ public static class EvaRules
             return false;
         }
 
+        // Estar junto a otra escotilla no transfiere el plantel. Se compara
+        // la instancia, no el nombre: puede haber homónimos en la flota.
+        if (!CrewRoster.Of(simulator.Vessel).Members.Any(crew => ReferenceEquals(crew, member)))
+        {
+            reason = "el tripulante pertenece a otra nave";
+            return false;
+        }
+
         if (simulator.Mode == FlightMode.Destroyed)
         {
             reason = "la nave está destruida";

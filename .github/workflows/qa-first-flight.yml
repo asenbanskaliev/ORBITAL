@@ -36,6 +36,8 @@ jobs:
         run: |
           dotnet build Ors.slnx -c Release --nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --no-build --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           & $godot --headless --path game --editor --import
@@ -50,14 +52,17 @@ jobs:
           foreach ($case in @(@{Id='720es';Size='1280x720'})) {
             $out=(New-Item -ItemType Directory -Force "evidencia-primer-vuelo/$($case.Id)").FullName
             $profile=(New-Item -ItemType Directory "$env:RUNNER_TEMP/ors-primer-vuelo-$([guid]::NewGuid())").FullName
+            # El motor crea su propia carpeta de runtime antes del menú.
+            $runtime=(New-Item -ItemType Directory "$profile/motor").FullName
+            $player=(New-Item -ItemType Directory "$profile/partida").FullName
             $log=Join-Path $out 'escenario.log'
             $info=[Diagnostics.ProcessStartInfo]::new($env:ORS_FIRST_FLIGHT_EXE)
             $info.UseShellExecute=$false
             $info.WorkingDirectory=Split-Path -Parent $env:ORS_FIRST_FLIGHT_EXE
-            $info.Environment['APPDATA']=$profile
-            $info.Environment['LOCALAPPDATA']=$profile
+            $info.Environment['APPDATA']=$runtime
+            $info.Environment['LOCALAPPDATA']=$runtime
             $info.Environment['ORS_FIRST_FLIGHT_OUT']=$out
-            $info.Environment['ORS_FIRST_FLIGHT_PROFILE']=$profile
+            $info.Environment['ORS_FIRST_FLIGHT_PROFILE']=$player
             foreach($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--primer-vuelo-test')) { $info.ArgumentList.Add($arg) }
             $p=[Diagnostics.Process]::Start($info)
             try {
