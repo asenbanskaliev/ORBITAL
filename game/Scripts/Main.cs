@@ -1067,6 +1067,18 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _fleet?.Advance(delta);
+        if (_fleet is { LastWarpStop: not VesselFleet.WarpStopReason.None } stoppedFleet)
+        {
+            bool spanish = Localization.Current != Language.English;
+            _hud.ShowMessage(stoppedFleet.LastWarpStop switch
+            {
+                VesselFleet.WarpStopReason.VesselProximity => spanish
+                    ? "Tiempo real: otra nave próxima." : "Real time: nearby vessel.",
+                VesselFleet.WarpStopReason.OrbitalEvent => spanish
+                    ? "Tiempo real: evento orbital." : "Real time: orbital event.",
+                _ => spanish ? "Tiempo real: límite de seguridad." : "Real time: safety limit."
+            });
+        }
 
         // El motivo de la traccion lo produce el paso que acaba de correr: la
         // rueda solo se consulta con la nave apoyada, asi que en el aire el
