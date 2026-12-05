@@ -92,10 +92,14 @@ jobs:
                 throw "Falló $($case.Label)"
               }
               $matrix = Get-Content -LiteralPath (Join-Path $folder 'matriz.json') -Raw | ConvertFrom-Json
-              if ($matrix.commit -ne $env:GITHUB_SHA -or $matrix.idioma -ne $case.Language
-                  -or "$($matrix.ancho)x$($matrix.alto)" -ne $case.Size -or $matrix.ids -ne 31
-                  -or @($matrix.piezas.id | Sort-Object -Unique).Count -ne 31
-                  -or 'recovery_cluster_central_2x1' -notin $matrix.piezas.id) { throw 'Manifiesto no trazable' }
+              $shape = "$($matrix.ancho)x$($matrix.alto)"
+              $ids = @($matrix.piezas.id | Sort-Object -Unique)
+              if ($matrix.commit -ne $env:GITHUB_SHA -or $matrix.idioma -ne $case.Language -or $shape -ne $case.Size) {
+                throw 'Manifiesto con procedencia o formato incorrectos'
+              }
+              if ($matrix.ids -ne 31 -or $ids.Count -ne 31 -or 'recovery_cluster_central_2x1' -notin $ids) {
+                throw 'Manifiesto con cobertura incompleta'
+              }
               foreach ($piece in $matrix.piezas) {
                 foreach ($entry in @($piece.catalogo.archivo,$piece.aislada.archivo,$piece.montada.archivo,$piece.montada.ventana)) {
                   $artifact = Get-Item -LiteralPath (Join-Path $folder $entry)
