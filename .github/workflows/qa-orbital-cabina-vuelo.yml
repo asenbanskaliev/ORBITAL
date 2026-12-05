@@ -1,0 +1,89 @@
+name: ORBITAL · Cabina de vuelo en Windows
+on:
+  push:
+    branches: [candidate/orbital-cabina-consolidada-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa-cabina-vuelo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cabina:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path evidencia-cabina | Out-Null
+          dotnet test tests/Ors.Core.Tests -c Release --nologo | Tee-Object evidencia-cabina/nucleo.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-cabina-exe')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content evidencia-cabina/integridad.txt
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Add-Content evidencia-cabina/integridad.txt
+          "ORS_CABINA_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Probar cabina nativa en tres tamaños desde el mismo ejecutable
+        shell: pwsh
+        run: |
+          $out = (Resolve-Path evidencia-cabina).Path
+          $env:ORS_FLIGHT_COCKPIT_CAPTURES=$out
+          foreach ($mode in @('720-es','1080-en','960-es')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-cabina-$mode"))).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $size = @{ '720-es' = '1280x720'; '1080-en' = '1920x1080'; '960-es' = '960x540' }[$mode]
+            $env:ORS_FLIGHT_COCKPIT_MODE = $mode
+            $log = Join-Path $out "$mode.log"
+            $p = Start-Process -FilePath $env:ORS_CABINA_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_CABINA_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--flight-cockpit-test')
+            try {
+              if (!$p.WaitForExit(90000)) { throw "Tiempo agotado para $mode." }
+              $p.Refresh()
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch "CABINA VUELO PASS $mode ventana=$size" -or $trace -match 'ERROR:|Leaked instance|ObjectDB instances leaked') {
+                throw "No quedó validada la cabina de vuelo en $size ($mode)."
+              }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+            }
+          }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 15) { throw 'Faltan capturas nativas.' }
+          $root = Split-Path -Parent $env:ORS_CABINA_EXE
+          $before = @(Get-Content evidencia-cabina/integridad.txt | Select-Object -Skip 1)
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre corridas.' }
+      - name: Conservar evidencia de cabina
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-cabina-vuelo-windows
+          path: evidencia-cabina/
+          if-no-files-found: warn
+          retention-days: 7
