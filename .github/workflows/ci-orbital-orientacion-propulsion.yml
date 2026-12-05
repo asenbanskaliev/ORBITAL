@@ -1,0 +1,26 @@
+name: ORBITAL · Orientación de propulsión experimental · Windows
+on:
+  push:
+    branches: [candidate/orbital-orientacion-propulsion-20261205]
+permissions:
+  contents: read
+jobs:
+  orientacion-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compilar juego y ejecutar los casos de orientación
+        shell: pwsh
+        run: |
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --filter 'FullyQualifiedName~PropulsionOrientationAuditTests'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Comprobar el resto del núcleo sin activar la variante
+        run: dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --no-build

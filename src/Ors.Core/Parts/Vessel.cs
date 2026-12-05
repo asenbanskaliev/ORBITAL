@@ -678,6 +678,11 @@ public sealed class Vessel
     /// siempre.
     /// </summary>
     public void ApplyThrust(RigidBody2D body, double throttle, double turnAxis = 0.0)
+        => ApplyThrust(body, throttle, turnAxis, respectPartRotation: false);
+
+    // Activación explícita sólo desde pruebas; FlightSimulator y guardados
+    // mantienen el contrato histórico. No cambia el modelo de cobertura.
+    internal void ApplyThrust(RigidBody2D body, double throttle, double turnAxis, bool respectPartRotation)
     {
         // Sin control no hay orden que llegue a los motores: la nave es un
         // objeto a la deriva, aunque tenga combustible.
@@ -701,6 +706,9 @@ public sealed class Vessel
             }
 
             double thrust;
+            // El editor gira hacia la izquierda en coordenadas de pantalla;
+            // en el marco local (Y arriba) equivale a cuartos positivos.
+            int quarter = respectPartRotation ? part.Rotation & 3 : 0;
 
             if (part.Definition.SolidFuel)
             {
@@ -723,7 +731,17 @@ public sealed class Vessel
                 // reves: el signo del brazo decide el lado.
                 if (part.Definition.HasGimbal && part.GimbalOn)
                 {
-                    double lever = System.Math.Sign(CenterOfMass.Y - part.LocalCenter.Y);
+                    // Proyección sobre el eje nominal del motor. El signo
+                    // decide el lado del cardán que suma par al mando.
+                    var arm = CenterOfMass - part.LocalCenter;
+                    double projection = quarter switch
+                    {
+                        1 => -arm.X,
+                        2 => -arm.Y,
+                        3 => arm.X,
+                        _ => arm.Y,
+                    };
+                    double lever = System.Math.Sign(projection);
                     part.GimbalAngle = MathUtil.Clamp(
                         turnAxis * lever * part.Definition.GimbalRange,
                         -part.Definition.GimbalRange,
@@ -747,6 +765,8 @@ public sealed class Vessel
             // lado, asi que la fuerza sobre la nave va al contrario: el angulo
             // del empuje es el de la tobera cambiado de signo.
             double localAngle = System.Math.PI / 2.0 - part.GimbalAngle;
+            if (quarter != 0)
+                localAngle += quarter * (System.Math.PI / 2.0);
             Vec2d direction = Vec2d.FromAngle(localAngle + body.Angle);
             Vec2d force = direction * (thrust * MathUtil.G0);
 
