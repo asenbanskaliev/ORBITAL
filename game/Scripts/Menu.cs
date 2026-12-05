@@ -36,6 +36,7 @@ public partial class Menu : Control
         }
 
         CareerScreenAudit.Install(this);
+        MenuScreenAudit.Install(this);
         GameFlow.EnsureKeyBindingsLoaded();
 
         // El menu es la escena de arranque, asi que aca se aplica lo guardado:
@@ -49,65 +50,60 @@ public partial class Menu : Control
 
         var size = GetViewportRect().Size;
 
-        var background = new ColorRect
-        {
-            Color = new Color(0.04f, 0.06f, 0.10f),
-            Size = size,
-        };
+        var background = CreateFrontispiece();
         AddChild(background);
+        float left = Mathf.Max(30, (size.X - Mathf.Min(size.X - 100, 1460)) * .5f);
+        float top = Mathf.Clamp(size.Y * .105f, 42, 105);
+        float titleWidth = Mathf.Min(630, size.X - left * 2);
 
         var title = new Label
         {
             Text = Localization.Get("app.title"),
-            Position = new Vector2(size.X * 0.5f - 330, size.Y * 0.15f),
-            Size = new Vector2(660, 60),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            Position = new Vector2(left, top),
+            Size = new Vector2(titleWidth, 57),
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
-        title.AddThemeFontSizeOverride("font_size", 42);
-        title.AddThemeColorOverride("font_color", new Color(0.85f, 0.92f, 1.0f));
+        MenuTheme.Heading(title, size.X < 1100 ? 34 : 43);
         Remember(title, "app.title");
         AddChild(title);
 
         var subtitle = new Label
         {
             Text = Localization.Get("app.slogan"),
-            Position = new Vector2(size.X * 0.5f - 200, size.Y * 0.15f + 56),
+            Position = new Vector2(left, top + 55),
             Size = new Vector2(400, 30),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
-        subtitle.AddThemeFontSizeOverride("font_size", 19);
-        subtitle.Modulate = new Color(1, 1, 1, 0.65f);
+        MenuTheme.Text(subtitle, 19);
         Remember(subtitle, "app.slogan");
         AddChild(subtitle);
 
         var tagline = new Label
         {
             Text = Localization.Get("app.tagline"),
-            Position = new Vector2(size.X * 0.5f - 280, size.Y * 0.15f + 84),
+            Position = new Vector2(left, top + 86),
             Size = new Vector2(560, 24),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
-        tagline.AddThemeFontSizeOverride("font_size", 12);
-        tagline.Modulate = new Color(0.55f, 0.75f, 1.0f, 0.55f);
+        MenuTheme.Text(tagline, 12, subdued: true);
         Remember(tagline, "app.tagline");
         AddChild(tagline);
 
-        // Las dos columnas arrancan a 0,33 del alto y no a 0,42: el aviso se
-        // apoya debajo de la columna de botones y necesita 60 px propios mas la
-        // separacion. Con las columnas en 0,42 el aviso caia en 594 y el margen
-        // inferior bajaba a 57 px; desde 0,33 el bloque entra con el mismo
-        // margen minimo de 108 px (el de arriba) y sobran 122 px abajo.
-        float rowsTop = size.Y * 0.33f;
+        float rowsTop = top + 119;
 
         var column = new VBoxContainer
         {
-            Position = new Vector2(size.X * 0.5f - 130, rowsTop),
+            Position = new Vector2(left, rowsTop),
             CustomMinimumSize = new Vector2(260, 0),
         };
 
-        column.AddChild(MakeButton("menu.build", OnBuild));
+        column.AddThemeConstantOverride("separation", 3);
+        bool hasSave = System.IO.File.Exists(GameFlow.SavePath);
+        var primary = MakeButton("menu.continue", OnContinue, hasSave ? MenuButtonRole.Primary : MenuButtonRole.Secondary);
+        var build = MakeButton("menu.build", OnBuild, hasSave ? MenuButtonRole.Secondary : MenuButtonRole.Primary);
+        column.AddChild(hasSave ? primary : build);
+        column.AddChild(hasSave ? build : primary);
         column.AddChild(MakeButton("menu.quick", OnQuickStart));
-        column.AddChild(MakeButton("menu.continue", OnContinue));
         column.AddChild(MakeButton("menu.career", OnCareer));
         column.AddChild(MakeButton("menu.settings", OnSettings));
         column.AddChild(MakeButton("menu.difficulty", OnDifficulty));
@@ -119,13 +115,12 @@ public partial class Menu : Control
         // columna aparte para no alargar el menu principal.
         var examples = new VBoxContainer
         {
-            Position = new Vector2(size.X * 0.5f + 150, rowsTop),
+            Position = new Vector2(left + 296, rowsTop + 51),
             CustomMinimumSize = new Vector2(260, 0),
         };
 
         var examplesTitle = new Label { Text = Localization.Get("menu.examples") };
-        examplesTitle.AddThemeFontSizeOverride("font_size", 14);
-        examplesTitle.Modulate = new Color(0.55f, 0.75f, 1.0f, 0.75f);
+        MenuTheme.Heading(examplesTitle, 14);
         Remember(examplesTitle, "menu.examples");
         examples.AddChild(examplesTitle);
 
@@ -149,16 +144,31 @@ public partial class Menu : Control
         _status = new Label
         {
             Position = new Vector2(
-                size.X * 0.5f - 200,
+                left,
                 rowsTop + column.GetCombinedMinimumSize().Y + statusSeparation),
             Size = new Vector2(400, 60),
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
         };
-        _status.AddThemeFontSizeOverride("font_size", 14);
-        _status.Modulate = new Color(1.0f, 0.85f, 0.5f);
+        MenuTheme.Text(_status, 14);
         AddChild(_status);
+        void Reposition()
+        {
+            Vector2 frame = GetViewportRect().Size;
+            float x = Mathf.Max(30, (frame.X - Mathf.Min(frame.X - 100, 1460)) * .5f);
+            float y = Mathf.Clamp(frame.Y * .105f, 42, 105);
+            title.Position = new Vector2(x, y);
+            title.Size = new Vector2(Mathf.Min(630, frame.X - 2 * x), 57);
+            MenuTheme.Heading(title, frame.X < 1100 ? 34 : 43);
+            subtitle.Position = new Vector2(x, y + 55);
+            tagline.Position = new Vector2(x, y + 86);
+            column.Position = new Vector2(x, y + 119);
+            examples.Position = new Vector2(x + 296, y + 170);
+            _status.Position = new Vector2(x, column.Position.Y + column.GetCombinedMinimumSize().Y + statusSeparation);
+        }
+        Resized += Reposition;
         AddMapCreditsLink();
+        if (!SelfTest.HasFlag("--menu-test")) (hasSave ? primary : build).CallDeferred(Control.MethodName.GrabFocus);
         if (SelfTest.HasFlag("--creditos-mapa-export-test"))
         {
             Callable.From(TestMapCreditsExport).CallDeferred();
@@ -264,15 +274,43 @@ public partial class Menu : Control
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
     }
 
-    private Button MakeButton(string key, System.Action onPressed)
+    private static ColorRect CreateFrontispiece()
+    {
+        var scene = new ColorRect { Color = MenuTheme.Backdrop, MouseFilter = MouseFilterEnum.Ignore };
+        scene.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (DisplayServer.GetName() == "headless") return scene;
+        var earth = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-surface.jpg");
+        var cloud = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-detail.jpg");
+        var shader = GD.Load<Shader>("res://Shaders/menu-earth.gdshader");
+        if (earth is null || cloud is null || shader is null) return scene;
+        var material = new ShaderMaterial { Shader = shader };
+        material.SetShaderParameter("earth_albedo", earth);
+        material.SetShaderParameter("earth_clouds", cloud);
+        scene.Material = material;
+        scene.Color = Colors.White;
+        return scene;
+    }
+
+    private Button MakeButton(string key, System.Action onPressed, MenuButtonRole role = MenuButtonRole.Secondary)
     {
         var button = new Button
         {
             Text = Localization.Get(key),
-            CustomMinimumSize = new Vector2(260, 44),
+            CustomMinimumSize = new Vector2(260, 37),
         };
 
-        button.AddThemeFontSizeOverride("font_size", 18);
+        button.Alignment = HorizontalAlignment.Left;
+        button.Icon = MenuTheme.Icon(key switch
+        {
+            "menu.continue" => "resume",
+            "menu.build" => "build",
+            "menu.quick" => "flight",
+            "menu.career" => "career",
+            "menu.settings" => "settings",
+            _ => "",
+        });
+        button.AddThemeFontSizeOverride("font_size", 16);
+        MenuTheme.ApplyButton(button, role);
         button.Pressed += onPressed;
         Remember(button, key);
         return button;
@@ -350,7 +388,13 @@ public partial class Menu : Control
 
     private void OnSettings()
     {
+        Control? returnFocus = GetViewport().GuiGetFocusOwner();
         var panel = new SettingsPanel();
+        panel.TreeExited += () =>
+        {
+            if (IsInsideTree() && IsInstanceValid(returnFocus))
+                returnFocus!.CallDeferred(Control.MethodName.GrabFocus);
+        };
         AddChild(panel);
     }
 

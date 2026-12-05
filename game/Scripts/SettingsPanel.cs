@@ -35,6 +35,13 @@ public partial class SettingsPanel : CanvasLayer
     /// </summary>
     private const float MinimumMargin = 8f;
 
+    private const float PanelWidth = 906;
+    private VBoxContainer _settingsColumn = null!;
+    private ColorRect _settingsDim = null!;
+    private Label _optionExplanation = null!;
+    private Label _savingExplanation = null!;
+    private string _focusedHelp = "general";
+
     private GameSettings _settings = null!;
 
     private HSlider _volume = null!;
@@ -121,44 +128,57 @@ public partial class SettingsPanel : CanvasLayer
 
         var dim = new ColorRect
         {
-            Color = new Color(0.03f, 0.05f, 0.09f, 0.96f),
+            Color = MenuTheme.Dim,
             Size = size,
         };
         AddChild(dim);
+        _settingsDim = dim;
 
         var column = new VBoxContainer
         {
-            Position = new Vector2(size.X * 0.5f - 260, size.Y * 0.12f),
-            CustomMinimumSize = new Vector2(520, 0),
+            Position = new Vector2(8, 8),
+            CustomMinimumSize = new Vector2(PanelWidth, 0),
             Alignment = BoxContainer.AlignmentMode.Center,
         };
         AddChild(column);
+        _settingsColumn = column;
+        column.AddThemeConstantOverride("separation", 6);
 
-        var title = new Label { Text = Localization.Get("settings.title"), HorizontalAlignment = HorizontalAlignment.Center };
-        title.AddThemeFontSizeOverride("font_size", 30);
+        var title = new Label { Text = Localization.Get("settings.title"), HorizontalAlignment = HorizontalAlignment.Left };
+        MenuTheme.Heading(title, 30);
         Remember(title, "settings.title");
         column.AddChild(title);
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 16) });
+        _savingExplanation = new Label();
+        MenuTheme.Text(_savingExplanation, 13, subdued: true);
+        column.AddChild(_savingExplanation);
+        var panes = new HBoxContainer { Name = "SettingsPanes" };
+        panes.AddThemeConstantOverride("separation", 26);
+        column.AddChild(panes);
+        var left = new VBoxContainer { Name = "SettingsGeneral", CustomMinimumSize = new Vector2(520, 0) };
+        var right = new VBoxContainer { Name = "SettingsControls", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        left.AddThemeConstantOverride("separation", 4);
+        right.AddThemeConstantOverride("separation", 7);
+        panes.AddChild(left);
+        panes.AddChild(right);
 
-        AddLanguageRow(column);
+        AddCategory(left, "settings.category.general");
+        AddLanguageRow(left);
 
-        _volume = AddSlider(column, "settings.volume", 0, 100, out _volumeValue);
+        _volume = AddSlider(left, "settings.volume", 0, 100, out _volumeValue);
         _mute = new CheckButton { Text = Localization.Get("settings.mute") };
         _mute.Toggled += on => { _settings.Muted = on; Persist(); };
         Remember(_mute, "settings.mute");
-        column.AddChild(_mute);
+        left.AddChild(_mute);
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
-        _heat = AddSlider(column, "settings.heat", 25, 300, out _heatValue);
-        _parachute = AddParachuteRow(column);
-        _warp = AddSlider(column, "settings.warp", 0, 3, out _warpValue);
-
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
+        AddCategory(left, "settings.category.flight");
+        _heat = AddSlider(left, "settings.heat", 25, 300, out _heatValue);
+        _parachute = AddParachuteRow(left);
+        _warp = AddSlider(left, "settings.warp", 0, 3, out _warpValue);
 
         var videoTitle = new Label { Text = Localization.Get("settings.video") };
-        videoTitle.AddThemeFontSizeOverride("font_size", 15);
+        MenuTheme.Heading(videoTitle, 16);
         Remember(videoTitle, "settings.video");
-        column.AddChild(videoTitle);
+        left.AddChild(videoTitle);
 
         var videoRow = new HBoxContainer { CustomMinimumSize = new Vector2(520, 34) };
 
@@ -214,56 +234,75 @@ public partial class SettingsPanel : CanvasLayer
         };
         videoRow.AddChild(_resolution);
 
-        column.AddChild(videoRow);
+        left.AddChild(videoRow);
 
         // El valor aplicado no se escribe desde el ajuste: se lee de la ventana,
         // porque un entorno sin ventana aplica lo que puede y no lo que se pidio.
         _videoValue = new Label { Name = "VideoApplied", CustomMinimumSize = new Vector2(520, 20) };
-        _videoValue.AddThemeFontSizeOverride("font_size", 12);
-        _videoValue.Modulate = new Color(1, 1, 1, 0.6f);
-        column.AddChild(_videoValue);
-
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 14) });
+        MenuTheme.Text(_videoValue, 13, subdued: true);
+        left.AddChild(_videoValue);
 
         var keysTitle = new Label { Text = Localization.Get("settings.keys") };
-        keysTitle.AddThemeFontSizeOverride("font_size", 15);
+        MenuTheme.Heading(keysTitle, 16);
         Remember(keysTitle, "settings.keys");
-        column.AddChild(keysTitle);
+        right.AddChild(keysTitle);
 
         // La lista de teclas va en una caja con scroll porque son 30 filas y el
         // panel no puede crecer con la ventana: sin scroll la ultima fila y el
         // boton de volver se saldrian de la pantalla.
         var scroll = new ScrollContainer
         {
-            CustomMinimumSize = new Vector2(520, 110),
+            CustomMinimumSize = new Vector2(0, 236),
+            FollowFocus = true,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        var keysColumn = new VBoxContainer { CustomMinimumSize = new Vector2(500, 0) };
+        var keysColumn = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         scroll.AddChild(keysColumn);
-        column.AddChild(scroll);
+        right.AddChild(scroll);
 
         foreach (KeyAction action in System.Enum.GetValues<KeyAction>())
         {
             AddKeyRow(keysColumn, action);
         }
 
-        column.AddChild(new Control { CustomMinimumSize = new Vector2(0, 26) });
+        _optionExplanation = new Label
+        {
+            Name = "SettingsOptionExplanation",
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            CustomMinimumSize = new Vector2(332, 42),
+        };
+        MenuTheme.Text(_optionExplanation, 14, subdued: true);
+        right.AddChild(_optionExplanation);
+        foreach (var (control, id) in new (Control, string)[]
+        {
+            (_language, "language"), (_volume, "volume"), (_mute, "mute"),
+            (_heat, "heat"), (_parachute.GetLineEdit(), "parachute"), (_warp, "warp"),
+            (_fullscreen, "fullscreen"), (_resolution, "resolution"),
+        }) Explain(control, id);
+        RenderExplanation();
 
-        var back = new Button { Text = Localization.Get("settings.back"), CustomMinimumSize = new Vector2(520, 40) };
-        back.AddThemeFontSizeOverride("font_size", 17);
+        var footer = new HBoxContainer { Name = "SettingsFooter" };
+        footer.AddThemeConstantOverride("separation", MenuTheme.Gap);
+        column.AddChild(footer);
+
+        var back = new Button { Text = Localization.Get("settings.back"), CustomMinimumSize = new Vector2(164, 40) };
+        back.AddThemeFontSizeOverride("font_size", 16);
+        MenuTheme.ApplyButton(back, MenuButtonRole.Primary);
         back.Pressed += Close;
         Remember(back, "settings.back");
-        column.AddChild(back);
+        footer.AddChild(back);
 
         _status = new Label
         {
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             Text = Localization.Get(_statusKey),
-            CustomMinimumSize = new Vector2(520, 24),
+            CustomMinimumSize = new Vector2(450, 36),
         };
-        _status.AddThemeFontSizeOverride("font_size", 13);
-        _status.Modulate = new Color(1, 1, 1, 0.5f);
-        column.AddChild(_status);
+        MenuTheme.Text(_status, 13, subdued: true);
+        footer.AddChild(_status);
 
         // El archivo de teclas se lee al arrancar, mucho antes de que exista
         // esta pantalla: el aviso de lo que la carga movio vive en `KeyMap` y
@@ -280,27 +319,55 @@ public partial class SettingsPanel : CanvasLayer
 
         if (_window is not null)
         {
-            _window.SizeChanged += ShowVideoValue;
+            _window.SizeChanged += SettingsResized;
         }
 
-        // La columna se centra en el alto real del viewport en vez de arrancar
-        // en un porcentaje fijo. Con 12% quedaba a menos de un pixel del borde
-        // inferior a 720 —el item 435 lo midio como `alto=719/720`— y cualquier
-        // fila nueva la sacaba de pantalla sin que nada se pusiera rojo.
-        // Centrada, el margen es el mismo arriba y abajo; el tope de
-        // MinimumMargin deja libre al menos 8 px. Si el contenido crece mas que
-        // viewport menos dos margenes, el tope mantiene el arranque en 8 px y el
-        // fondo se pasa: la prueba de escena lo mide y falla en vez de quedar
-        // tapado por un recorte.
-        //
-        // No hizo falta scroll: a 720 la columna mide 633 px con las filas de
-        // antes y 671 px con la del paracaidas que agrego el item 446, asi que
-        // centrada deja 24 px libres en cada lado y sigue por encima del minimo
-        // de 8. El ScrollContainer de las 30 filas de teclas sigue siendo el
-        // unico desplazamiento de la pantalla.
-        float needed = column.GetCombinedMinimumSize().Y;
-        float top = System.Math.Max(MinimumMargin, (size.Y - needed) * 0.5f);
-        column.Position = new Vector2(size.X * 0.5f - 260, top);
+        RepositionSettings();
+        Callable.From(RepositionSettings).CallDeferred();
+        if (!SelfTest.HasFlag("--menu-test")) _language.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private void SettingsResized()
+    {
+        ShowVideoValue();
+        RepositionSettings();
+        Callable.From(RepositionSettings).CallDeferred();
+    }
+
+    private void RepositionSettings()
+    {
+        if (!IsInsideTree()) return;
+        Vector2 viewport = GetViewport().GetVisibleRect().Size;
+        _settingsDim.Size = viewport;
+        var needed = _settingsColumn.GetCombinedMinimumSize();
+        _settingsColumn.Size = new Vector2(needed.X, needed.Y);
+        _settingsColumn.Position = new Vector2(
+            Mathf.Max(MinimumMargin, (viewport.X - needed.X) * .5f),
+            Mathf.Max(MinimumMargin, (viewport.Y - needed.Y) * .5f));
+    }
+
+    private void AddCategory(Container parent, string key)
+    {
+        var heading = new Label { Text = Localization.Get(key) };
+        MenuTheme.Heading(heading, 16);
+        Remember(heading, key);
+        parent.AddChild(heading);
+    }
+
+    private void Explain(Control control, string id)
+    {
+        void Activate() { _focusedHelp = id; RenderExplanation(); }
+        control.FocusEntered += Activate;
+        control.MouseEntered += Activate;
+        if (control is Button button) MenuTheme.ApplyButton(button, MenuButtonRole.Selector);
+        else MenuTheme.ApplyControlFocus(control);
+    }
+
+    private void RenderExplanation()
+    {
+        if (_optionExplanation is null) return;
+        _savingExplanation.Text = Localization.Get("settings.changesSavedImmediately");
+        _optionExplanation.Text = Localization.Get("settings.help." + _focusedHelp);
     }
 
     /// <summary>
@@ -556,29 +623,32 @@ public partial class SettingsPanel : CanvasLayer
     /// </summary>
     private void AddKeyRow(Container parent, KeyAction action)
     {
-        var row = new HBoxContainer { CustomMinimumSize = new Vector2(500, 28) };
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, MenuTheme.TargetHeight) };
 
         var name = new Label
         {
             Text = KeyMap.ActionName(action),
-            CustomMinimumSize = new Vector2(230, 0),
+            CustomMinimumSize = new Vector2(172, 0),
         };
         name.AddThemeFontSizeOverride("font_size", 13);
+        name.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        name.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         row.AddChild(name);
 
         var key = new Button
         {
             Text = KeyMap.Label(action),
-            CustomMinimumSize = new Vector2(110, 0),
+            CustomMinimumSize = new Vector2(73, 0),
         };
         key.AddThemeFontSizeOverride("font_size", 13);
         key.Pressed += () => BeginCapture(action, key);
         row.AddChild(key);
+        Explain(key, "key");
 
         var reset = new Button
         {
             Text = Localization.Get("settings.reset"),
-            CustomMinimumSize = new Vector2(110, 0),
+            CustomMinimumSize = new Vector2(73, 0),
         };
         reset.AddThemeFontSizeOverride("font_size", 13);
         reset.Pressed += () =>
@@ -589,6 +659,7 @@ public partial class SettingsPanel : CanvasLayer
         };
         Remember(reset, "settings.reset");
         row.AddChild(reset);
+        Explain(reset, "reset");
 
         _keyRows.Add((name, key, action));
         parent.AddChild(row);
@@ -770,6 +841,8 @@ public partial class SettingsPanel : CanvasLayer
         // en la practica se lee "Guardado."; el rearmado es la guarda para
         // cualquier frase con tecla que sobreviva a un cambio de idioma.
         RenderStatus();
+        RenderExplanation();
+        Callable.From(RepositionSettings).CallDeferred();
 
         // Solo las etiquetas: cambiar de idioma ya guardo sus valores, y
         // reescribir los ajustes desde los controles volveria a redondear los
@@ -809,7 +882,7 @@ public partial class SettingsPanel : CanvasLayer
     {
         if (_window is not null && GodotObject.IsInstanceValid(_window))
         {
-            _window.SizeChanged -= ShowVideoValue;
+            _window.SizeChanged -= SettingsResized;
         }
 
         _window = null;
