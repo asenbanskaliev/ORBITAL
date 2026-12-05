@@ -26,7 +26,10 @@ public partial class Main
         _renderer.QueueRedraw();
         await frames();
         var reference = find("SystemReference");
+        bool spanish = mode != "1080en";
+        CheckViewAction(toPlanets: true);
         await click(reference);
+        CheckViewAction(toPlanets: false);
         await click(find("ExploreEarth"));
         await click(find("SystemCenter"));
         await click(find("ExploreMoon"));
@@ -35,6 +38,7 @@ public partial class Main
             && !_renderer.LastSystemFlightDirections.HasValue, "Una ruta jugable contaminó la carta JPL");
         await capture("vuelo-jpl-sin-ruta");
         await click(reference);
+        CheckViewAction(toPlanets: true);
         Need(!_renderer.SystemReferenceChartActive && _renderer.SystemFocus == body && _systemSelection == moon
             && _sim.Time == time && _target is null, "Volver al vuelo perdió foco, selección o estado");
         var overlay = _renderer.LastSystemFlightOverlay;
@@ -82,6 +86,16 @@ public partial class Main
         {
             if (_fleet is { } fleet) fleet.Advance(seconds);
             else _sim.Advance(seconds);
+        }
+
+        void CheckViewAction(bool toPlanets)
+        {
+            string label = toPlanets ? (spanish ? "Vista de planetas" : "Planet view") : (spanish ? "Mapa de vuelo" : "Flight map");
+            Need(reference.Text == label && reference.AccessibilityName == label
+                && reference.IsVisibleInTree() && !reference.Disabled
+                && GetViewport().GetVisibleRect().Encloses(reference.GetGlobalRect())
+                && reference.Size.X >= reference.GetCombinedMinimumSize().X,
+                "La acción entre vistas no se entiende o no cabe: " + label);
         }
 
         Vector2 ActivePoint() => _renderer.MapMarkers.Single(m => m.Active).Position;
