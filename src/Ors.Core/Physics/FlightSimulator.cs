@@ -1506,7 +1506,26 @@ public sealed class FlightSimulator
         // entrante; la rejilla conserva los cortes por SOI y relieve anteriores.
         double radial = RailsRadialBoundary.FirstDescendingCrossing(
             orbit, CurrentBody.TimewarpRadiusDescend, from, to);
-        double horizon = double.IsFinite(radial) ? radial : to;
+        double exit = RailsRadialBoundary.FirstAscendingCrossing(
+            orbit, CurrentBody.SphereOfInfluence / SphereOfInfluenceSampleMargin, from, to);
+        double boundary = Math.Min(radial, exit);
+        double horizon = double.IsFinite(boundary) ? boundary : to;
+
+        // Un encuentro estrecho con una luna puede durar menos de una muestra
+        // incluso con órbitas seguras respecto al planeta. Se acota por la
+        // velocidad relativa máxima antes de recorrer la rejilla.
+        foreach (CelestialBody child in _system.Bodies)
+        {
+            if (child.Parent != CurrentBody || child.Orbit is not { } targetOrbit) continue;
+            double entry = RailsEncounterBoundary.FirstEntryOrSafeLimit(
+                orbit, targetOrbit, child.SphereOfInfluence * SphereOfInfluenceSampleMargin, from, horizon);
+            if (!double.IsFinite(entry)) continue;
+            // Si el estado inicial ya exige un corte, no saltar el intervalo.
+            if (entry <= from) entry = Math.BitIncrement(from);
+            if (entry > horizon) continue;
+            boundary = Math.Min(boundary, entry);
+            horizon = boundary;
+        }
         const int samples = 64;
         double step = (horizon - from) / samples;
         double previous = from;
@@ -1523,7 +1542,7 @@ public sealed class FlightSimulator
             previous = time;
         }
 
-        return double.IsFinite(radial) ? radial : double.NaN;
+        return double.IsFinite(boundary) ? boundary : double.NaN;
     }
 
     private bool IsBlockedAt(ConicOrbit orbit, double time)
