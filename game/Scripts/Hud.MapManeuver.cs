@@ -74,14 +74,14 @@ public partial class Hud
         _mapManeuverData.Text = $"Δv {Number(node.TotalDeltaV, culture)} m/s · {clock}";
         var budget = ManoeuvreBudget.Evaluate(node, Vessel);
         _mapManeuverBudget.TooltipText = es
-            ? "Estimación ideal con motores líquidos encendidos. No incluye giro, gravedad, cambios de etapa ni consumo de sólidos."
-            : "Ideal estimate with enabled liquid engines. Excludes turning, gravity, staging and solid fuel consumption.";
+            ? "Estimación ideal al activar los motores líquidos libres de la etapa. No incluye giro, gravedad, cambios de etapa ni consumo de sólidos."
+            : "Ideal estimate with usable liquid engines in the current stage enabled. Excludes turning, gravity, staging and solid fuel consumption.";
         _mapManeuverBudget.Text = budget.State switch
         {
             ManoeuvreBudgetState.Ready => FormatReady(),
             ManoeuvreBudgetState.InsufficientFuel => $"{(es ? "Reserva insuficiente" : "Insufficient reserve")} · −{Number(-budget.RemainingMargin!.Value, culture)} m/s",
             ManoeuvreBudgetState.NoFuel => es ? "Sin combustible líquido" : "No liquid fuel",
-            ManoeuvreBudgetState.NoEngine => es ? "Motor líquido apagado o ausente" : "Liquid engine off or absent",
+            ManoeuvreBudgetState.NoEngine => es ? "Sin motor líquido libre" : "No usable liquid engine",
             ManoeuvreBudgetState.NoControl => es ? "Sin control de la nave" : "No vessel control",
             ManoeuvreBudgetState.AlreadyZero => es ? "No requiere quema" : "No burn needed",
             _ => es ? "Sin estimación de quema" : "No burn estimate"
@@ -98,8 +98,11 @@ public partial class Hud
             string start = until < 0
                 ? (es ? "inicio pasado" : "start passed")
                 : $"{(es ? "inicia en" : "start in")} {Number(System.Math.Ceiling(until), culture)} s";
-            return $"{(es ? "Reserva" : "Reserve")} {reserve} m/s\n"
-                + $"{(es ? "Quema" : "Burn")} {Number(budget.Duration!.Value, culture)} s · {start}";
+            string margin = double.IsPositiveInfinity(budget.RemainingMargin!.Value)
+                ? "∞" : Number(budget.RemainingMargin.Value, culture);
+            return $"{(es ? "Reserva" : "Reserve")} {reserve} (+{margin}) m/s\n"
+                + $"{(es ? "Quema" : "Burn")} {Number(budget.Duration!.Value, culture)} s · {start}"
+                + (budget.RequiresEngineEnable ? (es ? "\nRequiere encender motor" : "\nRequires engine activation") : "");
         }
 
         var predicted = node.ResultingOrbit;
