@@ -242,6 +242,16 @@ public partial class Main
             {
                 await Click(nextTarget);
                 Need(_target is not null && clearTarget.IsVisibleInTree(), "no se eligió el destino mediante el mando");
+                if (_renderer.Prediction is { Count: > 0 })
+                {
+                    var estimate = _renderer.MapApproach();
+                    var approachLabel = Find<Label>("MapApproach");
+                    Need(estimate.HasValue && approachLabel.IsVisibleInTree()
+                        && approachLabel.Text.Contains("≈") && approachLabel.TooltipText.Length > 0
+                        && viewport.Encloses(approachLabel.GetGlobalRect()),
+                        "la aproximación prevista no se muestra en el área del mapa");
+                    GD.Print($"MAINMAPAPPROACH OK distancia={estimate!.Value.Distance:F3} tiempo={estimate.Value.Time:F3}");
+                }
                 if (readability && _sim.CurrentBody.CodeName == "Earth") await VerifyTransferWindows();
             }
             else
@@ -255,7 +265,9 @@ public partial class Main
             await Capture("menu");
             if (!lunar)
                 await Click(clearTarget);
-            Need(_target is null && !clearTarget.IsVisibleInTree(), "no se quitó el destino o el mando quedó visible");
+            Need(_target is null && !clearTarget.IsVisibleInTree()
+                && !Find<Label>("MapApproach").IsVisibleInTree(),
+                "no se quitó el destino o quedó una aproximación obsoleta");
 
             await Click(more);
             Need(more.ButtonPressed, "no se muestran los datos a demanda");

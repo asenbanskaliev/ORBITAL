@@ -25,3 +25,7 @@ Con un destino que orbita el cuerpo actual, abre Ventanas de viaje. La malla de 
 ## Recolocar un nodo con el ratón
 
 En una órbita cerrada el anillo alrededor del rombo tiene una zona de selección de 28 px de diámetro. Arrastrarlo a otra dirección cambia la fecha al próximo paso por ese punto, conservando las componentes de impulso seleccionadas. La vista previa se recalcula sin consumir combustible ni iniciar el piloto. La suelta se recibe incluso sobre el HUD. La trayectoria abierta y los pilotos activos bloquean el gesto; las teclas anteriores se conservan. Se comprueba un arrastre real de ratón en el banco nativo.
+
+## Aproximación mínima prevista
+
+La ficha del destino, al abrir el menú orbital, muestra la distancia aproximada al centro del destino y el tiempo restante. El cálculo usa los tramos de la predicción actual, muestrea 64–512 intervalos por tramo y refina mínimos locales. No garantiza un mínimo global ni un encuentro seguro: ignora empuje, aire y terreno. En el mapa se marca con un círculo la posición de la nave y con un cuadrado la del destino al mismo instante, sólo si ambos quedan dentro de pantalla. Se recalcula al cambiar la predicción, la nave o el destino; se oculta al vencer o quitar el destino.
