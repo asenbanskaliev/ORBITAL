@@ -318,6 +318,9 @@ public partial class Main
                         $"el botón no explicó el bloqueo: {moreWarp.TooltipText}");
                     await Click(moreWarp);
                     Need(_sim.Warp.Index == physicalIndex, "el botón bloqueado saltó a rieles");
+                    await Press(KeyMap.KeyFor(KeyAction.TimeWarpUp));
+                    Need(Warp.Index == physicalIndex && _sim.Warp.Index == physicalIndex,
+                        "el atajo esquivó el límite de seguridad del ratón");
                     await Capture("tiempo-bloqueado");
                     await Click(realTime);
                     Need(_sim.Warp.Index == 0, "Tiempo real no regresó desde el último escalón físico");

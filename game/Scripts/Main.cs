@@ -1190,7 +1190,7 @@ public partial class Main : Node2D, IFixedKeySink
         // la prueba de escena. Decrease ya existia en el nucleo y no tenia
         // llamador: el jugador podia subir y volver a x1, pero no bajar un
         // escalon sin reiniciar la escala.
-        if (ApplyTimeWarpKey(Warp, key.Keycode))
+        if (HandleManualWarpKey(key.Keycode))
         {
             return;
         }
@@ -1275,7 +1275,7 @@ public partial class Main : Node2D, IFixedKeySink
                 _sim,
                 _plan,
                 out _,
-                out string windowMessage))
+                out string windowMessage, _fleet))
         {
             _hud.ShowMessage(windowMessage);
             return;
@@ -2803,7 +2803,8 @@ public partial class Main : Node2D, IFixedKeySink
         FlightSimulator sim,
         TransferPlan? plan,
         out double jumpedSeconds,
-        out string message)
+        out string message,
+        VesselFleet? fleet = null)
     {
         System.ArgumentNullException.ThrowIfNull(sim);
 
@@ -2823,18 +2824,44 @@ public partial class Main : Node2D, IFixedKeySink
             return true;
         }
 
+        var warp = fleet?.Warp ?? sim.Warp;
+        var candidate = new TimeWarpController(warp.MaxPhysicsIndex);
+        candidate.SetIndex(candidate.MaxIndex);
+        var live = fleet is null ? new[] { sim } :
+            fleet.Vessels.Where(v => v.Mode != FlightMode.Destroyed).ToArray();
+        if (sim.Mode == FlightMode.Destroyed || !live.Contains(sim)
+            || live.Any(v => System.Math.Abs(v.Time - sim.Time) >= 1e-6
+                || v.Mode is FlightMode.Landed or FlightMode.Splashed
+                || BlockRails(v, candidate, true) is not null))
+        {
+            message = "Salto no disponible: una nave no admite rieles o los relojes no coinciden.";
+            return true;
+        }
+
         double before = sim.Time;
         double planned = jump.Time - before;
-        int previousIndex = sim.Warp.Index;
+        int previousIndex = warp.Index;
 
-        sim.Warp.SetIndex(sim.Warp.MaxIndex);
-        sim.Advance(planned / sim.Warp.Speed);
-        sim.Warp.SetIndex(previousIndex);
+        warp.SetIndex(warp.MaxIndex);
+        if (fleet is null) sim.Advance(planned / warp.Speed);
+        else fleet.Advance(planned / warp.Speed);
 
         jumpedSeconds = sim.Time - before;
+        bool arrived = live.All(v => System.Math.Abs(v.Time - jump.Time) < 1e-6);
+        bool interrupted = !arrived || warp.IsPhysicsMode || live.Any(v => v.Warp.IsPhysicsMode);
+        if (interrupted)
+        {
+            warp.Reset();
+            foreach (var vessel in live) vessel.Warp.Reset();
+        }
+        else
+        {
+            warp.SetIndex(previousIndex);
+            foreach (var vessel in live) vessel.Warp.SetIndex(previousIndex);
+        }
 
-        message = jumpedSeconds + 1.0 < planned
-            ? $"Salto cortado en {jumpedSeconds:0} s: la trayectoria cruza la atmosfera o el terreno."
+        message = interrupted
+            ? $"Salto cortado en {jumpedSeconds:0} s: límite de seguridad orbital."
             : $"Salto a la ventana: {jumpedSeconds:0} s";
 
         return true;
