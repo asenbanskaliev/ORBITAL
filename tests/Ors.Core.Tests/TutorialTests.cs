@@ -232,6 +232,51 @@ public class TutorialTests
     }
 
     [Fact]
+    public void ProgresoIntermedio_ViajaEnPartidaIndividualYFlota()
+    {
+        var sim = InFlight(TestVessels.TwoStage(), AlturaDeAscenso, FlightMode.Physics);
+        var tutorial = FlightTutorial.Evaluate(FlightTutorial.Create(), sim);
+        var progress = new TutorialProgress();
+        progress.Track(FlightTutorial.TutorialId, tutorial);
+        Assert.Equal("stage", progress.Resume(FlightTutorial.TutorialId).Current!.Id);
+        var fleet = new VesselFleet(sim.World);
+        fleet.Adopt(sim);
+        foreach (string json in new[] {
+            SaveGameService.ToJson(SaveGameService.Capture(sim, progress)),
+            FleetSaveService.ToJson(FleetSaveService.Capture(fleet, progress))
+        })
+        {
+            var restored = SaveGameService.ReadTutorials(json);
+            Assert.Equal("stage", restored.Resume(FlightTutorial.TutorialId).Current!.Id);
+            Assert.False(restored.IsCompleted(FlightTutorial.TutorialId));
+            restored.Restart(FlightTutorial.TutorialId);
+            Assert.Equal("launch", restored.Resume(FlightTutorial.TutorialId).Current!.Id);
+        }
+        Assert.Equal("stage", TutorialProgress.FromJson(progress.ToJson()).Resume(FlightTutorial.TutorialId).Current!.Id);
+    }
+
+    [Fact]
+    public void ProgresoIntermedio_NoAceptaPasosFueraDeOrden()
+    {
+        const string invalid = """
+            {"Version":8,"Tutorials":{"CompletedTutorials":[],"PartialSteps":{"flight":["altitude"]}}}
+            """;
+        Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(invalid));
+    }
+
+    [Fact]
+    public void RepetirTutorial_NoBorraOtrosLogros()
+    {
+        var progress = new TutorialProgress();
+        progress.Complete(BuildTutorial.TutorialId);
+        progress.Complete(FlightTutorial.TutorialId);
+        progress.Restart(FlightTutorial.TutorialId);
+        Assert.True(progress.IsCompleted(BuildTutorial.TutorialId));
+        Assert.False(progress.IsCompleted(FlightTutorial.TutorialId));
+        Assert.Equal("launch", progress.Resume(FlightTutorial.TutorialId).Current!.Id);
+    }
+
+    [Fact]
     public void ElProgreso_SeGuardaYCargaSinPerderTutoriales()
     {
         var progress = new TutorialProgress();
@@ -267,7 +312,7 @@ public class TutorialTests
 
         // El archivo declara la versión del formato que esta compilación escribe
         // y el progreso viaja en su bloque.
-        Assert.Contains("\"Version\": 7", json, System.StringComparison.Ordinal);
+        Assert.Contains("\"Version\": 8", json, System.StringComparison.Ordinal);
         Assert.Contains("\"Tutorials\"", json, System.StringComparison.Ordinal);
         Assert.Contains("\"CompletedTutorials\"", json, System.StringComparison.Ordinal);
 
