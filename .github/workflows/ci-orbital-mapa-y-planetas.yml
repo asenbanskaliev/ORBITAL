@@ -1,7 +1,7 @@
 name: ORBITAL · Mapa y planetas · verificación final Windows
 on:
   push:
-    branches: [candidate/orbital-mapa-y-planetas-final-20261204, main]
+    branches: [candidate/orbital-mapa-y-planetas-final-20261204, candidate/orbital-maniobras-ventanas-20261205, main]
     paths:
       - '.github/workflows/ci-orbital-mapa-y-planetas.yml'
       - 'game/Scripts/Hud*'
