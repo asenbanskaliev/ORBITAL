@@ -22,9 +22,9 @@ public static partial class SelfTest
         try
         {
             if (DisplayServer.GetName() == "headless") throw new InvalidOperationException("Se exige una ventana real.");
-            string output = Environment.GetEnvironmentVariable("ORS_ARCHIVE_QA_OUT")
+            string output = System.Environment.GetEnvironmentVariable("ORS_ARCHIVE_QA_OUT")
                 ?? throw new InvalidOperationException("Falta la carpeta de evidencias.");
-            bool english = Environment.GetEnvironmentVariable("ORS_ARCHIVE_QA_EN") == "1";
+            bool english = System.Environment.GetEnvironmentVariable("ORS_ARCHIVE_QA_EN") == "1";
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             Directory.CreateDirectory(profile);
             GameFlow.UseUserDataDir(profile);
