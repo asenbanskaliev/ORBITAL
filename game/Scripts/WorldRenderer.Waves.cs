@@ -17,7 +17,10 @@ public partial class WorldRenderer
 
     private bool UseLocalWaves(FlightSimulator sim, double scale)
         => DetailedWaterEnabled && UseWaveWater && scale >= 2 && sim.CurrentBody.HasAtmosphere
-        && sim.AltitudeAboveSeaLevel < 120 && WaterRadius(sim.CurrentBody) is not null;
+        && WaterRadius(sim.CurrentBody) is double seaRadius
+        // AltitudeAboveSeaLevel del dominio referencia radio nominal, no la
+        // cota oceánica procedimental. Este efecto debe seguir el agua visible.
+        && sim.RigidBody.Position.Magnitude - seaRadius < 120;
 
     internal static double WaterWaveLift(CelestialBody body, double radius, double angle, double time)
     {
