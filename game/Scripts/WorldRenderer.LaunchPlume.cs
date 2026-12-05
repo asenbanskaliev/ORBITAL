@@ -85,8 +85,14 @@ public partial class WorldRenderer
         float elapsed = (float)(sim.Time - _launchGroundTime);
         float heat = power > .01f ? power : 0f;
         Color warm = new(.95f, .59f, .37f), cool = new(.49f, .52f, .56f);
-        Vector2 anchor = ToScreen(_launchGroundAnchor, reference, center, scale, referenceAngle);
-        Vector2 up = (ToScreen(_launchGroundAnchor + _launchGroundRadial, reference, center, scale, referenceAngle)
+        // El terreno y la atmósfera del juego corrotan: la nube queda
+        // fija al suelo, no fija en el marco inercial de la cámara.
+        double angularSpeed = sim.CurrentBody.RotationPeriod == 0 ? 0 : Math.Tau / sim.CurrentBody.RotationPeriod;
+        double groundTurn = (sim.Time - _launchOriginTime) * angularSpeed;
+        Vec2d groundWorld = _launchGroundAnchor.Rotate(groundTurn);
+        Vec2d groundUp = _launchGroundRadial.Rotate(groundTurn);
+        Vector2 anchor = ToScreen(groundWorld, reference, center, scale, referenceAngle);
+        Vector2 up = (ToScreen(groundWorld + groundUp, reference, center, scale, referenceAngle)
             - anchor).Normalized();
         if (up == Vector2.Zero) return;
         float angle = up.Angle() + Mathf.Pi * .5f;
@@ -103,7 +109,7 @@ public partial class WorldRenderer
             float wave = Mathf.Sin((float)(sim.Time % 64) * 2.15f + i * 1.72f);
             float x = side * .41f * spread + wave * .036f * spread;
             float w = spread * (.57f + .035f * wave);
-            float h = spread * (.34f + .046f * wave + (side == 0 ? .08f : 0f));
+            float h = spread * (.43f + .058f * wave + (side == 0 ? .09f : 0f));
             Color light = cool.Lerp(warm, heat * (side == 0 ? .84f : Math.Abs(side) == 1 ? .42f : .10f));
             float alpha = remaining * (.42f + .18f * _launchGroundPower);
             DrawTextureRect(mask, new Rect2(x - w, -h, 2 * w, h), false,
@@ -116,17 +122,38 @@ public partial class WorldRenderer
             var sample = _launchTrail[(_launchTrailNext + TrailMax - 1 - i) % TrailMax];
             float age = (float)(sim.Time - sample.Time);
             if (age < 0 || age >= TrailLifetime) continue;
-            float spreadAtAge = Mathf.Lerp(.9f, 4.7f, age / (float)TrailLifetime);
+            float spreadAtAge = Mathf.Lerp(.95f, 4.9f, age / (float)TrailLifetime);
             float w = Mathf.Clamp((float)scale * spreadAtAge, 3.5f, 58 * viewportScale);
-            float h = w * 1.32f;
-            Vec2d sampleUp = sample.Position.Normalized;
-            Vector2 point = ToScreen(sample.Position + sampleUp * (.8 * age), reference, center, scale, referenceAngle);
+            Vector2 point = ScreenSample(sample);
+            Vector2 next = i > 0
+                ? ScreenSample(_launchTrail[(_launchTrailNext + TrailMax - i) % TrailMax])
+                : point;
+            Vector2 direction = next - point;
+            float bodyHeight = w * 1.53f;
+            float localAngle = angle;
+            if (direction.LengthSquared() > 1)
+            {
+                // Une muestras vecinas con solape suave, sin convertirse en
+                // puntos aislados. El tope evita un rectángulo enorme en warp.
+                float gap = Math.Min(direction.Length(), 100 * viewportScale);
+                bodyHeight = Math.Max(bodyHeight, 1.48f * gap + w * .55f);
+                point += direction.Normalized() * (gap * .40f);
+                localAngle = direction.Angle() + Mathf.Pi * .5f;
+            }
             Color tint = cool.Lerp(warm, heat * .73f * (1f - age / (float)TrailLifetime));
-            float alpha = (.30f + .22f * sample.Power) * (1f - Mathf.SmoothStep(.22f, (float)TrailLifetime, age));
-            DrawSetTransform(point, angle);
-            DrawTextureRect(mask, new Rect2(-w, -h * .52f, 2 * w, h), false,
+            float alpha = (.32f + .23f * sample.Power) * (1f - Mathf.SmoothStep(.22f, (float)TrailLifetime, age));
+            DrawSetTransform(point, localAngle);
+            DrawTextureRect(mask, new Rect2(-w, -bodyHeight * .54f, 2 * w, bodyHeight), false,
                 new Color(tint.R, tint.G, tint.B, alpha));
+
         }
         DrawSetTransform(Vector2.Zero);
+
+        Vector2 ScreenSample((Vec2d Position, double Time, float Power) sample)
+        {
+            double elapsedSample = sim.Time - sample.Time;
+            Vec2d world = sample.Position.Rotate(elapsedSample * angularSpeed);
+            return ToScreen(world + world.Normalized * (.8 * elapsedSample), reference, center, scale, referenceAngle);
+        }
     }
 }

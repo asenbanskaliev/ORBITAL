@@ -20,3 +20,5 @@ Referencias de escenario: los estados de ensayo son preparados dentro del juego 
 ## Variante de despegue
 
 La filmación oficial de Artemisa II se observó solo como referencia de composición, sin importar vídeo ni fotogramas. El núcleo luminoso sigue la tobera; una capa separada dibuja hasta ocho muestras con posición y edad simulada, y cinco bultos sobre un ancla de terreno que permanece fija. Los tonos cálidos de cerca del fuego pasan a gris al cortar. Las partículas se ensanchan, suben ligeramente y se desvanecen. No hay emisión volumétrica fuera de una secuencia atmosférica que empieza cerca del suelo; las tres llamas de la prueba no se fusionan y ni el empuje ni el consumo toman datos de este dibujo. La versión anterior se conserva para el A/B nativo.
+
+Las muestras antiguas usan el mismo sentido de giro que el aire de la simulación y se solapan para que el penacho no parezca una hilera de puntos. El ancla se conserva en el marco del terreno.
