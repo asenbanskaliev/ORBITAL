@@ -1,0 +1,85 @@
+name: ORBITAL · Primer vuelo y reintento en Windows
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'game/Scripts/Hud.CompactFlight.cs'
+      - 'game/Scripts/SelfTest.FirstFlight.cs'
+      - 'src/Ors.Core/Tutorials/**'
+      - '.github/workflows/qa-first-flight.yml'
+  push:
+    branches: ['candidate/orbital-primer-vuelo-20261205']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: primer-vuelo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 8.0.x
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar
+        shell: pwsh
+        run: |
+          dotnet build Ors.slnx -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --no-build --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló importación' }
+          $exe = Join-Path (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/ors-primer-vuelo-export").FullName 'Orbital.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $exe)) { throw 'Falló exportación' }
+          "ORS_FIRST_FLIGHT_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Entrar desde el menú, despegar y reintentar
+        shell: pwsh
+        run: |
+          foreach ($case in @(@{Id='720es';Size='1280x720'})) {
+            $out=(New-Item -ItemType Directory -Force "evidencia-primer-vuelo/$($case.Id)").FullName
+            $profile=(New-Item -ItemType Directory "$env:RUNNER_TEMP/ors-primer-vuelo-$([guid]::NewGuid())").FullName
+            # El motor crea su propia carpeta de runtime antes del menú.
+            $runtime=(New-Item -ItemType Directory "$profile/motor").FullName
+            $player=(New-Item -ItemType Directory "$profile/partida").FullName
+            $log=Join-Path $out 'escenario.log'
+            $info=[Diagnostics.ProcessStartInfo]::new($env:ORS_FIRST_FLIGHT_EXE)
+            $info.UseShellExecute=$false
+            $info.WorkingDirectory=Split-Path -Parent $env:ORS_FIRST_FLIGHT_EXE
+            $info.Environment['APPDATA']=$runtime
+            $info.Environment['LOCALAPPDATA']=$runtime
+            $info.Environment['ORS_FIRST_FLIGHT_OUT']=$out
+            $info.Environment['ORS_FIRST_FLIGHT_PROFILE']=$player
+            foreach($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$case.Size,'--fixed-fps','60','--log-file',$log,'--','--primer-vuelo-test')) { $info.ArgumentList.Add($arg) }
+            $p=[Diagnostics.Process]::Start($info)
+            try {
+              if (!$p.WaitForExit(210000)) { throw 'Tiempo agotado' }
+              $trace=Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch 'PRIMERVUELO OK' -or @(Get-ChildItem $out -Filter '*.png').Count -ne 4) { throw "Falló $($case.Id)" }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+              $p.Dispose()
+              Remove-Item -LiteralPath $profile -Recurse -Force
+            }
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: primer-vuelo-windows
+          path: evidencia-primer-vuelo/
+          if-no-files-found: warn
+          retention-days: 7
