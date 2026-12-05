@@ -35,7 +35,10 @@ public partial class PauseMenu : CanvasLayer
     public event System.Action? MenuRequested;
 
     private Control _panel = null!;
+    private ColorRect _dim = null!;
+    private TextureRect _contextFrame = null!;
     private VBoxContainer _column = null!;
+    private Button _continue = null!;
     private Label _info = null!;
 
     public override void _Ready()
@@ -50,12 +53,22 @@ public partial class PauseMenu : CanvasLayer
         };
         AddChild(_panel);
 
-        var dim = new ColorRect
+        _contextFrame = new TextureRect
+        {
+            Visible = false,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _panel.AddChild(_contextFrame);
+        _contextFrame.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _dim = new ColorRect
         {
             Color = MenuTheme.Dim,
             Size = size,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        _panel.AddChild(dim);
+        _panel.AddChild(_dim);
         var plate = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
         plate.AddThemeStyleboxOverride("panel", MenuTheme.Surface(modal: true));
         _panel.AddChild(plate);
@@ -77,7 +90,8 @@ public partial class PauseMenu : CanvasLayer
         MenuTheme.Heading(title, 25);
         column.AddChild(title);
 
-        column.AddChild(MakeButton(Localization.Get("pause.resume"), () => ResumeRequested?.Invoke(), MenuButtonRole.Primary));
+        _continue = MakeButton(Localization.Get("pause.resume"), () => ResumeRequested?.Invoke(), MenuButtonRole.Primary);
+        column.AddChild(_continue);
         column.AddChild(MakeButton(
             ActionLabel(Localization.Get("pause.save"), KeyAction.Save),
             () => SaveRequested?.Invoke()));
@@ -103,7 +117,7 @@ public partial class PauseMenu : CanvasLayer
         void Layout()
         {
             Vector2 frame = GetViewport().GetVisibleRect().Size;
-            _panel.Size = dim.Size = frame;
+            _panel.Size = _dim.Size = frame;
             Vector2 content = column.GetCombinedMinimumSize();
             column.Position = (frame - content) * .5f;
             plate.Position = column.Position - new Vector2(16, 16);
@@ -116,6 +130,16 @@ public partial class PauseMenu : CanvasLayer
     /// aprieta <c>Esc</c>, y es lo que afirma la prueba de escena.
     /// </summary>
     public bool IsOpen => _panel.Visible;
+
+    /// <summary>Fotograma del propio juego, congelado mientras esta ventana está abierta.</summary>
+    internal Texture2D? ContextFrame => _contextFrame.Texture;
+
+    internal void UseContextFrame(Texture2D? image)
+    {
+        _contextFrame.Texture = image;
+        _contextFrame.Visible = image is not null;
+        _dim.Color = image is null ? MenuTheme.Dim : MenuTheme.Gray(.026f, .52f);
+    }
 
     /// <summary>
     /// Panel raiz: el nodo que el jugador ve al pausar.
@@ -142,6 +166,7 @@ public partial class PauseMenu : CanvasLayer
     {
         _info.Text = info ?? string.Empty;
         _panel.Visible = true;
+        _continue.GrabFocus();
     }
 
     public void Close() => _panel.Visible = false;
