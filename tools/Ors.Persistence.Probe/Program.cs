@@ -34,6 +34,8 @@ if (args.Length == 4 && args[0] == "--child")
     throw new InvalidOperationException("No se alcanzó el punto de corte.");
 }
 
+if (args.Length == 1 && args[0] == "--benchmark") { Benchmark(); return; }
+
 if (args.Length != 0) throw new ArgumentException("La campaña no recibe rutas externas.");
 string root = Path.Combine(Path.GetTempPath(), $"ors-crash-probe-{Guid.NewGuid():N}");
 Directory.CreateDirectory(root);
@@ -183,4 +185,64 @@ static void Verify(string directory, string kind, bool next)
 static void Require(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
+}
+
+static void Benchmark()
+{
+    const int count = 25, tanks = 20, repetitions = 12;
+    string directory = Path.Combine(Path.GetTempPath(), $"ors-save-bench-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(directory);
+    try
+    {
+        var world = DefaultSolarSystem.Create();
+        var earth = world.Require("Earth");
+        var fleet = new VesselFleet(world);
+        FlightSimulator? active = null;
+        for (int i = 0; i < count; i++)
+        {
+            var vessel = new Vessel($"Nave {i}");
+            vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+            for (int j = 0; j < tanks; j++)
+                vessel.AddPart(PartCatalog.Require("tank_1x2"), 0, 3 + j * 2);
+            var sim = new FlightSimulator(world, vessel, earth,
+                new OrbitalState(0, new Vec2d(earth.Radius + 100_000 + i * 5000, 0), Vec2d.Zero));
+            sim.SetOrbit(100_000 + i * 5000);
+            fleet.Adopt(sim);
+            active ??= sim;
+        }
+        string path = Path.Combine(directory, "partida.json");
+        string slots = Path.Combine(directory, "slots");
+        var progress = new ChallengeProgress();
+        var samples = new List<double>[4] { new(), new(), new(), new() };
+        for (int i = -1; i < repetitions; i++)
+        {
+            var watch = Stopwatch.StartNew();
+            SaveSlotService.Save(active!, fleet, path, challenges: progress);
+            Record(0);
+            watch.Restart();
+            var restored = FleetSaveService.LoadFile(path, world);
+            Record(1);
+            Require(restored.Count == count, "Flota incompleta");
+            watch.Restart();
+            var summary = FlightArchiveStore.SaveAutomatic(slots, active!, fleet);
+            Record(2);
+            watch.Restart();
+            var archive = FlightArchiveStore.Open(slots, summary.Id);
+            var loaded = FleetSaveService.Restore(FleetSaveService.FromJson(archive.FlightJson), world);
+            Record(3);
+            Require(loaded.Count == count && summary.VesselCount == count, "Ranura incompleta");
+            Require(loaded.Select(v => v.Vessel.Name).SequenceEqual(restored.Select(v => v.Vessel.Name)), "Identidad perdida");
+            Require(restored.All(v => v.Vessel.Parts.Count == tanks + 1)
+                && loaded.All(v => v.Vessel.Parts.Count == tanks + 1), "Piezas perdidas");
+            void Record(int index) { watch.Stop(); if (i >= 0) samples[index].Add(watch.Elapsed.TotalMilliseconds); }
+        }
+        string[] labels = { "guardar", "cargar", "autoguardar", "abrir_ranura" };
+        for (int i = 0; i < labels.Length; i++)
+        {
+            double[] sorted = samples[i].Order().ToArray();
+            Console.WriteLine(FormattableString.Invariant($"RENDIMIENTO {labels[i]} p50_ms={sorted[sorted.Length/2]:F2} p95_ms={sorted[(int)Math.Ceiling(sorted.Length*.95)-1]:F2}"));
+        }
+        Console.WriteLine($"PERSISTENCIA_RENDIMIENTO OK naves={count} piezas={count*(tanks+1)} muestras={repetitions} partida_bytes={new FileInfo(path).Length} ranura_bytes={new FileInfo(Path.Combine(slots, $"{Guid.Empty:N}.json")).Length}");
+    }
+    finally { Directory.Delete(directory, recursive: true); }
 }
