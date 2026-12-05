@@ -111,12 +111,15 @@ public partial class Main
         {
             Vector2 point = notice.GetGlobalRect().GetCenter();
             Vector2 center = (Vector2)size * .5f;
-            double radialAngle = Math.Atan2(center.Y - point.Y, point.X - center.X);
+            // En el mapa +Y del mundo se proyecta a derecha y +X arriba.
+            double radialAngle = Math.Atan2(point.X - center.X, center.Y - point.Y);
             var orbit = ConicOrbit.Circular(body.Radius + 200_000, body.Mass, time, radialAngle);
             _sim.RestoreState(time, orbit.PositionAt(time), orbit.VelocityAt(time), 0, FlightMode.Physics, 0);
             _renderer.Zoom = 1;
             double projectedRadius = _renderer.MapPointFor(size, orbit.PositionAt(time)).DistanceTo(center);
             _renderer.Zoom = center.DistanceTo(point) / projectedRadius;
+            Need(_renderer.MapPointFor(size, _sim.RigidBody.Position).DistanceTo(point) < 1,
+                "La nave del banco no cayó sobre la ranura superior.");
             _renderer.QueueRedraw();
         }
 
