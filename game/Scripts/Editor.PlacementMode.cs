@@ -6,6 +6,9 @@ namespace Ors.Game;
 
 public partial class Editor
 {
+    private Vector2? _placementCursor;
+    private Vector2 PlacementCursor => _placementCursor ?? GetViewport().GetMousePosition();
+
     private DesignPlacementMode _placementMode = DesignPlacementMode.Grid;
     private Button _placementModeButton = null!;
 

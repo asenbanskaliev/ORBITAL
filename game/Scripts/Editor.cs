@@ -126,7 +126,7 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
-        GetViewport().SizeChanged += QueueRedraw;
+        GetViewport().SizeChanged += () => { _placementCursor = null; QueueRedraw(); };
         _selected = PartCatalog.Require("tank_1x2");
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0
             && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
@@ -2521,6 +2521,12 @@ public partial class Editor : Node2D
                 return;
             }
 
+            if (HandleGroupInput(key))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
             switch (key.Keycode)
             {
                 case Key.R:
@@ -2592,6 +2598,13 @@ public partial class Editor : Node2D
             if (mouse.ButtonIndex == MouseButton.Left && _editorUtility.Visible)
             {
                 CloseEditorUtility();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+
+            if (mouse.ButtonIndex == MouseButton.Left && mouse.CtrlPressed)
+            {
+                ToggleGroupPiece(mouse.Position);
                 GetViewport().SetInputAsHandled();
                 return;
             }
@@ -2730,7 +2743,7 @@ public partial class Editor : Node2D
     /// </summary>
     private void PaintUnderPointer(Vector2? canvas = null)
     {
-        Vector2 pointer = canvas ?? GetViewport().GetMousePosition();
+        Vector2 pointer = canvas ?? PlacementCursor;
         PartInstance? target = PartAt(ToGrid(pointer));
 
         if (target is null)
@@ -2876,11 +2889,12 @@ public partial class Editor : Node2D
 
         DrawGrid();
         DrawVessel();
+        DrawGroupSelection();
 
         // Vista previa de la pieza en el cursor.
-        if (GetViewport().GetMousePosition().IsFinite())
+        if (PlacementCursor.IsFinite())
         {
-            Vec2d grid = ToGrid(GetViewport().GetMousePosition());
+            Vec2d grid = ToGrid(PlacementCursor);
             if (PlacementPosition(grid) is { } position && InsideBuildArea(position))
                 DrawGhost(position.X, position.Y);
         }

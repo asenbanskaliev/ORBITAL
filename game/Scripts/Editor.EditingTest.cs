@@ -81,6 +81,7 @@ public partial class Editor
             _catalogSearch.Text = ""; RefreshEditorSearch(); _catalogSearch.ReleaseFocus();
             Need(_editorPartLabels.All(p => p.Key.Visible), "restaurar catálogo");
             await VerifyFavorites(pair);
+            await VerifyClipboard(pair);
 
             PressKey(Key.Escape);
             await Frames();
@@ -124,6 +125,53 @@ public partial class Editor
             GD.Print($"EDITOREDICION FALLIDO {error}");
             GetTree().Quit(1);
         }
+    }
+
+    private async Task VerifyClipboard(string design)
+    {
+        async Task ControlClick(Vector2 canvas)
+        {
+            var point = GetViewport().GetFinalTransform() * canvas;
+            foreach (bool down in new[] { true, false })
+            {
+                Input.ParseInputEvent(new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = down, CtrlPressed = true, Position = point, GlobalPosition = point });
+                Input.FlushBufferedEvents();
+                await Frames();
+            }
+        }
+        async Task ControlKey(Key key)
+        {
+            foreach (bool down in new[] { true, false })
+            {
+                Input.ParseInputEvent(new InputEventKey { Keycode = key, CtrlPressed = true, Pressed = down });
+                Input.FlushBufferedEvents();
+                await Frames();
+            }
+        }
+        await ControlClick(ToScreen(2.5, 2.5));
+        await ControlClick(ToScreen(-2.5, 2.5));
+        Need(_groupSelection.Count == 2 && VesselDesignStore.ToJson(_vessel) == design, "selección sin edición");
+        await ControlKey(Key.C);
+        Need(_groupClipboard?.Count == 2 && VesselDesignStore.ToJson(_vessel) == design, "copiar grupo");
+        var destination = ToScreen(-2.5, 8.5);
+        MoveMouse(destination);
+        await Frames();
+        int before = _designHistory.UndoCount;
+        await ControlKey(Key.V);
+        Need(_vessel.Parts.Count == 4 && _groupSelection.Count == 2 && _designHistory.UndoCount == before + 1,
+            "pegar grupo en una edición");
+        await Capture("grupo");
+        string pasted = VesselDesignStore.ToJson(_vessel);
+        await ControlKey(Key.V);
+        Need(VesselDesignStore.ToJson(_vessel) == pasted && _designHistory.UndoCount == before + 1, "rechazar superposición");
+        await ControlKey(Key.Z);
+        Need(VesselDesignStore.ToJson(_vessel) == design, "deshacer todo el grupo");
+        await ControlKey(Key.Y);
+        Need(VesselDesignStore.ToJson(_vessel) == pasted, "rehacer todo el grupo");
+        await ControlKey(Key.Z);
+        Need(VesselDesignStore.ToJson(_vessel) == design && _groupSelection.Count == 0, "restaurar borrador");
+        GD.Print("EDITORGRUPO OK seleccion=True copia=True pegado=True rechazo=True historial=True");
     }
 
     private async Task VerifyFavorites(string design)
