@@ -187,7 +187,7 @@ public partial class Main
             var systemCard = Find<Control>("SystemSelection");
             Need(_renderer.SystemView && !_renderer.MapMode && left.Disabled && !fold.IsVisibleInTree()
                 && systemCard.IsVisibleInTree() && MapPilotReservedSpace is null && _sim.TurnAxis == 0,
-                "la tira de pilotaje no se ocultó sin tapar la carta del sistema");
+                $"la tira de pilotaje no se ocultó sin tapar la carta del sistema: sistema={_renderer.SystemView} mapa={_renderer.MapMode} bloqueado={left.Disabled} tira={fold.IsVisibleInTree()} carta={systemCard.IsVisibleInTree()} reserva={MapPilotReservedSpace.HasValue} giro={_sim.TurnAxis}");
             await Click(system);
             if (!left.IsVisibleInTree()) await Click(fold);
             Need(_renderer.MapMode && !_renderer.SystemView && !left.Disabled, "no se recuperó el mapa orbital");

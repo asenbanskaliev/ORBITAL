@@ -175,7 +175,12 @@ internal sealed partial class MapFlightControls : PanelContainer
         else if (!Enabled(state))
             Cancel();
         Visible = state.Shown;
-        if (!Visible) return;
+        if (!Visible)
+        {
+            foreach (var button in _buttons.Values) button.Disabled = true;
+            _motor.Disabled = true;
+            return;
+        }
 
         _fold.Text = _open ? Text("⌄ Pilotar", "⌄ Pilot") : Text("⌃ Pilotar", "⌃ Pilot");
         _fold.TooltipText = Text("Mandos de vuelo por ratón. No cambia el reloj.", "Mouse flight controls. Does not change time.");
