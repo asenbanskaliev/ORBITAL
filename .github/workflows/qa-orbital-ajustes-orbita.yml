@@ -1,0 +1,108 @@
+name: ORBITAL - fondo de Ajustes nativo
+on:
+  push:
+    branches: [candidate/orbital-ajustes-orbita-20261205]
+concurrency:
+  group: orbital-ajustes-orbita-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  comprobar:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    env:
+      GODOT_VERSION: '4.7.2'
+      ORS_MENU_BASE: '8ac64d32ec567d7196f3f451fba28fb7d7298e94'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: true
+          include-templates: true
+      - name: Comparar ambas interfaces con ejecutables nativos
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows')).FullName
+          $version = "Godot_v$($env:GODOT_VERSION)-stable_mono_win64"
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          $base = Join-Path $env:RUNNER_TEMP 'ors-menu-base'
+          git worktree add --detach "$base" $env:ORS_MENU_BASE
+          if ($LASTEXITCODE -ne 0) { throw 'No se encontró la base exacta' }
+          Copy-Item game/Scripts/MenuScreenAudit.cs (Join-Path $base 'game/Scripts/MenuScreenAudit.cs')
+          "SHA_BASE=$env:ORS_MENU_BASE`nSHA_CANDIDATO=$env:GITHUB_SHA" | Set-Content (Join-Path $out 'manifiesto.txt')
+
+          function Exportar($source, $etiqueta) {
+            $game = Join-Path $source 'game'
+            dotnet build (Join-Path $game 'Ors.Game.csproj') --configuration Release --nologo | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Compilación fallida: $etiqueta" }
+            & $godot --headless --path "$game" --editor --import | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "Importación fallida: $etiqueta" }
+            $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-menu-$etiqueta")).FullName
+            $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+            & $godot --headless --path "$game" --export-release 'Windows Desktop' "$exe" | Out-Host
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Exportación fallida: $etiqueta" }
+            return $exe
+          }
+
+          function Huella($exe) {
+            $dir = Split-Path -Parent $exe
+            Get-ChildItem -LiteralPath $dir -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($dir.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            }
+          }
+
+          foreach ($variant in @(@{Name='antes'; Source=$base; Cases=@('720-es','960-es'); Flag='1'},@{Name='candidato'; Source=$env:GITHUB_WORKSPACE; Cases=@('720-es','960-es','1080-en'); Flag='0'})) {
+            $exe = Exportar $variant.Source $variant.Name
+            $hash = @(Huella $exe)
+            $variant.Name | Add-Content (Join-Path $out 'manifiesto.txt')
+            $hash | Add-Content (Join-Path $out 'manifiesto.txt')
+            foreach ($case in $variant.Cases) {
+              $folder = (New-Item -ItemType Directory -Path (Join-Path $out "$($variant.Name)-$case")).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("ors-qa-" + [guid]::NewGuid().ToString()))).FullName
+              $data = (New-Item -ItemType Directory -Path (Join-Path $profile 'aislado')).FullName
+              $log = Join-Path $folder 'escenario.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($exe)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path -Parent $exe
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_SCREEN_PROFILE'] = $data
+              $info.Environment['ORS_SCREEN_OUT'] = $folder
+              $info.Environment['ORS_MENU_CASE'] = $case
+              $info.Environment['ORS_MENU_BEFORE'] = $variant.Flag
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--','--menu-screen-audit')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $p = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$p.WaitForExit(170000)) { throw "Tiempo agotado: $case" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                $count = @(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count
+                if ($p.ExitCode -ne 0 -or $count -ne 5 -or $trace -notmatch 'MENUNATIVO OK ' -or $trace -notmatch 'AJUSTESCONTROLES desplegable=True seleccion=True restaurado=True arrastre=True rueda=True teclas=True' -or ($variant.Flag -eq '0' -and $trace -notmatch 'AJUSTESORBITA estático=True opaco=True') -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                  throw "Prueba incompleta $($variant.Name) $case"
+                }
+              } finally {
+                if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+                $p.Dispose()
+                Remove-Item -LiteralPath $profile -Recurse -Force
+              }
+            }
+            if (Compare-Object $hash @(Huella $exe)) { throw 'El banco cambió el binario, PCK o bibliotecas.' }
+          }
+      - name: Conservar capturas nativas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-ajustes-orbita-windows
+          path: pantallas-windows/
+          if-no-files-found: warn
+          retention-days: 7
