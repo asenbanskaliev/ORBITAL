@@ -93,6 +93,20 @@ public partial class Main
             using Image newTerrain = await Capture("plataforma-suelo-detallado");
             Need(Difference(oldTerrain, newTerrain) > 1600,
                 "No se distingue el arte del terreno y del basamento.");
+            var physical = (_sim.RigidBody.Position, _sim.RigidBody.Velocity, _vessel.FuelMass, _sim.Time);
+            _renderer.UseLaunchSoilLayers = false;
+            using Image oldMeadow = await Capture("terreno-capas-anterior");
+            _renderer.UseLaunchSoilLayers = true;
+            using Image newMeadow = await Capture("terreno-capas-nuevo");
+            var solar = WorldRenderer.LaunchSiteSun(_sim, _sim.RigidBody.Position.AngleRadians);
+            var solarOpposite = WorldRenderer.LaunchSiteSun(_sim, _sim.RigidBody.Position.AngleRadians + Math.PI);
+            Need(Difference(oldMeadow, newMeadow) > 5000 && _renderer.LaunchDeckFootprint == launchFootprint
+                && physical == (_sim.RigidBody.Position, _sim.RigidBody.Velocity, _vessel.FuelMass, _sim.Time),
+                "El terreno no presenta capas visibles o cambió el suelo físico, cámara o ancho de rampa.");
+            Need(Math.Abs(solar.Magnitude - 1) < .00001 && (solar + solarOpposite).Magnitude < .00001,
+                "La fuente solar no se proyectó de forma coherente desde el mismo astro.");
+            GD.Print(FormattableString.Invariant(
+                $"TERRENO CAPAS OK cambios={Difference(oldMeadow, newMeadow)} solRadial={solar.X:F3} solLateral={solar.Y:F3} rampaIgual=True sueloFisicoIgual=True"));
             double start = _sim.Altitude;
             double initialFuel = _vessel.FuelMass;
             double integrityBefore = _vessel.Parts.Min(p => p.Integrity);

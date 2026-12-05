@@ -1,7 +1,7 @@
-name: ORBITAL · Plataforma dimensionada y suelo del lanzamiento
+name: ORBITAL · Terreno por capas y luz de la plataforma
 on:
   push:
-    branches: [candidate/orbital-plataforma-entorno-20261205]
+    branches: [candidate/orbital-terreno-capas-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -167,13 +167,14 @@ jobs:
             } @(
               'PLATAFORMANATIVA OK escena=Main HUD=True tierraFirme=True motores=3',
               "size=$($case.Size) corte=True disipa=True vacio=True",
-              'PLATAFORMAESTABLE OK ascenso=True separacion=True'
+              'PLATAFORMAESTABLE OK ascenso=True separacion=True',
+              'TERRENO CAPAS OK cambios=', 'rampaIgual=True sueloFisicoIgual=True'
             ) @(
               'plataforma-antes-encender','plataforma-encendido-anterior','plataforma-encendido-nuevo',
               'plataforma-ascenso-nuevo','plataforma-ascenso-anterior',
               'plataforma-corte-y-humo','plataforma-corte-control','plataforma-humo-disipado','plataforma-disipado-control',
               'plataforma-vacio-control','plataforma-vacio-sin-nube',
-              'plataforma-suelo-anterior','plataforma-suelo-detallado'
+              'plataforma-suelo-anterior','plataforma-suelo-detallado','terreno-capas-anterior','terreno-capas-nuevo'
             )
             if ($case.Label -eq '720-es') {
               $pad = Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/plataforma"

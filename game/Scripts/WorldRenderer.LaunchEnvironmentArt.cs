@@ -8,20 +8,23 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     private ImageTexture? _launchSoilTexture;
+    private ImageTexture? _launchSoilLegacyTexture;
+    internal bool UseLaunchSoilLayers { get; set; } = true;
 
-    private void DrawDetailedLaunchDeck(Vector2 origin, float angle, float half, float depth, Vector2 screen)
+    private void DrawDetailedLaunchDeck(Vector2 origin, float angle, float half, float depth, Vector2 screen, float solarX, float daylight, float glow, float glowX)
     {
         float top = Mathf.Clamp(depth * 1.33f, 6, 18);
         float front = Mathf.Clamp(depth * 2.64f, 12, 38);
         // La escala horizontal nunca se limita al viewport. Si el montaje es
         // ancho, lo que no cabe queda fuera de cámara, no fuera del basamento.
         DrawSetTransform(origin, angle);
-        // Dos sombras de contacto suaves y un solo sentido de luz.
+        float cast = UseLaunchSoilLayers ? -Mathf.Clamp(solarX, -1, 1) * front * 1.65f * daylight : half * .10f;
+        // Sombra suave de contacto y proyección opuesta a la luz solar del juego.
         DeckPolygon(new[] { new Vector2(-half * .98f, -1), new Vector2(half * 1.03f, 2),
-            new Vector2(half * 1.15f, front * 1.23f), new Vector2(-half * .84f, front * 1.3f) },
+            new Vector2(half * 1.04f + cast, front * 1.23f), new Vector2(-half * .94f + cast, front * 1.3f) },
             new Color(.034f, .042f, .045f, .32f));
         DeckPolygon(new[] { new Vector2(-half * .99f, 0), new Vector2(half * .99f, 2),
-            new Vector2(half * 1.04f, front * 1.07f), new Vector2(-half * .9f, front * 1.07f) },
+            new Vector2(half * .99f + cast * .5f, front * 1.07f), new Vector2(-half * .95f + cast * .5f, front * 1.07f) },
             new Color(.041f, .048f, .055f, .40f));
 
         // Losa superior en perspectiva, fascia y canto lateral, propios del
@@ -83,6 +86,20 @@ public partial class WorldRenderer
                     new Color(.12f, .17f, .20f, .76f), .9f, true);
             }
         }
+        if (UseLaunchSoilLayers && glow > .01f)
+        {
+            // Reflejo próximo al impacto: sólo colorea la losa; no emite humo.
+            // Se corta con la llama aunque la nube visual siga en pantalla.
+            for (int i = 0; i < 8; i++)
+            {
+                float radius = Mathf.Min(half * .83f, (8 - i) * front * .64f);
+                float left = Mathf.Max(-half * .89f, glowX - radius);
+                float right = Mathf.Min(half * .89f, glowX + radius);
+                if (right <= left) continue;
+                DrawRect(new Rect2(left, -top * .46f, right - left, top * .77f),
+                    new Color(.90f, .43f, .18f, .015f * glow));
+            }
+        }
         DrawSetTransform(Vector2.Zero);
     }
 
@@ -99,7 +116,7 @@ public partial class WorldRenderer
         }
     }
 
-    private void DrawLaunchGroundArtwork(Vec2d reference, Vector2 center, double scale, Vec2d site, Vector2 screen)
+    private void DrawLaunchGroundArtwork(Vec2d reference, Vector2 center, double scale, Vec2d site, Vector2 screen, float daylight)
     {
         const int strips = 30;
         double siteAngle = site.AngleRadians;
@@ -116,7 +133,14 @@ public partial class WorldRenderer
             points[i].Y += 1.2f;
         }
 
-        var soil = _launchSoilTexture ??= CreateLaunchSoilTexture();
+        if (UseLaunchSoilLayers)
+        {
+            Vector2 projectedSite = ToScreen(site, reference, center, scale, offset);
+            DrawDistantLaunchMeadow(points, dry, projectedSite, center, screen, daylight);
+        }
+        var soil = UseLaunchSoilLayers
+            ? (_launchSoilTexture ??= CreateLayeredLaunchSoilTexture())
+            : (_launchSoilLegacyTexture ??= CreateLaunchSoilTexture());
         int first = 0;
         while (first <= strips)
         {
@@ -134,11 +158,13 @@ public partial class WorldRenderer
                 var aEnd = a + new Vector2(0, groundDepth);
                 var bEnd = b + new Vector2(0, groundDepth);
                 Color colorA = Fade(u), colorB = Fade(v);
+                float textureA = UseLaunchSoilLayers ? (float)(start + i) / strips : u;
+                float textureB = UseLaunchSoilLayers ? (float)(start + i + 1) / strips : v;
                 var zero = new Color(1, 1, 1, 0);
                 DrawPrimitive(new[] { a, b, bEnd }, new[] { colorA, colorB, zero },
-                    new[] { new Vector2(u, 0), new Vector2(v, 0), new Vector2(v, 1) }, soil);
+                    new[] { new Vector2(textureA, 0), new Vector2(textureB, 0), new Vector2(textureB, 1) }, soil);
                 DrawPrimitive(new[] { a, bEnd, aEnd }, new[] { colorA, zero, zero },
-                    new[] { new Vector2(u, 0), new Vector2(v, 1), new Vector2(u, 1) }, soil);
+                    new[] { new Vector2(textureA, 0), new Vector2(textureB, 1), new Vector2(textureA, 1) }, soil);
             }
         }
         static Color Fade(float u)
@@ -157,6 +183,103 @@ public partial class WorldRenderer
                 x + new Vector2(-span * .12f, -height), x + new Vector2(span * .33f, -height * .5f),
                 x + new Vector2(span, 0) }, new Color(.26f, .32f, .27f, .74f));
         }
+    }
+
+    private void DrawDistantLaunchMeadow(Vector2[] points, bool[] dry, Vector2 site, Vector2 center,
+        Vector2 screen, float daylight)
+    {
+        // Sólo decorado atmosférico local, detrás de la superficie y la nave.
+        // Las dos capas se desplazan menos que el terreno cercano con la cámara.
+        for (int layer = 0; layer < 2; layer++)
+        {
+            float parallax = layer == 0 ? .20f : .45f;
+            float drift = (site.X - center.X) * parallax;
+            float unit = screen.Y / 720;
+            Color haze = layer == 0
+                ? new Color(.27f, .33f, .365f, .65f)
+                : new Color(.255f, .307f, .313f, .84f);
+            haze = haze.Lerp(layer == 0
+                ? new Color(.42f, .48f, .48f, .65f)
+                : new Color(.36f, .42f, .36f, .84f), daylight * .65f);
+            for (int i = 0; i + 1 < points.Length; i++)
+            {
+                if (!dry[i] || !dry[i + 1]) continue;
+                Vector2 a = points[i], b = points[i + 1];
+                if (b.X - a.X <= .08f) continue;
+                float ha = Ridge(a.X), hb = Ridge(b.X);
+                DeckPolygon(new[] { a + new Vector2(0, -ha), b + new Vector2(0, -hb), b, a }, haze);
+            }
+
+            float Ridge(float x) => unit * (3 + (layer == 0 ? 17 : 10) *
+                GroundNoise((x - drift) / screen.X * (layer == 0 ? 6 : 13) + 71, 3 + layer));
+        }
+    }
+
+    private static ImageTexture CreateLayeredLaunchSoilTexture()
+    {
+        const int width = 768, height = 320;
+        using Image img = Image.CreateEmpty(width, height, false, Image.Format.Rgba8);
+        var clay = new Color(.39f, .29f, .191f);
+        var ochre = new Color(.52f, .405f, .277f);
+        var chalk = new Color(.49f, .449f, .357f);
+        var meadow = new Color(.326f, .383f, .245f);
+        var moss = new Color(.274f, .303f, .197f);
+        var dusk = new Color(.247f, .235f, .202f);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float u = (float)x / (width - 1), v = (float)y / (height - 1);
+            // Varias escalas componen islas/claros antes de añadir grano.
+            // La franja pisada se estrecha al fondo y se abre junto al visor.
+            float bend = .035f * Mathf.Sin(v * 6f) + .038f * (GroundNoise(15 + v * 3f, 27) - .5f);
+            float path = 1 - Mathf.SmoothStep(.027f + .07f * v, .082f + .14f * v, Mathf.Abs(u - .5f - bend));
+            float land = .57f * GroundNoise(u * 7.3f + 36f, v * 5.2f + 58f)
+                + .27f * GroundNoise(u * 19f + 13, v * 12f + 4)
+                + .16f * GroundNoise(u * 52f + 119, v * 34f + 61);
+            float flecks = GroundNoise(u * 61f + 52f, v * 49f + 17f);
+            float grass = Mathf.SmoothStep(.39f, .61f, land + .15f * (flecks - .5f) - .26f * path);
+            float dust = GroundNoise(u * 16f + 38, v * 8f + 9) * .75f + .25f * flecks;
+            float gravel = Mathf.SmoothStep(.51f, .74f,
+                GroundNoise(u * 24f + 16, v * 14f + 73) * .81f + path * .24f) * (1 - grass);
+            Color c = clay.Lerp(ochre, dust * .67f + path * .16f)
+                .Lerp(chalk, gravel * .73f)
+                .Lerp(moss.Lerp(meadow, .26f + .66f * flecks), grass * .93f);
+            // Lomas rasantes con la misma luz superior izquierda del hormigón.
+            // Son relieves dibujados dentro del color, no altura ni colisiones.
+            float slope = GroundNoise(u * 15f + 90.19f, v * 18f + 24.16f)
+                - GroundNoise(u * 15f + 89.81f, v * 18f + 23.84f);
+            float swale = GroundNoise(u * 7f + 27f, v * 24f + 48f);
+            float light = .12f * slope + .068f * (swale - .5f)
+                + .037f * (GroundHash(x, y) - .5f);
+
+            // Cantos dispersos y agrupados por material, más pequeños al fondo.
+            // En tierra casi no aparecen; sobre las vetas de grava sí se leen.
+            float stone = GroundSpeckle(x, y, 7.5f, 5.3f, gravel, false);
+            float blade = GroundSpeckle(x, y, 6.1f, 8.6f, grass, true);
+            light += (stone + blade) * Mathf.SmoothStep(.02f, .28f, v);
+            c = c.Lerp(dusk, .19f * Mathf.SmoothStep(.68f, 1, v));
+            float alpha = .97f - .29f * Mathf.SmoothStep(.62f, 1, v);
+            img.SetPixel(x, y, new Color(c.R + light, c.G + light, c.B + light * .84f, alpha));
+        }
+        return ImageTexture.CreateFromImage(img);
+    }
+
+    private static float GroundSpeckle(float x, float y, float sx, float sy, float material, bool grass)
+    {
+        int ix = (int)(x / sx), iy = (int)(y / sy);
+        int seed = grass ? 314 : 729;
+        float presence = GroundHash(ix + seed, iy + 123);
+        if (presence > (grass ? .46f : .52f) * material) return 0;
+        float dx = x / sx - ix - (.24f + .52f * GroundHash(ix + seed, iy + 28));
+        float dy = y / sy - iy - (.20f + .56f * GroundHash(ix - 12, iy + seed));
+        float radius = .11f + .11f * GroundHash(ix + 70, iy + seed);
+        if (grass)
+        {
+            float r = Mathf.Abs(dx + dy * .36f) + Mathf.Abs(dy) * .32f;
+            return .08f * (1 - Mathf.SmoothStep(.04f, radius * .62f, r));
+        }
+        float d = Mathf.Abs(dx) * .76f + Mathf.Abs(dy) * 1.16f;
+        return (.075f - .27f * dy) * (1 - Mathf.SmoothStep(radius * .35f, radius, d));
     }
 
     private static ImageTexture CreateLaunchSoilTexture()

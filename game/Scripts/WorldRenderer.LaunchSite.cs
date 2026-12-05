@@ -82,8 +82,25 @@ public partial class WorldRenderer
         LaunchSiteVisible = true;
         if (UseLaunchEnvironmentDetail)
         {
-            DrawLaunchGroundArtwork(reference, center, scale, site, screen);
-            DrawDetailedLaunchDeck(pad, up.Angle() + Mathf.Pi * .5f, half, depth, screen);
+            Vec2d sun = LaunchSiteSun(Sim, deckAngle);
+            float daylight = Mathf.SmoothStep(-.16f, .34f, (float)sun.X);
+            float glow = 0;
+            float glowX = 0;
+            if (UseLaunchSoilLayers && Sim.AirDensity > 0 && Sim.Altitude is >= 0 and < 26)
+            {
+                bool reachable = Sim.Vessel.HasReachableFuel;
+                foreach (var part in Sim.Vessel.Parts)
+                    if (part.Definition.Thrust > 0)
+                        glow = Mathf.Max(glow, (float)Math.Clamp(
+                            VisiblePower(Sim, part, reachable) / part.Definition.Thrust, 0, 1));
+                Vec2d axis = Vec2d.FromAngle(Sim.RigidBody.Angle + Math.PI / 2 - deckAngle);
+                glow *= (1 - Mathf.SmoothStep(4, 26, (float)Sim.Altitude)) * Mathf.SmoothStep(.6f, .98f, (float)axis.X);
+                glowX = (float)((Sim.RigidBody.Position - board).Rotate(-deckAngle).Y * scale -
+                    axis.Y * (Sim.Altitude + 1) * scale);
+            }
+            DrawLaunchGroundArtwork(reference, center, scale, site, screen, daylight);
+            DrawDetailedLaunchDeck(pad, up.Angle() + Mathf.Pi * .5f, half, depth, screen,
+                (float)sun.Y, daylight, glow, glowX);
             return;
         }
         DrawSetTransform(pad, up.Angle() + Mathf.Pi * .5f);
@@ -109,6 +126,17 @@ public partial class WorldRenderer
         }
         DrawSetTransform(Vector2.Zero);
     }
+    internal static Vec2d LaunchSiteSun(FlightSimulator sim, double radialAngle)
+    {
+        var world = sim.CurrentBody;
+        var star = world;
+        while (star.Parent is not null) star = star.Parent;
+        if (star == world) return Vec2d.Zero;
+        // La misma estrella, tiempo y proyección radial/tangente que usa el cielo.
+        return (star.SolarSystemPosition(sim.Time) - world.SolarSystemPosition(sim.Time))
+            .Normalized.Rotate(-radialAngle);
+    }
+
     internal double LaunchDeckLift { get; private set; }
 
     private Vec2d DisplayLaunchDeckLift(FlightSimulator sim)
