@@ -28,7 +28,30 @@ public sealed class VesselFleet
     public const double RailsProximityMargin = 100.0;
     /// <summary>Motivo del último corte automático, válido hasta el siguiente avance.</summary>
     public WarpStopReason LastWarpStop { get; private set; }
-    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity }
+    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm }
+
+    /// <summary>Instante de la alarma de esta sesión, en segundos de misión.</summary>
+    public double? AlarmTime { get; private set; }
+
+    public bool TrySetAlarm(double delaySeconds)
+    {
+        if (Active is not { Mode: not FlightMode.Destroyed } active
+            || !double.IsFinite(delaySeconds) || delaySeconds <= 0) return false;
+        double time = active.Time + delaySeconds;
+        if (!double.IsFinite(time) || time <= active.Time) return false;
+        AlarmTime = time;
+        return true;
+    }
+
+    public void CancelAlarm() => AlarmTime = null;
+
+    private void FinishAlarm()
+    {
+        AlarmTime = null;
+        Warp.Reset();
+        foreach (var simulator in _simulators) simulator.StopFleetRails();
+        LastWarpStop = WarpStopReason.Alarm;
+    }
     private readonly SolarSystem _system;
     private FlightDifficulty _difficulty = FlightDifficulty.Default;
     private SandboxOptions _sandbox = SandboxOptions.None;
@@ -133,6 +156,7 @@ public sealed class VesselFleet
         _railsCuts.Clear();
         _railsOrbits.Clear();
         LastWarpStop = WarpStopReason.None;
+        CancelAlarm();
         Active = null;
     }
 
@@ -191,6 +215,19 @@ public sealed class VesselFleet
             LastWarpStop = WarpStopReason.Restriction;
         }
 
+        // Recorta el avance, no adelanta el reloj a mano. Los cortes de
+        // seguridad anteriores a la alarma siguen teniendo prioridad.
+        if (AlarmTime is double alarm && Active is { Mode: not FlightMode.Destroyed } active)
+        {
+            double remaining = alarm - active.Time;
+            if (remaining <= 1e-8)
+            {
+                FinishAlarm();
+                return;
+            }
+            realDeltaSeconds = Math.Min(realDeltaSeconds, remaining / Warp.Speed);
+        }
+
         foreach (var simulator in _simulators)
         {
             simulator.Warp.SetIndex(Warp.Index);
@@ -208,6 +245,9 @@ public sealed class VesselFleet
                 foreach (var simulator in _simulators) simulator.StopFleetRails();
             }
         }
+
+        if (AlarmTime is double deadline && Active is { } clock && clock.Time >= deadline - 1e-8)
+            FinishAlarm();
 
         ResolveCollisions();
     }
