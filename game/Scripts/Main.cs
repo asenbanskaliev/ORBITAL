@@ -355,6 +355,8 @@ public partial class Main : Node2D, IFixedKeySink
 
         if (SelfTest.HasFlag("--main-compact-map-test"))
             CallDeferred(nameof(RunMainCompactMapTest));
+        if (SelfTest.HasFlag("--plataforma-nativa-test"))
+            CallDeferred(nameof(RunLaunchPlatformAudit));
     }
 
     /// <summary>

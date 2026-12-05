@@ -49,6 +49,14 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--plataforma-nativa-test"))
+        {
+            if (EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main))
+                return true;
+            Main.PrepareLaunchPlatformAudit();
+            return false;
+        }
+
         if (HasFlag("--efectos-propulsion-test"))
         {
             StartFlightExhaustAudit();

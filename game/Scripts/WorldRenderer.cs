@@ -209,7 +209,8 @@ public partial class WorldRenderer : Node2D
             return;
         }
 
-        DrawStars(size);
+        ObserveLaunchSite(Sim);
+        if (!DrawLaunchSky(size)) DrawStars(size);
         DrawFlight(size);
     }
 
@@ -238,6 +239,7 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        DrawLaunchPlatform(ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         DrawDebris(Sim, ship, center, scale);
         DrawCrew(Sim, ship, center, scale);

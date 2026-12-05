@@ -16,3 +16,9 @@ Las referencias visuales de [Ariane 6](https://www.esa.int/ESA_Multimedia/Videos
 El efecto de superficie es una máscara original de borde suave, dibujada hasta tres veces por nave, pegada al terreno de la escena. Solo se emite con aire, muy cerca de la superficie, con empuje y nave orientada hacia arriba. La máscara residual queda anclada y se desvanece en 1,75 segundos del reloj del juego después de la última emisión. No pretende simular química, arrastre de humo, viento ni una plataforma de agua. Se ensaya con la misma escena con y sin vapor, en pausa, con otro instante del reloj, al apagar y en el caso lunar. La [referencia de partículas CPU de Godot](https://docs.godotengine.org/en/stable/classes/class_cpuparticles2d.html) orienta las capas, pero se mantiene el dibujo original y barato compatible con un solo renderizador, sin dependencias.
 
 Referencias de escenario: los estados de ensayo son preparados dentro del juego y no equivalen a una misión o lanzamiento completos.
+
+## Plataforma y acabado de despegue
+
+La escena normal de vuelo incorpora un basamento pintado sobre el terreno de partida y un cielo de horizonte solo cerca de ese punto. No son geometría de colisión ni afectan órbitas, calor, empuje o consumo. Los tres penachos conservan separación e incorporan núcleo claro, borde ámbar y ondulaciones propias en longitud y ancho. La estela registra puntos y reloj del juego, corrota con el aire y, junto al suelo, se abre en una nube con lóbulos aparentes. Al cortar, la llama desaparece y la nube queda gris antes de disiparse. Sin humo de plataforma en vacío.
+
+La comparación se toma en Main.tscn con su HUD y el lanzamiento normal, en perfiles aislados, sin capturas prestadas. El mosaico de Artemisa II fue solo referencia de composición, sin publicar sus imágenes ni copiar piezas.
