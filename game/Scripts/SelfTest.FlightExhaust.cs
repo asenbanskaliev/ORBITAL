@@ -331,28 +331,49 @@ public static partial class SelfTest
                         if (throttle == 0) finishedOff = rendered.Duplicate() as Image;
                     }
                     renderer.MeasureFlightNozzleFinish = true;
-                    // Bloques cortos alternados para repartir calentamiento y ruido del runner.
+                    // ABBA/BAAB: cada variante ocupa por igual los bloques iniciales y
+                    // finales. El delta de parejas evita atribuir al dibujo un pico del runner.
                     var baseTimes = new System.Collections.Generic.List<double>();
                     var finishTimes = new System.Collections.Generic.List<double>();
-                    for (int block = 0; block < 6; block++)
+                    var localTimes = new System.Collections.Generic.List<double>();
+                    var pairDeltas = new System.Collections.Generic.List<double>();
+                    bool[] ordering = [false, true, true, false, true, false, false, true];
+                    double pairBase = 0, pairFinish = 0;
+                    for (int block = 0; block < ordering.Length; block++)
                     {
-                        renderer.ShowFlightNozzleFinish = block % 2 != 0;
+                        renderer.ShowFlightNozzleFinish = ordering[block];
                         var measurements = renderer.ShowFlightNozzleFinish ? finishTimes : baseTimes;
-                        for (int sample = 0; sample < 26; sample++)
+                        var blockTimes = new System.Collections.Generic.List<double>();
+                        for (int sample = 0; sample < 21; sample++)
                         {
                             int serial = renderer.FlightNozzleMeasurementSerial;
                             renderer.QueueRedraw();
                             for (int wait = 0; wait < 3 && serial == renderer.FlightNozzleMeasurementSerial; wait++)
                                 await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                             Need(serial != renderer.FlightNozzleMeasurementSerial, "Falta un repintado real.");
-                            if (sample >= 6) measurements.Add(renderer.FlightNozzleVesselMicroseconds);
+                            if (sample < 6) continue;
+                            double measured = renderer.FlightNozzleVesselMicroseconds;
+                            measurements.Add(measured);
+                            blockTimes.Add(measured);
+                            double local = renderer.FlightNozzleWorkMicroseconds;
+                            Need(renderer.ShowFlightNozzleFinish ? local > 0 : local == 0,
+                                "Coste aislado incoherente con la variante de acabado.");
+                            if (renderer.ShowFlightNozzleFinish) localTimes.Add(local);
                         }
+                        if (renderer.ShowFlightNozzleFinish) pairFinish = blockTimes.Order().ElementAt(7);
+                        else pairBase = blockTimes.Order().ElementAt(7);
+                        if (block % 2 == 1) pairDeltas.Add(pairFinish - pairBase);
                     }
                     double P95(System.Collections.Generic.List<double> list) => list.Order().ElementAt((int)Math.Ceiling(list.Count * .95) - 1);
-                    Need(baseTimes.Count == 60 && finishTimes.Count == 60 && baseTimes.All(n => n > 0) && finishTimes.All(n => n > 0),
+                    Need(baseTimes.Count == 60 && finishTimes.Count == 60 && localTimes.Count == 60
+                        && baseTimes.All(n => n > 0) && finishTimes.All(n => n > 0)
+                        && localTimes.Zip(finishTimes).All(pair => pair.First <= pair.Second),
                         "Faltan muestras visuales comparables.");
                     GD.Print(FormattableString.Invariant(
                         $"BOCAVUELO {label} OK fuera=0 estado=True p95BaseUs={P95(baseTimes):F2} p95AcabadoUs={P95(finishTimes):F2} n=60"));
+                    string deltas = string.Join(",", pairDeltas.Select(d => d.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)));
+                    GD.Print(FormattableString.Invariant(
+                        $"BOCAVUELOCOSTE {label} p95LocalUs={P95(localTimes):F2} deltaMedianaPorParUs={deltas} orden=ABBA-BAAB"));
                 }
                 finally
                 {

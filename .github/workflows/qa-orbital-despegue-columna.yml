@@ -117,7 +117,7 @@ jobs:
             )
             $nozzle = $env:GITHUB_REF_NAME -eq 'candidate/orbital-bocas-vuelo-20261205'
             if ($nozzle) {
-              $effectMarkers += 'BOCAVUELO acabado-uno OK fuera=0 estado=True', 'BOCAVUELO acabado-tres OK fuera=0 estado=True'
+              $effectMarkers += 'BOCAVUELO acabado-uno OK fuera=0 estado=True', 'BOCAVUELO acabado-tres OK fuera=0 estado=True', 'BOCAVUELOCOSTE acabado-uno', 'BOCAVUELOCOSTE acabado-tres'
               foreach ($craft in @('uno','tres')) {
                 foreach ($phase in @('corte','35','100')) {
                   foreach ($look in @('antes','despues')) {
