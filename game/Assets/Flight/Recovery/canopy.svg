@@ -1,7 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="102" viewBox="0 0 256 102">
- <defs><linearGradient id="cloth" x2="0" y2="1"><stop stop-color="#e7d7a8"/><stop offset=".72" stop-color="#a79a79"/><stop offset="1" stop-color="#737566"/></linearGradient><linearGradient id="bands" x2="0" y2="1"><stop stop-color="#b68153"/><stop offset="1" stop-color="#83593d"/></linearGradient></defs>
- <path d="M1 99C15 36 61 4 128 4s113 32 127 95q-18-8-35 0-19-8-37 0-18-8-36 0-19-8-38 0-18-8-36 0-18-8-37 0-17-8-35 0Z" fill="url(#cloth)" stroke="#d6c5a0" stroke-width="1.5"/>
- <path d="M4 96C18 40 56 12 111 5 80 20 52 50 37 97Q20 91 4 96ZM254 96C238 40 201 12 146 5c32 15 61 45 74 92q17-6 34-1Z" fill="url(#bands)" opacity=".84"/>
- <path d="M37 97q22-66 74-92M73 97q15-64 49-93m-13 93q3-59 19-93m19 93q-3-59-19-93m55 93Q168 33 134 4m86 93Q198 31 146 5" fill="none" stroke="#4c4e42" stroke-opacity=".42" stroke-width="1.25"/>
- <path d="M1 99q18-8 35 0 19-8 37 0 18-8 36 0 19-8 38 0 18-8 36 0 18-8 37 0 17-8 35 0" fill="none" stroke="#e2ce9f" stroke-opacity=".71" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="196" viewBox="0 0 384 196">
+ <defs>
+  <path id="campana" d="M6 151C5 94 27 61 74 35 108 16 153 8 192 8s85 8 118 27c47 26 69 59 68 116 1 11-2 17-11 20-6 2-13 3-23 2-12 5-24 8-46 6-14 7-36 10-56 7-14 6-33 7-50 4-17 3-36 2-50-4-20 3-42 0-56-7-22 2-34-1-46-6-10 1-17 0-23-2-9-3-12-9-11-20Z"/>
+  <clipPath id="recorte"><use href="#campana"/></clipPath>
+  <linearGradient id="tela" x1="0" x2="0.14" y2="1">
+   <stop stop-color="#f0eee3"/><stop offset=".50" stop-color="#e4e6dc"/><stop offset=".78" stop-color="#c5cec7"/><stop offset="1" stop-color="#8f9a94"/>
+  </linearGradient>
+  <linearGradient id="sombra" x1="0" y1="0" x2="1" y2=".1">
+   <stop stop-color="#405052" stop-opacity=".63"/><stop offset=".25" stop-color="#5a6766" stop-opacity=".16"/><stop offset=".50" stop-color="#ffffff" stop-opacity=".13"/><stop offset=".72" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#374a50" stop-opacity=".38"/>
+  </linearGradient>
+  <linearGradient id="faldon" x2="0" y2="1">
+   <stop stop-color="#d4d7ca"/><stop offset="1" stop-color="#8e9c98"/>
+  </linearGradient>
+  <linearGradient id="senal" x2=".24" y2="1">
+   <stop stop-color="#bc523d"/><stop offset="1" stop-color="#a24737"/>
+  </linearGradient>
+  <linearGradient id="panel" x1="0" x2="0" y2="1">
+   <stop stop-color="#ffffff" stop-opacity=".03"/><stop offset=".52" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity=".03"/>
+  </linearGradient>
+ </defs>
+ <use href="#campana" fill="url(#tela)"/>
+ <g clip-path="url(#recorte)">
+  <path d="M-5 143Q190 189 389 142v65H-5Z" fill="url(#faldon)" opacity=".51"/>
+  <path d="M78 32c34-16 74-24 114-24s80 8 114 24c-9 12-55 27-114 27S87 44 78 32Z" fill="#ede4d3"/>
+  <path d="M193 8C163 9 119 20 89 37l12 5c32-18 65-28 92-34ZM193 8c-27 4-55 15-82 37l13 4c25-21 49-33 69-41Zm0 0c-19 8-37 23-58 44l15 3c16-23 30-36 43-47Zm0 0c-11 10-21 26-30 49l16 2c5-23 10-41 14-51Zm0 0-4 51h16L193 8Zm0 0c8 11 15 28 24 50l15-3c-14-23-27-36-39-47Zm0 0c16 9 33 23 52 44l14-4c-24-21-46-33-66-40Zm0 0c26 7 52 19 77 37l12-5c-31-18-62-29-89-32Zm0 0c33 4 68 14 100 29l13-5c-37-15-80-24-113-24Z" fill="url(#senal)"/>
+  <path d="M33 62C20 89 16 123 22 172c8 2 17 2 25 3-7-46-6-82 5-126Z M78 37c-18 37-27 92-22 137l15 4c-2-46 6-96 25-137Z M118 49c-17 41-24 80-24 132l18 3c0-53 8-92 23-131Z M149 56c-10 41-15 80-15 128l22 4c0-47 4-92 9-130Z M180 59c-3 44-5 87-5 130l21 3c0-44 0-88-1-131Z M209 59c4 46 8 92 8 131l20-4c0-45-5-89-12-130Z M241 54c14 44 20 85 21 132l19-4c-1-50-9-90-24-132Z M276 44c20 45 30 88 30 136l16-3c-2-51-13-92-31-137Z M309 39c23 39 34 85 34 136l14-4c0-48-9-84-30-118Z" fill="url(#panel)"/>
+  <use href="#campana" fill="url(#sombra)"/>
+  <path d="M89 36C54 70 42 110 40 173m72-129C80 80 67 134 63 177m72-126c-27 43-39 88-38 131m61-127c-16 41-23 87-22 131m46-127c-4 48-7 92-6 130m30-130c5 45 8 91 8 130m18-133c17 40 24 88 23 132m2-138c27 40 38 86 37 131m-12-139c32 33 46 78 48 135m-27-143c37 27 53 73 56 139" fill="none" stroke="#66756f" stroke-opacity=".38" stroke-width="1.25"/>
+  <path d="M13 154Q47 165 83 165q35 9 73 9 37 4 73 0 39 0 73-9 42 0 68-11" fill="none" stroke="#f8f6e5" stroke-opacity=".26" stroke-width="1.3"/>
+  <ellipse cx="192" cy="12" rx="8" ry="3" fill="#715944" fill-opacity=".72"/>
+ </g>
+ <use href="#campana" fill="none" stroke="#d6dcd0" stroke-opacity=".67" stroke-width="1.65"/>
 </svg>
