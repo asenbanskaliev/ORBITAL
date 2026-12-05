@@ -49,6 +49,11 @@ public partial class Editor
             Click(ToScreen(-.75, 2.25));
             Check(_vessel.Validate().IsValid && _vessel.Parts.Count == 3
                 && _vessel.Parts.Count(p => p.Definition.Id == CentralRecoveryModule.Id) == 1, "No se colocó una sola unidad sobre el morro.");
+            // Aleja el puntero de la rejilla para fotografiar solo las piezas colocadas.
+            GetViewport().WarpMouse(new Vector2(32, 24));
+            MoveMouse(new Vector2(32, 24));
+            QueueRedraw();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await Capture("catalogo-colocado");
 
             Click(_editorMenu.GetGlobalRect().GetCenter());

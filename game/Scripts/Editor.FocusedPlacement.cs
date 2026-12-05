@@ -24,7 +24,7 @@ public partial class Editor
         double height = _rotation % 2 == 0 ? _selected.Height : _selected.Width;
         var primary = new GridRect(x, y, x + width, y + height);
         var mirror = new GridRect(-x - width, y, -x, y + height);
-        bool paired = _symmetry && System.Math.Abs(mirror.MinX - primary.MinX) >= 1e-9;
+        bool paired = _selected.Id != CentralRecoveryModule.Id && _symmetry && System.Math.Abs(mirror.MinX - primary.MinX) >= 1e-9;
         PlacementHint hint = PredictPlacement(primary, paired ? mirror : null);
         _drawnPlacementHint = hint;
         DrawFootprint(primary, hint, primaryMark: true);
@@ -39,7 +39,7 @@ public partial class Editor
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
             return PlacementHint.Locked;
         if (_selected.Id == CentralRecoveryModule.Id)
-            return CentralRecoveryPlacement(primary.MinX, primary.MinY, _rotation, mirror is not null)
+            return CentralRecoveryPlacement(primary.MinX, primary.MinY, _rotation, _symmetry)
                 ? PlacementHint.Fits : PlacementHint.Locked;
         var occupied = _vessel.Parts.Where(part => part.Attached).Select(GridRect.Of).ToArray();
         if (occupied.Any(rect => rect.Overlaps(primary) || mirror is GridRect m && rect.Overlaps(m))
