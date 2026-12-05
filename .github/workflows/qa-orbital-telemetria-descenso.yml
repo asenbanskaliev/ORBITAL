@@ -1,7 +1,7 @@
 name: ORBITAL · Telemetría de descenso en Windows
 on:
   push:
-    branches: [candidate/orbital-telemetria-descenso-20261205]
+    branches: [candidate/orbital-telemetria-descenso-20261205, candidate/orbital-informe-contacto-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -67,7 +67,7 @@ jobs:
               Write-Host $trace
               $expected = if ($mode -eq 'hud-legado') { 'HUDTEST OK' }
               else { "HUDTELEMETRY OK modo=$mode raster=$size logico=$size ventana=$size" }
-              if ($p.ExitCode -ne 0 -or $trace -notmatch $expected) {
+              if ($p.ExitCode -ne 0 -or $trace -notmatch $expected -or ($mode -ne 'hud-legado' -and ($trace -notmatch "HUDCONTACT OK modo=$mode caso=luna" -or $trace -notmatch "HUDCONTACT OK modo=$mode caso=agua"))) {
                 throw "No quedaron probadas las lecturas del HUD con ventana y raster $size ($mode)."
               }
             } finally {
@@ -75,7 +75,7 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 6) { throw 'Faltan capturas exactas con motor y corte.' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 12) { throw 'Faltan capturas exactas con motor, corte y ambos contactos.' }
           $root = Split-Path -Parent $env:ORS_TELEMETRIA_EXE
           $before = @(Get-Content evidencia-telemetria/integridad.txt | Select-Object -Skip 1)
           $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {

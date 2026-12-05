@@ -219,6 +219,9 @@ public sealed class FlightSimulator
     /// </summary>
     public double LastImpactSpeed { get; private set; }
 
+    /// <summary>Velocidad y tolerancias del último contacto, antes del daño.</summary>
+    public FlightContactReport? LastContact { get; private set; }
+
     private double? _oceanContactTime;
     private double _oceanContactLongitude;
     private OceanImmersionSample? _oceanImmersion;
@@ -877,6 +880,10 @@ public sealed class FlightSimulator
             // Tierra se juzgaba a 47 m/s y destruia la nave.
             double impactSpeed = SurfaceRelativeVelocity(_rigidBody.WorldCenterOfMass).Magnitude;
             LastImpactSpeed = impactSpeed;
+            double tolerance = isWater ? CrashSpeed * CurrentBody.WaterImpactMultiplier : CrashSpeed;
+            var contact = new FlightContactReport(CurrentBody.CodeName, Time, isWater,
+                impactSpeed, tolerance, tolerance * CatastrophicImpactFactor,
+                Sandbox.UnbreakableParts, FlightMode.Physics);
 
             // Sandbox: con las piezas irrompibles el contacto no rompe nada. Un
             // solo corte cubre las tres formas de perderse la nave -integridad,
@@ -886,7 +893,6 @@ public sealed class FlightSimulator
             if (!Sandbox.UnbreakableParts)
             {
                 // El agua tolera mas que el terreno firme: hundirse no es romperse.
-                double tolerance = isWater ? CrashSpeed * CurrentBody.WaterImpactMultiplier : CrashSpeed;
 
                 // El umbral se mide antes del dano: es la velocidad con la que la
                 // nave llego, no la que le queda despues de perder piezas.
@@ -900,6 +906,7 @@ public sealed class FlightSimulator
                 {
                     Mode = FlightMode.Destroyed;
                     LastDestruction = DestructionCause.Impact;
+                    LastContact = contact with { Outcome = Mode };
                     return new StepResult(false, false, true, impactSpeed);
                 }
 
@@ -908,6 +915,7 @@ public sealed class FlightSimulator
                 {
                     Mode = FlightMode.Destroyed;
                     LastDestruction = DestructionCause.Impact;
+                    LastContact = contact with { Outcome = Mode };
                     return new StepResult(false, false, true, impactSpeed);
                 }
             }
@@ -918,6 +926,7 @@ public sealed class FlightSimulator
                 // El mar no la congela; a partir de aca el empuje de
                 // Arquimedes y el peso deciden si flota o se hunde.
                 Mode = FlightMode.Splashed;
+                LastContact = contact with { Outcome = Mode };
                 _oceanContactBody = CurrentBody;
                 _oceanContactTime = OceanSurface.HasWaves(CurrentBody) ? Time : null;
                 _oceanContactLongitude = MathUtil.NormalizeAngle(angle - CurrentBody.RotationAt(Time));
@@ -932,6 +941,7 @@ public sealed class FlightSimulator
             _rigidBody.Velocity = Vec2d.Zero;
             _rigidBody.AngularVelocity = 0;
             Mode = FlightMode.Landed;
+            LastContact = contact with { Outcome = Mode };
             Warp.Reset();
             return new StepResult(false, true, false, impactSpeed);
         }
@@ -1757,6 +1767,7 @@ public sealed class FlightSimulator
         RailsOrbit = orbit;
         Mode = FlightMode.Physics;
         LastDestruction = null;
+        LastContact = null;
         SyncRigidBodyMass();
     }
 
@@ -1791,6 +1802,7 @@ public sealed class FlightSimulator
         _oceanImmersion = null;
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
+        LastContact = null;
         SyncRigidBodyMass();
         RailsOrbit = ConicOrbit.TryCreate(new OrbitalState(time, position, velocity), CurrentBody.Mass);
     }
