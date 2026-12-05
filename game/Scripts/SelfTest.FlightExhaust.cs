@@ -3,9 +3,11 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Ors.Core.Numerics;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
+using Ors.Core.Text;
 using Ors.Core.World;
 
 namespace Ors.Game;
@@ -21,6 +23,8 @@ public static partial class SelfTest
             string folder = System.Environment.GetEnvironmentVariable("ORS_FX_EVIDENCE")
                 ?? throw new InvalidOperationException("Falta la carpeta de evidencias.");
             bool large = System.Environment.GetEnvironmentVariable("ORS_FX_LARGE") == "1";
+            string locale = large ? "en" : "es";
+            Localization.SetLanguage(large ? Language.English : Language.Spanish);
             var size = large ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
             tree.Root.ContentScaleSize = tree.Root.Size = size;
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
@@ -75,11 +79,26 @@ public static partial class SelfTest
                 Need(Count(sim) == 0, "Llama residual tras apagar el motor.");
                 if (compact)
                 {
+                    using Image beforeCut = await Capture(label + "-antes-de-separar");
+                    var origin = sim.RigidBody;
+                    double cutTime = sim.Time;
+                    var centers = vessel.Parts.Where(p => p.Attached)
+                        .ToDictionary(p => p.Id, p => origin.LocalPointToWorld(p.LocalCenter - origin.LocalCenterOfMass));
                     var separated = sim.SeparateStage(igniteNextStage: false);
                     Need(separated.Separated && separated.Parts.Count == 9
                         && vessel.Parts.Count(p => p.Attached) == 2 && Count(sim) == 0
                         && separated.Parts.All(p => !p.EngineOn),
                         "La etapa separada siguió mostrando motor o la nave perdió la cápsula.");
+                    // Se mide sin ceder un fotograma al motor ni integrar física.
+                    // La cámara cambia de centro al aligerar la nave; las
+                    // coordenadas del mundo, no los píxeles, prueban continuidad.
+                    double remainingJump = vessel.Parts.Where(p => p.Attached).Max(p =>
+                        (origin.LocalPointToWorld(p.LocalCenter - origin.LocalCenterOfMass) - centers[p.Id]).Magnitude);
+                    double debrisJump = sim.Debris.Max(d => (d.Body.Position - centers[d.Part.Id]).Magnitude);
+                    Need(sim.Time == cutTime && remainingJump <= 1e-8 && debrisJump <= 1e-8,
+                        $"Salto instantáneo en el montaje compacto: nave={remainingJump:G17} m, descartadas={debrisJump:G17} m.");
+                    GD.Print(FormattableString.Invariant(
+                        $"EFECTOSVUELO CONTINUIDAD OK tiempo={cutTime:F6}->{sim.Time:F6} naveMaxM={remainingJump:G17} restosMaxM={debrisJump:G17}"));
                     using Image immediate = await Capture(label + "-separacion-inmediata");
                     var detachedEngine = sim.Debris.Single(d => d.Part.Definition.Id == "engine_hawk");
                     double startDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
@@ -95,7 +114,7 @@ public static partial class SelfTest
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
             }
 
-            GD.Print($"EFECTOSVUELO OK size={size.X}x{size.Y}");
+            GD.Print($"EFECTOSVUELO OK size={size.X}x{size.Y} lang={locale}");
             tree.Quit(0);
 
             async Task<Image> Capture(string name)
