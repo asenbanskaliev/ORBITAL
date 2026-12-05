@@ -11,7 +11,7 @@ public partial class WorldRenderer
     internal bool UseOceanCrestOptics { get; set; } = true;
     private const int OceanRows = 23;
     private const int OceanCells = 12;
-    private const int OceanQuads = (OceanRows + 1) * OceanCells * 4;
+    private const int OceanQuads = (OceanRows + 1) * (OceanCells + 2) * 7;
     private static readonly int[] OceanIndices = BuildOceanStripIndices();
     private readonly Vector2[] _oceanPoints = new Vector2[OceanQuads * 4];
     private readonly Color[] _oceanColors = new Color[OceanQuads * 4];
@@ -60,36 +60,50 @@ public partial class WorldRenderer
             float distance = (d * .28f + d * d * .72f) * visibleDepth;
             int id = unchecked((int)((uint)row - cycleKey));
             float bendPhase = Mathf.Tau * WaterFacetSeed(id);
-            for (int col = 0; col < OceanCells; col++)
+            float rowShift = (WaterFacetSeed(id * 19 + 27) - .5f) * 1.65f;
+            for (int col = -1; col <= OceanCells; col++)
             {
                 int key = unchecked(id * 71 + col * 169);
                 float seed = WaterFacetSeed(key), breakup = WaterFacetSeed(key + 35);
                 if (breakup < .15f) continue;
-                float x = (col + .12f + seed * .64f) * (width / OceanCells)
+                float x = (col + rowShift + .04f + seed * .86f) * (width / OceanCells)
                     + Mathf.Sin(coastPhase + seed * 9 + d * 3) * 11 * unit * perspective;
-                float len = (.27f + seed * .66f) * width / OceanCells * perspective;
-                float y = EdgeY(x) + distance + unit * (3 + perspective * Mathf.Sin(x / width * 19 + phase + bendPhase) * 6);
+                float len = (.39f + seed * .99f) * width / OceanCells * perspective;
+                if (x + len < 0 || x - len > width) continue;
+                float y = EdgeY(x) + distance + unit * (3 + perspective * Mathf.Sin(x / width * 13 + phase + bendPhase) * 8 + (seed - .5f) * 5 * d);
                 if (y < 0 || y > height + 5) continue;
-                float bend = (breakup - .42f) * (1f + 5 * d) * unit;
+                float bend = (breakup - .46f) * (1f + 6 * d) * unit;
                 Vector2 a = new(x - len * .47f, y + bend * .62f);
                 Vector2 b = new(x - len * .04f, y - Mathf.Abs(bend) * .51f);
                 Vector2 c = new(x + len * .53f, y + bend);
-                float pointHeight = unit * (.65f + 1.10f * d);
+                float pointHeight = unit * (.72f + 1.36f * d);
                 float mirror = Mathf.Abs(x - solarX) / (width * (.065f + .155f * d));
                 float spec = Mathf.Max(0, 1 - mirror * mirror);
                 float flash = Mathf.SmoothStep(.30f, .93f, seed)
                     * (.27f + .73f * Mathf.SmoothStep(.12f, .94f, Mathf.Sin(bendPhase - phase + seed * 8) * .5f + .5f));
                 float shine = spec * flash * (.22f + .69f * Mathf.Max(light.Day, light.Dusk));
-                float amount = fade * (.20f + .28f * breakup) * (.29f + .71f * Mathf.Max(light.Day, light.Dusk * .7f));
-                var highlight = rim.Lerp(glint, shine);
-                var lightEdge = WithAlpha(highlight, amount + fade * shine * .42f);
+                float amount = fade * (.26f + .29f * breakup) * (.33f + .67f * Mathf.Max(light.Day, light.Dusk * .64f));
+                var highlight = rim.Lerp(glint, Mathf.Clamp(shine + .64f * spec * light.Dusk, 0, 1));
+                var lightEdge = WithAlpha(highlight, Mathf.Min(.87f, amount + fade * (shine * .58f + .25f * spec * light.Dusk)));
                 var shade = WithAlpha(deepShadow, fade * (.26f + .24f * breakup) * (.46f + .54f * light.Day));
                 // Sombra estrecha de cada cara, seguida por su cresta y sus
                 // extremos transparentes. La espuma/reflejo sólo ocupa trozos.
-                Add(a, b, pointHeight, pointHeight * (3.4f + 1.8f * seed), WithAlpha(shade, 0), shade);
-                Add(b, c, pointHeight, pointHeight * (3.4f + 1.8f * seed), shade, WithAlpha(shade, 0));
+                Add(a, b, pointHeight * 1.33f, pointHeight * (3.5f + 1.95f * seed), WithAlpha(shade, 0), shade);
+                Add(b, c, pointHeight * 1.33f, pointHeight * (3.5f + 1.95f * seed), shade, WithAlpha(shade, 0));
+                if (d > .33f)
+                {
+                    Color shoulder = WithAlpha(highlight, lightEdge.A * (.23f + .17f * breakup));
+                    Add(a, b, .34f * pointHeight, pointHeight * 2.45f, WithAlpha(shoulder, 0), shoulder);
+                    Add(b, c, .34f * pointHeight, pointHeight * 2.45f, shoulder, WithAlpha(shoulder, 0));
+                }
                 Add(a, b, -pointHeight * .42f, pointHeight * .58f, WithAlpha(lightEdge, 0), lightEdge);
                 Add(b, c, -pointHeight * .42f, pointHeight * .58f, lightEdge, WithAlpha(lightEdge, 0));
+                if (d > .36f && (shine > .22f || breakup > .85f) && lightEdge.A > .25f)
+                {
+                    Vector2 tip = b.Lerp(c, .31f + seed * .31f);
+                    Color foam = WithAlpha(highlight.Lerp(glint, .36f), lightEdge.A * .72f);
+                    Add(b, tip, -pointHeight * .52f, pointHeight * .37f, foam, WithAlpha(foam, 0));
+                }
             }
         }
         if (next == 0) return;
