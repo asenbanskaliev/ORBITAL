@@ -420,11 +420,22 @@ public partial class Main
             await Click(FindButton("SystemHome"));
 
             await Click(FindButton("SystemReference"));
+            // Volver desde Saturno también reencuadra el cielo del sistema.
+            // La comparación de píxeles exige el mismo encuadre estabilizado
+            // y un A/A exacto antes de evaluar el efecto aislado de la oblicua.
+            for (int i = 0; i < 8; i++) await Frames();
+            Need(!_renderer.SystemReferenceChartActive && _renderer.SystemBackdropCamera == Vector3.Zero,
+                "No terminó el reencuadre del cielo antes de la comparación del mapa de vuelo.");
             using var flightA = await ReadFrame();
+            using var flightAA = await ReadFrame();
+            NeedFlightPixels(flightA, flightAA, "AA");
             _renderer.SystemChartInclinationEnabled = false;
             using var flightB = await ReadFrame();
-            Need(flightA.GetData().SequenceEqual(flightB.GetData()), "La oblicua alteró el mapa de vuelo.");
+            NeedFlightPixels(flightAA, flightB, "AB");
             _renderer.SystemChartInclinationEnabled = true;
+            using var flightA2 = await ReadFrame();
+            NeedFlightPixels(flightA, flightA2, "BA");
+            GD.Print("SYSTEMOBLIQUE FLIGHT A/A=idéntico A/B=idéntico B/A=idéntico cielo=estático");
             await InjectChartButton(MouseButton.WheelUp, true, sky);
             Need(_renderer.SystemChartCameraZoom == 1 && _renderer.SystemChartCameraPan == Vector2.Zero,
                 "La cámara de referencia respondió en el mapa de vuelo.");
@@ -434,6 +445,14 @@ public partial class Main
                 && _target == target, "La cámara alteró el reloj, destino o estado de vuelo.");
             GD.Print(FormattableString.Invariant(
                 $"SYSTEMOBLIQUE OK orbitasY=.82 titan={selectedCue:F3} japeto={quietCue:F3} clicReal=True zoomAnclado=True pan=True encuadreLimpio=True vueloIdentico=True"));
+        }
+
+        void NeedFlightPixels(Image a, Image b, string comparison)
+        {
+            if (a.GetData().SequenceEqual(b.GetData())) return;
+            a.SavePng(Path.Combine(output, $"{mode}-vuelo-{comparison}-izquierda.png"));
+            b.SavePng(Path.Combine(output, $"{mode}-vuelo-{comparison}-derecha.png"));
+            throw new InvalidOperationException($"Cambió el mapa de vuelo en {comparison}; se guardaron ambos fotogramas.");
         }
 
         async Task InjectChartButton(MouseButton button, bool pressed, Vector2 canvas)
