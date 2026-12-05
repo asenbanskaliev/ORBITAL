@@ -433,6 +433,8 @@ public sealed class TutorialSave
 {
     /// <summary>Identificadores de los tutoriales completados, en su forma canónica.</summary>
     public List<string> CompletedTutorials { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, List<string>>? PartialSteps { get; set; }
 }
 
 /// <summary>
@@ -553,7 +555,8 @@ public static class SaveGameService
     /// no pierde nada al ser rechazada por la compilacion anterior, que es el
     /// unico lector que la borraria.
     /// </remarks>
-    public const int CurrentVersion = 7;
+    // La versión 8 conserva los pasos parciales que un escritor v7 descartaría.
+    public const int CurrentVersion = 8;
 
     /// <summary>
     /// Version mas vieja que se puede leer: la que existia antes del mapa de
@@ -800,7 +803,7 @@ public static class SaveGameService
     /// </summary>
     internal static TutorialSave? CaptureTutorials(TutorialProgress? tutorials)
     {
-        if (tutorials is null || tutorials.CompletedTutorials.Count == 0)
+        if (tutorials is null || (tutorials.CompletedTutorials.Count == 0 && (tutorials.PartialSteps?.Count ?? 0) == 0))
         {
             return null;
         }
@@ -808,6 +811,8 @@ public static class SaveGameService
         return new TutorialSave
         {
             CompletedTutorials = new List<string>(tutorials.CompletedTutorials),
+            PartialSteps = tutorials.PartialSteps is { Count: > 0 } partial
+                ? partial.ToDictionary(pair => pair.Key, pair => new List<string>(pair.Value)) : null,
         };
     }
 
@@ -1109,6 +1114,8 @@ public static class SaveGameService
                 }
             }
 
+            try { progress.ImportPartial(stored?.PartialSteps); }
+            catch (TutorialException error) { throw new SaveGameException("Progreso parcial de tutorial inválido.", error); }
             return progress;
         }
     }
