@@ -244,7 +244,7 @@ public partial class WorldRenderer : Node2D
         PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         PaintWetHullLine(body, ship, center, scale);
-        DrawDebris(Sim, ship, center, scale);
+        DrawDebris(Sim, ship, center, scale, size);
         DrawCrew(Sim, ship, center, scale);
 
         // Las demas naves de la flota, atenuadas: la activa manda.
@@ -255,7 +255,7 @@ public partial class WorldRenderer : Node2D
                 if (!ReferenceEquals(other, Sim) && other.CurrentBody == Sim.CurrentBody)
                 {
                     DrawVessel(other, ship, center, scale, new Color(1f, 1f, 1f, 0.55f));
-                    DrawDebris(other, ship, center, scale);
+                    DrawDebris(other, ship, center, scale, size);
                 }
             }
         }
@@ -627,7 +627,7 @@ public partial class WorldRenderer : Node2D
     /// masa y sin responder a los controles. Cada escombro tiene su propio
     /// cuerpo, asi que se dibuja centrado en su posicion y girado por su angulo.
     /// </summary>
-    private void DrawDebris(FlightSimulator simulator, Vec2d reference, Vector2 center, double scale)
+    private void DrawDebris(FlightSimulator simulator, Vec2d reference, Vector2 center, double scale, Vector2 size)
     {
         double referenceAngle = reference.AngleRadians;
 
@@ -643,36 +643,15 @@ public partial class WorldRenderer : Node2D
                 (w, h) = (h, w);
             }
 
-            double cos = System.Math.Cos(body.Angle);
-            double sin = System.Math.Sin(body.Angle);
-            var corners = new Vector2[4];
-            var offsets = new[]
+            if (!TryDebrisProjection(body.Position, body.Angle, w, h, reference, referenceAngle,
+                    center, scale, size, out Vector2[]? corners))
             {
-                new Vec2d(-w / 2.0, -h / 2.0),
-                new Vec2d(w / 2.0, -h / 2.0),
-                new Vec2d(w / 2.0, h / 2.0),
-                new Vec2d(-w / 2.0, h / 2.0),
-            };
-
-            for (int i = 0; i < 4; i++)
-            {
-                var rotated = new Vec2d(
-                    offsets[i].X * cos - offsets[i].Y * sin,
-                    offsets[i].X * sin + offsets[i].Y * cos);
-
-                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
-            }
-
-            Color color = PartColorOf(part);
-
-            // Mismo umbral que la nave: un escombro sub-pixel tampoco se le
-            // entrega al triangulador.
-            if (ShortSideOf(corners) < MinPartSidePixels)
-            {
+                ObserveDebrisPrecisionWitness(body.Position, body.Angle, w, h, reference, referenceAngle, center, scale, size);
                 continue;
             }
 
-            DrawColoredPolygon(corners, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
+            Color color = PartColorOf(part);
+            DrawColoredPolygon(corners!, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
         }
     }
 
