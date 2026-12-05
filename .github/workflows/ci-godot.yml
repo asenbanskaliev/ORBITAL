@@ -92,6 +92,12 @@ jobs:
           "RUTA_GODOT=$consola" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           & $consola --version
 
+      - name: Importar los recursos de las escenas
+        shell: pwsh
+        run: |
+          & $env:RUTA_GODOT --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación de recursos para las pruebas de escena' }
+
       - name: Verificacion completa (build, suite y escenas)
         run: pwsh -File tools/verify.ps1 -RutaGodot "$env:RUTA_GODOT"
 
