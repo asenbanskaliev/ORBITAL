@@ -1059,6 +1059,7 @@ public sealed class FlightSimulator
                 _oceanImpactPeakVolumeRate = Math.Max(_oceanImpactPeakVolumeRate, rate);
         }
 
+        var bags = RecoveryFloatBags.Apply(this, seaRadius, gravity.Magnitude);
         _rigidBody.Step(dt, gravity);
         Time += dt;
         double radius = _rigidBody.Position.Magnitude;
@@ -1073,7 +1074,8 @@ public sealed class FlightSimulator
             CancelRadialVelocity(up);
             _rigidBody.AngularVelocity = 0;
         }
-        else if (water.SubmergedVolume == 0 && radius > seaRadius + OceanSurface.MaxHeight + water.HullReach + .15)
+        else if (water.SubmergedVolume == 0 && bags.Volume == 0
+            && radius > seaRadius + OceanSurface.MaxHeight + Math.Max(water.HullReach, bags.Reach) + .15)
         {
             // Una cresta y su valle no son dos impactos: sólo sale de modo
             // agua cuando el casco completo queda por encima del oleaje.

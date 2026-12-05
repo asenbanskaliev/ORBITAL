@@ -1,0 +1,3 @@
+# Flotadores con empuje físico
+
+El dibujo y el núcleo comparten los cinco perfiles. El volumen se aproxima por un elipsoide, el recorte por la altura de agua local y la fuerza se aplica en el centro de cada bolsa. No se asigna un ángulo de nave artificial ni se reproduce el impacto al cargar. La cifra de impacto conserva exclusivamente el volumen del casco; las bolsas se inflan después. Esta unidad exige pruebas de fuerza y momento restaurador, controles negativos y regresión Windows; no acredita todavía recuperación completa de toda combinación de nave ni reproducción de un sistema tridimensional real.
