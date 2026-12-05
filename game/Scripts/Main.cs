@@ -2095,6 +2095,13 @@ public partial class Main : Node2D, IFixedKeySink
     /// cumplido: el tutorial no es un examen, es una guía, y el jugador tiene que
     /// enterarse de que lo logró sin ir a leer nada.
     /// </summary>
+    private void ResetFlightTutorialAfterLoad()
+    {
+        _flightTutorial = FlightTutorial.Create();
+        _flightTutorialRecorded = GameFlow.Tutorials.IsCompleted(FlightTutorial.TutorialId);
+        _hud.TutorialText = string.Empty;
+    }
+
     private void AdvanceFlightTutorial()
     {
         // Una partida que ya trae el tutorial de vuelo completado no lo vuelve a
@@ -4751,6 +4758,7 @@ public partial class Main : Node2D, IFixedKeySink
             // La partida que se acaba de cargar trae su propio progreso de
             // tutoriales: la memoria tenia el de la partida anterior.
             GameFlow.ReloadTutorials();
+            ResetFlightTutorialAfterLoad();
         }
 
         _hud.ShowMessage(message);

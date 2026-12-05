@@ -42,6 +42,7 @@ public partial class Main
             if (_income is not null)
                 _income.MarkLandingPaidIfCareerAdvanced(_sim, archive.Loaded.CareerMissions);
             GameFlow.BeginTutorials(archive.Tutorials);
+            ResetFlightTutorialAfterLoad();
             _revert.BeginFlight(_sim);
             _autoSaveClock.Reset();
             ResumeGame();
