@@ -315,6 +315,17 @@ public sealed class FlightSimulator
 
     private double _motorFuelRate;
 
+    /// <summary>Delta-v vectorial de motores realmente integrado desde el último reinicio.</summary>
+    public Vec2d IntegratedEngineDeltaV { get; private set; }
+    /// <summary>Identifica restauraciones aunque el reloj conserve el mismo valor.</summary>
+    public long EngineMeasurementGeneration { get; private set; }
+
+    private void ResetEngineMeasurement()
+    {
+        IntegratedEngineDeltaV = Vec2d.Zero;
+        EngineMeasurementGeneration++;
+    }
+
     /// <summary>
     /// Multiplicador de calor de reingreso. 1 es la dificultad normal; los
     /// ajustes lo suben o lo bajan sin tocar el modelo.
@@ -692,7 +703,9 @@ public sealed class FlightSimulator
         double density = CurrentBody.AtmosphericDensity(AltitudeAboveSeaLevel);
 
         // Fuerzas del piloto.
+        Vec2d previousForce = _rigidBody.AccumulatedForce;
         _vessel.ApplyThrust(_rigidBody, Throttle, TurnAxis);
+        Vec2d engineForce = _rigidBody.AccumulatedForce - previousForce;
         _vessel.UpdatePower(dt);
 
         // La rampa del anillo de gravedad avanza con el tiempo simulado, no con
@@ -860,6 +873,11 @@ public sealed class FlightSimulator
         }
 
         _rigidBody.Step(dt, gravity);
+        if (_rigidBody.Mass > 0 && MathUtil.IsFinite(engineForce))
+        {
+            Vec2d next = IntegratedEngineDeltaV + engineForce * (dt / _rigidBody.Mass);
+            if (MathUtil.IsFinite(next)) IntegratedEngineDeltaV = next;
+        }
         _atmosphericPass.ObserveDrag(sampledDrag, sampledAir, _rigidBody.Mass, dt, dragApplied);
         Time += dt;
 
@@ -1787,6 +1805,7 @@ public sealed class FlightSimulator
         Mode = FlightMode.Physics;
         LastDestruction = null;
         _atmosphericPass.Reset();
+        ResetEngineMeasurement();
         LastContact = null;
         SyncRigidBodyMass();
     }
@@ -1823,6 +1842,7 @@ public sealed class FlightSimulator
         Warp.SetIndex(warpIndex);
         LastDestruction = null;
         _atmosphericPass.Reset();
+        ResetEngineMeasurement();
         LastContact = null;
         SyncRigidBodyMass();
         RailsOrbit = ConicOrbit.TryCreate(new OrbitalState(time, position, velocity), CurrentBody.Mass);

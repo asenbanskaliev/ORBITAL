@@ -53,6 +53,62 @@ public class BurnAutopilotTests
     }
 
     [Fact]
+    public void LaEsperaSobreRieles_NoSeCuentaComoImpulso()
+    {
+        var sim = InCircularOrbit(out _);
+        var node = new ManoeuvreNode(sim.CurrentOrbit!, sim.Time + 100, 150, 0);
+        sim.RigidBody.Angle = node.BurnDirection.AngleRadians - Math.PI / 2;
+        var pilot = new BurnAutopilot(node, 0);
+        pilot.Update(sim);
+        sim.Warp.SetIndex(sim.Warp.MaxPhysicsIndex + 3);
+        sim.Advance(1.0);
+        Assert.True(sim.Time >= node.Time);
+        Assert.Equal(Vec2d.Zero, sim.IntegratedEngineDeltaV);
+        pilot.Update(sim);
+        Assert.Equal(0d, pilot.ExecutedDeltaV);
+        Assert.Equal(0d, sim.Throttle);
+        Assert.True(sim.Warp.IsPhysicsMode);
+        sim.Advance(.02);
+        pilot.Update(sim);
+        Assert.Equal(0d, pilot.ExecutedDeltaV);
+        sim.Advance(.02);
+        pilot.Update(sim);
+        Assert.True(pilot.ExecutedDeltaV > 0);
+        Assert.InRange((pilot.Report.DeliveredVector - sim.IntegratedEngineDeltaV).Magnitude, 0, 1e-8);
+    }
+
+    [Fact]
+    public void LaPrimeraOrden_NoEntregaImpulsoHastaIntegrarFisica()
+    {
+        var sim = InCircularOrbit(out _);
+        var node = new ManoeuvreNode(sim.CurrentOrbit!, sim.Time, 150, 0);
+        sim.RigidBody.Angle = node.BurnDirection.AngleRadians - Math.PI / 2;
+        var pilot = new BurnAutopilot(node, 10);
+        pilot.Update(sim);
+        Assert.Equal(BurnPhase.Burn, pilot.Phase);
+        Assert.Equal(0d, pilot.ExecutedDeltaV);
+        sim.AdvancePhysics(.1);
+        pilot.Update(sim);
+        Assert.True(pilot.ExecutedDeltaV > 0);
+        Assert.Equal(sim.IntegratedEngineDeltaV, pilot.Report.DeliveredVector);
+        Assert.NotNull(pilot.Report.StartTime);
+        Assert.Equal(sim.Time, pilot.Report.EndTime);
+    }
+
+    [Fact]
+    public void SinControl_NoAcreditaEmpujeAunqueHayaCombustible()
+    {
+        var sim = InCircularOrbit(out var vessel);
+        vessel.HasControl = false;
+        var node = new ManoeuvreNode(sim.CurrentOrbit!, sim.Time, 150, 0);
+        var pilot = new BurnAutopilot(node, 10);
+        pilot.Update(sim);
+        Assert.Equal(BurnPhase.Aborted, pilot.Phase);
+        Assert.Equal(BurnAbortReason.NoControl, pilot.AbortReason);
+        Assert.Equal(0d, pilot.ExecutedDeltaV);
+    }
+
+    [Fact]
     public void EjecutaLaManiobraYLlegaAlDeltaVPedido()
     {
         var sim = InCircularOrbit(out Vessel vessel);
