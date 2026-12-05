@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="skin" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#6f746f"/><stop offset=".18" stop-color="#989a93"/><stop offset=".36" stop-color="#bfc0b6"/><stop offset=".61" stop-color="#b2b4ac"/><stop offset=".87" stop-color="#949b98"/><stop offset="1" stop-color="#767e7c"/></linearGradient>
+<linearGradient id="collar" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#5a6260"/><stop offset=".32" stop-color="#969b94"/><stop offset=".65" stop-color="#8f9691"/><stop offset="1" stop-color="#535f5d"/></linearGradient>
+<linearGradient id="nozzle" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323638"/><stop offset=".26" stop-color="#626562"/><stop offset=".46" stop-color="#767873"/><stop offset=".74" stop-color="#5c615f"/><stop offset="1" stop-color="#353b3b"/></linearGradient>
+</defs>
+<path d="M4 0H124V9H4Z" fill="url(#collar)"/>
+<path d="M9 10H119V19L110 25H18L9 19Z" fill="url(#skin)"/>
+<path d="M45 24H83V51H45Z" fill="url(#nozzle)"/>
+<path d="M35 21V36L45 41M92 21V36L83 41" fill="none" stroke="#868982" stroke-width="2.1"/>
+<path d="M47 48H81L84 63L90 77L99 95L112 113V123H16V113L29 95L38 77L44 63Z" fill="url(#nozzle)"/>
+<path d="M45 58H83m-43 19h48m-59 19h70m-82 21h94" stroke="#a3a29b" stroke-opacity=".59" stroke-width="1.15" fill="none"/>
+<path d="M16 119H112V124H16Z" fill="url(#collar)"/>
+</svg>

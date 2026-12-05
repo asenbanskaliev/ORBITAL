@@ -1,7 +1,7 @@
-name: ORBITAL · Geometría de ensamblaje en Windows
+name: ORBITAL · Montaje civil compacto en Windows
 on:
   push:
-    branches: [candidate/orbital-geometria-laterales-20261205]
+    branches: [candidate/orbital-geometria-civil-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -25,8 +25,8 @@ jobs:
           version: '4.7.2'
           use-dotnet: true
           include-templates: true
-      - name: Comprobar los perfiles axiales y laterales reproducibles
-        run: node game/Assets/Editor/Parts/Assembly/generate.mjs --check
+      - name: Comprobar el origen reproducible de la piel civil
+        run: node game/Assets/Editor/Parts/Assembly/Civil/generate.mjs --check
       - name: Probar el núcleo y exportar el SHA una sola vez
         shell: pwsh
         run: |
@@ -57,7 +57,7 @@ jobs:
       - name: Capturar antes y después en dos tamaños con el mismo ejecutable
         shell: pwsh
         run: |
-          $checks = @(@{ Label='ensamblaje'; Lateral=$false }, @{ Label='laterales'; Lateral=$true })
+          $checks = @(@{ Label='civil' })
           foreach ($check in $checks) {
             foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
               $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
@@ -70,13 +70,8 @@ jobs:
               $info.Environment['LOCALAPPDATA'] = $profile
               $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
               $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
-              $info.Environment['ORS_EDITOR_ART_ASSEMBLY'] = '1'
-              $info.Environment['ORS_EDITOR_ART_ASSEMBLY_LATERAL'] = if ($check.Lateral) { '1' } else { '0' }
-              $marker = if ($check.Lateral) {
-                "EDITORGEOMETRIA LATERAL OK size=$($case.Size) huecos=2 apoyos=8 retirada=True plano=True"
-              } else {
-                "EDITORGEOMETRIA OK size=$($case.Size) piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True"
-              }
+              $info.Environment['ORS_EDITOR_ART_ASSEMBLY_CIVIL'] = '1'
+              $marker = "EDITORGEOMETRIA CIVIL OK size=$($case.Size) huecoAntes=1 huecoDespues=0 materiales=True planos=True"
               foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
                 $info.ArgumentList.Add($arg)
               }
@@ -88,14 +83,9 @@ jobs:
                 if ($proc.ExitCode -ne 0 -or $trace -notmatch $marker -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                   throw "Falló el escenario $($case.Label)"
                 }
-                if ($check.Lateral) {
-                  $files = @('laterales-antes.png','laterales-despues.png','lateral-sin-puntal.png')
-                } else {
-                  $files = @('deposito-girado.png')
-                  foreach ($id in @('capsule_small','tank_2x4','decoupler_2x1','engine_hawk')) {
-                    $files += @("antes-$id.png", "despues-$id.png")
-                  }
-                }
+                $files = @('01-separado-anterior.png','02-compacto-anterior.png','03-compacto-civil.png',
+                  'icono-anterior-tank_2x4.png','icono-civil-tank_2x4.png',
+                  'icono-anterior-tank_1x2.png','icono-civil-tank_1x2.png')
                 foreach ($file in $files) {
                   if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
                 }
@@ -114,7 +104,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-geometria-laterales-windows
+          name: orbital-geometria-civil-windows
           path: orbital-geometria-ensamblaje-evidence/
           if-no-files-found: warn
           retention-days: 7

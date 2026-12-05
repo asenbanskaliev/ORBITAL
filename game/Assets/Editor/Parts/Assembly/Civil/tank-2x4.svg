@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="256" viewBox="0 0 128 256">
+<defs>
+<linearGradient id="skin" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#6f746f"/><stop offset=".18" stop-color="#989a93"/><stop offset=".36" stop-color="#bfc0b6"/><stop offset=".61" stop-color="#b2b4ac"/><stop offset=".87" stop-color="#949b98"/><stop offset="1" stop-color="#767e7c"/></linearGradient>
+<linearGradient id="collar" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#5a6260"/><stop offset=".32" stop-color="#969b94"/><stop offset=".65" stop-color="#8f9691"/><stop offset="1" stop-color="#535f5d"/></linearGradient>
+<linearGradient id="nozzle" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323638"/><stop offset=".26" stop-color="#626562"/><stop offset=".46" stop-color="#767873"/><stop offset=".74" stop-color="#5c615f"/><stop offset="1" stop-color="#353b3b"/></linearGradient>
+</defs>
+<path d="M4 0H124V256H4Z" fill="url(#skin)"/>
+<path d="M5 10H123M5 79H123M5 176H123M5 245H123M96 10V245" fill="none" stroke="#686f6f" stroke-opacity=".44" stroke-width=".92"/>
+<path d="M12 80H116M12 177H116" fill="none" stroke="#d3d1c5" stroke-opacity=".47" stroke-width=".75"/>
+<path d="M24 105h10v1H24zm0 3h7v1h-7z" fill="#6d736d" opacity=".58"/>
+<path d="M89 118h10v14H89z" fill="#969d95" stroke="#7b857d" stroke-width=".7"/>
+<path d="M91 120h6m-6 10h6" fill="none" stroke="#b3b7aa" stroke-width=".6"/>
+<path d="M4 0H124V7H4ZM4 249H124V256H4Z" fill="url(#collar)"/>
+<path d="M7 2H121M7 251H121" fill="none" stroke="#c3c4b8" stroke-opacity=".49" stroke-width=".8"/>
+</svg>

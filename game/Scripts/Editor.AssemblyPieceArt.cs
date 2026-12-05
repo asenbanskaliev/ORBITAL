@@ -35,12 +35,15 @@ public partial class Editor
     private bool _showPreviousAssemblyArt;
 
     private bool UsesAssemblyProfile(string id)
-        => !_showPreviousAssemblyArt && AssemblyArtCache.ContainsKey(id);
+        => !_showPreviousAssemblyArt && (AssemblyArtCache.ContainsKey(id)
+            || _showCivilAssemblyArt && CivilAssemblyArtCache.ContainsKey(id));
 
     private Texture2D? AssemblyPieceArt(string id)
     {
         if (_showPreviousAssemblyArt || !AssemblyProfiles.TryGetValue(id, out string? name))
             return null;
+        if (_showCivilAssemblyArt && CivilAssemblyPieceArt(id) is Texture2D civil)
+            return civil;
         if (AssemblyArtCache.TryGetValue(id, out var cached))
             return cached;
         if (GD.Load<Texture2D>($"res://Assets/Editor/Parts/Assembly/{name}.svg") is not Texture2D art)
@@ -214,7 +217,8 @@ public partial class Editor
             high = System.Math.Min(middle + 11.0 / 64.0, high);
             if (high - low <= faceTolerance)
                 continue;
-            double saddleWidth = (tank.MaxX - tank.MinX) * (11.0 / 128.0);
+            double margin = _showCivilAssemblyArt && CivilAssemblyArtCache.ContainsKey(part.Definition.Id) ? 5 : 11;
+            double saddleWidth = (tank.MaxX - tank.MinX) * (margin / 128.0);
             double start = onLeft ? tank.MinX : tank.MaxX - saddleWidth;
             Vector2 a = ToScreen(start, high);
             yield return new Rect2(a, ToScreen(start + saddleWidth, low) - a);

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64">
+<defs>
+<linearGradient id="skin" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#6f746f"/><stop offset=".18" stop-color="#989a93"/><stop offset=".36" stop-color="#bfc0b6"/><stop offset=".61" stop-color="#b2b4ac"/><stop offset=".87" stop-color="#949b98"/><stop offset="1" stop-color="#767e7c"/></linearGradient>
+<linearGradient id="collar" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#5a6260"/><stop offset=".32" stop-color="#969b94"/><stop offset=".65" stop-color="#8f9691"/><stop offset="1" stop-color="#535f5d"/></linearGradient>
+<linearGradient id="nozzle" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323638"/><stop offset=".26" stop-color="#626562"/><stop offset=".46" stop-color="#767873"/><stop offset=".74" stop-color="#5c615f"/><stop offset="1" stop-color="#353b3b"/></linearGradient>
+</defs>
+<path d="M4 0H124V64H4Z" fill="url(#skin)"/>
+<path d="M4 0H124V6H4ZM4 58H124V64H4Z" fill="url(#collar)"/>
+<path d="M4 29H124V35H4Z" fill="url(#collar)"/>
+<path d="M7 30H121M10 55H118" fill="none" stroke="#bbbdb2" stroke-opacity=".5" stroke-width=".8"/>
+<path d="M19 22h3m22 0h3m16 0h3m17 0h3m21 0h3 M19 43h3m22 0h3m16 0h3m17 0h3m21 0h3" stroke="#666d66" stroke-width=".85"/>
+</svg>
