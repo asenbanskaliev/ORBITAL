@@ -52,10 +52,13 @@ public partial class PauseMenu : CanvasLayer
 
         var dim = new ColorRect
         {
-            Color = new Color(0, 0, 0, 0.65f),
+            Color = MenuTheme.Dim,
             Size = size,
         };
         _panel.AddChild(dim);
+        var plate = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
+        plate.AddThemeStyleboxOverride("panel", MenuTheme.Surface(modal: true));
+        _panel.AddChild(plate);
 
         var column = new VBoxContainer
         {
@@ -63,6 +66,7 @@ public partial class PauseMenu : CanvasLayer
             CustomMinimumSize = new Vector2(280, 0),
         };
         _column = column;
+        column.AddThemeConstantOverride("separation", 5);
         _panel.AddChild(column);
 
         var title = new Label
@@ -70,10 +74,10 @@ public partial class PauseMenu : CanvasLayer
             Text = Localization.Get("pause.title"),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        title.AddThemeFontSizeOverride("font_size", 34);
+        MenuTheme.Heading(title, 25);
         column.AddChild(title);
 
-        column.AddChild(MakeButton(Localization.Get("pause.resume"), () => ResumeRequested?.Invoke()));
+        column.AddChild(MakeButton(Localization.Get("pause.resume"), () => ResumeRequested?.Invoke(), MenuButtonRole.Primary));
         column.AddChild(MakeButton(
             ActionLabel(Localization.Get("pause.save"), KeyAction.Save),
             () => SaveRequested?.Invoke()));
@@ -82,7 +86,7 @@ public partial class PauseMenu : CanvasLayer
             () => LoadRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.sandbox"), () => SandboxRequested?.Invoke()));
         column.AddChild(MakeButton(Localization.Get("pause.editor"), () => EditorRequested?.Invoke()));
-        column.AddChild(MakeButton(Localization.Get("pause.menu"), () => MenuRequested?.Invoke()));
+        column.AddChild(MakeButton(Localization.Get("pause.menu"), () => MenuRequested?.Invoke(), MenuButtonRole.Danger));
 
         _info = new Label
         {
@@ -90,9 +94,21 @@ public partial class PauseMenu : CanvasLayer
             CustomMinimumSize = new Vector2(280, 60),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        _info.AddThemeFontSizeOverride("font_size", 13);
-        _info.Modulate = new Color(1.0f, 0.86f, 0.45f);
+        MenuTheme.Text(_info, 13, subdued: true);
         column.AddChild(_info);
+        Layout();
+        GetViewport().SizeChanged += Layout;
+        TreeExiting += () => GetViewport().SizeChanged -= Layout;
+
+        void Layout()
+        {
+            Vector2 frame = GetViewport().GetVisibleRect().Size;
+            _panel.Size = dim.Size = frame;
+            Vector2 content = column.GetCombinedMinimumSize();
+            column.Position = (frame - content) * .5f;
+            plate.Position = column.Position - new Vector2(16, 16);
+            plate.Size = content + new Vector2(32, 32);
+        }
     }
 
     /// <summary>
@@ -170,7 +186,8 @@ public partial class PauseMenu : CanvasLayer
     private static string ActionLabel(string label, KeyAction action)
         => string.Format(label, KeyMap.Label(action));
 
-    private static Button MakeButton(string text, System.Action onPressed)
+    private static Button MakeButton(string text, System.Action onPressed,
+        MenuButtonRole role = MenuButtonRole.Secondary)
     {
         var button = new Button
         {
@@ -179,6 +196,7 @@ public partial class PauseMenu : CanvasLayer
         };
 
         button.AddThemeFontSizeOverride("font_size", 17);
+        MenuTheme.ApplyButton(button, role);
         button.Pressed += onPressed;
         return button;
     }

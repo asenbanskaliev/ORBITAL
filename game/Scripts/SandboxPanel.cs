@@ -54,10 +54,13 @@ public partial class SandboxPanel : CanvasLayer
 
         var dim = new ColorRect
         {
-            Color = new Color(0, 0, 0, 0.72f),
+            Color = MenuTheme.Dim,
             Size = size,
         };
         _panel.AddChild(dim);
+        var plate = new Panel { MouseFilter = Control.MouseFilterEnum.Ignore };
+        plate.AddThemeStyleboxOverride("panel", MenuTheme.Surface(modal: true));
+        _panel.AddChild(plate);
 
         var column = new VBoxContainer
         {
@@ -65,6 +68,7 @@ public partial class SandboxPanel : CanvasLayer
             CustomMinimumSize = new Vector2(400, 0),
         };
         _column = column;
+        column.AddThemeConstantOverride("separation", 5);
         _panel.AddChild(column);
 
         var title = new Label
@@ -72,7 +76,7 @@ public partial class SandboxPanel : CanvasLayer
             Text = Localization.Get("sandbox.title"),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        title.AddThemeFontSizeOverride("font_size", 34);
+        MenuTheme.Heading(title, 25);
         column.AddChild(title);
 
         var hint = new Label
@@ -80,8 +84,7 @@ public partial class SandboxPanel : CanvasLayer
             Text = Localization.Get("sandbox.hint"),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        hint.AddThemeFontSizeOverride("font_size", 13);
-        hint.Modulate = new Color(1, 1, 1, 0.55f);
+        MenuTheme.Text(hint, 13, subdued: true);
         column.AddChild(hint);
 
         foreach (SandboxFlag flag in SandboxFlags.All)
@@ -92,7 +95,8 @@ public partial class SandboxPanel : CanvasLayer
                 Text = Localization.Get(flag.Key),
                 CustomMinimumSize = new Vector2(400, 34),
             };
-            box.AddThemeFontSizeOverride("font_size", 16);
+            box.AddThemeFontSizeOverride("font_size", 15);
+            MenuTheme.ApplyControlFocus(box);
 
             // La casilla se aplica al vuelo en el acto: el panel avisa y la
             // escena lo escribe en la partida en memoria. No escribe archivo:
@@ -109,7 +113,7 @@ public partial class SandboxPanel : CanvasLayer
             Text = Localization.Get("sandbox.refill"),
             CustomMinimumSize = new Vector2(400, 42),
         };
-        refill.AddThemeFontSizeOverride("font_size", 17);
+        MenuTheme.ApplyButton(refill);
         refill.Pressed += () => RefillRequested?.Invoke();
         column.AddChild(refill);
 
@@ -119,7 +123,7 @@ public partial class SandboxPanel : CanvasLayer
             Text = Localization.Get("sandbox.back"),
             CustomMinimumSize = new Vector2(400, 42),
         };
-        back.AddThemeFontSizeOverride("font_size", 17);
+        MenuTheme.ApplyButton(back, MenuButtonRole.Primary);
         back.Pressed += Close;
         column.AddChild(back);
 
@@ -128,15 +132,22 @@ public partial class SandboxPanel : CanvasLayer
             HorizontalAlignment = HorizontalAlignment.Center,
             CustomMinimumSize = new Vector2(400, 24),
         };
-        _status.AddThemeFontSizeOverride("font_size", 13);
-        _status.Modulate = new Color(1.0f, 0.86f, 0.45f);
+        MenuTheme.Text(_status, 13, subdued: true);
         column.AddChild(_status);
 
-        // Centrada en el alto real, igual que los ajustes: con una posicion fija
-        // una fila nueva se sale de pantalla sin que nada se ponga rojo, y la
-        // prueba de escena mide el rectangulo contra el viewport.
-        float needed = column.GetCombinedMinimumSize().Y;
-        column.Position = new Vector2(size.X * 0.5f - 200, System.Math.Max(8.0f, (size.Y - needed) * 0.5f));
+        Layout();
+        GetViewport().SizeChanged += Layout;
+        TreeExiting += () => GetViewport().SizeChanged -= Layout;
+
+        void Layout()
+        {
+            Vector2 frame = GetViewport().GetVisibleRect().Size;
+            _panel.Size = dim.Size = frame;
+            Vector2 content = column.GetCombinedMinimumSize();
+            column.Position = (frame - content) * .5f;
+            plate.Position = column.Position - new Vector2(16, 16);
+            plate.Size = content + new Vector2(32, 32);
+        }
     }
 
     /// <summary>Indica si la pantalla esta abierta.</summary>

@@ -293,6 +293,12 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--ventanas-menu-test"))
+        {
+            StartMenuWindowAudit();
+            return true;
+        }
+
         if (HasFlag("--pause-test"))
         {
             Quit(RunPauseTest());
