@@ -2875,19 +2875,12 @@ public partial class Editor : Node2D
 
     private void DrawGrid() => DrawIntegratedBuildGrid();
 
+    private readonly DesignGeometryPreview _geometryPreview = new();
+
     private void DrawVessel()
     {
-        StructureReport report = _vessel.Validate();
+        _geometryPreview.Refresh(_vessel);
         _partMarks.Clear();
-
-        // Las piezas que adaptan se dibujan con el ancho de su vecina de arriba
-        // y no con el de catalogo. El ancho se pide una vez por cuadro porque
-        // cada consulta recorre la nave.
-        var adaptedWidths = new Dictionary<int, double>();
-        foreach (PartInstance adaptable in AdaptationRules.AdaptablePieces(_vessel))
-        {
-            adaptedWidths[adaptable.Id] = AdaptationRules.AdaptedWidth(_vessel, adaptable);
-        }
 
         foreach (PartInstance part in _vessel.Parts)
         {
@@ -2900,7 +2893,7 @@ public partial class Editor : Node2D
 
             // El ancho adaptado se centra en la pieza: la envoltura crece o se
             // achica por igual hacia los dos lados.
-            if (adaptedWidths.TryGetValue(part.Id, out double adaptedWidth))
+            if (_geometryPreview.TryAdaptedWidth(part.Id, out double adaptedWidth))
             {
                 double centerX = (rect.MinX + rect.MaxX) * 0.5;
                 rect = new GridRect(
@@ -2916,7 +2909,7 @@ public partial class Editor : Node2D
                 ToScreen(rect.MinX, rect.MaxY),
             };
 
-            bool disconnected = report.DisconnectedPartIds.Contains(part.Id);
+            bool disconnected = _geometryPreview.IsDisconnected(part.Id);
             Color color = disconnected ? new Color(0.85f, 0.30f, 0.25f) : PartColors.Of(part);
 
             _partMarks.Add(new PartMark(part.Id, color));
