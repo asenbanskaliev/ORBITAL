@@ -1,7 +1,7 @@
 name: ORBITAL · Nave y trayectoria en el mapa de vuelo Windows
 on:
   push:
-    branches: [candidate/orbital-vuelo-activo-20261205]
+    branches: [candidate/orbital-vuelo-activo-20261205, candidate/orbital-mapa-marcos-relativos-20261205]
   workflow_dispatch:
 permissions:
   contents: read
