@@ -33,6 +33,15 @@ public static partial class SelfTest
                 .First(angle => system.IsWaterAt(earth, angle));
             var standard = PartCatalog.Require("parachute_2x1");
             var cluster = PartCatalog.Require(CentralRecoveryModule.Id);
+            using Image cloth = GD.Load<Texture2D>("res://Assets/Flight/Recovery/lona-central.svg").GetImage();
+            Need(WorldRenderer.RecoveryHemUvForAudit.Count == 7
+                && WorldRenderer.RecoveryHemUvForAudit.All(uv =>
+                {
+                    int x = (int)(uv.X * cloth.GetWidth()), y = (int)(uv.Y * cloth.GetHeight());
+                    int edge = y + Mathf.CeilToInt(cloth.GetHeight() * .05f);
+                    return cloth.GetPixel(x, y).A > .95f && cloth.GetPixel(x, edge).A < .05f;
+                }),
+                "Algún pasador está en el fondo transparente, no cosido a la tela.");
             var renderer = new WorldRenderer();
             tree.Root.AddChild(renderer);
 
@@ -178,6 +187,7 @@ public static partial class SelfTest
                     {
                         Need(!pack.ParachuteDeployed, "La carga térmica debe preceder a la apertura.");
                         using Image entry = await Capture(sim, "catalogo-entrada");
+                        await CompareHem(sim, "cerrada");
                         hot = true;
                     }
                     if (!partial && pack.ParachuteDeployed && ParachuteRules.PhaseOf(sim) == ParachutePhase.Partial)
@@ -185,6 +195,7 @@ public static partial class SelfTest
                         using Image opening = await Capture(sim, "catalogo-apertura-parcial");
                         Need(hot && renderer.RecoveryClusterMarks.Count == 3, "Falta alguna vela o hito anterior.");
                         await CompareLook(sim, "parcial");
+                        await CompareHem(sim, "parcial");
                         partial = true;
                     }
                     if (!full && pack.ParachuteDeployed && ParachuteRules.PhaseOf(sim) == ParachutePhase.Full)
@@ -193,6 +204,7 @@ public static partial class SelfTest
                         Need(partial, "Falta apertura parcial.");
                         AssertCentral(sim, opening, renderer.RecoveryClusterMarks.ToArray());
                         await CompareLook(sim, "completa");
+                        await CompareHem(sim, "completa");
                         using Image detail = await Capture(sim, "catalogo-detalle-argolla", 1.35);
                         var marks = renderer.RecoveryClusterMarks;
                         Need(marks.Count == 3 && marks.All(m => m.Anchor.DistanceTo(marks[0].Anchor) < .001f),
@@ -228,10 +240,41 @@ public static partial class SelfTest
                         "Los cordones se separaron durante el pliegue.");
                     fold = Math.Max(fold, marks.Max(m => m.FoldDepth));
                     if (i == 13) await CompareLook(sim, "agua");
+                    if (i == 18) await CompareHem(sim, "agua", 2);
                 }
                 Need(ab.Values.All(ok => ok), "Falta una comparación A/B del montaje.");
                 Need(fold > .19f, "El primer plano no registró un pliegue real.");
                 GD.Print($"CENTRALCATALOGOVUELO OK tresVelas=True unaArgolla=True mismoDiseno=True entradaPreparada=True pliegue={fold:F3} impacto={sim.LastImpactSpeed:F3}");
+
+                async Task CompareHem(FlightSimulator state, string phase, double zoom = 1)
+                {
+                    string Stamp() => FormattableString.Invariant(
+                        $"{state.Time:R};{state.Altitude:R};{state.CurrentBody.CodeName};{state.Mode};{state.RigidBody.Position.X:R};{state.RigidBody.Position.Y:R};{state.RigidBody.Velocity.X:R};{state.RigidBody.Velocity.Y:R};{vessel.TotalMass:R};{ParachuteRules.EffectiveDeployedArea(state):R}");
+                    string priorState = Stamp();
+                    renderer.UsePriorHemForAudit = true;
+                    using Image prior = await Capture(state, "costura-anterior-" + phase, zoom);
+                    var before = renderer.RecoveryClusterMarks.ToArray();
+                    renderer.UsePriorHemForAudit = false;
+                    using Image current = await Capture(state, "costura-nueva-" + phase, zoom);
+                    var after = renderer.RecoveryClusterMarks.ToArray();
+                    Need(priorState == Stamp(), "El A/B cambió el cuerpo, la altura o el estado.");
+                    bool same = prior.GetData().SequenceEqual(current.GetData());
+                    if (phase == "cerrada")
+                    {
+                        Need(same && before.Length == 0 && after.Length == 0, "Cambió el perfil de la cápsula cerrada.");
+                        GD.Print("CENTRALCOSTURAAB OK fase=cerrada pixelesIdenticos=True");
+                        return;
+                    }
+                    float priorError = before.Length == 0 ? 0f : before.Max(mark => mark.CordHemError);
+                    float currentError = after.Length == 0 ? -1f : after.Max(mark => mark.CordHemError);
+                    int returned = after.Sum(mark => mark.ReturnedFaces);
+                    Need(!same && before.Length == 3 && after.Length == 3 && priorError > .5f && currentError >= 0f && currentError < .001f
+                        && before.Zip(after, (a, b) => a.Anchor == b.Anchor && a.Bounds == b.Bounds && a.Skirt == b.Skirt).All(match => match),
+                        $"No se cose el cordón al pasador o cambió el encuadre ({phase}): {priorError:F2}→{currentError:F3}; caras={returned}.");
+                    Need(phase == "agua" ? returned > 0 : returned == 0,
+                        $"El orden del revés no corresponde a la fase ({phase}): {returned}.");
+                    GD.Print($"CENTRALCOSTURAAB OK fase={phase} estadoIdentico=True anclajeComun=True errorPx={priorError:F3}→{currentError:F3} carasRevueltas={returned}");
+                }
 
                 async Task CompareLook(FlightSimulator state, string phase)
                 {
