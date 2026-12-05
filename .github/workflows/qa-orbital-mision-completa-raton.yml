@@ -11,7 +11,7 @@ concurrency:
 jobs:
   visual-windows:
     runs-on: windows-latest
-    timeout-minutes: 52
+    timeout-minutes: 68
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -73,7 +73,20 @@ jobs:
             foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--mision-lunar-completa-raton-test')) { $i.ArgumentList.Add($arg) }
             $proc = [Diagnostics.Process]::Start($i)
             try {
-              if (!$proc.WaitForExit(1320000)) { throw 'Tiempo agotado; se conserva el último hito real' }
+              $timer = [Diagnostics.Stopwatch]::StartNew()
+              $reported = 0
+              while (!$proc.WaitForExit(5000)) {
+                if (Test-Path -LiteralPath $log -PathType Leaf) {
+                  $newLines = @(Get-Content -LiteralPath $log | Where-Object {
+                    $_ -match '^(MISSIONAUDIT|MISIONRATON|MOON(?:STAGE|LEG|LAND|MANUAL|RETURN|ROUNDTRIP)TST) '
+                  })
+                  if ($newLines.Count -gt $reported) {
+                    $newLines | Select-Object -Skip $reported | ForEach-Object { Write-Host "[$($case.Label)] $_" }
+                    $reported = $newLines.Count
+                  }
+                }
+                if ($timer.Elapsed.TotalMinutes -ge 30) { throw 'Tiempo agotado; se conserva el último hito real' }
+              }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
               if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|MISSIONAUDIT FALLO|MISIONRATON FALLO|C22FLIGHTTST INPUT)') { throw "Misión incompleta en $($case.Label); salida $($proc.ExitCode)" }

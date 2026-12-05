@@ -57,7 +57,9 @@ public static partial class SelfTest
             GameFlow.StartFromSave = false;
             GD.Print(HasFlag("--mision-lunar-raton-auditoria")
                 ? "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=raton-auditoria telemetria=lectura"
-                : "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=teclado telemetria=lectura noEsRaton=True");
+                  : HasFlag("--mision-lunar-completa-raton-test")
+                    ? "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=raton telemetria=lectura"
+                    : "MISSIONAUDIT PREPARADO origen=plataforma terrestre blueprint=20 etapas=10/5/5 entrada=teclado telemetria=lectura noEsRaton=True");
             return true;
         }
         catch (Exception ex)

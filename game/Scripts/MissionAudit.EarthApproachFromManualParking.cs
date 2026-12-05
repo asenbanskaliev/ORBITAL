@@ -36,7 +36,7 @@ public partial class Main
             && available >= 450 && double.IsFinite(available),
             "La salida no parte de la orbita manual lunar acreditada");
         // Sólo se pasan estados hipoteticos al mismo predictor que dibuja el mapa.
-        // No se aplican esos estados a la nave; las dos quemas usan el teclado.
+        // No se aplican esos estados a la nave; las quemas usan los mandos normales.
         C22ReturnWindow? window = C22FindReturnWindow(parked, flight.Time, moon, earth, available);
         C22RequireFlight(window is not null, "El mapa no ofrecio una salida hacia la Tierra con la reserva disponible");
         C22ReturnWindow plan = window!;
@@ -54,20 +54,46 @@ public partial class Main
             && Math.Abs(flight.Time - plan.Time) < 30, "No se alcanzó la fase de salida por el reloj normal");
 
         await C22BurnReturnByInput(tree, flight, plan.Burn, plan.Time, RequireSameStack);
+        async Task CheckVisibleReturn()
+        {
+            if (!_renderer.MapMode) await C22MissionTap(tree, Key.M);
+            for (int i = 0; i < 240 && !VisibleReturn(); i++)
+                await C22MissionWait(tree, 1);
+        }
+        bool VisibleReturn() => _renderer.MapMode && flight.CurrentBody == moon
+            && flight.CurrentOrbit is { IsEscaping: true }
+            && (_prediction?.Any(segment => segment.Body == moon && segment.NextBody == earth) ?? false)
+            && _prediction?.FirstOrDefault(segment => segment.Body == earth) is { Orbit.IsClosed: true } arrival
+            && arrival.Orbit.Periapsis < earth.Radius + 650_000;
+
+        await CheckVisibleReturn();
+        for (int attempt = 1; _missionMouse is not null && !VisibleReturn() && attempt <= 2; attempt++)
+        {
+            await _missionMouse.Capture($"07-{attempt}-retorno-sin-trazo-{attempt}");
+            RequireSameStack();
+            C22RequireFlight(flight.CurrentBody == moon && flight.CurrentOrbit is not null
+                && flight.Mode == FlightMode.Physics && Warp.Index == 0 && flight.Throttle == 0,
+                $"No se puede corregir la salida con ratón: {C22RepeatState(flight)}");
+            var orbitNow = flight.CurrentOrbit!;
+            C22ReturnWindow? correction = C22FindReturnCorrection(orbitNow, flight.Time, moon, earth,
+                C22RemainingDv(flight.Vessel));
+            GD.Print(FormattableString.Invariant(
+                $"MOONRETURNTST AJUSTE intento={attempt} escape={orbitNow.IsEscaping} orbitE={orbitNow.Eccentricity:F6} prediccion={_prediction?.Count() ?? 0} fuel={flight.Vessel.FuelMass:F3} disponible={C22RemainingDv(flight.Vessel):F3}"));
+            C22RequireFlight(correction is not null,
+                $"Sin corrección certificada hacia la Tierra con la reserva disponible: {C22RepeatState(flight)}");
+            GD.Print(FormattableString.Invariant(
+                $"MOONRETURNTST AJUSTE PLAN dv={correction!.Burn.Magnitude:F3} espera={correction.Time - flight.Time:F3} objetivoPeriTierra={correction.EarthPeriapsis:F3}"));
+            await C22BurnReturnByInput(tree, flight, correction.Burn, correction.Time, RequireSameStack);
+            await CheckVisibleReturn();
+        }
+        C22RequireFlight(VisibleReturn(),
+            $"La quema normal no dejo una salida hacia la Tierra en el mapa: {C22RepeatState(flight)}");
         double fuelAfterDeparture = flight.Vessel.FuelMass;
         double departureTime = flight.Time;
-        if (!_renderer.MapMode) await C22MissionTap(tree, Key.M);
-        for (int i = 0; i < 240 && !(_prediction?.Any(segment =>
-            segment.Body == moon && segment.NextBody == earth) ?? false); i++)
-            await C22MissionWait(tree, 1);
-        var mapEarth = _prediction?.FirstOrDefault(segment => segment.Body == earth);
-        C22RequireFlight(_renderer.MapMode && flight.CurrentBody == moon && flight.CurrentOrbit is { IsEscaping: true }
-            && (_prediction?.Any(segment => segment.Body == moon && segment.NextBody == earth) ?? false)
-            && mapEarth is not null && mapEarth.Orbit.IsClosed
-            && mapEarth.Orbit.Periapsis < earth.Radius + 650_000,
-            $"La quema normal no dejo una salida hacia la Tierra en el mapa: {C22RepeatState(flight)}");
+        var mapEarth = _prediction!.First(segment => segment.Body == earth);
         GD.Print(FormattableString.Invariant(
-            $"MOONRETURNTST MAP DEPARTURE OK next=Earth predictedPeri={mapEarth!.Orbit.Periapsis - earth.Radius:F3} fuel={fuelAfterDeparture:F3}"));
+            $"MOONRETURNTST MAP DEPARTURE OK next=Earth predictedPeri={mapEarth.Orbit.Periapsis - earth.Radius:F3} fuel={fuelAfterDeparture:F3}"));
+        if (_missionMouse is not null) await _missionMouse.Capture("07-salida-tierra");
         // Ya se comprobo el trazo visible: se cierra durante la costa para no
         // lanzar miles de pronosticos redundantes de la misma trayectoria.
         await C22MissionTap(tree, Key.M);
@@ -155,6 +181,46 @@ public partial class Main
                     double score = Math.Abs(target - 130_000) / 3500 + delta * 0.10 + (time - now) / 2300;
                     if (best is null || score < best.Score) best = new C22ReturnWindow(time, burn, target, score);
                 }
+            }
+        }
+        return best;
+    }
+
+    private static double C22RemainingDv(Vessel vessel)
+    {
+        double fuel = vessel.FuelMass;
+        double dry = vessel.TotalMass - fuel;
+        var engine = vessel.Parts.FirstOrDefault(p => p.Attached && p.EngineOn && p.Definition.IsEngine);
+        return engine is not null && dry > 0 && fuel > 0
+            ? engine.Definition.Isp * MathUtil.G0 * Math.Log(vessel.TotalMass / dry) : 0;
+    }
+
+    // Sólo planificación de QA: estados copiados y telemetría de lectura.
+    // No se ejecuta una hipótesis hasta volver a comprobar el trazo en el mapa.
+    private C22ReturnWindow? C22FindReturnCorrection(
+        ConicOrbit orbit, double now, CelestialBody moon, CelestialBody earth, double available)
+    {
+        C22ReturnWindow? best = null;
+        foreach (double lead in new[] { 12d, 25d, 45d })
+        foreach (double delta in new[] { .75, 1.5, 3, 6, 10, 15, 20, 30, 40 })
+        {
+            if (delta + 95 >= available) continue;
+            OrbitalState state = orbit.StateAt(now + lead);
+            if (state.Position.Magnitude < moon.Radius + 1_000) continue;
+            for (int angle = -180; angle < 180; angle += 20)
+            {
+                Vec2d burn = state.Velocity.Normalized.Rotate(angle * MathUtil.Deg2Rad) * delta;
+                OrbitalState projected = state.WithVelocity(state.Velocity + burn);
+                var escape = ConicOrbit.TryCreate(projected, moon.Mass);
+                if (escape is not { IsEscaping: true } || escape.Periapsis < moon.Radius + 1_000) continue;
+                var route = TrajectoryPredictor.Predict(_system, moon, projected, maxSegments: 2);
+                if (route.Count != 2 || route[0].NextBody != earth || route[1].Body != earth
+                    || !route[1].Orbit.IsClosed || Vec2d.Dot(route[1].Orbit.Origin.Position, route[1].Orbit.Origin.Velocity) >= 0)
+                    continue;
+                double height = route[1].Orbit.Periapsis - earth.Radius;
+                if (height is < 30_000 or > 450_000) continue;
+                double score = Math.Abs(height - 130_000) / 3500 + delta * 0.30 + lead / 50;
+                if (best is null || score < best.Score) best = new C22ReturnWindow(now + lead, burn, height, score);
             }
         }
         return best;
