@@ -61,7 +61,7 @@ jobs:
           "SHA=$env:GITHUB_SHA" | Add-Content (Join-Path $out 'manifiesto.txt')
           $before | Add-Content (Join-Path $out 'manifiesto.txt')
           $scenarios = @(
-            @{Label='cabina'; Marker='VISUALSCREENS OK'; Count=16; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True'},
+            @{Label='cabina'; Marker='VISUALSCREENS OK'; Count=16; Claims='clean=True mouse=True ascent=True orbitFixture=True recovery=True cabin=True dataGroups=True contactStates=True'}
           )
           $failures = [System.Collections.Generic.List[string]]::new()
           foreach ($mode in $scenarios) {
@@ -108,6 +108,7 @@ jobs:
           if ($failures.Count -gt 0) { throw ($failures -join '; ') }
 
       - name: Comprobar la telemetría de cabina heredada
+        if: always() && steps.export.outcome == 'success'
         shell: pwsh
         run: |
           $log = Join-Path (Join-Path $env:GITHUB_WORKSPACE 'pantallas-windows') 'telemetria.log'
@@ -125,8 +126,8 @@ jobs:
             if (!$p.WaitForExit(170000)) { throw 'Tiempo agotado en la telemetría heredada' }
             $trace = Get-Content -LiteralPath $log -Raw
             Write-Host $trace
-            if ($p.ExitCode -ne 0 -or !$trace.Contains('HUDTEST OK') -or $trace.Contains('HUDTEST NO_MEDIDO')
-                -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+            if ($p.ExitCode -ne 0 -or !$trace.Contains('HUDTEST OK') -or $trace.Contains('HUDTEST NO_MEDIDO') -or
+                $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
               throw 'Falló la telemetría heredada con framebuffer'
             }
           } finally {
