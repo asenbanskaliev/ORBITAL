@@ -642,7 +642,9 @@ public partial class Hub : Control
     {
         bool legacyQa = OS.GetCmdlineUserArgs().Contains("--career-screen-audit")
             && System.Environment.GetEnvironmentVariable("ORS_CAREER_BACKDROP_BEFORE") == "1";
-        if (!legacyQa)
+        // La escena headless mide la interfaz, no dibuja el limbo. No solicita las
+        // texturas cartográficas al renderizador nulo, que no puede liberarlas al salir.
+        if (!legacyQa && DisplayServer.GetName() != "headless")
         {
             var shader = GD.Load<Shader>("res://Shaders/career-earth-limb.gdshader");
             var earth = GD.Load<Texture2D>("res://Assets/PlanetMaps/earth-surface.jpg");
