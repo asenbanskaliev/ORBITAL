@@ -15,13 +15,14 @@ namespace Ors.Core.Persistence;
 public static class ProgressTransaction
 {
     internal const string JournalName = "progress.pending.json";
-    private const int Version = 1;
-    private static readonly string[] Members = { "carrera.json", "mejoras.json", "desafios.json" };
+    private const int Version = 2;
+    private const long MaxJournalBytes = 16L * PlayerFile.MaxFileBytes;
+    private static readonly string[] Members = { "carrera.json", "mejoras.json", "desafios.json", "partida.json" };
 
     [ThreadStatic]
     internal static Action<int>? AppliedHook;
 
-    private sealed record Payload(string Career, string Upgrades, string Challenges);
+    private sealed record Payload(string? Career, string? Upgrades, string Challenges, string? Flight = null);
     private sealed record Journal(int Version, string Payload, string Sha256);
 
     internal static T Run<T>(string path, Func<T> operation)
@@ -50,20 +51,37 @@ public static class ProgressTransaction
         WithGate(root, () =>
         {
             RecoverCore(root);
-            var payload = new Payload(career.ToJson(), CareerUpgrades.ToJson(career), challenges.ToJson());
-            Validate(payload);
-            string body = JsonSerializer.Serialize(payload);
-            string envelope = JsonSerializer.Serialize(new Journal(Version, body, Hash(body)));
-            string journalPath = Path.Combine(root, JournalName);
-            CheckSize(journalPath, envelope);
-
-            // El archivo publicado es la confirmación. No se toca ningún
-            // miembro antes de tener toda la intención escrita y comprobada.
-            PlayerFile.WriteCore(journalPath, envelope);
-            Apply(root, payload, recovering: false);
-            File.Delete(journalPath);
+            Commit(root, new Payload(career.ToJson(), CareerUpgrades.ToJson(career), challenges.ToJson()));
             return true;
         });
+    }
+
+    // Comparte el diario y cerrojo con las compras, que también escriben desafíos.
+    internal static void SaveFlight(string path, string flight, ChallengeProgress challenges)
+    {
+        ArgumentNullException.ThrowIfNull(challenges);
+        if (!string.Equals(Path.GetFileName(path), Members[3], StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("La transacción de vuelo requiere partida.json.", nameof(path));
+
+        string root = DirectoryOf(path);
+        WithGate(root, () =>
+        {
+            RecoverCore(root);
+            Commit(root, new Payload(null, null, challenges.ToJson(), flight));
+            return true;
+        });
+    }
+
+    private static void Commit(string root, Payload payload)
+    {
+        Validate(payload);
+        string body = JsonSerializer.Serialize(payload);
+        string envelope = JsonSerializer.Serialize(new Journal(Version, body, Hash(body)));
+        string journalPath = Path.Combine(root, JournalName);
+        // El diario completo se confirma antes de tocar los miembros.
+        PlayerFile.WriteCore(journalPath, envelope, MaxJournalBytes);
+        Apply(root, payload, recovering: false);
+        File.Delete(journalPath);
     }
 
     private static string DirectoryOf(string path) => Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -85,7 +103,7 @@ public static class ProgressTransaction
         if (Directory.Exists(path)) throw new IOException("El diario de progreso no es un archivo.");
         // No se recupera un diario anterior desde .bak: podría repetir una compra.
         string json;
-        try { json = ReadLimited(path); }
+        try { json = ReadLimited(path, MaxJournalBytes); }
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }
 
@@ -93,14 +111,16 @@ public static class ProgressTransaction
         try
         {
             var journal = JsonSerializer.Deserialize<Journal>(json);
-            if (journal is null || journal.Version != Version || journal.Payload is null
+            if (journal is null || journal.Version is not (1 or Version) || journal.Payload is null
                 || !string.Equals(journal.Sha256, Hash(journal.Payload), StringComparison.Ordinal))
                 throw new IOException("El diario de progreso es incompatible o no supera la comprobación de integridad.");
             payload = JsonSerializer.Deserialize<Payload>(journal.Payload)
                 ?? throw new IOException("El diario de progreso está vacío.");
+            if (journal.Version == 1 && payload.Flight is not null)
+                throw new IOException("Un diario de versión 1 no puede incluir un vuelo.");
             Validate(payload);
         }
-        catch (Exception error) when (error is JsonException or CareerException or ChallengeException or ArgumentException)
+        catch (Exception error) when (error is JsonException or CareerException or ChallengeException or FleetSaveException or SaveGameException or ArgumentException)
         {
             throw new IOException("No se puede recuperar el progreso pendiente; se conserva el diario.", error);
         }
@@ -112,40 +132,53 @@ public static class ProgressTransaction
 
     private static void Validate(Payload payload)
     {
-        if (payload.Career is null || payload.Upgrades is null || payload.Challenges is null)
+        if (payload.Challenges is null)
             throw new IOException("El diario de progreso está incompleto.");
+        CheckSize(Members[2], payload.Challenges);
+        _ = ChallengeProgress.FromJson(payload.Challenges);
+        if (payload.Flight is not null)
+        {
+            if (payload.Career is not null || payload.Upgrades is not null)
+                throw new IOException("El diario mezcla operaciones incompatibles.");
+            CheckSize(Members[3], payload.Flight);
+            _ = FleetSaveService.FromJson(payload.Flight);
+            return;
+        }
+        if (payload.Career is null || payload.Upgrades is null)
+            throw new IOException("El diario de compra está incompleto.");
         CheckSize(Members[0], payload.Career);
         CheckSize(Members[1], payload.Upgrades);
-        CheckSize(Members[2], payload.Challenges);
         var career = CareerState.FromJson(payload.Career);
         CareerUpgrades.FromJson(payload.Upgrades, career);
-        _ = ChallengeProgress.FromJson(payload.Challenges);
     }
 
     private static void Apply(string root, Payload payload, bool recovering)
     {
-        string[] contents = { payload.Career, payload.Upgrades, payload.Challenges };
+        var writes = payload.Flight is not null
+            ? new[] { (Members[3], payload.Flight), (Members[2], payload.Challenges) }
+            : new[] { (Members[0], payload.Career!), (Members[1], payload.Upgrades!), (Members[2], payload.Challenges) };
         AppliedHook?.Invoke(0);
-        for (int i = 0; i < Members.Length; i++)
+        for (int i = 0; i < writes.Length; i++)
         {
-            string target = Path.Combine(root, Members[i]);
+            var (name, content) = writes[i];
+            string target = Path.Combine(root, name);
             // La compra normal conserva la rotación histórica de los tres.
             // Repetir tras un cierre no rota otra vez un respaldo ya aplicado.
             string? existing = null;
             try { existing = ReadLimited(target); }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            if (!recovering || !string.Equals(existing, contents[i], StringComparison.Ordinal))
-                PlayerFile.WriteCore(target, contents[i]);
+            if (!recovering || !string.Equals(existing, content, StringComparison.Ordinal))
+                PlayerFile.WriteCore(target, content);
             AppliedHook?.Invoke(i + 1);
         }
     }
 
-    private static string ReadLimited(string path)
+    private static string ReadLimited(string path, long limit = PlayerFile.MaxFileBytes)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > PlayerFile.MaxFileBytes)
-            throw new PlayerFileTooLargeException(path, stream.Length, PlayerFile.MaxFileBytes);
+        if (stream.Length > limit)
+            throw new PlayerFileTooLargeException(path, stream.Length, limit);
         using var reader = new StreamReader(stream, Encoding.UTF8, true);
         return reader.ReadToEnd();
     }

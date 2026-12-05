@@ -413,7 +413,7 @@ public static class PlayerFile
         });
     }
 
-    internal static void WriteCore(string path, string content)
+    internal static void WriteCore(string path, string content, long maxBytes = MaxFileBytes)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(content);
@@ -421,8 +421,8 @@ public static class PlayerFile
         // El límite de lectura también se aplica antes de sustituir un
         // archivo válido por otro que esta compilación no podría reabrir.
         long size = Encoding.UTF8.GetByteCount(content);
-        if (size > MaxFileBytes)
-            throw new PlayerFileTooLargeException(path, size, MaxFileBytes);
+        if (size > maxBytes)
+            throw new PlayerFileTooLargeException(path, size, maxBytes);
 
         string target = Path.GetFullPath(path);
         string directory = Path.GetDirectoryName(target) ?? ".";
@@ -488,7 +488,7 @@ public static class PlayerFile
                 // Item 724: la verificacion deja el handle abierto y la puerta lo
                 // sostiene hasta retornar, asi que un escritor ajeno no puede
                 // cambiar el archivo entre la lectura de vuelta y el exito.
-                published = EnsureLiveComplete(target, content);
+                published = EnsureLiveComplete(target, content, maxBytes);
 
                 // Ventana entre la verificacion y el retorno (item 724).
                 LiveVerifiedHook?.Invoke(target);
@@ -1017,7 +1017,7 @@ public static class PlayerFile
     /// <exception cref="System.IO.IOException">
     /// El archivo vivo no existe o no tiene el contenido escrito.
     /// </exception>
-    private static LiveFile EnsureLiveComplete(string target, string content)
+    private static LiveFile EnsureLiveComplete(string target, string content, long maxBytes)
     {
         FileStream stream;
 
@@ -1055,7 +1055,7 @@ public static class PlayerFile
 
         try
         {
-            live = ReadDecoded(stream, target);
+            live = ReadDecoded(stream, target, maxBytes);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -1214,12 +1214,12 @@ public static class PlayerFile
     /// <exception cref="PlayerFileTooLargeException">
     /// El archivo supera <see cref="MaxFileBytes"/>; no se lee.
     /// </exception>
-    private static string ReadDecoded(FileStream stream, string path)
+    private static string ReadDecoded(FileStream stream, string path, long maxBytes = MaxFileBytes)
     {
         long size = stream.Length;
-        if (size > MaxFileBytes)
+        if (size > maxBytes)
         {
-            throw new PlayerFileTooLargeException(path, size, MaxFileBytes);
+            throw new PlayerFileTooLargeException(path, size, maxBytes);
         }
 
         using var reader = new StreamReader(
@@ -1263,7 +1263,7 @@ public sealed class PlayerFileTooLargeException : System.IO.IOException
         : base(
             $"{System.IO.Path.GetFileName(path)} ocupa {actualBytes} bytes "
             + $"y el limite por archivo del jugador es {limitBytes} bytes "
-            + $"(1 MiB); no se carga.")
+            + (limitBytes == PlayerFile.MaxFileBytes ? "(1 MiB); no se carga." : "no se carga."))
     {
         FilePath = path;
         ActualBytes = actualBytes;

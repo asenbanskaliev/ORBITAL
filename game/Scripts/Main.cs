@@ -270,7 +270,7 @@ public partial class Main : Node2D, IFixedKeySink
                 backupNotice = BackupNoticeFor(fromBackup, GameFlow.SavePath);
             }
             catch (System.Exception error) when (
-                error is SaveGameException or FleetSaveException or System.IO.IOException)
+                error is SaveGameException or FleetSaveException or System.IO.IOException or System.UnauthorizedAccessException)
             {
                 loadError = error.Message;
             }
@@ -494,16 +494,14 @@ public partial class Main : Node2D, IFixedKeySink
     /// </summary>
     internal static WorldSettings WorldForStart(string savePath, bool wantsSave, WorldSettings factory)
     {
-        if (!wantsSave || !System.IO.File.Exists(savePath))
-        {
-            return factory;
-        }
+        if (!wantsSave) return factory;
 
         try
         {
+            if (!PlayerFile.Exists(savePath)) return factory;
             return PlayerFile.Read(savePath, ReadWorldForStart, out _);
         }
-        catch (System.Exception exception) when (exception is SaveGameException or System.IO.IOException)
+        catch (System.Exception exception) when (exception is SaveGameException or System.IO.IOException or System.UnauthorizedAccessException)
         {
             return factory;
         }
@@ -1227,7 +1225,9 @@ public partial class Main : Node2D, IFixedKeySink
                 out LoadedSave? loadedGame,
                 out bool loadOk,
                 out string saveMessage,
-                GameFlow.Tutorials))
+                GameFlow.Tutorials,
+                _income?.Career.CompletedMissions,
+                _challengeProgress))
         {
             HandleSaveOutcome(loadedGame, loadOk, saveMessage);
             return;
@@ -2456,7 +2456,8 @@ public partial class Main : Node2D, IFixedKeySink
         out bool ok,
         out string message,
         TutorialProgress? tutorials = null,
-        int? careerMissions = null)
+        int? careerMissions = null,
+        ChallengeProgress? challenges = null)
     {
         System.ArgumentNullException.ThrowIfNull(sim);
         System.ArgumentNullException.ThrowIfNull(system);
@@ -2475,7 +2476,7 @@ public partial class Main : Node2D, IFixedKeySink
                     // Se guarda la flota completa: si el jugador dejo dos naves
                     // en vuelo, perder una al cargar seria perder progreso sin
                     // avisar.
-                    SaveSlotService.Save(sim, fleet, path, tutorials, careerMissions);
+                    SaveSlotService.Save(sim, fleet, path, tutorials, careerMissions, challenges);
 
                     ok = true;
                     message = $"Partida guardada en {path}";
@@ -2488,14 +2489,13 @@ public partial class Main : Node2D, IFixedKeySink
                 return true;
 
             case KeyAction.Load:
-                if (!System.IO.File.Exists(path))
-                {
-                    message = "Todavia no hay ninguna partida guardada (F5 para guardar).";
-                    return true;
-                }
-
                 try
                 {
+                    if (!PlayerFile.Exists(path))
+                    {
+                        message = "Todavia no hay ninguna partida guardada (F5 para guardar).";
+                        return true;
+                    }
                     // El mundo del archivo manda tambien por esta puerta: es el
                     // mismo lector que usa el arranque al continuar, asi que las
                     // dos formas del archivo (partida individual y sobre de
@@ -2526,7 +2526,7 @@ public partial class Main : Node2D, IFixedKeySink
                     message = LoadMessage(worldChanged, systemNotice);
                 }
                 catch (System.Exception error) when (
-                    error is SaveGameException or FleetSaveException or System.IO.IOException)
+                    error is SaveGameException or FleetSaveException or System.IO.IOException or System.UnauthorizedAccessException)
                 {
                     message = $"No se pudo cargar: {error.Message}";
                 }
@@ -4628,23 +4628,6 @@ public partial class Main : Node2D, IFixedKeySink
     }
 
     /// <summary>
-    /// Escribe el progreso de desafios en su archivo. Falla sin tirar el
-    /// guardado de la partida: si no se puede escribir, la partida ya esta
-    /// guardada y el aviso lo dice.
-    /// </summary>
-    private void SaveChallengeProgress()
-    {
-        try
-        {
-            PlayerFile.Write(GameFlow.ChallengePath, _challengeProgress.ToJson());
-        }
-        catch (System.Exception error)
-        {
-            _hud.ShowMessage($"La partida se guardo, pero no el progreso de desafios: {error.Message}");
-        }
-    }
-
-    /// <summary>
     /// Carga la carrera del disco, la misma que usa el editor, con sus mejoras.
     /// Entra por <see cref="LoadCareerProgress"/>, que es la unica lectura: el
     /// mismo estado cobra los aterrizajes y escala la tolerancia de las patas
@@ -4716,20 +4699,15 @@ public partial class Main : Node2D, IFixedKeySink
             out bool ok,
             out string message,
             GameFlow.Tutorials,
-            _income?.Career.CompletedMissions);
+            _income?.Career.CompletedMissions,
+            _challengeProgress);
 
         HandleSaveOutcome(loaded, ok, message);
     }
 
     /// <summary>
-    /// Aplica lo que devolvio la tabla de la partida: reemplaza el vuelo cuando
-    /// hubo carga, escribe el progreso de desafios cuando hubo guardado y
-    /// muestra el aviso, que ya viene redactado por la tabla.
-    ///
-    /// El progreso de desafios va en su propio archivo, al lado de la partida:
-    /// <see cref="SaveGameService"/> no lo conoce y perderlo al cerrar el juego
-    /// seria perder lo que el jugador ya cumplio. Solo se escribe cuando el
-    /// guardado salio bien.
+    /// Aplica la carga y muestra su aviso. El guardado confirma el vuelo y
+    /// los desafíos en la misma transacción antes de informar éxito.
     /// </summary>
     private void HandleSaveOutcome(LoadedSave? loaded, bool ok, string message)
     {
@@ -4751,11 +4729,6 @@ public partial class Main : Node2D, IFixedKeySink
         }
 
         _hud.ShowMessage(message);
-
-        if (ok && loaded is null)
-        {
-            SaveChallengeProgress();
-        }
     }
 
     /// <summary>
