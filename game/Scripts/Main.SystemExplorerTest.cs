@@ -250,6 +250,8 @@ public partial class Main
             savedPhysics.Item4, savedPhysics.Item5, savedPhysics.Item6);
         Need(!_renderer.SystemReferenceChartActive && _sim.Time == time && _target == target,
             "La carta no regresó al vuelo anterior.");
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_LIVE") == "1")
+            await AuditSystemFlightOverlay(Click, FindButton, Frames, Capture, mode);
         GD.Print($"SYSTEMNAV OK size={size.X}x{size.Y} mode={mode} planets=8 sameFlight=True esquematica=True cuerpoInteriorPx={nearest:F1} panAirePx={moonClearance:F1} interior=4 encuadresSinDestino=True");
         tree.Quit(0);
 
