@@ -173,8 +173,16 @@ public partial class Editor
             int range = (int)Math.Ceiling(16 * scale), found = 0;
             int Cy = (int)Math.Round(center.Y), Cx = (int)Math.Round(center.X);
             int total = 0;
-            for (int x = Cx - 3; x <= Cx + 3; x++)
+            // El eje de la pila coincide con una línea vertical de la rejilla.
+            // Seis rayos fijos y simétricos a sus lados, todos dentro de la
+            // junta más estrecha, miden material sin ese cruce oscuro.
+            int span = (int)Math.Ceiling(7 * scale);
+            Need(Cx - span >= 0 && Cx + span < shot.GetWidth()
+                && Cy - range >= 0 && Cy + range < shot.GetHeight(),
+                "La junta no deja visibles ambos frentes dentro del encuadre.");
+            foreach (int logicalOffset in new[] { -7, -6, -5, 5, 6, 7 })
             {
+                int x = Cx + (int)Math.Round(logicalOffset * scale);
                 int upper = Cy - range - 1, lower = Cy + range + 1;
                 for (int y = Cy - 1; y >= Cy - range; y--)
                     if (Painted(x, y)) { upper = y; break; }
