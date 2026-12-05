@@ -50,12 +50,13 @@ jobs:
         run: |
           $output = $env:ORS_STAGE_LOG_ROOT
           $profile = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "ors-mision-raton-$env:GITHUB_RUN_ID")).FullName
+          $hostProfile = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) "ors-host-raton-$env:GITHUB_RUN_ID")).FullName
           $log = Join-Path $output 'mision-raton.log'
           $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_STAGE_EXE)
           $info.UseShellExecute = $false
           $info.WorkingDirectory = $env:ORS_STAGE_ROOT
-          $info.Environment['APPDATA'] = $profile
-          $info.Environment['LOCALAPPDATA'] = $profile
+          $info.Environment['APPDATA'] = $hostProfile
+          $info.Environment['LOCALAPPDATA'] = $hostProfile
           $info.Environment['ORS_MISSION_PROFILE'] = $profile
           $info.Environment['ORS_MISSION_MOUSE_OUT'] = $output
           foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--fixed-fps','60','--log-file',$log,'--','--mision-lunar-raton-auditoria')) {
