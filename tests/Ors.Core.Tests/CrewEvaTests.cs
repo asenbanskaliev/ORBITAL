@@ -79,6 +79,73 @@ public class CrewEvaTests
     }
 
     [Fact]
+    public void EvaEnOrbita_HeredaVelocidadYExigeRegresoRelativoSeguro()
+    {
+        var world = FlatWorld();
+        var body = world.Require("Suelo");
+        var vessel = TestVessels.SingleStage();
+        var sim = new FlightSimulator(world, vessel, body, new OrbitalState(0,
+            new Vec2d(body.Radius + 100_000, 0), Vec2d.Zero));
+        sim.SetOrbit(100_000);
+        var member = new CrewMember("Ana");
+        CrewRoster.Of(vessel).Add(member);
+        Assert.True(sim.InOrbit);
+        Assert.True(sim.Speed > 100);
+        Assert.True(EvaRules.Exit(sim, member));
+        var hatch = Hatch(sim);
+        var velocity = sim.RigidBody.VelocityAtPoint(hatch);
+        Assert.True(member.Velocity.IsApproximately(velocity, 1e-8));
+        member.MoveOnEva(hatch, velocity + new Vec2d(5, 0));
+        Assert.False(EvaRules.CanReturn(sim, member, out string fast));
+        Assert.Contains("relativa", fast);
+        member.MoveOnEva(hatch, velocity);
+        Assert.True(EvaRules.Return(sim, member));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(13)]
+    public void EvaDeNaveInactiva_ImpideAcelerarYConsumeOxigenoEnTiempoComun(int index)
+    {
+        var world = FlatWorld();
+        var body = world.Require("Suelo");
+        var fleet = new VesselFleet(world);
+        FlightSimulator Build(double altitude)
+        {
+            var sim = fleet.Add(TestVessels.SingleStage(), body,
+                new OrbitalState(0, new Vec2d(body.Radius + altitude, 0), Vec2d.Zero));
+            sim.SetOrbit(altitude);
+            return sim;
+        }
+        var active = Build(100_000);
+        var other = Build(200_000);
+        var member = new CrewMember("Ana", 10);
+        CrewRoster.Of(other.Vessel).Add(member);
+        Assert.True(EvaRules.Exit(other, member));
+        fleet.Warp.SetIndex(index);
+        fleet.Advance(.5);
+        Assert.Equal(0, fleet.Warp.Index);
+        Assert.Equal(VesselFleet.WarpStopReason.Eva, fleet.LastWarpStop);
+        Assert.Same(active, fleet.Active);
+        Assert.Equal(.5, active.Time, 6);
+        Assert.Equal(active.Time, other.Time, 6);
+        Assert.Equal(9.5, member.OxygenSeconds, 6);
+        Assert.Equal(FlightMode.Physics, other.Mode);
+    }
+
+    [Fact]
+    public void EvaIndividual_NoSaltaEnRielesNiDuplicaElConsumo()
+    {
+        var (sim, _, member) = LandedWithCrew(10);
+        Assert.True(EvaRules.Exit(sim, member));
+        sim.Warp.SetIndex(sim.Warp.MaxIndex);
+        sim.Advance(.5);
+        Assert.Equal(0, sim.Warp.Index);
+        Assert.Equal(9.5, member.OxygenSeconds, 6);
+        Assert.Equal(FlightMode.Landed, sim.Mode);
+    }
+
+    [Fact]
     public void SinTripulacion_NoSePuedeSalir()
     {
         // Una sonda: la pieza de mando no lleva tripulación.
