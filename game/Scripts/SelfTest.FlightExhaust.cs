@@ -80,7 +80,16 @@ public static partial class SelfTest
                         && vessel.Parts.Count(p => p.Attached) == 2 && Count(sim) == 0
                         && separated.Parts.All(p => !p.EngineOn),
                         "La etapa separada siguió mostrando motor o la nave perdió la cápsula.");
+                    using Image immediate = await Capture(label + "-separacion-inmediata");
+                    var detachedEngine = sim.Debris.Single(d => d.Part.Definition.Id == "engine_hawk");
+                    double startDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
+                    for (int step = 0; step < 12; step++) sim.AdvancePhysics(.25);
+                    double finalDistance = (detachedEngine.Body.Position - sim.RigidBody.Position).Magnitude;
+                    Need(finalDistance > startDistance + .3 && Count(sim) == 0,
+                        "La captura final requiere separación visible y etapa superior sin encender.");
                     using Image coast = await Capture(label + "-etapa-separada");
+                    Need(Difference(immediate, coast) > 100, "La etapa no se apartó en el fotograma.");
+                    GD.Print($"EFECTOSVUELO separación distancia={startDistance:F2}->{finalDistance:F2}");
                 }
                 GD.Print($"EFECTOSVUELO {label} OK motores={active} canales={changed}");
             }

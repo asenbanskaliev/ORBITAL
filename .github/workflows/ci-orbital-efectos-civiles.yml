@@ -1,7 +1,7 @@
 name: ORBITAL · Efectos de vuelo civil en Windows
 on:
   push:
-    branches: [candidate/orbital-efectos-civiles-20261205]
+    branches: [candidate/orbital-efectos-civiles-20261205, candidate/orbital-efectos-civiles-suaves-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
               if ($proc.ExitCode -ne 0 -or $trace -notmatch "EFECTOSVUELO OK size=$($case.Size)" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
-              foreach ($file in @('motor-unico-apagado','motor-unico-encendido','motor-unico-acelerador-cero','compacto-apagado','compacto-encendido','compacto-acelerador-cero','compacto-etapa-separada')) {
+              foreach ($file in @('motor-unico-apagado','motor-unico-encendido','motor-unico-acelerador-cero','compacto-apagado','compacto-encendido','compacto-acelerador-cero','compacto-separacion-inmediata','compacto-etapa-separada')) {
                 if (!(Test-Path -LiteralPath (Join-Path $folder ($file + '.png')) -PathType Leaf)) { throw "Falta $file" }
               }
             } finally {
