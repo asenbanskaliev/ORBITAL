@@ -1,3 +1,4 @@
+using Ors.Core.Crew;
 using Ors.Core.Orbital;
 using Ors.Core.Parts;
 using Ors.Core.World;
@@ -28,7 +29,7 @@ public sealed class VesselFleet
     public const double RailsProximityMargin = 100.0;
     /// <summary>Motivo del último corte automático, válido hasta el siguiente avance.</summary>
     public WarpStopReason LastWarpStop { get; private set; }
-    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm, ClockMismatch }
+    public enum WarpStopReason { None, Restriction, OrbitalEvent, VesselProximity, Alarm, ClockMismatch, Eva }
 
     /// <summary>Instante absoluto de la alarma, en segundos de misión.</summary>
     public double? AlarmTime { get; private set; }
@@ -208,6 +209,14 @@ public sealed class VesselFleet
         {
             if (simulator.Warp.MaxPhysicsIndex != Warp.MaxPhysicsIndex)
                 simulator.Warp.SetMaxPhysicsIndex(Warp.MaxPhysicsIndex);
+        }
+
+        // La EVA de cualquier nave viva impide acelerar toda la flota.
+        if (Warp.Index != 0 && _simulators.Any(s => s.Mode != FlightMode.Destroyed
+            && CrewRoster.Find(s.Vessel)?.Outside is not null))
+        {
+            Warp.Reset();
+            LastWarpStop = WarpStopReason.Eva;
         }
 
         // No se propaga en rieles una flota cuyos relojes ya divergen:
