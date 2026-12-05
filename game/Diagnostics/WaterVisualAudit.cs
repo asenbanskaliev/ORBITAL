@@ -126,9 +126,9 @@ public partial class WaterVisualAudit : Node
             return image.GetData();
         }
 
-        (double, Vec2d, Vec2d, FlightMode, double) ReadState()
+        (double, Vec2d, Vec2d, FlightMode, double, double, double) ReadState()
             => (renderer.Sim.Time, renderer.Sim.RigidBody.Position, renderer.Sim.RigidBody.Velocity,
-                renderer.Sim.Mode, renderer.Sim.Vessel.FuelMass);
+                renderer.Sim.Mode, renderer.Sim.Vessel.FuelMass, renderer.Sim.RigidBody.Angle, renderer.Sim.LastImpactSpeed);
 
         static int Changes(byte[] a, byte[] b)
         {
@@ -170,6 +170,13 @@ public partial class WaterVisualAudit : Node
         var bright = await AB("mar-dia");
         Need(bright.Changed > size.X * size.Y * .035 && renderer.LastWaterSunHeight > .7 && renderer.WaterContactEvents == 0,
             "No se dibujó mar diurno o hubo contacto sin tocar.");
+        var comparisonState = ReadState();
+        renderer.UseWaveWater = false;
+        var legacySea = await Capture("mar-franjas-anterior");
+        renderer.UseWaveWater = true;
+        var layeredSea = await Capture("mar-oleaje-revisado");
+        Need(Changes(legacySea, layeredSea) > size.X * size.Y * .035 && comparisonState == ReadState()
+             && renderer.LastVisualWaterPose == default, "El oleaje no se distingue o movió la nave antes del contacto.");
         renderer.Sim = Seed(dusk, true, 2.8, 4.5);
         var sunset = await AB("mar-ocaso");
         Need(renderer.LastWaterSunHeight is > -.10 and < .16, "Ocaso no coincide con altura solar.");
@@ -202,12 +209,30 @@ public partial class WaterVisualAudit : Node
         renderer.Sim.AdvancePhysics(.12);
         var splash = await AB("capsula-agua");
         double warmContactAge = renderer.WaterContactAge;
-        var still = await Capture("capsula-pausa", false);
-        Need(Changes(splash.Detailed, still) == 0 && renderer.WaterContactAge == warmContactAge,
+        var afloat = renderer.LastVisualWaterPose;
+        var originalState = ReadState();
+        double hullHalf = Math.Clamp(PartCatalog.Require("capsule_small").Width * .5, .65, 2.4);
+        double radial = renderer.Sim.RigidBody.Position.AngleRadians;
+        double left = WorldRenderer.WaterWaveLift(earth, sea, radial - hullHalf / sea, renderer.Sim.Time);
+        double right = WorldRenderer.WaterWaveLift(earth, sea, radial + hullHalf / sea, renderer.Sim.Time);
+        Need(Math.Abs(afloat.Lift - (left + right) * .5) < 1e-8
+            && Math.Abs(afloat.Tilt + Math.Atan2(right - left, 2 * hullHalf)) < 1e-8,
+            "El casco no sigue las dos muestras de la onda que se dibuja.");
+        Need(Math.Abs(afloat.Lift) <= .28 && Math.Abs(afloat.Tilt) < .09 && afloat != default,
+            "La pose visual en el agua salió de límites.");
+        renderer.DetailedWaterEnabled = false;
+        await Capture("capsula-calidad-reducida");
+        Need(renderer.LastVisualWaterPose == default && ReadState() == originalState && renderer.WaterDrawCalls == 0,
+            "La calidad reducida no restauró el agua anterior sin tocar el estado.");
+        renderer.DetailedWaterEnabled = true;
+        var still = await Capture("capsula-pausa");
+        Need(Changes(splash.Detailed, still) == 0 && renderer.WaterContactAge == warmContactAge
+            && renderer.LastVisualWaterPose == afloat,
             "El pulso o el mar cambiaron con el reloj de simulación detenido.");
         renderer.Sim.AdvancePhysics(.58);
         var moving = await Capture("capsula-onda");
-        Need(Changes(still, moving) > 160 && renderer.WaterContactEvents == initialContacts + 1,
+        Need(Changes(still, moving) > 160 && renderer.WaterContactEvents == initialContacts + 1
+            && renderer.LastVisualWaterPose != afloat,
             "No avanzó el aspecto o se duplicó el contacto.");
         renderer.Sim.AdvancePhysics(2.40);
         await Capture("capsula-disipada");
@@ -222,7 +247,16 @@ public partial class WaterVisualAudit : Node
         Need(renderer.Sim.Mode == FlightMode.Landed && renderer.WaterContactEvents == initialContacts + 1,
             "El control no aterrizó en suelo o disparó espuma.");
         var dry = await AB("suelo");
-        Need(dry.Changed == 0, "El acabado estiró color de agua sobre suelo firme.");
+        Need(dry.Changed == 0 && renderer.LastVisualWaterPose == default,
+            "El acabado estiró color de agua o el balanceo sobre suelo firme.");
+        var moon = world.Require("Moon");
+        var moonShip = new Vessel("Control lunar");
+        moonShip.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        renderer.Sim = new FlightSimulator(world, moonShip, moon,
+            new OrbitalState(0, Vec2d.FromAngle(0, moon.Radius + 5), Vec2d.Zero));
+        var empty = await AB("vacio-lunar");
+        Need(empty.Changed == 0 && renderer.LastVisualWaterPose == default
+            && renderer.WaterContactEvents == initialContacts + 1, "Apareció oleaje en un cuerpo sin mar.");
 
         // Medida pareada de cuadro, incluye GPU/host, no se vende como tiempo de shader.
         renderer.Sim = Seed(day, true, 2.8, 4.5);
@@ -239,5 +273,34 @@ public partial class WaterVisualAudit : Node
         Need(msB < msA * 1.50 + 4.0, $"Coste nativo fuera de margen: {msA:F2} / {msB:F2} ms.");
         GD.Print($"AGUA OK modo={mode} raster={size.X}x{size.Y} contacto={renderer.WaterContactEvents} seco={dry.Changed} " +
                  $"lumaDia={sunMean:F1} lumaNoche={nightMean:F1} cuadroABBA={msA:F2}/{msB:F2} cargaTexturas={renderer.WaterTextureBuilds}");
+        GD.Print(FormattableString.Invariant(
+            $"OLEAJE OK reducido=True pausa=True movimiento=True seco={dry.Changed} vacio={empty.Changed} ondaCompartida=True levanta={afloat.Lift:F4} inclina={afloat.Tilt:F4}"));
+        if (mode == "720es")
+        {
+            // Segundo perfil independiente, 36 cuadros sin interpolar a 12 fps
+            // desde antes del contacto hasta la disipación de espuma.
+            viewport.RemoveChild(renderer);
+            renderer.QueueFree();
+            renderer = new WorldRenderer { Sim = Seed(day, true, 1.2, 2.8) };
+            viewport.AddChild(renderer);
+            string clip = Path.Combine(folder, "amerizaje-secuencia");
+            Directory.CreateDirectory(clip);
+            using var sync = new StreamWriter(Path.Combine(clip, "tiempos.csv"));
+            sync.WriteLine("cuadro,tiempo_s");
+            bool before = false, after = false;
+            for (int i = 0; i < 36; i++)
+            {
+                if (i > 0) renderer.Sim.AdvancePhysics(1.0 / 12);
+                await Draw();
+                before |= renderer.Sim.Mode == FlightMode.Physics && renderer.LastVisualWaterPose == default;
+                after |= renderer.Sim.Mode == FlightMode.Splashed && renderer.LastVisualWaterPose != default;
+                using var frame = viewport.GetTexture().GetImage();
+                Need(frame.SavePng(Path.Combine(clip, $"cuadro-{i:D3}.png")) == Error.Ok, "No se guardó un cuadro.");
+                sync.WriteLine(FormattableString.Invariant($"{i},{renderer.Sim.Time:F6}"));
+            }
+            Need(before && after && renderer.WaterContactEvents == 1 && renderer.WaterContactAge > 2.45,
+                "La secuencia no conservó la transición antes/después y la disipación real.");
+            GD.Print("OLEAJE CLIP OK cuadros=36 fps=12 sinInterpolar=True");
+        }
     }
 }

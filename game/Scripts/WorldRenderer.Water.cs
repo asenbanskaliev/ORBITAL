@@ -90,6 +90,11 @@ public partial class WorldRenderer
         int surfaceCount = outline.Length - 2;
         var light = IlluminateWater(body, ship.AngleRadians);
         _waterTexture ??= BuildWaterTexture();
+        if (PaintNearWater(body, ship, center, scale, seaRadius, light))
+        {
+            PaintWaterPulse(body, ship, center, scale, light);
+            return;
+        }
         if (_waterUv.Length != outline.Length)
         {
             _waterUv = new Vector2[outline.Length];
@@ -219,7 +224,8 @@ public partial class WorldRenderer
         if (age < 0 || age > WaterPulseSeconds)
             return false;
         double angle = hit.Longitude + body.RotationAt(Sim.Time);
-        origin = ToScreen(Vec2d.FromAngle(angle, radius), ship, center, scale, ship.AngleRadians);
+        double lift = UseLocalWaves(Sim, scale) ? WaterWaveLift(body, radius, angle, Sim.Time) : 0;
+        origin = ToScreen(Vec2d.FromAngle(angle, radius + lift), ship, center, scale, ship.AngleRadians);
         size = Mathf.Clamp((float)scale, 7f, 44f) * hit.Strength;
         return new Rect2(-125, -125, center.X * 2 + 250, center.Y * 2 + 250).HasPoint(origin);
     }

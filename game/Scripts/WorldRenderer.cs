@@ -474,8 +474,12 @@ public partial class WorldRenderer : Node2D
     {
         Ors.Core.Physics.RigidBody2D body = simulator.RigidBody;
         double referenceAngle = reference.AngleRadians;
-        double cos = System.Math.Cos(body.Angle);
-        double sin = System.Math.Sin(body.Angle);
+        var waterPose = ResolveVisualWaterPose(simulator, scale);
+        if (ReferenceEquals(simulator, Sim)) LastVisualWaterPose = waterPose;
+        Vec2d visualPosition = body.Position + body.Position.Normalized * waterPose.Lift;
+        double visualAngle = body.Angle + waterPose.Tilt;
+        double cos = System.Math.Cos(visualAngle);
+        double sin = System.Math.Sin(visualAngle);
         Vec2d com = body.LocalCenterOfMass;
 
         // Las marcas son del dibujo de la nave activa: las otras naves de la
@@ -522,7 +526,7 @@ public partial class WorldRenderer : Node2D
                     fromCom.X * cos - fromCom.Y * sin,
                     fromCom.X * sin + fromCom.Y * cos);
 
-                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+                corners[i] = ToScreen(visualPosition + rotated, reference, center, scale, referenceAngle);
             }
 
             Color color = PartColorOf(part);
@@ -550,7 +554,7 @@ public partial class WorldRenderer : Node2D
         }
 
         // Marcador del centro de masa: ayuda a entender por que la nave gira.
-        Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        Vector2 comScreen = ToScreen(visualPosition, reference, center, scale, referenceAngle);
         DrawCircle(comScreen, 2.0f, ShipColor);
 
         if (shrunk)
