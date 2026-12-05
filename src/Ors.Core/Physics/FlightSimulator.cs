@@ -281,6 +281,11 @@ public sealed class FlightSimulator
     /// <summary>Temperatura de la pieza mas caliente, en grados sobre el ambiente.</summary>
     public double PeakTemperature => _vessel.PeakTemperature;
 
+    /// <summary>Masa gastada por los motores, en t/s simulado, durante el último subpaso de vuelo.</summary>
+    public double MotorFuelRate => Mode == FlightMode.Physics ? _motorFuelRate : 0.0;
+
+    private double _motorFuelRate;
+
     /// <summary>
     /// Multiplicador de calor de reingreso. 1 es la dificultad normal; los
     /// ajustes lo suben o lo bajan sin tocar el modelo.
@@ -563,6 +568,7 @@ public sealed class FlightSimulator
             // no las consultan (agua, rodadura, nave fuera de fisica) dejan el
             // cero del paso.
             ControlTorque = 0.0;
+            _motorFuelRate = 0.0;
 
             // Cada paso reemplaza el motivo de la traccion. El paso de rodadura
             // lo sobrescribe con la decision de Vessel.ApplyTraction; un pedido
@@ -807,7 +813,14 @@ public sealed class FlightSimulator
 
         // Consumo de combustible despues de integrar: el empuje de este paso ya
         // se aplico con la masa anterior, que es el orden fisicamente correcto.
-        _vessel.ConsumeFuel(Throttle, dt);
+        // El truco devuelve el caudal solicitado para que el motor no se apague.
+        // Si está activo, medimos sólo lo que realmente salió de la reserva
+        // (la carga sólida sí se sigue quemando).
+        double beforeInfinite = _vessel.Sandbox.InfiniteFuel ? _vessel.FuelMass : 0;
+        double burned = _vessel.ConsumeFuel(Throttle, dt);
+        if (_vessel.Sandbox.InfiniteFuel)
+            burned = System.Math.Max(0, beforeInfinite - _vessel.FuelMass);
+        _motorFuelRate = burned / dt;
         SyncRigidBodyMass();
 
         // Transicion de esfera de influencia, por salida o por entrada.
