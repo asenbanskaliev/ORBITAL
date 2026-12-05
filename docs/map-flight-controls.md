@@ -21,3 +21,7 @@ La ficha del nodo muestra la reserva ideal de los motores líquidos activables d
 ## Ventanas de transferencia bajo demanda
 
 Con un destino que orbita el cuerpo actual, abre Ventanas de viaje. La malla de 5×5 usa Lambert de cero revoluciones sobre las órbitas instantáneas de la nave y el destino. Cada número es el coste impulsivo ideal de salida y llegada en m/s; las filas son horas desde el instante de cálculo y las columnas son horas de viaje. Las casillas sin solución se deshabilitan. Seleccionar una casilla muestra las fechas y los dos costes; no crea un nodo, no enciende motores ni cambia el tiempo. La malla se recalcula sólo al abrir o pulsar Recalcular y se descarta al cambiar de nave, cuerpo, destino o vista. No promete una captura segura: apunta al centro del destino y no calcula obstáculos ni pérdidas. Se reserva espacio para las etiquetas y se comprueba selección por ratón en Windows.
+
+## Aproximación mínima prevista
+
+La ficha del destino, al abrir el menú orbital, muestra la distancia aproximada al centro del destino y el tiempo restante. El cálculo usa los tramos de la predicción actual, muestrea 64–512 intervalos por tramo y refina mínimos locales. No garantiza un mínimo global ni un encuentro seguro: ignora empuje, aire y terreno. En el mapa se marca con un círculo la posición de la nave y con un cuadrado la del destino al mismo instante, sólo si ambos quedan dentro de pantalla. Se recalcula al cambiar la predicción, la nave o el destino; se oculta al vencer o quitar el destino.

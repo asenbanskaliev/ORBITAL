@@ -31,6 +31,7 @@ public partial class Hud
     private Label _compactMapClock = null!;
     private Label _compactMapStatus = null!;
     private Label _compactMapTarget = null!;
+    private Label _compactMapApproach = null!;
     private Button _compactMapClose = null!;
     private Button _compactMapRealTime = null!;
     private Button _compactMapOptions = null!;
@@ -141,6 +142,10 @@ public partial class Hud
         detail.AddChild(_compactWarpReason);
         _compactMapTarget = MapLabel("MapTarget");
         detail.AddChild(_compactMapTarget);
+        _compactMapApproach = MapLabel("MapApproach");
+        _compactMapApproach.AddThemeFontSizeOverride("font_size", 12);
+        _compactMapApproach.MouseFilter = Control.MouseFilterEnum.Pass;
+        detail.AddChild(_compactMapApproach);
         InstallMapManeuverCard(detail);
         _compactMapSwitchView = MapButton(detail, "MapSwitchView", switchView);
         _compactMapNextTarget = MapButton(detail, "MapNextTarget", nextTarget);
@@ -253,6 +258,21 @@ public partial class Hud
             _compactMapTarget.Visible = !reference;
             _compactMapTarget.Text = Target is null ? (es ? "Sin destino" : "No destination")
                 : FitText(_compactMapTarget, (es ? "Destino: " : "Destination: ") + Target.DisplayName, 225);
+            var approach = view == MapHudView.Orbital && Target is not null ? _systemRenderer?.MapApproach() : null;
+            _compactMapApproach.Visible = approach.HasValue;
+            if (approach is { } estimate)
+            {
+                string distance = (estimate.Distance / 1000).ToString("0.#", culture);
+                string wait = Math.Max(0, estimate.Time - Sim.Time).ToString("0", culture);
+                _compactMapApproach.Text = es ? $"Mín. previsto ≈ {distance} km\nEn {wait} s · al centro"
+                    : $"Predicted min ≈ {distance} km\nIn {wait} s · to center";
+                _compactMapApproach.TooltipText = es
+                    ? "Estimación muestreada hasta el final de la predicción, sin empuje, aire ni terreno. No garantiza encuentro seguro."
+                    : "Sampled estimate through the prediction, without thrust, air or terrain. No safe encounter guaranteed.";
+                if (estimate.ResolutionLimited)
+                    _compactMapApproach.TooltipText += es ? " Resolución limitada." : " Resolution limited.";
+                _compactMapApproach.AccessibilityName = _compactMapApproach.Text;
+            }
             RefreshMapManeuverCard(view, es, culture);
             _compactMapSwitchView.Text = view == MapHudView.Orbital
                 ? (es ? "Vista del sistema" : "System view")

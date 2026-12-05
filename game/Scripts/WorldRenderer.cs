@@ -46,6 +46,28 @@ public partial class WorldRenderer : Node2D
     /// <summary>Tramos futuros de la trayectoria, ya cambiando de cuerpo.</summary>
     public IReadOnlyList<PredictedSegment>? Prediction { get; set; }
 
+    private IReadOnlyList<PredictedSegment>? _approachRoute;
+    private CelestialBody? _approachTarget;
+    private FlightSimulator? _approachFlight;
+    private ApproachEstimate? _approach;
+    internal ApproachEstimate? MapApproach()
+    {
+        if (Target is null || Target == Sim.CurrentBody
+            || Sim.Mode is not (FlightMode.Physics or FlightMode.OnRails)
+            || Sim.CurrentBody.IsInsideAtmosphere(Sim.RigidBody.Position)
+            || Prediction is not { Count: > 0 } route || route[0].Body != Sim.CurrentBody)
+            return null;
+        if (!ReferenceEquals(route, _approachRoute) || Target != _approachTarget || Sim != _approachFlight)
+        {
+            _approachRoute = route;
+            _approachTarget = Target;
+            _approachFlight = Sim;
+            _approach = ClosestApproach.Estimate(route, Target, Sim.Time);
+        }
+        // Una predicción vieja nunca anuncia una aproximación que ya pasó.
+        return _approach is { } value && value.Time >= Sim.Time ? value : null;
+    }
+
     /// <summary>Naves de la flota, para dibujar las demas.</summary>
     public IReadOnlyList<FlightSimulator>? Fleet { get; set; }
 
@@ -1391,6 +1413,8 @@ public partial class WorldRenderer : Node2D
         if (Target is not null)
         {
             DrawTarget(Target, center, mapScale);
+            if (ReadableOrbitalMap && MapApproach() is { } approach)
+                DrawApproachMark(approach, Target, center, mapScale, size);
         }
 
         if (Transfer is not null)
@@ -1587,6 +1611,24 @@ public partial class WorldRenderer : Node2D
     /// Dibuja el destino: su orbita aproximada, su posicion actual relativa al
     /// cuerpo central y una marca para no perderlo de vista.
     /// </summary>
+    private void DrawApproachMark(ApproachEstimate approach, CelestialBody target, Vector2 center, double mapScale, Vector2 size)
+    {
+        // Mismo marco que el punto futuro del predictor en mapa orbital:
+        // el centro de la vista queda en el cuerpo actual de hoy.
+        double t = approach.Time;
+        Vec2d origin = Sim.CurrentBody.SolarSystemPosition(Sim.Time);
+        Vec2d predicted = approach.Segment.Body.SolarSystemPosition(t) + approach.Segment.Orbit.PositionAt(t) - origin;
+        Vec2d destination = target.SolarSystemPosition(t) - origin;
+        Vector2 a = ToScreen(predicted, Vec2d.Zero, center, mapScale, 0);
+        Vector2 b = ToScreen(destination, Vec2d.Zero, center, mapScale, 0);
+        var bounds = new Rect2(Vector2.Zero, size).Grow(-8);
+        if (!a.IsFinite() || !b.IsFinite() || !bounds.HasPoint(a) || !bounds.HasPoint(b)) return;
+        Color ink = new(.75f, .97f, .68f, .92f);
+        DrawArc(a, 5, 0, Mathf.Tau, 24, ink, 1.5f, true);
+        DrawRect(new Rect2(b - new Vector2(4, 4), new Vector2(8, 8)), ink, false, 1.5f);
+        if (a.DistanceSquaredTo(b) > 25) DrawLine(a, b, ink, 1, true);
+    }
+
     private void DrawTarget(CelestialBody target, Vector2 center, double mapScale)
     {
         double now = Sim.Time;
