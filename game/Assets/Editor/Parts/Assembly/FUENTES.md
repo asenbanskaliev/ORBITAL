@@ -1,0 +1,31 @@
+# Proyección original de cuatro piezas del editor
+
+Este corte renueva la cápsula pequeña, el tanque 2×4, el separador 2×1 y
+el motor Hawk como un conjunto. Los perfiles de revolución salen de pares
+(altura, radio) con 64 unidades por celda y cámara ortográfica lateral.
+El mismo eje, luz transversal y brida visual (diámetro de 108 unidades
+sobre la huella de 128) mantienen la continuidad cuando los cuatro se
+montan sobre un mismo eje. Las líneas de paneles y materiales pertenecen
+a cada volumen; no hay sombras pintadas sobre otras piezas.
+
+La huella y rotación vienen del catálogo y no se cambian. Las demás piezas,
+el dibujo de vuelo, las uniones físicas, el precio y el JSON de planos se
+mantienen. Los SVG antiguos sirven para la comparación nativa y respaldo
+del editor. El nuevo arte se recorta al SVG completo con la proporción real
+de cada huella, no al cuadrado usado por algunos iconos previos.
+
+Referencias de lenguaje visual, sin copiar imágenes, geometrías, marcas
+ni reglas internas:
+- [Team Curiosity, montaje público de SFS 2](https://teamcuriosity.com/Screenshot%203.webp):
+  coherencia de escala y junta en una pila; [catálogo](https://teamcuriosity.com/Screenshot%205.webp)
+  para diferenciar siluetas de piezas a tamaño de icono.
+- [NASA, Orion Crew Module](https://www.nasa.gov/reference/crew-module/):
+  cono, materiales y juntas estructurales.
+- [SpaceX, Falcon 9](https://www.spacex.com/vehicles/falcon-9/fairing):
+  separación visual de casco cilíndrico, interetapa y grupo de propulsión.
+
+Desde la raíz: `node game/Assets/Editor/Parts/Assembly/generate.mjs --check`
+comprueba que los SVG versionados corresponden exactamente al generador.
+Con `--write` se regeneran. Node solo se usa en producción de arte y CI.
+
+- Referencia de proceso: [CadQuery, perfiles y revolución](https://github.com/CadQuery/cadquery/blob/master/doc/examples.rst) y [demo 3D en 2D de Godot](https://godotengine.org/asset-library/asset/2804). Se usa el perfil plano equivalente exportado, no se incorpora un motor CAD ni un segundo renderer.

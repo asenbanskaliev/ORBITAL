@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs>
+ <linearGradient id="shell" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#656f73"/><stop offset=".14" stop-color="#a7afb1"/><stop offset=".31" stop-color="#d8d9d3"/><stop offset=".49" stop-color="#c1c5c2"/><stop offset=".73" stop-color="#9ca5a8"/><stop offset=".90" stop-color="#78878e"/><stop offset="1" stop-color="#55646c"/></linearGradient>
+ <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323d45"/><stop offset=".23" stop-color="#818c90"/><stop offset=".41" stop-color="#adb5b5"/><stop offset=".72" stop-color="#647077"/><stop offset="1" stop-color="#333f48"/></linearGradient>
+ <linearGradient id="graphite" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#202d37"/><stop offset=".25" stop-color="#4f5c64"/><stop offset=".43" stop-color="#66737b"/><stop offset=".76" stop-color="#485862"/><stop offset="1" stop-color="#21303b"/></linearGradient>
+ <linearGradient id="bell" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#343943"/><stop offset=".19" stop-color="#646c6b"/><stop offset=".36" stop-color="#a9a59a"/><stop offset=".48" stop-color="#929388"/><stop offset=".76" stop-color="#606b70"/><stop offset="1" stop-color="#303d46"/></linearGradient>
+</defs>
+<path fill="url(#rim)" d="M10 0H118V9H10Z"/>
+<path stroke="#bdc5be" stroke-opacity=".54" stroke-width="1" d="M12 2.5H116"/>
+<path fill="url(#graphite)" d="M10 9H118V21Q115 26 109 28H19Q13 26 10 21Z"/>
+<path fill="none" stroke="#99a39f" stroke-opacity=".67" stroke-width="1.25" d="M16 12H112M18 22H110"/>
+<path fill="url(#rim)" d="M36 28H92L86 36H42Z"/>
+<path fill="url(#graphite)" d="M45 35H83V51H45Z"/>
+<path fill="none" stroke="#a5a9a0" stroke-width="2.8" d="M29 22V37Q30 42 35 44L45 47M95 23V36Q95 41 90 44L83 47"/>
+<path fill="none" stroke="#b28872" stroke-width="2.1" d="M40 23V33L50 40M88 23V33L78 41"/>
+<path fill="url(#bell)" d="M46 47L44.5 54L41.3 65L37.2 76L31.200000000000003 88L23.5 101L15 112L15 120L113 120L113 112L104.5 101L96.8 88L90.8 76L86.7 65L83.5 54L82 47Z"/>
+<path fill="none" stroke="#b3b0a4" stroke-opacity=".55" stroke-width="1.25" d="M45 54H83M41 65H87M37 76H91M31 88H97M24 101H104M16 114H112"/>
+<path fill="none" stroke="#d3cab8" stroke-opacity=".37" stroke-width="1" d="M49 51Q45 80 28 113M57 51Q55 82 45 113"/>
+<path fill="url(#rim)" d="M15 114H113V121H15Z"/>
+<path fill="#253238" d="M17 121H111L107 124H21Z"/>
+</svg>

@@ -30,6 +30,8 @@ public partial class Editor
     {
         if (!_editorPieceArtPreview)
             return null;
+        if (AssemblyPieceArt(id) is Texture2D assembly)
+            return assembly;
         if (System.Array.IndexOf(UtilityArtIds, id) >= 0)
         {
             if (!UtilityArtCache.TryGetValue(id, out var utility))
@@ -95,7 +97,8 @@ public partial class Editor
         // Giramos la ilustración dentro de la misma huella que usa la cuadrícula.
         DrawSetTransform(center, -Mathf.Pi * .5f * part.Rotation);
         var target = new Rect2(-size * .5f, size);
-        Rect2? sourceRegion = part.Definition.Id switch
+        // Los perfiles ortográficos ya exportan exactamente la relación de su huella.
+        Rect2? sourceRegion = UsesAssemblyProfile(part.Definition.Id) ? null : part.Definition.Id switch
         {
             "strut_1x4" => new Rect2(48, 0, 32, 128),
             "fin_small" or "booster_solid_1x2" or "landing_leg" or "escape_tower_1x2" => new Rect2(32, 0, 64, 128),
@@ -125,6 +128,13 @@ public partial class Editor
             string? path = System.Environment.GetEnvironmentVariable("ORS_EDITOR_VISUAL_EVIDENCE");
             if (string.IsNullOrWhiteSpace(path))
                 throw new System.InvalidOperationException("Indica la carpeta de capturas nativas.");
+            if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_ASSEMBLY") == "1")
+            {
+                await RunAssemblyGeometryAudit();
+                GetTree().Quit();
+                return;
+            }
+
             if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_ART_TANKS") == "1")
             {
                 await RunEditorTankArtCase();

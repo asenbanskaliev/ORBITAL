@@ -1,0 +1,110 @@
+name: ORBITAL · Geometría de ensamblaje en Windows
+on:
+  push:
+    branches: [candidate/orbital-geometria-ensamblaje-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-geometria-ensamblaje-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Comprobar la generación reproducible de los cuatro perfiles
+        run: node game/Assets/Editor/Parts/Assembly/generate.mjs --check
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-arte-piezas')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-geometria-ensamblaje-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Capturar antes y después en dos tamaños con el mismo ejecutable
+        shell: pwsh
+        run: |
+          $checks = @(@{ Label='ensamblaje' })
+          foreach ($check in $checks) {
+            foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+              $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT ($case.Label + '-' + $check.Label))).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+              $log = Join-Path $folder 'editor.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+              $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
+              $info.Environment['ORS_EDITOR_ART_ASSEMBLY'] = '1'
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "EDITORGEOMETRIA OK size=$($case.Size) piezas=4 juntas=4 catalogo=True plano=True giro=True retirada=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                  throw "Falló el escenario $($case.Label)"
+                }
+                $files = @('deposito-girado.png')
+                foreach ($id in @('capsule_small','tank_2x4','decoupler_2x1','engine_hawk')) {
+                  $files += @("antes-$id.png", "despues-$id.png")
+                }
+                foreach ($file in $files) {
+                  if (!(Test-Path -LiteralPath (Join-Path $folder $file) -PathType Leaf)) { throw "Falta $file" }
+                }
+              } finally {
+                if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+                $proc.Dispose()
+              }
+            }
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación entre capturas' }
+      - name: Conservar capturas nativas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-geometria-ensamblaje-windows
+          path: orbital-geometria-ensamblaje-evidence/
+          if-no-files-found: warn
+          retention-days: 7

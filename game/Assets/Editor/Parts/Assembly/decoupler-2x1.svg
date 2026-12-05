@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="64" viewBox="0 0 128 64">
+<defs>
+ <linearGradient id="shell" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#656f73"/><stop offset=".14" stop-color="#a7afb1"/><stop offset=".31" stop-color="#d8d9d3"/><stop offset=".49" stop-color="#c1c5c2"/><stop offset=".73" stop-color="#9ca5a8"/><stop offset=".90" stop-color="#78878e"/><stop offset="1" stop-color="#55646c"/></linearGradient>
+ <linearGradient id="rim" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#323d45"/><stop offset=".23" stop-color="#818c90"/><stop offset=".41" stop-color="#adb5b5"/><stop offset=".72" stop-color="#647077"/><stop offset="1" stop-color="#333f48"/></linearGradient>
+ <linearGradient id="graphite" x1="0%" y1="0%" x2="100%" y2="0%"><stop stop-color="#202d37"/><stop offset=".25" stop-color="#4f5c64"/><stop offset=".43" stop-color="#66737b"/><stop offset=".76" stop-color="#485862"/><stop offset="1" stop-color="#21303b"/></linearGradient>
+ 
+</defs>
+<path fill="url(#graphite)" d="M10 0L10 64L118 64L118 0Z"/>
+<path fill="url(#rim)" d="M10 0H118V9H10ZM10 55H118V64H10Z"/>
+<path stroke="#c1c6bf" stroke-opacity=".56" stroke-width="1" d="M12 2.5H116M12 57.5H116"/>
+<path fill="#1b2730" opacity=".69" d="M11 30H117V36H11Z"/>
+<path fill="#78888b" opacity=".63" d="M11 36H117V38H11Z"/>
+<path fill="none" stroke="#829095" stroke-opacity=".57" stroke-width=".8" d="M20 11v17m16-17v17m19-17v17m19-17v17m19-17v17m15-17v17m-88 12v13m16-13v13m19-13v13m19-13v13m19-13v13m15-13v13"/>
+<path fill="#c69261" d="M23 27h6v3h-6ZM49 27h6v3h-6ZM73 27h6v3h-6ZM99 27h6v3h-6Z"/>
+<path fill="#9ca8a9" opacity=".70" d="M28 16h6v2h-6Zm41 29h10v2H69Z"/>
+<path fill="none" stroke="#c9d0c7" stroke-width="1.4" stroke-opacity=".65" stroke-linecap="round" d="M18 5h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2 M18 61h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2m15 0h.2"/>
+</svg>
