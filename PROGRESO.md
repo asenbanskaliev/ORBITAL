@@ -1,5 +1,12 @@
 # PROGRESO.md — Bitácora de avance
 
+## 05/12/2026 — Persistencia: primeras dos megatandas
+
+- [#395](https://github.com/asenbanskaliev/ORBITAL/pull/395): fusión confirmada en `401e9a640ff1b0cc12ed8443ad1e862942e5256f`. Conservación byte a byte de versiones futuras del archivo vivo y respaldo, incluidas flotas. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561253260) y [juego/exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561253286) superados.
+- [#396](https://github.com/asenbanskaliev/ORBITAL/pull/396): fusión confirmada en `3d0161488c58313d2209c18e8a44bd9bb2afb046`. Diario de compras con SHA-256, recuperación previa al acceso, cerrojo compartido y pruebas de interrupciones inyectadas. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561761609) y [juego/exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561761642) superados.
+- Alcance pendiente: guardado conjunto de vuelo y desafíos, cierre real de procesos, política completa de formatos, ranuras, autoguardado y revisión independiente. Las pruebas de excepción no sustituyen un corte eléctrico; la migración de versiones futuras no se promete.
+
+
 ## 28/11/2026 — Sesión 1
 
 ### Entorno verificado
