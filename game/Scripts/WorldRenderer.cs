@@ -225,7 +225,572 @@ public partial class WorldRenderer : Node2D
 
         // La escala se adapta a la altura: con la nave en el suelo se ve grande
         // y con la nave en orbita se ve el planeta entero, .
-        double altitude…6187 tokens truncated…          DrawArc(point, cloudRadius, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, opacity * coverage), 3.0f, true);
+        double altitude = System.Math.Max(Sim.Altitude, 0.0);
+        double scale = size.Y * 0.45 / System.Math.Max(altitude + 14.0, 14.0) * Zoom;
+        scale = System.Math.Clamp(scale, 0.00002, 400.0);
+
+        // Se recuerda el marco exacto del dibujo: la inversa de pantalla a mundo
+        // tiene que usar estos mismos numeros, no una copia de la formula.
+        _flightCenter = center;
+        _flightScale = scale;
+        _flightReference = ship;
+        _hasFlightFrame = true;
+
+        DrawAtmosphereTint(body, scale, size);
+        DrawTerrain(body, ship, center, scale);
+        DrawVessel(Sim, ship, center, scale);
+        DrawDebris(Sim, ship, center, scale, size);
+        DrawCrew(Sim, ship, center, scale);
+
+        // Las demas naves de la flota, atenuadas: la activa manda.
+        if (Fleet is not null)
+        {
+            foreach (FlightSimulator other in Fleet)
+            {
+                if (!ReferenceEquals(other, Sim) && other.CurrentBody == Sim.CurrentBody)
+                {
+                    DrawVessel(other, ship, center, scale, new Color(1f, 1f, 1f, 0.55f));
+                    DrawDebris(other, ship, center, scale, size);
+                }
+            }
+        }
+    }
+
+    private void DrawStars(Vector2 size)
+    {
+        // Estrellas fijas generadas con una semilla constante: no parpadean
+        // entre fotogramas porque no dependen del tiempo.
+        var rng = new RandomNumberGenerator();
+        rng.Seed = 0x5F5EED;
+
+        for (int i = 0; i < 160; i++)
+        {
+            float x = rng.Randf() * size.X;
+            float y = rng.Randf() * size.Y;
+            float brightness = 0.25f + rng.Randf() * 0.65f;
+            float radius = rng.Randf() < 0.9f ? 1.0f : 1.8f;
+            DrawCircle(new Vector2(x, y), radius, new Color(brightness, brightness, brightness));
+        }
+    }
+
+    private void DrawAtmosphereTint(CelestialBody body, double scale, Vector2 size)
+    {
+        double density = body.AtmosphericDensity(System.Math.Max(Sim.AltitudeAboveSeaLevel, 0.0));
+        double surface = body.Atmosphere?.SurfaceDensity ?? 0.0;
+        if (density <= 0 || surface <= 0)
+        {
+            return;
+        }
+
+        float alpha = (float)System.Math.Clamp(density / surface * 0.35, 0.0, 0.35);
+        DrawRect(new Rect2(Vector2.Zero, size), new Color(0.20f, 0.45f, 0.90f, alpha));
+    }
+
+    private void DrawTerrain(CelestialBody body, Vec2d ship, Vector2 center, double scale)
+    {
+        // Si la superficie no entra en pantalla, no hay nada que dibujar.
+        double altitude = System.Math.Max(Sim.Altitude, 0.0);
+        if (altitude * scale > GetViewportRect().Size.Y * 3.0)
+        {
+            return;
+        }
+
+        double shipAngle = ship.AngleRadians;
+        double halfWidthMeters = GetViewportRect().Size.X / (2.0 * scale);
+        double span = System.Math.Min(System.Math.PI, halfWidthMeters / body.Radius * 1.25 + 0.002);
+
+        const int samples = 220;
+
+        // La geometria sale de SampleSurface: la misma cuenta que prueba
+        // `--mar-test`, sin pasar por pantalla.
+        SurfaceProfile profile = SampleSurface(Sim.World, body, shipAngle, span, samples);
+
+        var surface = new Vector2[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            surface[i] = ToScreen(
+                Vec2d.FromAngle(profile.Angles[i], profile.GroundRadius[i]),
+                ship, center, scale, shipAngle);
+        }
+
+        // Cierre del poligono por debajo, para rellenar el suelo solido.
+        double closure = ClosureRadius(body);
+        var polygon = new Vector2[samples + 2];
+        System.Array.Copy(surface, polygon, samples);
+        polygon[samples] = ToScreen(Vec2d.FromAngle(shipAngle + span, closure), ship, center, scale, shipAngle);
+        polygon[samples + 1] = ToScreen(Vec2d.FromAngle(shipAngle - span, closure), ship, center, scale, shipAngle);
+
+        Vector2[]? water = null;
+        if (profile.WaterRadius is double waterRadius)
+        {
+            water = new Vector2[samples + 2];
+
+            for (int i = 0; i < samples; i++)
+            {
+                water[i] = ToScreen(Vec2d.FromAngle(profile.Angles[i], waterRadius), ship, center, scale, shipAngle);
+            }
+
+            water[samples] = ToScreen(Vec2d.FromAngle(shipAngle + span, closure), ship, center, scale, shipAngle);
+            water[samples + 1] = ToScreen(Vec2d.FromAngle(shipAngle - span, closure), ship, center, scale, shipAngle);
+        }
+
+        // El orden importa y vive en SurfaceOrder: el mar va primero, como un
+        // sector de disco hasta la cota del agua, y el terreno se pinta despues,
+        // asi lo tapa donde esta mas alto y donde queda por debajo se ve el azul.
+        // Ese orden evita recortar poligonos a mano; si se invierte, el agua tapa
+        // el suelo. Lo fija la prueba `--mar-test`.
+        foreach (SurfaceLayer layer in SurfaceOrder)
+        {
+            switch (layer)
+            {
+                case SurfaceLayer.Water when water is not null:
+                    DrawColoredPolygon(water, WaterColor);
+                    break;
+                case SurfaceLayer.Ground:
+                    DrawColoredPolygon(polygon, GroundColor);
+                    break;
+            }
+        }
+
+        DrawPolyline(surface, SurfaceColor, 2.0f, true);
+    }
+
+    // -----------------------------------------------------------------------
+    // Superficie: geometria y orden de las capas
+    // -----------------------------------------------------------------------
+
+    /// <summary>Capa de superficie de la vista de vuelo.</summary>
+    internal enum SurfaceLayer
+    {
+        /// <summary>Mar, como sector de disco hasta la cota del agua.</summary>
+        Water,
+
+        /// <summary>Terreno solido; se pinta despues y tapa el agua donde esta mas alto.</summary>
+        Ground,
+    }
+
+    private static readonly SurfaceLayer[] SurfaceLayerOrder =
+    {
+        SurfaceLayer.Water,
+        SurfaceLayer.Ground,
+    };
+
+    /// <summary>
+    /// Orden en que <see cref="DrawTerrain"/> pinta las capas de superficie, y la
+    /// unica fuente de ese orden: el dibujo lo recorre en vez de llamar a las dos
+    /// capas por separado. Si el mar dejara de ir primero, el agua taparia el
+    /// suelo. Lo fija `--mar-test`.
+    /// </summary>
+    internal static IReadOnlyList<SurfaceLayer> SurfaceOrder => SurfaceLayerOrder;
+
+    /// <summary>
+    /// Cota del mar en metros desde el centro del cuerpo: radio mas nivel del
+    /// mar. Es el radio del sector de agua, o null si el cuerpo no tiene mar.
+    /// </summary>
+    internal static double? WaterRadius(CelestialBody body)
+        => body.SeaLevel is double level ? body.Radius + level : null;
+
+    /// <summary>
+    /// Radio del cierre inferior de los poligonos de superficie. El suelo solido
+    /// se rellena desde la superficie hasta aca, por debajo del mar y del terreno.
+    /// </summary>
+    internal static double ClosureRadius(CelestialBody body) => body.Radius * 0.9;
+
+    /// <summary>
+    /// Geometria de la superficie de la vista de vuelo, en metros desde el
+    /// centro del cuerpo. Una muestra por vertice, con el mismo angulo para el
+    /// terreno y el agua, que es lo que hace comparable a las dos capas.
+    /// </summary>
+    internal sealed class SurfaceProfile
+    {
+        internal SurfaceProfile(double[] angles, double[] groundRadius, double? waterRadius)
+        {
+            Angles = angles;
+            GroundRadius = groundRadius;
+            WaterRadius = waterRadius;
+        }
+
+        /// <summary>Angulo de cada muestra, en radianes.</summary>
+        internal IReadOnlyList<double> Angles { get; }
+
+        /// <summary>Radio del terreno en cada muestra: radio del cuerpo mas altura.</summary>
+        internal IReadOnlyList<double> GroundRadius { get; }
+
+        /// <summary>Cota del agua, igual para todas las muestras; null sin mar.</summary>
+        internal double? WaterRadius { get; }
+    }
+
+    /// <summary>
+    /// Muestrea el arco visible con la misma cuenta que usa el dibujo.
+    ///
+    /// Las alturas salen de un tramo generado a demanda. El paso se deriva del
+    /// ancho visible: es la separacion entre vertices cuantizada a una potencia
+    /// de dos menor o igual, asi que el tramo muestrea al menos tan fino como la
+    /// polilinea y la interpolacion del tramo nunca empeora el dibujo. Cuantizar
+    /// hacia abajo deja el paso estable ante cambios chicos de zoom (menos tramos
+    /// distintos en el cache) a costa de, como maximo, el doble de muestras por
+    /// tramo.
+    ///
+    /// No dibuja nada: por eso `--mar-test` puede comprobar el orden del mar y la
+    /// cota del agua sin una ventana ni un solo pixel.
+    /// </summary>
+    internal static SurfaceProfile SampleSurface(
+        SolarSystem system,
+        CelestialBody body,
+        double shipAngle,
+        double span,
+        int samples)
+    {
+        double window = 2.0 * span;
+        TerrainChunk chunk = system.GetTerrainChunk(body, shipAngle, window, ChunkStep(window, samples));
+
+        var angles = new double[samples];
+        var ground = new double[samples];
+
+        for (int i = 0; i < samples; i++)
+        {
+            double t = i / (double)(samples - 1);
+            double angle = shipAngle - span + 2.0 * span * t;
+            angles[i] = angle;
+            ground[i] = body.Radius + chunk.HeightAt(angle);
+        }
+
+        return new SurfaceProfile(angles, ground, WaterRadius(body));
+    }
+
+    /// <summary>
+    /// Dibuja una nave. Se le pasa el simulador para poder dibujar tambien las
+    /// otras naves de la flota, expresadas en el marco de la nave de referencia.
+    /// </summary>
+    private void DrawVessel(
+        FlightSimulator simulator,
+        Vec2d reference,
+        Vector2 center,
+        double scale,
+        Color? tint = null)
+    {
+        Ors.Core.Physics.RigidBody2D body = simulator.RigidBody;
+        double referenceAngle = reference.AngleRadians;
+        double cos = System.Math.Cos(body.Angle);
+        double sin = System.Math.Sin(body.Angle);
+        Vec2d com = body.LocalCenterOfMass;
+
+        // Las marcas son del dibujo de la nave activa: las otras naves de la
+        // flota recorren el mismo camino y no deben pisar lo que ve el jugador de
+        // su propia nave.
+        bool active = ReferenceEquals(simulator, Sim);
+        bool shrunk = false;
+
+        if (active)
+        {
+            _partMarks.Clear();
+            _vesselDots.Clear();
+        }
+
+        if (active)
+            DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
+
+        foreach (PartInstance part in simulator.Vessel.Parts)
+        {
+            if (!part.Attached)
+            {
+                continue;
+            }
+
+            double w = part.Definition.Width;
+            double h = part.Definition.Height;
+            if (part.Rotation % 2 == 1)
+            {
+                (w, h) = (h, w);
+            }
+
+            var corners = new Vector2[4];
+            var local = new[]
+            {
+                new Vec2d(part.GridX, part.GridY),
+                new Vec2d(part.GridX + w, part.GridY),
+                new Vec2d(part.GridX + w, part.GridY + h),
+                new Vec2d(part.GridX, part.GridY + h),
+            };
+
+            for (int i = 0; i < 4; i++)
+            {
+                // Punto local -> desplazamiento respecto del centro de masa
+                // -> giro de la nave -> mundo.
+                Vec2d fromCom = local[i] - com;
+                var rotated = new Vec2d(
+                    fromCom.X * cos - fromCom.Y * sin,
+                    fromCom.X * sin + fromCom.Y * cos);
+
+                corners[i] = ToScreen(body.Position + rotated, reference, center, scale, referenceAngle);
+            }
+
+            Color color = PartColorOf(part);
+
+            // Una pieza que en pantalla no llega a un pixel no se le entrega al
+            // triangulador: ver MinPartSidePixels. La nave no desaparece, se
+            // pinta como punto unas lineas mas abajo.
+            if (ShortSideOf(corners) < MinPartSidePixels)
+            {
+                shrunk = true;
+                continue;
+            }
+
+            if (active && ShowCivilFlightArt && part.ParachuteDeployed)
+                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
+            if (!DrawCivilFlightProfile(part, corners, tint ?? Colors.White))
+                DrawColoredPolygon(corners, color);
+            else
+                DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
+
+            if (active)
+            {
+                _partMarks.Add(new PartMark(part.Id, color, corners));
+            }
+        }
+
+        // Marcador del centro de masa: ayuda a entender por que la nave gira.
+        Vector2 comScreen = ToScreen(body.Position, reference, center, scale, referenceAngle);
+        DrawCircle(comScreen, 2.0f, ShipColor);
+
+        if (shrunk)
+        {
+            // La nave entera ocupa menos que un pixel: se dibuja un punto del
+            // color con el que se pinta la nave. Es un circulo, no un poligono,
+            // asi que no pasa por el triangulador y no puede fallar.
+            Color dotColor = tint ?? ShipColor;
+            DrawCircle(comScreen, VesselDotPixels, dotColor);
+
+            if (active)
+            {
+                _vesselDots.Add(new VesselDot(comScreen, VesselDotPixels, dotColor));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Dibuja al tripulante que esta afuera. Es una figura chica y clara: en el
+    /// vacio, un punto apenas visible no se distingue de una estrella.
+    ///
+    /// La figura muestra su actitud con un tramo corto que sale del cuerpo y
+    /// apunta hacia donde mira. <see cref="CrewMember.Angle"/> es absoluto, en el
+    /// mundo, mientras que el marco del dibujo esta girado por la vertical local
+    /// del punto de referencia; por eso la marca no se calcula en pantalla: se
+    /// arma como un punto del mundo por delante del tripulante y la proyecta
+    /// <see cref="ToScreen"/>, que es la que resta la rotacion del marco, igual
+    /// que las piezas en <see cref="DrawVessel"/>. Restarla tambien aca la
+    /// restaria dos veces y la marca giraria junto con la nave.
+    /// </summary>
+    private void DrawCrew(FlightSimulator simulator, Vec2d reference, Vector2 center, double scale)
+    {
+        CrewMember? outside = CrewRoster.Of(simulator.Vessel).Outside;
+
+        if (outside is null || outside.State != CrewState.OnEva)
+        {
+            return;
+        }
+
+        double referenceAngle = reference.AngleRadians;
+        Vector2 point = ToScreen(outside.Position, reference, center, scale, referenceAngle);
+        var suitColor = new Color(0.98f, 0.86f, 0.60f);
+
+        // La actitud se dibuja antes que el cuerpo, para que el disco tape el
+        // arranque del tramo. La longitud se pide en pixeles y se lleva a metros
+        // con la escala del cuadro: la marca mide lo mismo de cerca y de lejos.
+        // La direccion sale de Vec2d.FromAngle(outside.Angle), la misma
+        // convencion antihoraria de AngularVelocity, sin ningun cambio de signo.
+        const double markPixels = 10.0;
+        Vec2d markTip = outside.Position + Vec2d.FromAngle(outside.Angle) * (markPixels / scale);
+        DrawLine(point, ToScreen(markTip, reference, center, scale, referenceAngle), suitColor, 2.0f, true);
+
+        DrawCircle(point, 4.0f, suitColor);
+        DrawCircle(point, 6.5f, new Color(0.98f, 0.86f, 0.60f, 0.30f));
+    }
+
+    /// <summary>
+    /// Dibuja los escombros que se desprendieron de una nave.
+    ///
+    /// Son restos, no una nave: se dibujan apagados, sin marcador de centro de
+    /// masa y sin responder a los controles. Cada escombro tiene su propio
+    /// cuerpo, asi que se dibuja centrado en su posicion y girado por su angulo.
+    /// </summary>
+    private void DrawDebris(FlightSimulator simulator, Vec2d reference, Vector2 center, double scale, Vector2 size)
+    {
+        double referenceAngle = reference.AngleRadians;
+
+        foreach (Debris debris in simulator.Debris)
+        {
+            PartInstance part = debris.Part;
+            Ors.Core.Physics.RigidBody2D body = debris.Body;
+
+            double w = part.Definition.Width;
+            double h = part.Definition.Height;
+            if (part.Rotation % 2 == 1)
+            {
+                (w, h) = (h, w);
+            }
+
+            if (!TryDebrisProjection(body.Position, body.Angle, w, h, reference, referenceAngle,
+                    center, scale, size, out Vector2[]? corners))
+            {
+                ObserveDebrisPrecisionWitness(body.Position, body.Angle, w, h, reference, referenceAngle, center, scale, size);
+                continue;
+            }
+
+            Color color = PartColorOf(part);
+            if (!DrawCivilFlightProfile(part, corners!, new Color(.68f, .68f, .68f, .85f)))
+                DrawColoredPolygon(corners!, new Color(color.R * 0.6f, color.G * 0.6f, color.B * 0.6f, 0.85f));
+        }
+    }
+
+    /// <summary>
+    /// Color con el que se pinta una pieza: el propio de la instancia, o el del
+    /// catalogo si no tiene. La regla vive en <see cref="PartColors.Of"/>, la
+    /// misma que usa el editor, para que una pieza pintada en el editor salga
+    /// pintada igual en el vuelo.
+    /// </summary>
+    private static Color PartColorOf(PartInstance part) => PartColors.Of(part);
+
+    /// <summary>
+    /// Lado menor, en pixeles, de un cuadrilatero de pantalla escrito en el orden
+    /// de <see cref="DrawVessel"/>: 0-1 es un lado y 0-3 el otro. Es la cuenta
+    /// que decide si el poligono se le puede entregar al motor; ver
+    /// <see cref="MinPartSidePixels"/>.
+    /// </summary>
+    internal static float ShortSideOf(Vector2[] quad)
+    {
+        float along = (quad[1] - quad[0]).Length();
+        float across = (quad[3] - quad[0]).Length();
+        return Mathf.Min(along, across);
+    }
+
+    // -----------------------------------------------------------------------
+    // Vista del sistema
+    // -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Dibuja el nivel actual del sistema: el cuerpo donde estas y sus hijos
+    /// directos, con sus orbitas. En orbita terrestre se ve Tierra y Luna; en
+    /// orbita heliocentrica, todos los planetas.
+    ///
+    /// Las posiciones son reales; los tamanios son esquematicos, porque en un
+    /// cuadro de 10^11 metros el Sol y un asteroide no comparten escala.
+    /// </summary>
+    private void DrawSystemView(Vector2 size)
+    {
+        var frame = GetSystemFrame(size);
+        LastDrawnSystemFocus = frame.Focus.CodeName;
+        _lastDrawnSystemOrbits.Clear();
+        Vector2 center = SystemCenter(size);
+
+        // Orbitas de los hijos directos, congeladas respecto del padre. El
+        // recorrido sale de la consulta del mundo y no del orden de insercion:
+        // asi un hijo nunca se dibuja antes que su padre, aunque el sistema se
+        // haya armado al reves. Entre hermanos la consulta conserva el orden de
+        // declaracion (ver SolarSystem.BodiesByDepth), asi que el dibujo queda
+        // igual que antes.
+        foreach (CelestialBody body in Sim.World.BodiesByDepth())
+        {
+            if (body.Parent != frame.Focus || body.Orbit is null || body.Orbit.Period <= 0)
+            {
+                continue;
+            }
+
+            const int samples = 128;
+            var points = new Vector2[samples];
+
+            for (int i = 0; i < samples; i++)
+            {
+                double time = Sim.Time + body.Orbit.Period * i / samples;
+                points[i] = Project(
+                    frame.PositionOf(frame.Focus) + body.Orbit.PositionAt(time),
+                    center,
+                    frame.Scale);
+            }
+
+            DrawPolyline(points, new Color(0.32f, 0.42f, 0.58f, 0.5f), 1.0f, true);
+            _lastDrawnSystemOrbits.Add(body.CodeName);
+        }
+
+        // Cuerpos, en el mismo orden que las orbitas: la consulta pone al padre
+        // antes que al hijo y deja a los hermanos en el orden en que se declararon.
+        foreach (CelestialBody body in Sim.World.BodiesByDepth())
+        {
+            bool isFocus = body == frame.Focus;
+            bool isChild = body.Parent == frame.Focus;
+
+            if (!isFocus && !isChild)
+            {
+                continue;
+            }
+
+            Vector2 point = Project(frame.PositionOf(body), center, frame.Scale);
+            float radius = SystemMapFrame.PixelRadius(body);
+            if (SystemExplorerEnabled && !isFocus) radius = Mathf.Min(radius, 5);
+
+            // Los anillos van antes del disco para que el cuerpo los tape en el
+            // centro: son datos del nucleo y hasta ahora no los dibujaba nadie.
+            if (Features.HasRing(body.CodeName))
+            {
+                PlanetRing? ring = Features.RingFor(body.CodeName);
+
+                if (ring is not null)
+                {
+                    float inner = radius * (float)(ring.InnerRadius / body.Radius);
+                    float outer = radius * (float)(ring.OuterRadius / body.Radius);
+                    var ringColor = new Color(ring.Color.R, ring.Color.G, ring.Color.B, (float)ring.Opacity);
+                    DrawArc(point, (inner + outer) * 0.5f, 0, Mathf.Tau, 48, ringColor, System.Math.Max(1.0f, outer - inner), true);
+                }
+            }
+
+            DrawMapBodyDisc(body, point, radius, size);
+
+            // La capa de nubes se dibuja como un anillo de borde y no como un
+            // disco: un disco relleno taparia el planeta, y aca no hay texturas
+            // para imitar el sprite frontal de la referencia. El borde marca la
+            // altura de la capa sobre la superficie, con un minimo en pixeles
+            // para que a escala de mapa no se pierda (ver mas abajo).
+            //
+            // La cobertura es densidad, no oclusion: con cobertura parcial solo
+            // se insinua un halo; el disco relleno queda reservado al caso en
+            // que la capa cubre el planeta entero.
+            if (Features.HasClouds(body.CodeName))
+            {
+                CloudLayer? layer = Features.CloudsFor(body.CodeName);
+
+                if (layer is not null)
+                {
+                    // Separacion radial de la capa respecto del limbo, en
+                    // pixeles. La escala de tamanios del mapa es esquematica
+                    // (ver SystemMapFrame.PixelRadius): con la Tierra dibujada
+                    // en 16 px, los 3000 m de la capa en Normal sobre 6371 km de
+                    // radio dan 0.0075 px y el halo queda pegado al limbo. Por
+                    // eso el desplazamiento se dibuja con un piso: 2.5 px dejan el
+                    // borde interno de la pasada ancha -3 px de grosor, centrada
+                    // en el anillo- a 1 px del disco, que es lo que hace leer la
+                    // capa como una capa aparte.
+                    //
+                    // Se toma el maximo y no el piso a secas para que la altura
+                    // fisica mande cuando el cuerpo se dibuje mas grande: recien
+                    // a unos 5300 px de radio la capa real supera esos 2.5 px.
+                    // La decision es de dibujo, no de fisica: ni el modelo ni el
+                    // valor de altura cambian.
+                    const float minCloudOffsetPixels = 2.5f;
+                    float cloudOffset = Mathf.Max(
+                        radius * (float)(layer.Height / body.Radius),
+                        minCloudOffsetPixels);
+                    float cloudRadius = radius + cloudOffset;
+                    float opacity = (float)layer.Opacity;
+                    float coverage = (float)layer.Coverage;
+
+                    if (coverage >= 1.0f)
+                    {
+                        DrawCircle(point, cloudRadius, new Color(1.0f, 1.0f, 1.0f, opacity));
+                    }
+
+                    // Una pasada ancha y tenue lleva la cobertura; la pasada
+                    // fina y plena dibuja el borde de la capa.
+                    DrawArc(point, cloudRadius, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, opacity * coverage), 3.0f, true);
                     DrawArc(point, cloudRadius, 0, Mathf.Tau, 48, new Color(1.0f, 1.0f, 1.0f, opacity), 1.5f, true);
                 }
             }
