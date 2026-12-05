@@ -30,7 +30,8 @@ public partial class WorldRenderer
             if (!(fraction > .001)) continue;
             bool rear = i is 1 or 3;
             float width = frame.Size.X;
-            var shape = RecoveryFloatBags.Shape(part, i, fraction);
+            var shape = RecoveryFloatBags.Shape(part, i, fraction,
+                RecoveryFloatBags.NeedsWideSupport(sim.Vessel, part));
             float sx = width / (float)part.Definition.Width, sy = frame.Size.Y / (float)part.Definition.Height;
             var anchor = frame.Center + right * ((float)shape.AnchorX * sx) + nose * ((float)shape.AnchorY * sy);
             var balloon = frame.Center + right * ((float)shape.X * sx) + nose * ((float)shape.Y * sy);
