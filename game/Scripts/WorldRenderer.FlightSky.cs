@@ -56,7 +56,7 @@ public partial class WorldRenderer
     {
         float horizon = Mathf.SmoothStep(.12f, .94f, v);
         Color dark = new(.024f, .039f, .088f);
-        Color blue = new(.035f + .17f * horizon, .09f + .27f * horizon, .19f + .32f * horizon);
+        Color blue = new(.145f + .095f * horizon, .265f + .115f * horizon, .425f + .105f * horizon);
         Color result = dark.Lerp(blue, sky.Day);
         // El resplandor atmosférico nace cerca del horizonte del lado del Sol,
         // sin círculo de lente ni elementos que invadan el centro de la nave.
@@ -74,7 +74,10 @@ public partial class WorldRenderer
         result.R += soft;
         result.G += soft * 1.15f;
         result.B += soft * 1.3f;
-        result.A = sky.Thickness * (.24f + .73f * Mathf.Max(sky.Day, sky.Dusk * .85f));
+        // Con el Sol alto, la dispersión de la capa baja oculta el campo estelar.
+        // En altura vuelve a transparentar gradualmente, hasta el vacío original.
+        float baseAlpha = sky.Thickness * (.24f + .76f * Mathf.Max(sky.Day, sky.Dusk * .85f));
+        result.A = 1 - (1 - baseAlpha) * (1 - sky.Day * Mathf.SmoothStep(.70f, .94f, sky.Thickness));
         return result;
     }
 
@@ -110,6 +113,7 @@ public partial class WorldRenderer
         // Una orden y una malla indexada reutilizada: sin texturas, lectura GPU ni recursos por fotograma.
         RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), FlightSkyIndices, _flightSkyVertices, _flightSkyGrid);
         FlightSkyDrawsForTest++;
+        PaintFlightClouds(body, position, altitude, size, sky);
     }
 
     private static int[] BuildFlightSkyIndices()

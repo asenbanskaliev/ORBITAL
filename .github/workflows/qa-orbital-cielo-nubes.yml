@@ -1,0 +1,91 @@
+name: ORBITAL · Nubes y luz del cielo de Tierra en Windows
+on:
+  push:
+    branches: [candidate/orbital-cielo-nubes-tierras-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa-earth-flight-clouds-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar un solo ejecutable Windows
+        id: export
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          if (!(Test-Path -LiteralPath $godot)) { throw "No se encontró Godot Mono: $godot" }
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-qa-flight-sky')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($out.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-qa-flight-sky.sha256')
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_COMBINED_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Contrastar día, ocaso, noche, vacío y coste de render
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'orbital-cielo-nubes-evidence').FullName
+          $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-flight-sky-profile')).FullName
+          $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+          $env:ORS_FLIGHT_SKY_OUT=$out
+          $log = Join-Path $out 'vuelo-cielo.log'
+          $p = Start-Process -FilePath $env:ORS_VISUAL_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_VISUAL_EXE) -PassThru `
+            -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',('"{0}"' -f $log),'--','--flight-sky-test')
+          try {
+            if (!$p.WaitForExit(210000)) { throw 'Tiempo agotado para el banco del cielo de vuelo.' }
+            $p.Refresh()
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($p.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)' -or
+                @(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 39) { throw 'Banco nativo incompleto.' }
+            foreach ($size in @('720es','960es','1080en')) {
+              if ($trace -notmatch "FLIGHTSKY OK $size day=True duskDirection=True night=True pause=True vacuum=True moon=True flightSame=True contrast=.* perf=True" -or
+                  $trace -notmatch "FLIGHTCLOUDS OK $size dosPlanos=True bajaCota=True lunaIntacta=True" -or
+                  $trace -notmatch "FLIGHTSKY PERF $size A1=.* B1=.* B2=.* A2=") { throw "No se verificó $size." }
+            }
+          } finally {
+            if (!$p.HasExited) { $p.Kill($true); $null=$p.WaitForExit(5000) }
+            $p.Dispose()
+          }
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ors-qa-flight-sky.sha256')
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre capturas.' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+          $after | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar capturas nativas y huellas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-cielo-nubes-windows
+          path: orbital-cielo-nubes-evidence/
+          if-no-files-found: warn
+          retention-days: 7

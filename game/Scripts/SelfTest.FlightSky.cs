@@ -37,10 +37,10 @@ public static partial class SelfTest
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
             Engine.MaxFps = 120;
 
-            foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(1920, 1080) })
+            foreach (var size in new[] { new Vector2I(1280, 720), new Vector2I(960, 540), new Vector2I(1920, 1080) })
             {
-                string mode = size.Y == 720 ? "720es" : "1080en";
-                Localization.SetLanguage(size.Y == 720 ? Language.Spanish : Language.English);
+                string mode = size.Y == 720 ? "720es" : size.Y == 540 ? "960es" : "1080en";
+                Localization.SetLanguage(size.Y == 1080 ? Language.English : Language.Spanish);
                 tree.Root.ContentScaleSize = size;
                 tree.Root.Size = size;
                 await Frames(12);
@@ -49,9 +49,20 @@ public static partial class SelfTest
                 map.FlightSkyUsePreviousForTest = true;
                 using var baseline = await Capture("anterior");
                 map.FlightSkyUsePreviousForTest = false;
+                map.FlightCloudsDisabledForTest = true;
+                using var bare = await Capture("dia-solo-gradiente");
+                map.FlightCloudsDisabledForTest = false;
                 using var day = await Capture("dia");
+                int cloudPixels = CloudDelta(bare, day);
+                Need(cloudPixels > size.X * size.Y * .035 && cloudPixels < size.X * size.Y * .55
+                    && map.FlightCloudTexturesForTest == 2,
+                    $"No se ven estratos discretos o no se reutilizan las texturas: {cloudPixels} píxeles.");
+                for (int ix = 1; ix < 9; ix++)
+                    Need(Sample(bare, ix / 10.0, .99).IsEqualApprox(Sample(day, ix / 10.0, .99)),
+                        "Las nubes alteraron agua o terreno.");
                 Need(Sample(day, .49, .72).B > Sample(day, .49, .14).B + .07f
                     && !baseline.GetData().AsSpan().SequenceEqual(day.GetData()), "No aparece el gradiente de día.");
+                Need(Sample(bare, .45, .05).B > .33f, "El cielo diurno sigue pareciendo un fondo nocturno.");
                 Need(Sample(baseline, .5, .99).IsEqualApprox(Sample(day, .5, .99)), "Cambió la capa de agua o tierra.");
                 Need(state.Equals(Snapshot()), "El fondo alteró el vuelo.");
                 tree.Paused = true;
@@ -65,19 +76,58 @@ public static partial class SelfTest
                 var later = Flight(earth, 0, time: map.Sim.Time + 450);
                 var skyLater = WorldRenderer.ResolveFlightSky(earth, later.RigidBody.Position, later.AltitudeAboveSeaLevel, later.Time);
                 Need(Math.Abs(WorldRenderer.FlightSkyAt(skyBefore, .42f, .85f).B
-                    - WorldRenderer.FlightSkyAt(skyLater, .42f, .85f).B) > .001f, "Las capas no siguen el reloj.");
+                    - WorldRenderer.FlightSkyAt(skyLater, .42f, .85f).B) > .001f, "La bruma no sigue el reloj.");
+                var skySim = map.Sim;
+                var cloudNear = WorldRenderer.ResolveFlightCloudLayer(earth, skySim.RigidBody.Position,
+                    skySim.AltitudeAboveSeaLevel, skySim.Time, skyBefore, true);
+                var cloudFar = WorldRenderer.ResolveFlightCloudLayer(earth, skySim.RigidBody.Position,
+                    skySim.AltitudeAboveSeaLevel, skySim.Time, skyBefore, false);
+                var nearLater = WorldRenderer.ResolveFlightCloudLayer(earth, skySim.RigidBody.Position,
+                    skySim.AltitudeAboveSeaLevel, skySim.Time + 1, skyBefore, true);
+                var farLater = WorldRenderer.ResolveFlightCloudLayer(earth, skySim.RigidBody.Position,
+                    skySim.AltitudeAboveSeaLevel, skySim.Time + 1, skyBefore, false);
+                double parallaxNear = Math.Abs(Math.IEEERemainder(nearLater.Phase - cloudNear.Phase, 1));
+                double parallaxFar = Math.Abs(Math.IEEERemainder(farLater.Phase - cloudFar.Phase, 1));
+                Need(parallaxNear > parallaxFar * 1.5 && parallaxFar > 0
+                    && cloudNear.Top > cloudFar.Top && cloudNear.Opacity > cloudFar.Opacity,
+                    "No se separaron los estratos por profundidad y movimiento.");
+                // Mantener el fixture lejos de la costura angular del terreno sin tocar su perfil.
+                double lowTime = Enumerable.Range(0, 12).Select(i => 2700d + i * 365.25 / 12 * 86400)
+                    .First(t => (bodies.Root.SolarSystemPosition(t) - earth.SolarSystemPosition(t)).AngleRadians is > .20 and < 2.90);
+                map.Sim = Flight(earth, 0, time: lowTime, clearance: 18, surfaceAnchored: true);
+                map.FlightCloudsDisabledForTest = true;
+                using var lowBare = await Capture("nave-baja-cota-solo-gradiente");
+                map.FlightCloudsDisabledForTest = false;
+                using var low = await Capture("nave-baja-cota");
+                Need(map.Sim.Altitude < 25 && CloudDelta(lowBare, low) > size.X * size.Y * .012,
+                    "No se ven nubes desde los 18 m sobre la superficie.");
                 map.Sim = Flight(earth, Math.PI / 2);
                 using var duskLeft = await Capture("ocaso-izquierda");
                 map.Sim = Flight(earth, -Math.PI / 2);
+                map.FlightCloudsDisabledForTest = true;
+                using var duskBare = await Capture("ocaso-derecha-solo-gradiente");
+                map.FlightCloudsDisabledForTest = false;
                 using var duskRight = await Capture("ocaso-derecha");
+                Need(CloudDelta(duskBare, duskRight) > size.X * size.Y * .012,
+                    "No se ven nubes del lado del ocaso.");
                 float Warm(Image image, double x) { Color c = Sample(image, x, .72); return c.R - c.B; }
                 Need(Warm(duskLeft, .22) > Warm(duskLeft, .78) + .025f
                     && Warm(duskRight, .78) > Warm(duskRight, .22) + .025f, "El ocaso no sigue al Sol.");
                 map.Sim = Flight(earth, Math.PI);
                 using var night = await Capture("noche");
                 Need(Luminance(Sample(night, .5, .72)) * 3 < Luminance(Sample(day, .5, .72)), "La noche no se distingue.");
+                map.Sim = Flight(earth, 0, earth.AtmosphereHeight * .29);
+                using var middle = await Capture("estrato-alto");
+                var middleSim = map.Sim;
+                var middleSky = WorldRenderer.ResolveFlightSky(earth, middleSim.RigidBody.Position, middleSim.AltitudeAboveSeaLevel, middleSim.Time);
+                Need(WorldRenderer.ResolveFlightCloudLayer(earth, middleSim.RigidBody.Position, middleSim.AltitudeAboveSeaLevel, middleSim.Time, middleSky, true).Opacity == 0
+                    && WorldRenderer.ResolveFlightCloudLayer(earth, middleSim.RigidBody.Position, middleSim.AltitudeAboveSeaLevel, middleSim.Time, middleSky, false).Opacity > 0,
+                    "Los dos estratos no se atenúan en alturas distintas.");
                 map.Sim = Flight(earth, 0, earth.AtmosphereHeight * .74);
+                await Frames(3);
+                int cloudDrawsAtEdge = map.FlightCloudDrawsForTest;
                 using var upper = await Capture("borde");
+                Need(map.FlightCloudDrawsForTest == cloudDrawsAtEdge, "Las nubes perduran hasta el borde atmosférico.");
                 Need(Luminance(Sample(upper, .49, .72)) < Luminance(Sample(day, .49, .72)), "No se atenúa el fondo con la altura.");
                 map.Sim = Flight(earth, 0, earth.AtmosphereHeight * 1.2);
                 await CheckVacuum("vacio");
@@ -85,7 +135,7 @@ public static partial class SelfTest
                 await CheckVacuum("luna");
 
                 float minContrast = float.MaxValue;
-                foreach (Image image in new[] { day, duskLeft, duskRight, night, upper })
+                foreach (Image image in new[] { day, low, duskLeft, duskRight, night, middle, upper })
                 for (int ix = 1; ix < 10; ix++)
                 for (int iy = 1; iy < 8; iy++)
                 {
@@ -102,13 +152,15 @@ public static partial class SelfTest
                 GD.Print($"FLIGHTSKY PERF {mode} A1={a1:F2} B1={b1:F2} B2={b2:F2} A2={a2:F2}");
                 Need(skyP95 <= Math.Max(33.34, baselineP95 + 4), $"Coste p95 no aceptable: {skyP95:F2} ms frente a {baselineP95:F2}.");
                 GD.Print($"FLIGHTSKY OK {mode} day=True duskDirection=True night=True pause=True vacuum=True moon=True flightSame=True contrast={minContrast:F2} perf=True");
+                GD.Print(FormattableString.Invariant($"FLIGHTCLOUDS OK {mode} dosPlanos=True bajaCota=True lunaIntacta=True pixels={cloudPixels} deriva={parallaxNear:F5}/{parallaxFar:F5} texturas=2"));
 
                 async Task CheckVacuum(string title)
                 {
                     await Frames(4);
-                    int draws = map.FlightSkyDrawsForTest;
+                    int draws = map.FlightSkyDrawsForTest, cloudDraws = map.FlightCloudDrawsForTest;
                     using var next = await Capture(title);
-                    Need(map.FlightSkyDrawsForTest == draws, "Se dibuja bruma en el vacío o en la Luna.");
+                    Need(map.FlightSkyDrawsForTest == draws && map.FlightCloudDrawsForTest == cloudDraws,
+                        "Se dibuja bruma o nubes en el vacío o en la Luna.");
                     map.FlightSkyUsePreviousForTest = true;
                     using var old = await Capture(null);
                     map.FlightSkyUsePreviousForTest = false;
@@ -129,16 +181,20 @@ public static partial class SelfTest
             }
 
             tree.Quit(0); return;
-            FlightSimulator Flight(CelestialBody body, double relative, double altitude = 0, double time = 2700)
+            FlightSimulator Flight(CelestialBody body, double relative, double altitude = 0, double time = 2700,
+                double clearance = 580, bool surfaceAnchored = false)
             {
                 var sunlight = bodies.Root.SolarSystemPosition(time) - body.SolarSystemPosition(time);
                 double angle = sunlight.AngleRadians + relative;
                 // El radio nominal no es el suelo. Preparamos una cámara que de verdad mira sobre la superficie.
-                double radius = Math.Max(body.Radius + altitude, bodies.SurfaceRadiusAt(body, angle) + 580);
-                var p = Vec2d.FromAngle(angle, radius);
+                double theta = Vec2d.FromAngle(angle).AngleRadians;
+                // Usar el mismo dominio angular que FlightSimulator.Altitude.
+                double surface = bodies.SurfaceRadiusAt(body, MathUtil.PositiveAngle(theta));
+                double radius = surfaceAnchored ? surface + clearance : Math.Max(body.Radius + altitude, surface + clearance);
+                var p = Vec2d.FromAngle(theta, radius);
                 var sim = new FlightSimulator(bodies, DemoRocket.Build(), body, new OrbitalState(time, p, Vec2d.FromAngle(angle, -20)));
                 sim.RigidBody.Angle = angle - Math.PI / 2;
-                Need(sim.Altitude >= 579.9, "El observador del cielo está debajo de la superficie.");
+                Need(sim.Altitude >= clearance - .1, "El observador del cielo está debajo de la superficie.");
                 return sim;
             }
             object Snapshot() => (map.Sim.Time, map.Sim.RigidBody.Position, map.Sim.RigidBody.Velocity, map.Sim.RigidBody.Angle);
@@ -167,6 +223,17 @@ public static partial class SelfTest
         }
         catch (Exception e) { GD.PrintErr("FLIGHTSKY FALLO " + e); tree.Quit(1); }
         finally { map?.QueueFree(); }
+
+        static int CloudDelta(Image a, Image b)
+        {
+            var left = a.GetData();
+            var right = b.GetData();
+            int differences = 0;
+            for (int i = 0; i < left.Length; i += 4)
+                if (Math.Abs(left[i] - right[i]) + Math.Abs(left[i + 1] - right[i + 1]) + Math.Abs(left[i + 2] - right[i + 2]) >= 10)
+                    differences++;
+            return differences;
+        }
 
         static Color Sample(Image image, double x, double y) => image.GetPixel((int)(image.GetWidth() * x), (int)(image.GetHeight() * y));
         static float Luminance(Color color)
