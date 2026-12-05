@@ -188,7 +188,7 @@ public class SaveVersionTests
     public void MetadatosDeVersionNoSoportada_NoSeAplicanAntesDeCargar(int version)
     {
         string json = $$"""
-            {"Version":{{version}},"BodyCodeName":"Earth","World":{"Difficulty":"Hard","TerrainSeed":4242},
+            {"Version":{{{version}}},"BodyCodeName":"Earth","World":{"Difficulty":"Hard","TerrainSeed":4242},
              "Tutorials":{"CompletedTutorials":["flight"]},"Vessel":{"Parts":[{"DefinitionId":"capsule_small"}]}}
             """;
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(json));
@@ -197,7 +197,7 @@ public class SaveVersionTests
 
         string fleet = $$"""
             {"Version":1,"World":{"Difficulty":"Hard","TerrainSeed":4242},
-             "Tutorials":{"CompletedTutorials":["flight"]},"Vessels":[{"Version":6},{"Version":{{version}}}]}
+             "Tutorials":{"CompletedTutorials":["flight"]},"Vessels":[{"Version":6},{"Version":{{{version}}}}]}
             """;
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadWorld(fleet));
         Assert.Throws<SaveGameException>(() => SaveGameService.ReadTutorials(fleet));
@@ -227,7 +227,7 @@ public class SaveVersionTests
     {
         // Muestras mínimas del contrato histórico, no archivos de jugadores.
         string json = $$"""
-            {"Version":{{version}},"Time":123.456,"BodyCodeName":"Earth","PositionX":7000000.25,
+            {"Version":{{{version}}},"Time":123.456,"BodyCodeName":"Earth","PositionX":7000000.25,
              "PositionY":25.5,"VelocityX":-0.125,"VelocityY":1500.75,"Mode":"Physics",
              "Vessel":{"Name":"Nave de prueba","Parts":[{"DefinitionId":"capsule_small"}]}}
             """;
