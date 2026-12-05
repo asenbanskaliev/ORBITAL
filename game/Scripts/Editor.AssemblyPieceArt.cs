@@ -150,13 +150,17 @@ public partial class Editor
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         Click(tank.GetGlobalRect().GetCenter());
         Require(_selected.Id == tankId, "El clic de catálogo no eligió el depósito.");
+        // La simetría arranca activada; la prueba monta una sola pieza.
+        if (_symmetry)
+            PressKey(Key.X);
+        Require(!_symmetry, "La prueba necesita colocación sin simetría.");
         PressKey(Key.R);
         Vector2 cell = ToScreen(1.5, 3.5);
         var ids = _vessel.Parts.Select(p => p.Id).ToHashSet();
         Click(cell);
-        var turned = _vessel.Parts.SingleOrDefault(p => !ids.Contains(p.Id));
-        Require(turned is not null && turned.Definition.Id == tankId && turned.Rotation == 1
-            && turned.GridX == 1 && turned.GridY == 3 && _vessel.Validate().IsValid,
+        var placed = _vessel.Parts.Where(p => !ids.Contains(p.Id)).ToArray();
+        Require(placed.Length == 1 && placed[0].Definition.Id == tankId && placed[0].Rotation == 1
+            && placed[0].GridX == 1 && placed[0].GridY == 3 && _vessel.Validate().IsValid,
             "Falló el clic de colocación del depósito girado.");
         using Image rotated = await CaptureEditorPieceArt("deposito-girado");
         Vector2 cursor = GetViewport().GetFinalTransform() * cell;
