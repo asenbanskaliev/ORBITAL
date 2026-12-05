@@ -30,11 +30,8 @@ internal static class OceanHydrodynamics
             double height = turned ? part.Definition.Width : part.Definition.Height;
             Vec2d offset = (part.LocalCenter - rigid.LocalCenterOfMass).Rotate(rigid.Angle);
             outerReach = Math.Max(outerReach, offset.Magnitude + Math.Sqrt(width * width + height * height) * .5);
-            // Cada banda tiene mitad del ancho, altura y volumen proporcionales.
-            // Se proyecta su alto sobre la radial para funcionar con naves giradas.
-            double thickness = Math.Abs(Vec2d.Dot(across, up)) * width * .5
-                + Math.Abs(Vec2d.Dot(along, up)) * height;
-            if (thickness <= 0) continue;
+            // Dos bandas por pieza; se recortan por separado contra el agua local.
+            if (!(width > 0 && height > 0)) continue;
             double stripVolume = part.Definition.Volume * Buoyancy.HullDepth * .5;
             double stripMass = rigid.Mass * (stripVolume / volume);
             for (int side = -1; side <= 1; side += 2)
@@ -44,19 +41,63 @@ internal static class OceanHydrodynamics
                 double angle = point.AngleRadians;
                 if (!world.IsWaterAt(body, angle)) continue;
                 double water = seaRadius + (waves ? OceanSurface.HeightOffset(body, seaRadius, angle, time) : 0);
-                double wet = MathUtil.Clamp01(.5 + (water - point.Magnitude) / thickness);
+                var immersed = SubmergedStrip(across * (width * .25), along * (height * .5),
+                    point.Normalized, water - point.Magnitude);
+                double wet = immersed.Fraction;
                 if (wet <= 0) continue;
                 submergedVolume += wet * stripVolume;
                 double lift = Math.Min(stripVolume * Buoyancy.SeaWaterDensity, stripMass * MaxBuoyantWeight)
                     * wet * gravity;
-                Vec2d relative = rigid.Velocity + lever.Perpendicular * rigid.AngularVelocity
-                    - CoRotation.VelocityAt(body, point);
+                Vec2d center = point + immersed.Center;
+                Vec2d relative = rigid.VelocityAtPoint(center) - CoRotation.VelocityAt(body, center);
                 Vec2d force = point.Normalized * lift + WaterDrag(relative, stripMass, wet);
-                if (MathUtil.IsFinite(force)) rigid.AddForceAtPosition(force, point);
+                if (MathUtil.IsFinite(force)) rigid.AddForceAtPosition(force, center);
             }
         }
 
         return (outerReach, submergedVolume);
+    }
+
+    // Recorta el rectángulo de la banda con el plano local del agua.
+    // Se usan coordenadas relativas para evitar pérdida de precisión a escala planetaria.
+    // El empuje se aplica en el centroide de la región realmente sumergida.
+    internal static (double Fraction, Vec2d Center) SubmergedStrip(
+        Vec2d halfWidth, Vec2d halfHeight, Vec2d up, double depth)
+    {
+        if (!MathUtil.IsFinite(depth)) return default;
+        double totalArea = 4 * Vec2d.Cross(halfWidth, halfHeight);
+        if (!(totalArea > 0) || !MathUtil.IsFinite(totalArea)) return default;
+        Span<Vec2d> corners = stackalloc Vec2d[4];
+        corners[0] = -halfWidth - halfHeight;
+        corners[1] = halfWidth - halfHeight;
+        corners[2] = halfWidth + halfHeight;
+        corners[3] = -halfWidth + halfHeight;
+        Span<Vec2d> clipped = stackalloc Vec2d[6];
+        int count = 0;
+        Vec2d previous = corners[3];
+        double before = depth - Vec2d.Dot(previous, up);
+        for (int i = 0; i < corners.Length; i++)
+        {
+            Vec2d next = corners[i];
+            double after = depth - Vec2d.Dot(next, up);
+            if ((before >= 0) != (after >= 0))
+                clipped[count++] = previous + (next - previous) * (before / (before - after));
+            if (after >= 0) clipped[count++] = next;
+            previous = next;
+            before = after;
+        }
+        if (count < 3) return default;
+        double twiceArea = 0;
+        Vec2d moment = Vec2d.Zero;
+        for (int i = 0; i < count; i++)
+        {
+            Vec2d a = clipped[i], b = clipped[(i + 1) % count];
+            double cross = Vec2d.Cross(a, b);
+            twiceArea += cross;
+            moment += (a + b) * cross;
+        }
+        if (!(twiceArea > totalArea * 2e-12)) return default;
+        return (MathUtil.Clamp01(twiceArea / (2 * totalArea)), moment / (3 * twiceArea));
     }
 
     // Con el agua como marco el producto fuerza·velocidad es no positivo:
