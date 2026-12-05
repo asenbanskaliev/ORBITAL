@@ -536,7 +536,12 @@ public partial class WorldRenderer : Node2D
                 continue;
             }
 
-            DrawColoredPolygon(corners, color);
+            if (active && ShowRecoveryArt && part.ParachuteDeployed)
+                DrawRecoveryCanopy(simulator, part, corners, reference, center, scale, referenceAngle);
+            if (!DrawRecoveryProfile(part, corners, tint ?? Colors.White))
+                DrawColoredPolygon(corners, color);
+            else
+                DrawRecoveryMount(simulator.Vessel, part, corners, tint ?? Colors.White);
 
             if (active)
             {

@@ -43,6 +43,12 @@ public static partial class SelfTest
         {
             return false;
         }
+        if (HasFlag("--piel-recuperacion-test"))
+        {
+            StartRecoveryArtAudit();
+            return true;
+        }
+
         if (HasFlag("--efectos-propulsion-test"))
         {
             StartFlightExhaustAudit();
