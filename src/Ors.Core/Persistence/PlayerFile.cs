@@ -309,6 +309,26 @@ public static class PlayerFile
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(parse);
+        var result = ProgressTransaction.Run(path, () =>
+        {
+            T value = ReadCore(path, parse, out bool recovered);
+            return (value, recovered);
+        });
+        fromBackup = result.recovered;
+        return result.value;
+    }
+
+    /// <summary>Consulta la existencia después de recuperar una compra pendiente.</summary>
+    public static bool Exists(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return ProgressTransaction.Run(path, () => File.Exists(path));
+    }
+
+    private static T ReadCore<T>(string path, Func<string, T> parse, out bool fromBackup)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(parse);
 
         string target = Path.GetFullPath(path);
 
@@ -383,6 +403,17 @@ public static class PlayerFile
     /// <exception cref="System.IO.IOException">No se pudo escribir o intercambiar.</exception>
     /// <exception cref="UnauthorizedAccessException">El archivo o la carpeta lo impiden.</exception>
     public static void Write(string path, string content)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(content);
+        ProgressTransaction.Run(path, () =>
+        {
+            WriteCore(path, content);
+            return true;
+        });
+    }
+
+    internal static void WriteCore(string path, string content)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(content);
