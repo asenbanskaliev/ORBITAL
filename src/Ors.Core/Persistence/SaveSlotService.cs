@@ -54,7 +54,7 @@ public static class SaveSlotService
         {
             // Validar el vuelo con su propio sistema antes de confirmar el diario.
             // La recuperación posterior comprueba integridad y esquema.
-            _ = FleetSaveService.Restore(FleetSaveService.FromJson(content), simulator.SolarSystem);
+            _ = FleetSaveService.Restore(FleetSaveService.FromJson(content), simulator.World);
             ProgressTransaction.SaveFlight(path, content, challenges);
         }
         else
