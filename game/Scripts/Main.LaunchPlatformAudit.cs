@@ -22,7 +22,15 @@ public partial class Main
         vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 2);
         vessel.AddPart(PartCatalog.Require("decoupler_2x1"), -1, 6);
         vessel.AddPart(PartCatalog.Require("tank_2x4"), -1, 7);
-        foreach (int x in new[] { -2, 1 })
+        string? footprintCase = System.Environment.GetEnvironmentVariable("ORS_PAD_CASE");
+        int[] boosters = footprintCase switch
+        {
+            "estrecho" => Array.Empty<int>(),
+            "ancho" => new[] { -5, -4, -3, -2, 1, 2, 3, 4 },
+            "asimetrico" => new[] { -4, -3, -2, 1 },
+            _ => new[] { -2, 1 },
+        };
+        foreach (int x in boosters)
         {
             vessel.AddPart(PartCatalog.Require("engine_kolibri"), x, 0);
             vessel.AddPart(PartCatalog.Require("tank_1x2"), x, 1);
@@ -55,6 +63,36 @@ public partial class Main
             _renderer.UseLaunchPlume = false;
             using Image landed = await Capture("plataforma-antes-encender");
             Need(_renderer.LaunchSiteVisible, "No se dibujó la plataforma al inicio.");
+            var launchFootprint = _renderer.LaunchDeckFootprint;
+            string? footprintCase = System.Environment.GetEnvironmentVariable("ORS_PAD_CASE");
+            if (footprintCase is not null)
+            {
+                double expected = footprintCase switch
+                {
+                    "estrecho" => 2, "normal" => 4, "ancho" => 10, "asimetrico" => 6,
+                    _ => throw new InvalidOperationException("Caso de huella desconocido."),
+                };
+                double scale = size.Y * .45 / Math.Max(_sim.Altitude + 14, 14) * _renderer.Zoom;
+                Need(Math.Abs(launchFootprint.BaseWidth - expected) < .035
+                    && launchFootprint.DeckWidth >= expected + 8
+                    && Math.Abs(_renderer.LaunchDeckWidthPixels - scale * launchFootprint.DeckWidth) < .1,
+                    $"La plataforma no siguió la huella o se recortó: {launchFootprint}, esperada {expected}.");
+                if (footprintCase == "asimetrico")
+                    Need(Math.Abs(launchFootprint.Center) > .06, "La rampa asimétrica quedó en el centro de masa.");
+                CheckLaunchFootprintEdges();
+                using Image measured = await Capture("huella-dimensionada");
+                GD.Print(FormattableString.Invariant(
+                    $"PLATAFORMAHUELLA OK caso={footprintCase} base={launchFootprint.BaseWidth:F3} deck={launchFootprint.DeckWidth:F3} margen={launchFootprint.MarginPerSide:F3} centro={launchFootprint.Center:F3} zoom={_renderer.Zoom:F2} pisoFisicoIgual=True"));
+                tree.Quit(0);
+                return;
+            }
+
+            _renderer.UseLaunchEnvironmentDetail = false;
+            using Image oldTerrain = await Capture("plataforma-suelo-anterior");
+            _renderer.UseLaunchEnvironmentDetail = true;
+            using Image newTerrain = await Capture("plataforma-suelo-detallado");
+            Need(Difference(oldTerrain, newTerrain) > 1600,
+                "No se distingue el arte del terreno y del basamento.");
             double start = _sim.Altitude;
             double initialFuel = _vessel.FuelMass;
             double integrityBefore = _vessel.Parts.Min(p => p.Integrity);
@@ -82,7 +120,8 @@ public partial class Main
             }
             double gained = _sim.Altitude - start;
             int samples = _renderer.LaunchPlumeSamples;
-            Need(gained > 2 && _vessel.FuelMass < initialFuel && samples is >= 4 and <= 8 && _renderer.LaunchSiteVisible,
+            Need(gained > 2 && _vessel.FuelMass < initialFuel && samples is >= 4 and <= 8
+                && _renderer.LaunchSiteVisible && _renderer.LaunchDeckFootprint == launchFootprint,
                 $"Falta ascenso simulado, consumo, estela o plataforma: altura={gained:F3}, muestras={samples}.");
             using Image newRise = await Capture("plataforma-ascenso-nuevo");
             _renderer.UseLaunchPlume = false;
@@ -109,6 +148,11 @@ public partial class Main
             // Los tiempos del HUD no avanzan sin el simulador ni deben variar
             // entre estas dos capturas en el mismo estado.
             Need(Difference(clear, clearControl) == 0, "El humo no acabó de disiparse.");
+            _sim.SeparateStage();
+            await DrawFrame();
+            Need(_renderer.LaunchDeckFootprint == launchFootprint,
+                "El basamento cambió su huella al separar una etapa.");
+            GD.Print("PLATAFORMAESTABLE OK ascenso=True separacion=True");
             _sim.SetOrbit(200_000);
             _sim.Throttle = 1;
             _renderer.Zoom = 15_000;
@@ -168,4 +212,34 @@ public partial class Main
             if (!condition) throw new InvalidOperationException(message);
         }
     }
+
+    private static void CheckLaunchFootprintEdges()
+    {
+        const double vertical = -Math.PI / 2;
+        var normal = new Vessel("Banco de huella");
+        normal.AddPart(PartCatalog.Require("engine_hawk"), 0, 0);
+        normal.AddPart(PartCatalog.Require("tank_2x4"), 0, 2);
+        normal.AddPart(PartCatalog.Require("capsule_small"), 0, 6);
+        var original = WorldRenderer.MeasureLaunchFootprint(normal, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        normal.AddPart(PartCatalog.Require("tank_1x2"), -8, 24);
+        normal.AddPart(PartCatalog.Require("tank_1x2"), 8, 24);
+        var high = WorldRenderer.MeasureLaunchFootprint(normal, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        var leg = new Vessel("Banco de pieza rígida");
+        leg.AddPart(PartCatalog.Require("landing_leg"), 0, 0, rotation: 1);
+        var rigid = WorldRenderer.MeasureLaunchFootprint(leg, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        var capsule = new Vessel("Banco sin motor");
+        capsule.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+        var without = WorldRenderer.MeasureLaunchFootprint(capsule, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        var extreme = new Vessel("Banco extremo");
+        for (int x = -36; x < 36; x++)
+            extreme.AddPart(PartCatalog.Require("tank_1x2"), x, 0);
+        extreme.AddPart(PartCatalog.Require("capsule_small"), 0, 2);
+        var wide = WorldRenderer.MeasureLaunchFootprint(extreme, vertical, new Ors.Core.Numerics.Vec2d(1, 0));
+        if (Math.Abs(original.BaseWidth - high.BaseWidth) > 1e-8 || Math.Abs(rigid.BaseWidth - 2) > 1e-8
+            || without.BaseWidth < 1 || Math.Abs(wide.BaseWidth - 72) > 1e-8
+            || wide.DeckWidth < 170)
+            throw new InvalidOperationException("La huella incluye salientes altos, ignora el giro o recorta un montaje ancho.");
+        GD.Print("PLATAFORMAHUELLA CASOS OK salienteAlto=True pataGiratoria=True sinMotor=True ancho72=True");
+    }
+
 }

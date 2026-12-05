@@ -24,3 +24,9 @@ La escena normal de vuelo incorpora un basamento pintado sobre el terreno de par
 La comparación se toma en Main.tscn con su HUD y el lanzamiento normal, en perfiles aislados, sin capturas prestadas. El mosaico de Artemisa II fue solo referencia de composición, sin publicar sus imágenes ni copiar piezas.
 
 La posición de la silueta se alinea al basamento en el primer encendido solo en el dibujo; la altitud y la integridad de la simulación se registran tal cual. La auditoría conserva 63 cuadros nativos a 12 FPS con tiempos del simulador, sin interpolación.
+
+## Basamento adaptable y suelo terrestre
+
+La forma y el contraste de la losa y el canal se inspiran solo visualmente en [Launch Complex 39B de NASA](https://www.nasa.gov/reference/launch-complex-39b/). El hormigón, juntas, sombras y pintura son dibujo procedural propio con [CanvasItem de Godot](https://docs.godotengine.org/en/stable/tutorials/2d/custom_drawing_in_2d.html); no se copiaron imágenes ni dimensiones. Una textura de suelo creada una vez se mezcla dentro del perfil terrestre, no se añade terreno ni colisión y no se colorea el agua. La iluminación lateral es una decisión ilustrativa local, no una lámpara adicional en el juego.
+
+La huella se obtiene al nacer la plataforma, proyectando los rectángulos girados de las piezas bajas a la tangente local. El ancho añade margen a cada lado, se congela con ese inicio de vuelo y no depende del zoom, la masa, el encendido o la separación de etapas; un montaje asimétrico desplaza el centro pintado. Solo cubre piezas rígidas del catálogo actual: las patas de este árbol no tienen estado plegado/desplegado. La prueba utiliza cuatro siluetas a la misma cámara y casos numéricos de pata girada, cápsula sin motor, un saliente alto y un montaje ancho fuera del encuadre.
