@@ -536,17 +536,46 @@ public static partial class SelfTest
     /// </summary>
     internal static async void StartHudSelfTest()
     {
+        int result;
         try
         {
-            Quit(await RunHudTest());
+            result = await RunHudTest();
         }
         catch (System.Exception error)
         {
             // Una excepcion despues de un await no tiene quien la reciba: la
             // escena seguiria girando y el lanzador la cortaria sin veredicto.
             GD.Print($"HUDTEST FALLIDO: excepcion {error.GetType().Name}: {error.Message}");
-            Quit(1);
+            result = 1;
         }
+
+        // La escena real arrancó el bucle de audio, también con el driver
+        // Dummy. Detén el vuelo y suelta los streams antes de salir: el
+        // mezclador retiene los playbacks hasta su siguiente actualización.
+        if (Engine.GetMainLoop() is SceneTree tree && tree.CurrentScene is Main main)
+        {
+            main.SetProcess(false);
+            bool hadPlayback = false;
+            foreach (var audio in main.GetChildren().OfType<AudioSystem>())
+            foreach (var player in audio.GetChildren().OfType<AudioStreamPlayer>())
+            {
+                hadPlayback |= player.Stream is not null;
+                player.Stop();
+                player.Stream = null;
+            }
+
+            if (hadPlayback)
+            {
+                // Tiempo real: el banco también admite --fixed-fps, que puede
+                // avanzar muchos cuadros simulados antes de mezclar audio.
+                ulong deadline = Time.GetTicksMsec() + 100;
+                do
+                    await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+                while (Time.GetTicksMsec() < deadline);
+            }
+        }
+
+        Quit(result);
     }
 
     private static async System.Threading.Tasks.Task<int> RunTelemetryReadoutTest(string mode)
