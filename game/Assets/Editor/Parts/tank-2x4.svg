@@ -1,12 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-
-<defs><linearGradient id="b"><stop stop-color="#746d58"/><stop offset=".33" stop-color="#cdc0a0"/><stop offset=".7" stop-color="#ad9d7e"/><stop offset="1" stop-color="#796e55"/></linearGradient></defs>
-<path d="M46 3h36v6l11 8v94l-11 8v6H46v-6l-11-8V17l11-8Z" fill="#292c29"/>
-<path d="m49 10h30l10 9v90l-10 9H49l-10-9V19Z" fill="url(#b)"/>
-<path d="M37 20h54v12H37Zm0 77h54v12H37Z" fill="#6c7d72"/>
-<path d="M39 21h50m-50 86h50M49 5h30m-30 118h30" fill="none" stroke="#c4c6b0" stroke-width="2"/>
-<path d="M43 39h42v50H43Z" fill="#b5ac93" opacity=".53"/>
-<path d="M42 43h44M42 86h44M48 38v51m31-51v51" fill="none" stroke="#756c58" stroke-width="1.25"/>
-<path d="M50 54h17v18H50Z" fill="#676e60"/>
-<path d="M53 57h11m-11 4h11m-11 4h8" stroke="#d7ccae" stroke-width="1.4"/>
+<defs>
+ <linearGradient id="ceramica" x2="1" y2="0"><stop stop-color="#63706c"/><stop offset=".22" stop-color="#adb0a5"/><stop offset=".43" stop-color="#dad8ca"/><stop offset=".68" stop-color="#c1c2b5"/><stop offset="1" stop-color="#6b7974"/></linearGradient>
+ <linearGradient id="junta" x2="1" y2="0"><stop stop-color="#394943"/><stop offset=".48" stop-color="#909890"/><stop offset="1" stop-color="#44514b"/></linearGradient>
+</defs>
+<path d="M47 3H81V10Q92 14 93 23V105Q92 114 81 118V125H47V118Q36 114 35 105V23Q36 14 47 10Z" fill="#303f3c"/>
+<path d="M49 10H79Q90 14 90 23V105Q89 113 79 117H49Q39 113 38 105V23Q38 15 49 10Z" fill="url(#ceramica)"/>
+<path d="M38 22Q64 25 90 22V31Q64 34 38 31Zm0 75q26 3 52 0v9q-26 3-52 0Z" fill="url(#junta)"/>
+<path d="M43 32v64m43-64v64m-42-9q20 3 41 0M44 40q20 3 41 0" fill="none" stroke="#66746c" stroke-opacity=".48" stroke-width=".8"/>
+<path d="M38 31q26 3 52 0m-52 75q26 3 52 0" fill="none" stroke="#d7d9ca" stroke-opacity=".59"/>
+<path d="M49 5h30v4H49zm0 114h30v4H49z" fill="#8b958c"/>
+<path d="M51 53q8-1 16 0v15q-8 1-16 0Z" fill="#62766d" stroke="#d4d7c8" stroke-opacity=".55" stroke-width=".8"/>
+<path d="M54 57h9m-9 4h9m-9 4h6" fill="none" stroke="#c6cec0" stroke-width="1"/>
+<path d="M77 88h4m-4 3h4" stroke="#87948a" stroke-width="1"/>
 </svg>
