@@ -15,7 +15,7 @@ public static class CentralRecoveryModule
     };
 
     public static bool Fits(double x, double y, int rotation, PartInstance capsule)
-        => capsule.Definition.Id == "capsule_small" && capsule.Attached
+        => PartCapabilities.Has(capsule.Definition, PartCapability.CentralRecoveryMount) && capsule.Attached
         && rotation == 0 && capsule.Rotation == 0
         && System.Math.Abs(x - capsule.GridX) < 1e-8
         && System.Math.Abs(y - (capsule.GridY + capsule.Definition.Height)) < 1e-8;
