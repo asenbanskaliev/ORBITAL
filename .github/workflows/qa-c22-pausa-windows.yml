@@ -1,0 +1,92 @@
+name: ORBITAL · Salir del vuelo desde Pausa en Windows
+on:
+  push:
+    branches: [qa/orbital-c22-pausa-windows-20261206]
+permissions:
+  contents: read
+jobs:
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.428'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar y comprobar los dos clics con el mismo binario
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'pausa-p10').FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-pausa-p10')).FullName
+          $exe = Join-Path $export 'Orbital.exe'
+          $tag = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$tag/${tag}_console.exe"
+          $project = (Resolve-Path 'game/project.godot').Path
+          $entry = 'run/main_scene="res://Scenes/Menu.tscn"'
+          $source = [IO.File]::ReadAllText($project)
+          $sourceBytes = [IO.File]::ReadAllBytes($project)
+          if ([regex]::Matches($source, [regex]::Escape($entry)).Count -ne 1) { throw 'No se encontró la entrada normal' }
+          try {
+            [IO.File]::WriteAllText($project, $source.Replace($entry, 'run/main_scene="res://Scenes/Main.tscn"'))
+            dotnet build game/Ors.Game.csproj -c Release --nologo *> "$out/build.log"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$out/build.log"; throw 'Fallo de compilación' }
+            & $godot --headless --path game --editor --import *> "$out/import.log"
+            if ($LASTEXITCODE -ne 0) { throw 'Fallo de importación' }
+            & $godot --headless --path game --export-release "Windows Desktop" $exe *> "$out/export.log"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe)) { throw 'Fallo de exportación' }
+          } finally {
+            [IO.File]::WriteAllBytes($project, $sourceBytes)
+          }
+          "SHA=$env:GITHUB_SHA" | Set-Content "$out/manifiesto.txt"
+          'Escena inicial=Main.tscn (solo exportación QA)' | Add-Content "$out/manifiesto.txt"
+          Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName).Hash)"
+          } | Add-Content "$out/manifiesto.txt"
+          foreach ($case in @('negativo','positivo')) {
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-pausa-$case")).FullName
+            $log = Join-Path $out "$case.log"
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $export
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution','1280x720','--fixed-fps','60','--log-file',$log,'--','--c22-pause-menu-test')) {
+              $info.ArgumentList.Add($arg)
+            }
+            if ($case -eq 'negativo') { $info.ArgumentList.Add('--c22-pause-menu-wrong-button') }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(90000)) { throw "Proceso agotó 90 s: $case" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($trace -notmatch 'C22PAUSEMENU P10 CHECKPOINT inicio=res://Scenes/Main.tscn seed=0' -or
+                  $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') { throw "Inicio inválido: $case" }
+              if ($case -eq 'negativo') {
+                if ($proc.ExitCode -ne 1 -or $trace -notmatch 'pausa=True input=Escape,Right' -or
+                    $trace -notmatch 'C22PAUSEMENU P10 FALLIDO No abrió Menu.tscn en 180 fotogramas' -or
+                    $trace -match 'C22PAUSEMENU P10 OK') { throw 'El negativo no falló por el motivo esperado' }
+              } else {
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch 'pausa=True input=Escape,Left' -or
+                    $trace -notmatch 'C22PAUSEMENU P10 OK .*fin=res://Scenes/Menu.tscn fotogramas=\d+' -or
+                    $trace -match 'C22PAUSEMENU P10 FALLIDO') { throw 'No se verificó la transición real al menú' }
+              }
+              "$case exit=$($proc.ExitCode)" | Add-Content "$out/manifiesto.txt"
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+      - name: Conservar trazas y manifiesto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-c22-pausa-p10
+          path: pausa-p10/
+          retention-days: 7
