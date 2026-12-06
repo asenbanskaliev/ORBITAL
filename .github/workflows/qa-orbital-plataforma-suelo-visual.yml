@@ -1,0 +1,82 @@
+name: ORBITAL · Plataforma y suelo visual en Windows
+on:
+  push:
+    branches: [candidate/orbital-plataforma-suelo-visual-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qa-plataforma-suelo-visual-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el SHA exacto una vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'No importó el juego' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'plataforma-suelo-export')).FullName
+          $exe = Join-Path $out 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'No se produjo un ejecutable' }
+          "ORS_PAD_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_PAD_EXE_SHA=$((Get-FileHash -LiteralPath $exe).Hash)" >> $env:GITHUB_ENV
+      - name: Medir mismo estado, cuatro huellas, Luna y coste p95 A/B/B/A
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'plataforma-suelo-evidencia').FullName
+          foreach ($case in @('720es','960es','1080en')) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $out $case)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "plataforma-$case")).FullName
+            $env:APPDATA=$profile; $env:LOCALAPPDATA=$profile
+            $env:ORS_PAD_VIEW=$case; $env:ORS_PAD_OUT=$folder
+            $log = Join-Path $folder 'resultado.log'
+            $size = @{ '720es'='1280x720'; '960es'='960x540'; '1080en'='1920x1080' }[$case]
+            $process = Start-Process -FilePath $env:ORS_PAD_EXE -WorkingDirectory (Split-Path -Parent $env:ORS_PAD_EXE) -PassThru `
+              -ArgumentList @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--resolution',$size,'--fixed-fps','60','--log-file',('"{0}"' -f $log),'--','--plataforma-suelo-visual-test')
+            try {
+              if (!$process.WaitForExit(170000)) { throw "Tiempo agotado: $case" }
+              $process.Refresh()
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($process.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR)' -or
+                ([regex]::Matches($trace,"PLATAFORMAVISUAL OK $case caso=").Count -ne 4) -or
+                !$trace.Contains("PLATAFORMAPERF OK $case") -or !$trace.Contains("PLATAFORMAAISLAMIENTO OK $case lunaIgual=True")) {
+                throw "No se verificó la escena exacta: $case"
+              }
+            } finally {
+              if (!$process.HasExited) { $process.Kill($true); $null=$process.WaitForExit(5000) }
+              $process.Dispose()
+            }
+          }
+          if ((Get-FileHash -LiteralPath $env:ORS_PAD_EXE).Hash -ne $env:ORS_PAD_EXE_SHA) { throw 'Cambió el ejecutable' }
+          "HEAD=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'integridad.txt')
+          "SHA256=$env:ORS_PAD_EXE_SHA" | Add-Content -LiteralPath (Join-Path $out 'integridad.txt')
+      - name: Conservar capturas nativas y huellas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-plataforma-suelo-visual
+          path: plataforma-suelo-evidencia/
+          retention-days: 7

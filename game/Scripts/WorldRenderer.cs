@@ -263,6 +263,8 @@ public partial class WorldRenderer : Node2D
 
         DrawAtmosphereTint(body, scale, size);
         DrawTerrain(body, ship, center, scale);
+        ObserveLaunchSite(Sim);
+        DrawLaunchPlatform(ship, center, scale);
         PaintWaterSpray(body, ship, center, scale);
         DrawVessel(Sim, ship, center, scale);
         PaintWetHullLine(body, ship, center, scale);

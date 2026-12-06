@@ -55,6 +55,12 @@ public static partial class SelfTest
             return true;
         }
 
+        if (HasFlag("--plataforma-suelo-visual-test"))
+        {
+            StartLaunchSiteArtworkAudit();
+            return true;
+        }
+
         if (HasFlag("--efectos-propulsion-test"))
         {
             StartFlightExhaustAudit();
