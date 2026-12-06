@@ -25,7 +25,7 @@ public sealed class DesignPropertyPilotTests
                 var definition = i == 0 ? catalog[sample / 4] : catalog[rng.Next(catalog.Length)];
                 bool overrides = (sample & 2) != 0;
                 if (overrides)
-                    definition = definition with { DryMass = definition.DryMass + .125 };
+                    definition = definition with { DryMass = definition.DryMass + .125, Isp = definition.Isp + .5 };
                 return new Probe(definition, rng.Next(-48, 48) / 4.0, rng.Next(-16, 104) / 4.0,
                     i == 0 ? sample % 4 : rng.Next(4), i % 2 == 0
                         ? new PartColor((byte)rng.Next(256), (byte)rng.Next(256), (byte)rng.Next(256))
@@ -36,7 +36,7 @@ public sealed class DesignPropertyPilotTests
             string? mismatch = RoundtripError(name, parts);
             if (mismatch is null) continue;
             var smaller = Minimize(parts, remaining => RoundtripError(name, remaining) is not null);
-            Assert.True(false, $"semilla={seed}, caso={sample}, original={mismatch}; " +
+            Assert.Fail($"semilla={seed}, caso={sample}, original={mismatch}; " +
                 $"mínimo por eliminación={RoundtripError(name, smaller)}; plano={ToJson(name, smaller)}");
         }
     }
@@ -59,7 +59,7 @@ public sealed class DesignPropertyPilotTests
             var corner = new GridRect(-2, -2, 0, 0);
             var far = new GridRect(-5, -4, -3, -2);
             var mirror = new GridRect(-w, 0, 0, h);
-            (GridRect[] Occupied, GridRect? Pair) input = (sample % 8) switch
+            (GridRect[] Occupied, GridRect? Pair) input = (sample % 12) switch
             {
                 0 => ([], null),
                 1 => ([edge, far], null),
@@ -68,7 +68,11 @@ public sealed class DesignPropertyPilotTests
                 4 => ([p, far], null),
                 5 => ([far], new GridRect(-1, 0, w, h)),
                 6 => ([new GridRect(w, 0, w + 2, h), far], mirror),
-                _ => ([mirror, far], mirror),
+                7 => ([mirror, far], mirror),
+                8 => ([new GridRect(w, 0, w + 2, h), far], new GridRect(-w - 4, 0, -4, h)),
+                9 => ([], new GridRect(-w - 4, 0, -4, h)),
+                10 => ([], mirror),
+                _ => ([edge], p),
             };
             var dx = rng.Next(-20, 21);
             var dy = rng.Next(-20, 21);
@@ -81,7 +85,7 @@ public sealed class DesignPropertyPilotTests
             covered.Add(expected);
             if (!Different(occupied)) continue;
             var smaller = Minimize(occupied, Different, allowEmpty: true);
-            Assert.True(false, $"semilla={seed}, caso={sample}, candidato={p}, espejo={paired}; " +
+            Assert.Fail($"semilla={seed}, caso={sample}, candidato={p}, espejo={paired}; " +
                 $"vecinos mínimos por eliminación: [{string.Join(", ", smaller.AsEnumerable())}]; " +
                 $"esperado={IndependentPlacement(smaller, p, paired)}, " +
                 $"observado={DesignPlacement.Assess(smaller.Select(Quarter).ToArray(), Quarter(p), paired is { } q ? Quarter(q) : null)}");
