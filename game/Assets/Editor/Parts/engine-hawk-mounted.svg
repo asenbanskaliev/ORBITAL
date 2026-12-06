@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+  <!-- Original exterior ficticio de ORBITAL: no corresponde a hardware real. -->
+  <defs>
+    <linearGradient id="tray"><stop stop-color="#49514f"/><stop offset=".18" stop-color="#737a70"/><stop offset=".42" stop-color="#a9a699"/><stop offset=".76" stop-color="#666e66"/><stop offset="1" stop-color="#3b4242"/></linearGradient>
+    <linearGradient id="neck"><stop stop-color="#373e3b"/><stop offset=".25" stop-color="#7c8176"/><stop offset=".47" stop-color="#9b9d92"/><stop offset=".72" stop-color="#545b53"/><stop offset="1" stop-color="#353c3a"/></linearGradient>
+    <linearGradient id="bell"><stop stop-color="#535957"/><stop offset=".14" stop-color="#858b81"/><stop offset=".34" stop-color="#b1aea2"/><stop offset=".50" stop-color="#979b91"/><stop offset=".73" stop-color="#6b7069"/><stop offset=".91" stop-color="#4c534f"/><stop offset="1" stop-color="#3d4645"/></linearGradient>
+    <linearGradient id="contact" x2="0" y2="1"><stop stop-color="#151b1b" stop-opacity=".85"/><stop offset="1" stop-color="#151b1b" stop-opacity="0"/></linearGradient>
+    <linearGradient id="rim"><stop stop-color="#525957"/><stop offset=".29" stop-color="#aeb0a4"/><stop offset=".69" stop-color="#777e74"/><stop offset="1" stop-color="#454d4a"/></linearGradient>
+    <radialGradient id="inside" cx=".40" cy=".90" r=".75"><stop stop-color="#333932"/><stop offset=".72" stop-color="#202421"/><stop offset="1" stop-color="#121719"/></radialGradient>
+    <linearGradient id="relief"><stop stop-color="#2b312e"/><stop offset=".35" stop-color="#c1baaa"/><stop offset=".61" stop-color="#817d71"/><stop offset="1" stop-color="#353b38"/></linearGradient>
+    <linearGradient id="warmRim" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#93998c"/><stop offset=".45" stop-color="#aaa798"/><stop offset="1" stop-color="#5a6057"/></linearGradient>
+  </defs>
+  <path fill="url(#tray)" d="M37 1 Q30 2 28 14 L28 40 Q29 49 40 56 L56 70 Q62 76 74 77 H246 Q258 76 264 70 L280 56 Q291 49 292 40 V14 Q290 2 283 1 Z"/>
+  <path fill="url(#contact)" d="M37 1 H283 Q291 2 292 14 V40 Q291 49 280 56 H40 Q29 49 28 40 V14 Q30 2 37 1Z"/>
+  <path fill="none" stroke="#424c49" stroke-width="2.5" stroke-opacity=".6" d="M33 48 Q74 55 158 54 Q247 55 287 48"/>
+  <path fill="url(#neck)" d="M79 70 Q86 76 88 99 L89 123 Q160 137 231 123 L232 99 Q234 76 241 70 Z"/>
+  <path fill="#343d3a" fill-opacity=".72" d="M82 89 Q160 101 238 89 L235 101 Q160 111 85 101Z"/>
+  <path fill="none" stroke="url(#relief)" stroke-width="2.1" stroke-opacity=".72" d="M88 106 Q160 119 232 106"/>
+  <path fill="none" stroke="#262c29" stroke-width="2.2" stroke-opacity=".75" d="M89 111 Q160 123 231 111"/>
+  <path fill="url(#bell)" d="M90 119 Q160 132 230 119 C235 179 252 224 286 277 Q288 284 286 289 C263 302 57 302 34 289 Q32 284 34 277 C68 224 85 179 90 119 Z"/>
+  <path fill="none" stroke="#dad8ca" stroke-opacity=".22" stroke-width="2" d="M115 136 C107 191 87 231 71 258"/>
+  <path fill="none" stroke="#c3baa8" stroke-opacity=".43" stroke-width="1.15"
+        d="M121 145 C118 164 112 177 107 188 M117 159 C113 175 108 192 101 207 M128 137 C124 159 118 174 114 185
+           M103 206 C99 218 95 226 90 237 M104 213 C100 229 94 237 89 245
+           M210 151 C214 179 221 202 228 219 M216 183 C220 198 224 211 229 228
+           M136 137 C133 154 133 161 130 171 M137 180 C134 192 131 203 128 214"/>
+  <path fill="none" stroke="#29342f" stroke-opacity=".35" stroke-width="2.6" d="M48 270 Q160 285 272 270"/>
+  <ellipse cx="160" cy="289" rx="127" ry="25" fill="url(#rim)"/>
+  <ellipse cx="160" cy="289" rx="121" ry="20" fill="url(#warmRim)"/>
+  <ellipse cx="160" cy="290" rx="117" ry="17" fill="url(#inside)"/>
+  <path d="M50 290 Q160 272 270 290" fill="none" stroke="#1b201d" stroke-opacity=".88" stroke-width="2.4"/>
+  <path d="M52 295 Q160 311 268 295" fill="none" stroke="#929589" stroke-opacity=".51" stroke-width="1.8"/>
+</svg>
