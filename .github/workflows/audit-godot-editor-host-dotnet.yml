@@ -21,7 +21,6 @@ jobs:
     env:
       OrsDotNetPilot: ${{ matrix.major }}
       PILOT_SDK: ${{ matrix.sdk }}
-      DOTNET_INSTALL_DIR: ${{ runner.temp }}/ors-dotnet-host-${{ matrix.major }}
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
@@ -29,6 +28,10 @@ jobs:
         with:
           ref: 9900c08ba9902af11a806f1dce21067fbf2fb8b1
           persist-credentials: false
+      - name: Preparar un directorio aislado para el SDK
+        shell: pwsh
+        run: |
+          "DOTNET_INSTALL_DIR=$env:RUNNER_TEMP/ors-dotnet-host" >> $env:GITHUB_ENV
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
           dotnet-version: ${{ matrix.sdk }}
