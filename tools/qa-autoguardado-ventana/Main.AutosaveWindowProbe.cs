@@ -64,6 +64,7 @@ public partial class Main
             await Draws(40);
             Need(tree.Root.Size == expectedSize && tree.Root.GetTexture().GetSize() == expectedSize, "Raster o ventana inesperados.");
 
+            string[] expectedPhases = new[] { "captura", "json", "vuelo_validado", "sobre_inicio", "sobre_listo", "escritura", "publicado" };
             for (int round = 0; round <= rounds; round++)
             {
                 // La primera generación calienta JIT y prepara la sustitución
@@ -78,11 +79,11 @@ public partial class Main
                 {
                     frames.Add(await Draw());
                     var trace = events.ToArray();
-                    if (trace.Length == 5 && frames.Count > frames.FindIndex(t => t >= trace[0].Time) + after
+                    if (trace.Length == expectedPhases.Length && frames.Count > frames.FindIndex(t => t >= trace[0].Time) + after
                         && frames[^1] > trace[^1].Time) break;
                 }
                 var marks = events.ToArray();
-                Need(marks.Select(m => m.Phase).SequenceEqual(new[] { "captura", "json", "vuelo_validado", "sobre_inicio", "sobre_listo", "escritura", "publicado" }),
+                Need(marks.Select(m => m.Phase).SequenceEqual(expectedPhases),
                     "No se observó exactamente una transacción de autoguardado.");
                 Need(marks[0].Thread == renderThread && marks[1].Thread == renderThread && marks[2].Thread == renderThread
                     && marks.Skip(3).All(mark => mark.Thread == marks[3].Thread) && (marks[3].Thread != renderThread) == asynchronous,
