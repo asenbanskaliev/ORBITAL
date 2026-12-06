@@ -103,6 +103,10 @@ public static partial class SelfTest
 
         if (HasFlag("--editor-test") || HasFlag("--editor-pieza-arte-test") || HasFlag("--editor-edicion-test"))
         {
+            // El banco puede completar su recorrido en Main sin volver al editor.
+            if (HasFlag("--recuperacion-sesion-test")
+                && Engine.GetMainLoop() is SceneTree scene && scene.CurrentScene is Main)
+                return false;
             return EnsureScene("res://Scenes/Editor.tscn", static scene => scene is Editor);
         }
 
