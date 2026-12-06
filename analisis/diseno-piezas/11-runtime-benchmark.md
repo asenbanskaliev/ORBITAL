@@ -23,8 +23,31 @@ añaden dependencias externas al núcleo, juego o banco.
 
 ## Decisión pendiente
 
-La tabla antes/después se llenará a partir del artefacto del SHA exacto. Los
+Los
 intervalos de dispersión entre bloques, la carga variable del agente remoto y
 el tamaño de muestra pueden impedir confirmar el margen del 2 %. Un verde de
 CI exige una medición completa, no demuestra una mejora. Esto no es un banco
 de FPS, guardado ni exportación; no verificado en escenas.
+
+## Ejecución inicial validada
+
+[Windows 47633396274](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47633396274), SHA
+`7da23f8e10ec5fe2787f1c92627082717d0024b5`. Se verificó el SHA-256 del
+[artefacto 15981200693](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47633396274/artifacts/15981200693):
+`cc5643126e38828637d4e8f32437805e347d7232184cc3b31c1e8e6aeb7f077f`.
+El propio proceso confirmó .NET 8.0.34 y .NET 11.0.0 con sus TFM correctos y
+72 muestras por bloque.
+
+| Operación | .NET 8 | .NET 11 | Diferencia descriptiva | Asignación media |
+|---|---:|---:|---:|---|
+| Carga del catálogo en memoria | 66,76 µs | 56,16 µs | −15,9 % | 22.641,33 → 22.640 B |
+| Recálculo de masa | 75,36 ns | 75,69 ns | +0,44 % | 0 → 0 B detectados |
+| Subpaso del juego | 1,177 µs | 0,682 µs | −42,0 % | 488 → 288 B |
+
+Las columnas de tiempo son el promedio de las dos medianas de bloque por
+runtime, no una comparación de FPS. El recálculo de masa cambia de signo entre
+los pares (+1,15 % y −0,27 %); además su p95 es sensible al bloque. No se
+acredita un límite de regresión del 2 % con una sola campaña y un solo agente.
+Se mantiene **sin fusionar**. El siguiente paso independiente es repetir en
+Windows y comparar las escenas o binarios de interés, sin mezclar resultados
+por agente ni reescribir los históricos.
