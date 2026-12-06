@@ -1,7 +1,7 @@
 name: ORBITAL · Módulo central de tres velas en Windows
 on:
   push:
-    branches: [candidate/orbital-recuperacion-central-arte-20261205, qa/orbital-recuperacion-desprendimiento-20261205]
+    branches: [candidate/orbital-recuperacion-central-arte-20261205, qa/orbital-recuperacion-desprendimiento-20261205, candidate/orbital-piloto-recuperacion-v4-20261206]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
