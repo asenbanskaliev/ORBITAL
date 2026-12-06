@@ -1,7 +1,7 @@
 name: ORBITAL · Crestas del mar y amerizaje visual en Windows
 on:
   push:
-    branches: [candidate/orbital-agua-crestas-20261205, candidate/orbital-agua-fisica-visual-integradas-20261205, candidate/orbital-flotadores-visuales-20261205, candidate/orbital-flotadores-fisicos-20261205, candidate/orbital-flotadores-alcance-20261205]
+    branches: [candidate/orbital-agua-crestas-20261205, candidate/orbital-agua-fisica-visual-integradas-20261205, candidate/orbital-flotadores-visuales-20261205, candidate/orbital-flotadores-fisicos-20261205, candidate/orbital-flotadores-alcance-20261205, candidate/orbital-flotadores-salida-base-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -74,7 +74,7 @@ jobs:
               $p.Refresh()
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($p.ExitCode -ne 0 -or $trace -notmatch "AGUA OK modo=$mode raster=$size contacto=1 seco=0" -or $trace -notmatch "OLEAJE OK reducido=True pausa=True movimiento=True seco=0 vacio=0 ondaCompartida=True poseFisica=True" -or $trace -notmatch "CRESTAS OK picos=.* gradiente=.* cielo=igual" -or $trace -notmatch 'FLOTADORES OK cinco=True demora=True pausa=True vertical=True lateral=True invertida=True carga=True poseFisica=True' -or $trace -match 'ERROR:|ObjectDB instances were leaked') {
+              if ($p.ExitCode -ne 0 -or $trace -notmatch "AGUA OK modo=$mode raster=$size contacto=1 seco=0" -or $trace -notmatch "OLEAJE OK reducido=True pausa=True movimiento=True seco=0 vacio=0 ondaCompartida=True poseFisica=True" -or $trace -notmatch "CRESTAS OK picos=.* gradiente=.* cielo=igual" -or $trace -notmatch 'FLOTADORES OK cinco=True demora=True pausa=True vertical=True lateral=True invertida=True carga=True poseFisica=True' -or $trace -notmatch 'FLOTADORESBASE OK capsula=True moduloCentral=True vertical=True lateral=True invertida=True tapaVacia=True escudoLibre=True contacto=True mismoEstado=True' -or $trace -match 'ERROR:|ObjectDB instances were leaked') {
                 throw "No quedó validada la prueba de agua $mode."
               }
             } finally {
@@ -82,7 +82,7 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 54) { throw 'Faltan capturas exactas A/B de agua' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 62) { throw 'Faltan capturas exactas A/B de agua' }
           $clip = Join-Path $out 'amerizaje-secuencia'
           if (@(Get-ChildItem -LiteralPath $clip -Filter 'cuadro-*.png').Count -ne 36 -or
               @(Get-Content (Join-Path $clip 'tiempos.csv')).Count -ne 37) { throw 'Faltan cuadros o tiempos de amerizaje.' }
