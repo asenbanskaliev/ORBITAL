@@ -11,7 +11,7 @@ concurrency:
 jobs:
   ventana:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - name: Obtener banco
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -21,13 +21,13 @@ jobs:
       - name: Obtener base exacta del PR
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 5e5392c4f0fa46fbbe02bfbf48be518fe15bf63c
+          ref: e157fadc10e9a0eb651bcbccc9b20c3cb8dcba0c
           path: base
           persist-credentials: false
       - name: Obtener candidato exacto
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: d49e47a26dfe9ef18a0e4cb1ead0ea5cfc26ebcb
+          ref: 961e8f1810ac985a892fcf075dbc6c734677ae77
           path: candidato
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68

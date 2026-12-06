@@ -18,7 +18,7 @@ public partial class Main
 {
     private async void RunAutosaveWindowProbe()
     {
-        const int fleetSize = 25, tanks = 20, before = 8, after = 24, rounds = 12;
+        const int fleetSize = 25, tanks = 20, before = 8, after = 24, rounds = 50;
         var tree = GetTree();
         int result = 1;
         try
@@ -57,7 +57,7 @@ public partial class Main
             AutosaveProbeEvents.Observer = (phase, timestamp, thread) => events.Enqueue((phase, timestamp, thread));
             int renderThread = System.Environment.CurrentManagedThreadId;
             var samples = new List<string> { "disparo,fotograma_relativo,ms" };
-            var phases = new List<string> { "disparo,hilo_captura,hilo_escritura,json_ms,validacion_ms,preparacion_ms,escritura_ms,total_ms,bytes" };
+            var phases = new List<string> { "disparo,hilo_captura,hilo_escritura,json_ms,validacion_ms,cola_ms,sobre_ms,preparacion_ms,escritura_ms,total_ms,bytes" };
             var trigger = new List<double>();
             var surrounding = new List<double>();
             DateTimeOffset previous = DateTimeOffset.MinValue;
@@ -82,10 +82,10 @@ public partial class Main
                         && frames[^1] > trace[^1].Time) break;
                 }
                 var marks = events.ToArray();
-                Need(marks.Select(m => m.Phase).SequenceEqual(new[] { "captura", "json", "preparado", "escritura", "publicado" }),
+                Need(marks.Select(m => m.Phase).SequenceEqual(new[] { "captura", "json", "vuelo_validado", "sobre_inicio", "sobre_listo", "escritura", "publicado" }),
                     "No se observó exactamente una transacción de autoguardado.");
                 Need(marks[0].Thread == renderThread && marks[1].Thread == renderThread && marks[2].Thread == renderThread
-                    && marks[3].Thread == marks[4].Thread && (marks[3].Thread != renderThread) == asynchronous,
+                    && marks.Skip(3).All(mark => mark.Thread == marks[3].Thread) && (marks[3].Thread != renderThread) == asynchronous,
                     "No se verificó la atribución de captura y escritura a sus hilos.");
                 int pivot = frames.FindIndex(t => t >= marks[0].Time);
                 Need(pivot > before && frames.Count > pivot + after, "Faltan fotogramas alrededor del disparo.");
@@ -106,7 +106,7 @@ public partial class Main
                     if (relative == 0) trigger.Add(frame);
                     surrounding.Add(frame);
                 }
-                phases.Add(FormattableString.Invariant($"{round},{marks[0].Thread},{marks[3].Thread},{Ms(marks[0].Time, marks[1].Time):F4},{Ms(marks[1].Time, marks[2].Time):F4},{Ms(marks[0].Time, marks[2].Time):F4},{Ms(marks[3].Time, marks[4].Time):F4},{Ms(marks[0].Time, marks[4].Time):F4},{bytes}"));
+                phases.Add(FormattableString.Invariant($"{round},{marks[0].Thread},{marks[3].Thread},{Ms(marks[0].Time, marks[1].Time):F4},{Ms(marks[1].Time, marks[2].Time):F4},{Ms(marks[2].Time, marks[3].Time):F4},{Ms(marks[3].Time, marks[4].Time):F4},{Ms(marks[0].Time, marks[asynchronous ? 2 : 4].Time):F4},{Ms(marks[5].Time, marks[6].Time):F4},{Ms(marks[0].Time, marks[6].Time):F4},{bytes}"));
                 await Draws(20);
             }
             Directory.CreateDirectory(output);
