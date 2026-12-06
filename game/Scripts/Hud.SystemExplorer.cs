@@ -27,11 +27,15 @@ public partial class Hud
     private Label _systemScale = null!;
     private Button _systemCenter = null!;
     private Button _systemTarget = null!;
+    private Button _systemDestinationSearch = null!;
+    private PopupMenu _systemDestinationMenu = null!;
+    private CelestialBody[] _searchableDestinations = [];
+    internal bool SystemDestinationSearchOpen => _systemDestinationMenu?.Visible == true;
     private Button _systemReference = null!;
     private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
 
     internal void InstallSystemExplorer(WorldRenderer renderer, Func<CelestialBody?> selected,
-        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination, Action<bool> setExtent, Action toggleReference)
+        Action<CelestialBody> select, Action<CelestialBody?> center, Action setDestination, Action<CelestialBody> pickDestination, Action<bool> setExtent, Action toggleReference)
     {
         _systemRenderer = renderer;
         _readSystemSelection = selected;
@@ -70,6 +74,36 @@ public partial class Hud
             if (_readSystemSelection!() is { } body) _centerSystemBody!(body);
         });
         _systemTarget = MapButton(row, "SystemTarget", () => _setSystemDestination!());
+        _systemDestinationSearch = MapButton(row, "SystemDestinationSearch", ShowSystemDestinationSearch);
+        _systemDestinationMenu = new PopupMenu
+        {
+            Name = "SystemDestinationMenu", SearchBarEnabled = true, SearchBarMinItemCount = 0,
+            SearchBarFuzzySearchEnabled = false, ForceNative = false,
+            ShrinkWidth = false,
+        };
+        var searchPanel = MapSurface(new Color(.047f, .083f, .136f, .98f));
+        searchPanel.SetCornerRadiusAll(8);
+        _systemDestinationMenu.AddThemeStyleboxOverride("panel", searchPanel);
+        _systemDestinationMenu.AddThemeStyleboxOverride("hover", MapSurface(new Color(.126f, .254f, .387f)));
+        _systemDestinationMenu.AddThemeColorOverride("font_color", new Color(.86f, .92f, .98f));
+        _systemExplorer.AddChild(_systemDestinationMenu);
+        _systemDestinationMenu.GuiFocusChanged += control =>
+        {
+            if (control is LineEdit searchBox)
+            {
+                searchBox.PlaceholderText = _systemDestinationSearch.AccessibilityName;
+                searchBox.AccessibilityName = _systemDestinationSearch.AccessibilityName;
+            }
+        };
+        _systemDestinationMenu.IdPressed += id =>
+        {
+            if (_systemDestinationSearch.IsVisibleInTree() && id >= 0 && id < _searchableDestinations.Length)
+                pickDestination(_searchableDestinations[(int)id]);
+        };
+        _systemDestinationMenu.PopupHide += () =>
+        {
+            if (_systemDestinationSearch.IsVisibleInTree()) _systemDestinationSearch.CallDeferred(Control.MethodName.GrabFocus);
+        };
         _systemReference = MapButton(row, "SystemReference", toggleReference);
         _systemInfo = MapButton(row, "SystemInfo", () => _systemInfoPanel.Visible = !_systemInfoPanel.Visible);
         TuneToolbarButton(_systemHome, "home");
@@ -78,6 +112,8 @@ public partial class Hud
         TuneToolbarButton(_systemParent, "back");
         TuneToolbarButton(_systemCenter, "focus");
         TuneToolbarButton(_systemTarget, "target");
+        TuneToolbarButton(_systemDestinationSearch, "search");
+        _systemDestinationSearch.CustomMinimumSize = new Vector2(34, 29);
         TuneToolbarButton(_systemReference, "swap");
         TuneToolbarButton(_systemInfo, "info");
         _systemInfo.CustomMinimumSize = new Vector2(34, 29);
@@ -102,6 +138,24 @@ public partial class Hud
         _systemScale.AddThemeFontSizeOverride("font_size", 11);
         _systemScale.Modulate = new Color(.65f, .77f, .90f);
         help.AddChild(_systemScale);
+    }
+
+    private void ShowSystemDestinationSearch()
+    {
+        if (!_systemDestinationSearch.IsVisibleInTree() || _systemRenderer!.SystemReferenceChartActive) return;
+        _searchableDestinations = Sim.World.Bodies
+            .Where(body => body.Parent is not null && body != Sim.CurrentBody)
+            .OrderBy(WorldRenderer.LocalizedBodyName, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+        _systemDestinationMenu.Clear();
+        for (int i = 0; i < _searchableDestinations.Length; i++)
+            _systemDestinationMenu.AddItem(WorldRenderer.LocalizedBodyName(_searchableDestinations[i]), i);
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        _systemDestinationMenu.MaxSize = new Vector2I(272, Math.Min(176, (int)(size.Y * .38f)));
+        var bounds = new Vector2I(Math.Min(256, (int)(size.X * .80f)), _systemDestinationMenu.MaxSize.Y);
+        _systemDestinationMenu.PopupCenteredClamped(bounds, .85f);
+        _systemDestinationMenu.Size = bounds;
+        _systemDestinationMenu.MoveToCenter();
     }
 
     private static void TuneToolbarButton(Button button, string glyph)
@@ -143,6 +197,7 @@ public partial class Hud
             "back" => "M12 8H3l4-4M3 8l4 4",
             "focus" => "M2 6V2h4m4 0h4v4m0 4v4h-4m-4 0H2v-4 M8 6v4M6 8h4",
             "target" => "M8 14l-3.6-4.1a4.4 4.4 0 1 1 7.2 0L8 14z M8.8 6.8a.8.8 0 1 1-1.6 0 .8.8 0 1 1 1.6 0z",
+            "search" => "M10.6 6.7a3.9 3.9 0 1 1-7.8 0 3.9 3.9 0 0 1 7.8 0z M9.6 9.6l3.6 3.6",
             "swap" => "M2.5 5h11l-2.7-2.7m2.7 2.7-2.7 2.7M13.5 11h-11l2.7-2.7M2.5 11l2.7 2.7",
             _ => "M14 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0z M8 7.4v3.7m0-6.2v.1",
         };
@@ -169,6 +224,7 @@ public partial class Hud
         if (!active)
         {
             _systemInfoPanel.Hide();
+            _systemDestinationMenu.Hide();
             return;
         }
 
@@ -244,6 +300,10 @@ public partial class Hud
             ? (es ? "Volver al mapa de vuelo para fijar destinos" : "Return to the flight map to set destinations")
             : (es ? "Abrir el mapa de referencia sin alterar la partida" : "Open the reference map without changing the flight");
         _systemTarget.Visible = !reference;
+        _systemDestinationSearch.Visible = !reference;
+        _systemDestinationSearch.AccessibilityName = es ? "Buscar destino" : "Find destination";
+        _systemDestinationSearch.TooltipText = _systemDestinationSearch.AccessibilityName;
+        if (reference) _systemDestinationMenu.Hide();
         _systemMode.Text = reference
             ? (es ? "Mapa de referencia · " : "Reference map · ") + _systemRenderer.SystemChartDateLabel
             : (es ? "Mapa de vuelo" : "Flight map");

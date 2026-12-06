@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 using Ors.Core.Text;
 using Ors.Core.World;
@@ -51,7 +52,7 @@ public partial class Main
         _renderer.SystemExplorerEnabled = true;
         _renderer.SystemReferenceChart = true;
         _hud.InstallSystemExplorer(_renderer, () => _systemSelection, SelectSystemBody,
-            CenterSystemBody, SetSystemDestination, SetSystemChartExtent, ToggleSystemReference);
+            CenterSystemBody, SetSystemDestination, PickSystemDestination, SetSystemChartExtent, ToggleSystemReference);
     }
 
     private void SelectSystemBody(CelestialBody body)
@@ -120,7 +121,44 @@ public partial class Main
             || _systemSelection is not { } body) return;
         if (body != _target && (body.Parent is null || body == _sim.CurrentBody)) return;
 
-        _target = body == _target ? null : body;
+        ApplySystemDestination(body == _target ? null : body);
+    }
+
+    private bool _systemSearchCapturesFlightKeys;
+    private static readonly Key[] SystemSearchFlightKeys =
+        [Key.W, Key.A, Key.S, Key.D, Key.Up, Key.Down, Key.Left, Key.Right];
+
+    private bool SystemSearchBlocksFlightInput()
+    {
+        if (_hud.SystemDestinationSearchOpen)
+        {
+            _systemSearchCapturesFlightKeys = true;
+            return true;
+        }
+
+        // Al cerrar, no se hereda una tecla que se pulsó en la búsqueda.
+        if (_systemSearchCapturesFlightKeys && !SystemSearchFlightKeys.Any(Input.IsKeyPressed))
+            _systemSearchCapturesFlightKeys = false;
+        return _systemSearchCapturesFlightKeys;
+    }
+
+    private void PickSystemDestination(CelestialBody body)
+    {
+        if (_paused || !_renderer.SystemView || _renderer.SystemReferenceChartActive
+            || body.Parent is null || body == _sim.CurrentBody || body == _target) return;
+        if (_renderer.IsBodyInSystemChart(body)) SelectSystemBody(body);
+        else
+        {
+            _systemSelection = null;
+            _renderer.SystemGuideSelection = null;
+            _renderer.QueueRedraw();
+        }
+        ApplySystemDestination(body);
+    }
+
+    private void ApplySystemDestination(CelestialBody? body)
+    {
+        _target = body;
         _plan = null;
         UpdateTransferPlan();
         ApplyTarget();
@@ -128,7 +166,7 @@ public partial class Main
         bool es = Localization.Current != Language.English;
         _hud.ShowMessage(_target is null
             ? (es ? "Destino quitado." : "Destination cleared.")
-            : (es ? "Destino: " : "Destination: ") + WorldRenderer.LocalizedBodyName(body)
+            : (es ? "Destino: " : "Destination: ") + WorldRenderer.LocalizedBodyName(body!)
                 + (_plan is not null ? "" : es ? " (sin transferencia calculada)" : " (no transfer computed)"));
     }
 }

@@ -1,0 +1,102 @@
+name: ORBITAL · Buscar destino en Windows
+on:
+  push:
+    branches: [main, candidate/orbital-buscar-destino-47]
+    paths:
+      - '.github/workflows/qa-orbital-buscar-destino.yml'
+      - 'game/Scripts/Hud.SystemExplorer.cs'
+      - 'game/Scripts/Main.SystemExplorer.cs'
+      - 'game/Scripts/Main.SystemExplorerTest.cs'
+      - 'game/Scripts/Main.cs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Ejecutar búsqueda por teclado y ratón en la ventana exportada
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory -Path 'buscar-destino-windows').FullName
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo en el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo en la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo en la importación' }
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-buscar-destino')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          $project = (Resolve-Path -LiteralPath 'game/project.godot').Path
+          $bytes = [IO.File]::ReadAllBytes($project)
+          $source = [IO.File]::ReadAllText($project)
+          $main = 'run/main_scene="res://Scenes/Menu.tscn"'
+          if (!$source.Contains($main)) { throw 'No se encontró la entrada normal' }
+          try {
+            [IO.File]::WriteAllText($project, $source.Replace($main, 'run/main_scene="res://Scenes/Main.tscn"'))
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Fallo en la exportación QA' }
+          } finally {
+            [IO.File]::WriteAllBytes($project, $bytes)
+          }
+
+          function Get-ExportHashes {
+            Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            }
+          }
+          $hashes = @(Get-ExportHashes)
+          @("SHA=$env:GITHUB_SHA") + $hashes | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          foreach ($case in @(@{Mode='960es';Size='960x540'},@{Mode='1080en';Size='1920x1080'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $out $case.Mode)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "perfil-destino-$($case.Mode)")).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($exe)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = $export
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            $info.Environment['ORS_QA_SYSTEM_RUN'] = $case.Mode
+            $info.Environment['ORS_QA_DESTINATION_SEARCH'] = '1'
+            $info.Environment['ORS_QA_SYSTEM_OUT'] = $folder
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--','--main-compact-map-test')) {
+              $info.ArgumentList.Add($arg)
+            }
+            $p = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$p.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Mode)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($p.ExitCode -ne 0 -or $trace -notmatch "BUSCADESTINO OK tamaño=$($case.Size) idioma=\w+ teclado=Titan raton=Mars cancelacion=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "No pasó la prueba $($case.Mode)"
+              }
+              $images = Get-ChildItem -LiteralPath $folder -Filter '*.png' | Sort-Object Name
+              if (($images.Name -join ',') -ne "$($case.Mode)-buscar-destino-filtrado.png,$($case.Mode)-buscar-destino-marte.png") { throw 'Faltan capturas nativas' }
+            } finally {
+              if (!$p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(5000) }
+              $p.Dispose()
+            }
+          }
+          if (Compare-Object $hashes @(Get-ExportHashes)) { throw 'Cambió la exportación durante el ensayo' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: orbital-buscar-destino-windows
+          path: buscar-destino-windows/
+          if-no-files-found: warn
+          retention-days: 7
