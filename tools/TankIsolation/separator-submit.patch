@@ -1,0 +1,69 @@
+--- a/game/Scripts/Editor.SeparatorArt.cs
++++ b/game/Scripts/Editor.SeparatorArt.cs
+@@ -7,7 +7,27 @@
+ // conservan sus rutas anteriores.
+ public partial class Editor
+ {
++
+     private bool _separatorClassicForAudit;
++    private bool _separatorMeasureForAudit;
++    private int _separatorCallsForAudit, _separatorMissesForAudit;
++    private long _separatorTicksForAudit, _separatorBytesForAudit;
++
++    private void ProbeSeparatorSubmit(PartInstance part, Rect2 target, Texture2D classic)
++    {
++        bool useClassic = _separatorClassicForAudit;
++        bool miss = !useClassic && MountedSeparatorCache[part.Rotation & 3] is null;
++        long bytes = System.GC.GetAllocatedBytesForCurrentThread();
++        long start = System.Diagnostics.Stopwatch.GetTimestamp();
++        if (useClassic)
++            DrawTextureRect(classic, target, false);
++        else
++            DrawMountedSeparatorArt(part, target);
++        _separatorTicksForAudit += System.Diagnostics.Stopwatch.GetTimestamp() - start;
++        _separatorBytesForAudit += System.GC.GetAllocatedBytesForCurrentThread() - bytes;
++        _separatorCallsForAudit++;
++        if (miss) _separatorMissesForAudit++;
++    }
+     private static readonly ImageTexture?[] MountedSeparatorCache = new ImageTexture?[4];
+ 
+     private void DrawMountedSeparatorArt(PartInstance part, Rect2 target)
+--- a/game/Scripts/Editor.PieceArt.cs
++++ b/game/Scripts/Editor.PieceArt.cs
+@@ -108,6 +108,8 @@
+         };
+         if (!_tankVolumeClassicForAudit && TryMountedTankStyle(part.Definition.Id, out var tankStyle))
+             DrawMountedTankVolume(part, target, tankStyle);
++        else if (_separatorMeasureForAudit && part.Definition.Id == "decoupler_2x1")
++            ProbeSeparatorSubmit(part, target, art);
+         else if (part.Definition.Id == "decoupler_2x1" && !_separatorClassicForAudit)
+             DrawMountedSeparatorArt(part, target);
+         else if (sourceRegion is Rect2 artRegion)
+--- a/game/Scripts/Editor.AssemblyJointsAudit.cs
++++ b/game/Scripts/Editor.AssemblyJointsAudit.cs
+@@ -243,11 +243,25 @@
+                 for (int i = 0; i < 20; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                 int buildsBefore = _tankVolumeTextureBuilds;
+                 double[] frames = new double[96];
++                _separatorMeasureForAudit = isolatedLane == "separator"
++                    && System.Environment.GetEnvironmentVariable("ORS_SEPARATOR_SUBMIT_PROBE") == "1";
++                _separatorCallsForAudit = _separatorMissesForAudit = 0;
++                _separatorTicksForAudit = _separatorBytesForAudit = 0;
+                 for (int i = 0; i < frames.Length; i++)
+                 {
+                     long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                     frames[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
++                }
++                if (_separatorMeasureForAudit)
++                {
++                    _separatorMeasureForAudit = false;
++                    Need(_separatorCallsForAudit >= frames.Length - 1
++                        && _separatorCallsForAudit <= frames.Length + 1,
++                        "El banco no observó una entrega del separador por cuadro.");
++                    Need(_separatorMissesForAudit == 0, "Falta precalentar la textura del separador.");
++                    GD.Print(FormattableString.Invariant(
++                        $"SEPARADOR_SUBMIT bloque={block} modo={order[block]} llamadas={_separatorCallsForAudit} fallosCache={_separatorMissesForAudit} ticks={_separatorTicksForAudit} frecuencia={System.Diagnostics.Stopwatch.Frequency} bytes={_separatorBytesForAudit}"));
+                 }
+                 Need(_tankVolumeTextureBuilds == buildsBefore, "El banco aislado midió reconstrucción de texturas.");
+                 int mask = (_tankVolumeClassicForAudit ? 1 : 0) | (_separatorClassicForAudit ? 2 : 0)
