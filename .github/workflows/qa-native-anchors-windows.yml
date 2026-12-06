@@ -1,0 +1,137 @@
+name: ORBITAL · Anclajes de montaje visibles en Windows
+on:
+  push:
+    branches: [qa/orbital-native-anchors-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-native-anchors-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          $sourceCheckout = $env:GITHUB_WORKSPACE
+          $productTree = git -C $sourceCheckout rev-parse HEAD:game
+          if ($LASTEXITCODE -ne 0) { throw 'No se encontró el árbol del juego' }
+          $originalProduct = @(git -C $sourceCheckout status --porcelain -- game)
+          if ($originalProduct.Count -ne 0) { throw 'El árbol normal no está limpio' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-matriz-visual')).FullName
+          $testCheckout = Join-Path $scratch 'checkout'
+          git -C $sourceCheckout worktree add --detach $testCheckout $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo aislar el árbol de pruebas' }
+          $assets = Join-Path $testCheckout 'tools/visual/native-anchor-audit'
+          $target = Join-Path $testCheckout 'game/Diagnostics'
+          $null = New-Item -ItemType Directory -Path $target -Force
+          foreach ($name in 'Editor.NativeAnchorAudit.cs','EditorNativeAnchorAudit.cs','EditorNativeAnchorAudit.tscn') {
+            $destination = Join-Path $target $name
+            if (Test-Path -LiteralPath $destination) { throw "Colisión con archivo normal: $name" }
+            Copy-Item -LiteralPath (Join-Path $assets $name) -Destination $destination
+          }
+          Set-Location -LiteralPath $testCheckout
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          # El ejecutable exportado usa la escena QA como entrada, sin tocar la
+          # configuración del repositorio ni depender de --scene (sólo extended).
+          $project = (Resolve-Path -LiteralPath 'game/project.godot').Path
+          $originalBytes = [IO.File]::ReadAllBytes($project)
+          $source = [IO.File]::ReadAllText($project)
+          $main = 'run/main_scene="res://Scenes/Menu.tscn"'
+          if (!$source.Contains($main)) { throw 'Cambió la escena inicial' }
+          try {
+            [IO.File]::WriteAllText($project, $source.Replace($main, 'run/main_scene="res://Diagnostics/EditorNativeAnchorAudit.tscn"'))
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          } finally {
+            [IO.File]::WriteAllBytes($project, $originalBytes)
+          }
+          $originalProduct = @(git -C $sourceCheckout status --porcelain -- game)
+          if ($originalProduct.Count -ne 0) { throw 'El banco tocó el árbol normal' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $sourceCheckout 'orbital-matriz-visual-evidence')).FullName
+          $files = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $files | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ARBOL_JUEGO_NORMAL=$productTree" | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ENTRADA=escena QA del editor (sólo en esta exportación)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $files | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Comprobar el par simétrico en dos ejecuciones del mismo binario
+        shell: pwsh
+        run: |
+          foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'; Language='es'},@{Size='1920x1080'; Label='1080p-en'; English='1'; Language='en'})) {
+            $folder = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_OUT $case.Label)).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ('perfil-' + $case.Label))).FullName
+            $appdata = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ('godot-' + $case.Label))).FullName
+            $log = Join-Path $folder 'editor.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $appdata
+            $info.Environment['LOCALAPPDATA'] = $appdata
+            $info.Environment['ORS_MATRIZ_VISUAL_EVIDENCIAS'] = $folder
+            $info.Environment['ORS_MATRIZ_VISUAL_PERFIL'] = $profile
+            $info.Environment['ORS_MATRIZ_VISUAL_INGLES'] = $case.English
+            $info.Environment['ORS_MATRIZ_VISUAL_SHA'] = $env:GITHUB_SHA
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size)) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(180000)) { throw "Tiempo agotado: $($case.Label)" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "ANCLAJESNATIVOS OK size=$($case.Size) contactos=2 sabotaje=True siluetas=2 fuera=0" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Label)"
+              }
+              $evidence = Get-Content -LiteralPath (Join-Path $folder 'anchors.json') -Raw | ConvertFrom-Json
+              if ($evidence.commit -ne $env:GITHUB_SHA -or "$($evidence.ancho)x$($evidence.alto)" -ne $case.Size -or
+                  $evidence.contactos.Count -ne 2 -or $evidence.controlDesplazado.Count -ne 4 -or $evidence.silueta[2] -ne 0) {
+                throw 'No coinciden el SHA, la resolución o las métricas'
+              }
+              $photos = @(Get-ChildItem -LiteralPath $folder -Filter '*.png' -File)
+              if ($photos.Count -ne 3 -or @($photos | Where-Object Length -lt 100).Count -ne 0) { throw 'Faltan capturas' }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación' }
+      - name: Conservar capturas nativas y manifiestos
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-native-anchors-windows
+          path: orbital-matriz-visual-evidence/
+          if-no-files-found: warn
+          retention-days: 7
