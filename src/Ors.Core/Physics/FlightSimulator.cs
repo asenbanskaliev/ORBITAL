@@ -408,6 +408,14 @@ public sealed class FlightSimulator
     /// <summary>Velocidad relativa al cuerpo actual.</summary>
     public double Speed => _rigidBody.Velocity.Magnitude;
 
+    /// <summary>
+    /// Lectura respecto a la superficie que corrota con el cuerpo, no
+    /// respecto a una cresta de ola. En tierra la rodadura ya usa ese marco.
+    /// No modifica la velocidad de vuelo ni la del último contacto.
+    /// </summary>
+    public double SpeedRelativeToSurface => Mode == FlightMode.Landed
+        ? Speed : SurfaceRelativeVelocity(_rigidBody.WorldCenterOfMass).Magnitude;
+
     /// <summary>Velocidad vertical (positiva al ascender).</summary>
     public double VerticalSpeed => Vec2d.Dot(_rigidBody.Velocity, _rigidBody.Position.Normalized);
 

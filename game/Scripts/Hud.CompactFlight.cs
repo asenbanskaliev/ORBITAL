@@ -151,8 +151,15 @@ public partial class Hud
 
         double height = Sim.Altitude;
         string alt = Math.Abs(height) < 1_000 ? $"{N(height)} m" : $"{N(height / 1_000, "0.#")} km";
-        _flightKinematics.Text = T($"Altura {alt}     Velocidad {N(Sim.Speed)} m/s",
-            $"Height {alt}     Speed {N(Sim.Speed)} m/s");
+        bool onWater = Sim.Mode == FlightMode.Splashed;
+        string speed = N(onWater ? Sim.SpeedRelativeToSurface : Sim.Speed);
+        string speedLabel = onWater ? T("Vel. superficie", "Surface speed") : T("Velocidad", "Speed");
+        _flightKinematics.Text = T($"Altura {alt}     {speedLabel} {speed} m/s",
+            $"Height {alt}     {speedLabel} {speed} m/s");
+        _flightKinematics.TooltipText = onWater
+            ? T("Velocidad actual respecto al mar en rotación; no es la del impacto.",
+                "Current speed relative to the rotating sea surface; not impact speed.")
+            : "";
         string fuel = Vessel.FuelMass >= .1 ? $"{N(Vessel.FuelMass, "0.#")} t" : $"{N(Vessel.FuelMass * 1000)} kg";
         _flightPropulsion.Text = T($"Comb. {fuel}  ·  Etapa {Vessel.ActiveStageIndex + 1}/{Vessel.Stages.Count}",
             $"Fuel {fuel}  ·  Stage {Vessel.ActiveStageIndex + 1}/{Vessel.Stages.Count}");
