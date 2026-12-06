@@ -35,3 +35,23 @@ Tabla antes/después pendiente de la ejecución nativa. El éxito del workflow
 solo acredita cuatro ventanas válidas; no certifica el margen del 2 % ni
 traslada el resultado a otros equipos, escenas, arranque o guardados.
 No fusionar por este banco aislado.
+
+
+### Primera ejecución y control del viewport
+
+La [primera ejecución Windows](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47634284652)
+exportó ambos runtimes y produjo el bloque 1 (.NET 8): 20,005 s, 1665
+cuadros, viewport efectivo de 1028×720 y VSync desactivado antes y
+después de la ventana. El parser esperaba 1280×720 (tamaño solicitado),
+por lo que abortó sin tabla ABBA. No hubo comparación de runtimes.
+
+El banco sigue solicitando 1280×720, pero ahora acepta solo cuatro
+ventanas con **el mismo tamaño efectivo de viewport** en ambos ejes, y
+como mínimo 960×540. Ese mínimo delimita qué área resulta útil para el
+banco; no certifica una prueba a 1280×720. Ambas dimensiones se guardan
+en el CSV. Si cambian entre bloques, el banco falla y conserva las trazas
+sin emitir una tabla comparable. No se admite `NO_MEDIDO`, un marcador
+duplicado, una ventana corta ni VSync activo durante la medición. El
+parser comprueba esos controles con la traza real del primer bloque y
+variantes negativas antes de exportar. Para reproducir solo esa prueba:
+`pwsh -File tools/MeasureEditorRuntime.ps1 -ParserOnly`.

@@ -1,4 +1,61 @@
+param([switch]$ParserOnly)
+
 $ErrorActionPreference = 'Stop'
+function Read-FrameMeasurement([string]$trace, [string]$tag, [string]$expectedViewport) {
+  $m = [regex]::Match($trace, '(?m)^FPSTEST escenario=editor fps_medios=[0-9.]+ fps_minimo=([0-9.]+) fps_p99=([0-9.]+) percentil=99 ventana_s=([0-9.]+) cuadros=(\d+) ventana_objetivo_s=20\.000 calentamiento_s=2\.000 pantalla=(\d+)x(\d+) vsync_antes=[a-z_]+ vsync_solicitado=disabled vsync_consultado=disabled vsync_consultado_fin=disabled ok=True\r?$')
+  if (!$m.Success -or $trace -match 'FPSTEST NO_MEDIDO' -or
+      [regex]::Matches($trace, '(?m)^FPSTEST\b').Count -ne 1) {
+    throw "Traza sin una medición comparable: $tag"
+  }
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  $worstRate = [double]::Parse($m.Groups[1].Value, $inv)
+  $p99Rate = [double]::Parse($m.Groups[2].Value, $inv)
+  $window = [double]::Parse($m.Groups[3].Value, $inv)
+  $frames = [int]$m.Groups[4].Value
+  $width = [int]$m.Groups[5].Value
+  $height = [int]$m.Groups[6].Value
+  if (![double]::IsFinite($worstRate) -or ![double]::IsFinite($p99Rate) -or ![double]::IsFinite($window) -or
+      $frames -lt 100 -or $window -lt 20 -or $worstRate -le 0 -or $p99Rate -lt $worstRate) {
+    throw "Muestras insuficientes o inválidas: $tag"
+  }
+  $viewport = '{0}x{1}' -f $width, $height
+  if ($width -lt 960 -or $height -lt 540) { throw "Viewport por debajo de 960x540: $tag, $viewport" }
+  if ($expectedViewport -and $viewport -cne $expectedViewport) {
+    throw "Viewport distinto entre bloques: $tag, esperado=$expectedViewport efectivo=$viewport"
+  }
+  [pscustomobject]@{
+    frames=$frames; window_s=$window; viewport=$viewport; viewport_width=$width; viewport_height=$height
+    frame_p99_ms=(1000.0/$p99Rate); frame_worst_ms=(1000.0/$worstRate)
+  }
+}
+
+function Assert-ParserRejects([string]$trace, [string]$expectedViewport, [string]$expectedError) {
+  try {
+    $null = Read-FrameMeasurement $trace 'prueba-parser' $expectedViewport
+  } catch {
+    if ($_.Exception.Message.StartsWith($expectedError, [StringComparison]::Ordinal)) { return }
+    throw
+  }
+  throw "El parser aceptó un caso inválido: $expectedError"
+}
+
+$fixture = 'FPSTEST escenario=editor fps_medios=83.231 fps_minimo=25.239 fps_p99=60.842 percentil=99 ventana_s=20.005 cuadros=1665 ventana_objetivo_s=20.000 calentamiento_s=2.000 pantalla=1028x720 vsync_antes=enabled vsync_solicitado=disabled vsync_consultado=disabled vsync_consultado_fin=disabled ok=True'
+$probe = Read-FrameMeasurement $fixture 'prueba-parser' ''
+if ($probe.viewport -cne '1028x720' -or $probe.frames -ne 1665 -or $probe.window_s -ne 20.005 -or
+    [Math]::Abs($probe.frame_p99_ms - 1000.0/60.842) -gt 1e-9 -or
+    [Math]::Abs($probe.frame_worst_ms - 1000.0/25.239) -gt 1e-9) {
+  throw 'El parser no reprodujo la medición del primer bloque'
+}
+$null = Read-FrameMeasurement $fixture 'prueba-parser' '1028x720'
+Assert-ParserRejects $fixture '1280x720' 'Viewport distinto entre bloques'
+Assert-ParserRejects ($fixture.Replace('1028x720', '959x720')) '' 'Viewport por debajo'
+Assert-ParserRejects ($fixture.Replace('1028x720', '1028x539')) '' 'Viewport por debajo'
+Assert-ParserRejects ($fixture.Replace('vsync_consultado_fin=disabled', 'vsync_consultado_fin=enabled')) '' 'Traza sin una medición'
+Assert-ParserRejects ($fixture + [Environment]::NewLine + 'FPSTEST NO_MEDIDO') '' 'Traza sin una medición'
+Assert-ParserRejects ($fixture + [Environment]::NewLine + $fixture) '' 'Traza sin una medición'
+Assert-ParserRejects ($fixture.Replace('ventana_s=20.005', 'ventana_s=19.999')) '' 'Muestras insuficientes'
+Write-Host 'Parser ABBA: 2 aceptaciones y 7 rechazos comprobados'
+if ($ParserOnly) { return }
 $env:DOTNET_NOLOGO = 'true'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = 'true'
 $root = (Get-Location).Path
@@ -80,23 +137,19 @@ foreach ($major in 8, 11) {
   if ($raw -notmatch $runtimeMarker -or $raw -notmatch '(?m)^MENUTEST OK\s*$') { throw "No se comprobó el runtime nativo: $major" }
 }
 
+
 $block = 0
+$expectedViewport = ''
 $rows = foreach ($major in 8, 11, 11, 8) {
   $block++
-  $trace = Invoke-Native $major "block-$block-net$major" @('--fps-instrument','--fps-escenario=editor','--fps-ventana-s=20')
-  $m = [regex]::Match($trace, '(?m)^FPSTEST escenario=editor fps_medios=[0-9.]+ fps_minimo=([0-9.]+) fps_p99=([0-9.]+) percentil=99 ventana_s=([0-9.]+) cuadros=(\d+) ventana_objetivo_s=20\.000 calentamiento_s=2\.000 pantalla=1280x720 .*vsync_consultado=disabled vsync_consultado_fin=disabled.* ok=True')
-  if (!$m.Success -or $trace -match 'FPSTEST NO_MEDIDO') { throw "Sin ventana comparable: bloque $block" }
-  $inv = [Globalization.CultureInfo]::InvariantCulture
-  $worstRate = [double]::Parse($m.Groups[1].Value, $inv)
-  $p99Rate = [double]::Parse($m.Groups[2].Value, $inv)
-  $window = [double]::Parse($m.Groups[3].Value, $inv)
-  $frames = [int]$m.Groups[4].Value
-  if ($frames -lt 100 -or $window -lt 20 -or $worstRate -le 0 -or $p99Rate -lt $worstRate) {
-    throw "Muestras insuficientes para la cola del bloque $block"
-  }
+  $tag = "block-$block-net$major"
+  $trace = Invoke-Native $major $tag @('--fps-instrument','--fps-escenario=editor','--fps-ventana-s=20')
+  $sample = Read-FrameMeasurement $trace $tag $expectedViewport
+  if (!$expectedViewport) { $expectedViewport = $sample.viewport }
   [pscustomobject]@{
-    block=$block; runtime=$exports[$major].Version; frames=$frames; window_s=$window;
-    frame_p99_ms=(1000.0/$p99Rate); frame_worst_ms=(1000.0/$worstRate)
+    block=$block; runtime=$exports[$major].Version; frames=$sample.frames; window_s=$sample.window_s
+    viewport_width=$sample.viewport_width; viewport_height=$sample.viewport_height
+    frame_p99_ms=$sample.frame_p99_ms; frame_worst_ms=$sample.frame_worst_ms
   }
 }
 $rows | Export-Csv -NoTypeInformation (Join-Path $out 'frames.csv')
