@@ -21,6 +21,7 @@ jobs:
     env:
       OrsDotNetPilot: ${{ matrix.major }}
       PILOT_SDK: ${{ matrix.sdk }}
+      DOTNET_INSTALL_DIR: ${{ runner.temp }}/ors-dotnet-host-${{ matrix.major }}
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
@@ -43,9 +44,15 @@ jobs:
           if ($head -ne '9900c08ba9902af11a806f1dce21067fbf2fb8b1') { throw "SHA inesperado: $head" }
           New-Item -ItemType Directory evidence -Force | Out-Null
           @{sdk=@{version=$env:PILOT_SDK;rollForward='disable';allowPrerelease=$false}} | ConvertTo-Json | Set-Content global.json
-          if ((dotnet --version) -ne $env:PILOT_SDK) { throw 'SDK inesperado' }
-          dotnet --info | Tee-Object evidence/sdk.log
-          dotnet build game/Ors.Game.csproj -c Debug --nologo | Tee-Object evidence/build.log
+          $hostRoot = (Resolve-Path $env:DOTNET_INSTALL_DIR).Path
+          $dotnet = Join-Path $hostRoot 'dotnet.exe'
+          if ((& $dotnet --version) -ne $env:PILOT_SDK) { throw 'SDK inesperado' }
+          $env:DOTNET_ROOT = $hostRoot
+          $env:DOTNET_ROOT_X64 = $hostRoot
+          $env:PATH = "$hostRoot;$env:PATH"
+          & $dotnet --info | Tee-Object evidence/sdk.log
+          & $dotnet --list-runtimes | Tee-Object evidence/installed-runtimes.log
+          & $dotnet build game/Ors.Game.csproj -c Debug --nologo | Tee-Object evidence/build.log
           if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
           $config = 'game/.godot/mono/temp/bin/Debug/Ors.Game.runtimeconfig.json'
           $runtime = (Get-Content $config -Raw | ConvertFrom-Json).runtimeOptions
@@ -53,7 +60,7 @@ jobs:
           Copy-Item $config evidence/game-runtimeconfig.json
           $godotDir = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$godotDir/${godotDir}_console.exe"
-          if ($env:OrsDotNetPilot -eq '11') { $env:DOTNET_ROLL_FORWARD = 'LatestMajor' }
+          $env:DOTNET_ROLL_FORWARD = if ($env:OrsDotNetPilot -eq '11') { 'LatestMajor' } else { 'LatestPatch' }
           & $godot --headless --path game --editor --import | Tee-Object evidence/import.log
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
       - name: Abrir el editor Godot en ventana y comprobar CoreCLR
@@ -70,8 +77,11 @@ jobs:
           $info.WorkingDirectory = (Resolve-Path game).Path
           $info.Environment['APPDATA'] = $profile
           $info.Environment['LOCALAPPDATA'] = $profile
-          $null = $info.Environment.Remove('DOTNET_ROLL_FORWARD')
-          if ($env:OrsDotNetPilot -eq '11') { $info.Environment['DOTNET_ROLL_FORWARD'] = 'LatestMajor' }
+          $hostRoot = (Resolve-Path $env:DOTNET_INSTALL_DIR).Path
+          $info.Environment['DOTNET_ROOT'] = $hostRoot
+          $info.Environment['DOTNET_ROOT_X64'] = $hostRoot
+          $info.Environment['PATH'] = "$hostRoot;$env:SystemRoot/System32;$env:SystemRoot"
+          $info.Environment['DOTNET_ROLL_FORWARD'] = if ($env:OrsDotNetPilot -eq '11') { 'LatestMajor' } else { 'LatestPatch' }
           foreach ($arg in @('--editor','--path',$info.WorkingDirectory,'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log)) { $info.ArgumentList.Add($arg) }
           $p = [Diagnostics.Process]::Start($info)
           try {
@@ -87,7 +97,14 @@ jobs:
             if ($core.Count -ne 1) { throw "CoreCLR ambiguo o no cargado: $($core.Count)" }
             $major = [int]$env:OrsDotNetPilot
             $vi = (Get-Item -LiteralPath $core[0].FileName).VersionInfo
-            if ($vi.ProductMajorPart -ne $major) { throw "El proceso cargó CoreCLR $($vi.ProductVersion), se esperaba .NET $major" }
+            $relativeCore = [IO.Path]::GetRelativePath($hostRoot, $core[0].FileName)
+            $relativePortable = $relativeCore.Replace([char]92,[char]47)
+            $expected = '^shared/Microsoft\.NETCore\.App/' + $major + '\.0\.\d+/coreclr\.dll$'
+            Write-Host "CoreCLR observado: $($vi.ProductVersion), ubicación respecto al SDK aislado: $relativePortable, política: $($info.Environment['DOTNET_ROLL_FORWARD'])"
+            $relativePortable | Set-Content evidence/observed-coreclr-path.txt
+            if ($vi.ProductMajorPart -ne $major -or $relativePortable -notmatch $expected) {
+              throw "El editor no carga CoreCLR de la instalación .NET $major aislada"
+            }
             Start-Sleep -Seconds 4
             if ($p.HasExited -or !$p.Responding -or $p.MainWindowHandle -eq 0) { throw 'La ventana no permaneció activa' }
             $trace = Get-Content -LiteralPath $log -Raw
@@ -98,7 +115,7 @@ jobs:
               title = $title
               process = $p.Id
               coreclrVersion = $vi.ProductVersion
-              coreclrFile = $core[0].FileName
+              coreclrRelativeToIsolatedSdk = $relativePortable
               window = $true
               responding = $p.Responding
               rollForward = $info.Environment['DOTNET_ROLL_FORWARD']
