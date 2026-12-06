@@ -43,9 +43,20 @@ jobs:
             $project = Join-Path $work 'game/project.godot'
             $fps = Join-Path $work 'game/Scripts/SelfTest.Fps.cs'
             $source = [IO.File]::ReadAllText($fps)
-            $old = '(?m)(case "mapa":\r?\n\s*)scene\._renderer\.SystemView = false;'
+            $old = '(?m)(case "mapa":\r?\n\s*)scene\._renderer\.SystemView = false;\r?\n\s*scene\._renderer\.MapMode = true;'
             if ([regex]::Matches($source, $old).Count -ne 1) { throw 'Cambió la ruta de medición' }
-            $overlay = [regex]::Replace($source, $old, '$1scene._renderer.SystemView = true; scene._renderer.SystemReferenceChart = false;')
+            $overlay = [regex]::Replace($source, $old, '$1scene._renderer.MapMode = false; scene._renderer.SystemView = true; scene._renderer.SystemReferenceChart = false;')
+            $check = 'if (scenario == "mapa" && (flightScene is null || flightScene._renderer.MapMode || !flightScene._renderer.SystemView || flightScene._renderer.SystemReferenceChartActive || flightScene.FindChild("SystemExplorer", true, false) is not Control bar || !bar.IsVisibleInTree())) throw new System.InvalidOperationException("No está visible la barra del mapa de sistema.");'
+            if ($kind -eq 'B') {
+              $check += ' if (scenario == "mapa" && (flightScene!.FindChild("SystemDestinationSearch", true, false) is not Control search || !search.IsVisibleInTree() || flightScene.FindChild("SystemDestinationMenu", true, false) is not PopupMenu popup || popup.Visible)) throw new System.InvalidOperationException("La lupa no está visible o el buscador no está cerrado.");'
+            }
+            $before = 'var counter = new FrameTimeCounter(FpsWarmupSeconds);'
+            $after = 'FrameStats stats = counter.Report(FpsPercentile, FpsMinimumWindowSeconds);'
+            foreach ($anchor in @($before,$after)) {
+              if ([regex]::Matches($overlay,[regex]::Escape($anchor)).Count -ne 1) { throw 'Cambió el ancla del banco' }
+            }
+            $warm = 'for (int f = 0; f < 6; f++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);'
+            $overlay = $overlay.Replace($before,"$warm { $check } $before").Replace($after,"{ $check } $after")
             [IO.File]::WriteAllText($fps, $overlay)
             $normal = [IO.File]::ReadAllText($project)
             if (!$normal.Contains('run/main_scene="res://Scenes/Menu.tscn"')) { throw 'Cambió la entrada' }
