@@ -16,6 +16,13 @@ public partial class Editor
     {
         try
         {
+            if (OS.GetEnvironment("ORS_EDITOR_TANK_FUNCTIONAL") == "1")
+            {
+                await RunTankEditorRoundtrip();
+                GetTree().Quit();
+                return;
+            }
+
             bool english = OS.GetEnvironment("ORS_EDITOR_EDIT_ENGLISH") == "1";
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);

@@ -7,9 +7,11 @@ namespace Ors.Game;
 
 public partial class WorldRenderer
 {
-    internal readonly record struct RecoveryBagMark(int PartId, int Index, Vector2 Anchor, Vector2 Center, double Inflation);
+    internal readonly record struct RecoveryBagMark(int PartId, int Index, Vector2 Anchor, Vector2 Center, double Inflation,
+        float LowestLocalY);
     private readonly List<RecoveryBagMark> _recoveryBagMarks = new();
     internal IReadOnlyList<RecoveryBagMark> RecoveryBagMarks => _recoveryBagMarks;
+    internal bool UsePriorBagMouthForAudit { get; set; }
     private static readonly int[] RecoveryBagOrder = { 1, 3, 0, 4, 2 };
     private readonly Vector2[] _recoveryBagOutline = new Vector2[25];
     private readonly Vector2[] _recoveryBagSeam = new Vector2[13];
@@ -33,19 +35,37 @@ public partial class WorldRenderer
             var shape = RecoveryFloatBags.Shape(part, i, fraction,
                 RecoveryFloatBags.NeedsWideSupport(sim.Vessel, part));
             float sx = width / (float)part.Definition.Width, sy = frame.Size.Y / (float)part.Definition.Height;
-            var anchor = frame.Center + right * ((float)shape.AnchorX * sx) + nose * ((float)shape.AnchorY * sy);
-            var balloon = frame.Center + right * ((float)shape.X * sx) + nose * ((float)shape.Y * sy);
             float rx = (float)shape.RadiusX * sx, ry = (float)shape.RadiusY * sy;
             float slope = (float)shape.Slope;
             Vector2 xAxis = right.Rotated(slope), yAxis = nose.Rotated(slope);
+            float oldAnchorX = (float)shape.AnchorX * sx;
+            float spread = (float)(shape.X - shape.AnchorX) * sx;
+            // Reborde inferior del perfil, por encima de la cara del escudo.
+            // Es una salida de dibujo; no mueve puntos ni fuerzas del núcleo.
+            float anchorY = UsePriorBagMouthForAudit ? (float)shape.AnchorY * sy : frame.Size.Y * -.42f;
+            float anchorX = oldAnchorX * (UsePriorBagMouthForAudit ? 1f : 1.65f);
+            float rimReach = new Vector2(rx * xAxis.Dot(nose), ry * yAxis.Dot(nose)).Length();
+            float balloonY = UsePriorBagMouthForAudit ? (float)shape.Y * sy
+                : anchorY + rimReach + width * (.022f + .047f * (float)fraction);
+            var anchor = frame.Center + right * anchorX + nose * anchorY;
+            var balloon = frame.Center + right * (anchorX + spread) + nose * balloonY;
             var ink = rear ? new Color(.70f, .27f, .055f) : new Color(.98f, .44f, .085f);
             DrawLine(anchor, balloon - yAxis * ry * .68f, new Color(.32f, .24f, .17f) * tint,
                 Mathf.Max(1f, width * .026f), true);
+            if (!UsePriorBagMouthForAudit)
+            {
+                // Boca pequeña en la carcasa, no otro paquete superpuesto.
+                float port = Mathf.Max(1f, width * .019f);
+                DrawCircle(anchor, port, new Color(.28f, .24f, .20f) * tint);
+                DrawCircle(anchor - nose * port * .12f, port * .43f, new Color(.75f, .66f, .49f) * tint);
+            }
+            float low = float.PositiveInfinity;
             for (int j = 0; j < _recoveryBagOutline.Length; j++)
             {
                 float a = Mathf.Tau * j / (_recoveryBagOutline.Length - 1);
                 _recoveryBagOutline[j] = balloon + xAxis * (Mathf.Cos(a) * rx)
                     + yAxis * (Mathf.Sin(a) * ry);
+                low = Mathf.Min(low, (_recoveryBagOutline[j] - frame.Center).Dot(nose));
             }
             // Dibujar en coordenadas unitarias y escalar después: las bolsas
             // pequeñas al empezar a inflarse no forman polígonos degenerados
@@ -62,7 +82,7 @@ public partial class WorldRenderer
             }
             DrawPolyline(_recoveryBagSeam, new Color(1f, .77f, .37f, .8f) * tint,
                 Mathf.Max(1f, width * .018f), true);
-            if (active) _recoveryBagMarks.Add(new(part.Id, i, anchor, balloon, fraction));
+            if (active) _recoveryBagMarks.Add(new(part.Id, i, anchor, balloon, fraction, low));
         }
     }
 }
