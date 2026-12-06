@@ -1,0 +1,41 @@
+name: ORBITAL · Latencia en el editor con dos runtimes
+on:
+  push:
+    branches: [qa/orbital-window-runtime-abba-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9900c08ba9902af11a806f1dce21067fbf2fb8b1
+          path: runtime-pilot
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: |
+            8.0.428
+            9.0.321
+            11.0.100
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Exportar y comparar el editor nativo
+        shell: pwsh
+        run: ./tools/MeasureEditorRuntime.ps1
+      - name: Guardar mediciones y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-editor-runtime-abba
+          path: editor-runtime-evidence/
+          if-no-files-found: warn
