@@ -1,0 +1,14 @@
+# 21. Huecos entre la rampa y el primer vuelo
+
+Auditoría del flujo actual en `main` `e157fadc10e9a0eb651bcbccc9b20c3cb8dcba0c` y de los candidatos. No aprobar por el banco puro ni por una captura.
+
+| Hueco | Evidencia actual | Prueba de aceptación |
+| --- | --- | --- |
+| Encendido con nave aún sujeta | `FlightSimulator.Advance` deriva el estado `Landed` a rodadura, no al paso que aplica empuje y consumo. `Launch` pasa a Physics y enciende. | Para una nave civil de ejemplo con motor líquido, verificar lectura y consumo durante la retención del juego, pose fija, y continuidad al pasar a vuelo. No mostrar llama ni consumo ficticios como telemetría real. |
+| Corte no equivale a apagar todos los motores | `Vessel.SetEngines(false)` apaga líquidos, pero no un refuerzo sólido encendido. | En el primer corte limitar la secuencia cancelable a configuraciones compatibles. Registrar un diseño mixto como caso aparte y comprobar que el botón no prometa un apagado imposible. |
+| Paso de suelo a vuelo | `Launch` aplica corrotación y desplaza la posición en 0,05 m. En estado apoyado la referencia es relativa al suelo. Los PNG de ambos candidatos enseñan parte de la nave bajo la línea de tierra. | Anclar al contorno válido, no al centro de masa bajo la silueta. Capturar posición, velocidad en el mismo marco, ángulo, masa y combustible justo antes y después; distinguir una transformación válida de un salto artificial. Verificar despeje de la nave tras la suelta. |
+| Vías paralelas del jugador | Ratón y tecla usan `LaunchConfiguredVessel`; el piloto de ascenso llama a `Launch` directamente. | Los caminos autorizados no deben saltarse la rampa. Probar ratón, teclado y asistencia, además de revertir y cargar en proceso nuevo con la nave sujeta. Examinar el aviso inicial de cápsula vacía sin asumir que persiste. |
+
+[Windows #473 actualizado](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47657283777): producto `7dbe885aa44f3c575ecadf1393b8eda3ac5e3e73`, ZIP SHA-256 `91ac688648fed958898bb308b71fef21990144a7bef74f8e9ac13ae48ab3b3f5`. Se verificaron manifiesto EXE/PCK/DLL, integridad total, 4,5 t, reapertura y posición en reposo. Esta ejecución no despega ni valida el sonido audible. El audio se comprobó por separado en Godot sin ventana. No cambia `main`.
+
+Otros cierres que no sustituye este banco: #413 autoguardado no fusionado; matriz formal C22 (ítem 742) aún sin ejecutar en `main`; 60 FPS y calificación de exportación; [#351](https://github.com/asenbanskaliev/ORBITAL/pull/351) es encuentro heliocéntrico, no llegada de principio a fin a la superficie de Marte. El 739 sigue en texto de TODO pero [#395](https://github.com/asenbanskaliev/ORBITAL/pull/395) ya integró la protección; reconciliar el registro, no rehacerla ni volver a pedir esa decisión como si siguiera intacta la carencia.
