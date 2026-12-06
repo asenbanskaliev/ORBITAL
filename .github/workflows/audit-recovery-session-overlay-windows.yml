@@ -39,13 +39,13 @@ jobs:
           $sourceCheckout = $env:GITHUB_WORKSPACE
           $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-recuperacion-civil')).FullName
           $testCheckout = Join-Path $scratch 'overlay'
-          $patch = Join-Path $sourceCheckout 'tools/visual/recovery-session-audit/session-test.patch'
+          $qaSource = '8eaefc38e250f3034ee170eb9aca17ef9f238d3a'
+          git -C $sourceCheckout fetch --no-tags --depth=1 origin $qaSource
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo recuperar el banco QA público por SHA' }
           git -C $sourceCheckout worktree add --detach $testCheckout $env:ORS_TEST_SHA
           if ($LASTEXITCODE -ne 0) { throw 'No se pudo aislar el banco' }
-          git -C $testCheckout apply --check --index $patch
-          if ($LASTEXITCODE -ne 0) { throw 'El parche QA no coincide con el árbol base' }
-          git -C $testCheckout apply --index $patch
-          if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el banco QA' }
+          git -C $testCheckout restore --staged --worktree --source $qaSource -- game/Scripts/Editor.CentralRecoveryAudit.cs game/Scripts/Main.RecoverySessionAudit.cs game/Scripts/SelfTest.cs
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudieron superponer los tres ficheros QA' }
           $expected = @{
             'game/Scripts/Editor.CentralRecoveryAudit.cs' = '349adb0573eb9bd8a65632b97ce5d467881c0d2c'
             'game/Scripts/Main.RecoverySessionAudit.cs' = '1445bb126531f9dce0a1e92948cb72eb3b12d6fa'
