@@ -10,7 +10,7 @@ public sealed class PartCatalogInvariantTests
         PartCatalog.All.Select(piece => new object[] { piece.Id });
 
     [Fact]
-    public void LasIdentidadesDelCatalogoNoSeConfundenPorMayusculas()
+    public void CatalogIdsAreUniqueIgnoringCase()
     {
         Assert.NotEmpty(PartCatalog.All);
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -23,7 +23,7 @@ public sealed class PartCatalogInvariantTests
 
     [Theory]
     [MemberData(nameof(PartIds))]
-    public void LaFichaTieneIdentidadHuellaYMasasValidas(string id)
+    public void CatalogEntryHasValidIdentityFootprintAndMass(string id)
     {
         var piece = PartCatalog.Require(id);
         Assert.False(string.IsNullOrWhiteSpace(piece.Id));
