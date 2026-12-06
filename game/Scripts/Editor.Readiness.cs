@@ -181,6 +181,49 @@ public partial class Editor
         modes &= _placementMode == DesignPlacementMode.Grid;
         GD.Print($"EDITORPOSICION modos={modes} capturas={magnetImage && freeImage}");
 
+        bool mirrorAudit = true;
+        if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_MIRROR_EVIDENCE") == "1")
+        {
+            // Mismos eventos que usa el editor, con un bloqueo únicamente en el lado reflejado.
+            _vessel = new Vessel("Banco de patas simétricas");
+            var support = PartCatalog.Require("tank_2x4");
+            _vessel.AddPart(support, -1, 0);
+            _career = Ors.Core.Career.CareerState.FromJson(career.ToJson());
+            if (!Ors.Core.Career.CareerRules.IsUnlocked(_career, "landing_leg")) _career.UnlockedParts.Add("landing_leg");
+            _shop.Initialize(_career);
+            _selected = PartCatalog.Require("landing_leg");
+            _symmetry = true;
+            _rotation = 0;
+            UpdateStatus();
+            Vector2 footTarget = ToScreen(1.25, .25);
+            await PointAt(footTarget);
+            bool bothFit = _drawnPlacementHint == PlacementHint.Fits
+                && _drawnPrimaryHint == PlacementHint.Fits && _drawnMirrorHint == PlacementHint.Fits
+                && _vessel.Parts.Count == 1;
+            bool pairImage = await CaptureEditorDeck("patas-simetria");
+            Click(footTarget);
+            await Settle();
+            bool placedPair = _vessel.Parts.Count == 3 && _vessel.Parts.Count(p => p.Definition.Id == "landing_leg") == 2;
+            _vessel = new Vessel("Banco con espejo ocupado");
+            _vessel.AddPart(support, -1, 0);
+            _vessel.AddPart(PartCatalog.Require("tank_1x2"), -2, 0);
+            UpdateStatus();
+            await PointAt(footTarget);
+            bool mirrorOnly = _drawnPlacementHint == PlacementHint.Review
+                && _drawnPrimaryHint == PlacementHint.Neutral && _drawnMirrorHint == PlacementHint.Review
+                && _drawnPlacementReason == DeckText("El lado espejo está ocupado", "Mirrored side is occupied")
+                && _vessel.Parts.Count == 2;
+            bool blockedPairImage = await CaptureEditorDeck("patas-espejo-ocupado");
+            await PointAt(ToScreen(-1.75, .25));
+            bool cursorOnly = _drawnPlacementHint == PlacementHint.Review
+                && _drawnPrimaryHint == PlacementHint.Review && _drawnMirrorHint == PlacementHint.Neutral
+                && _drawnPlacementReason == DeckText("El lado del cursor está ocupado", "Cursor side is occupied");
+            GD.Print($"EDITORESPEJO caben={bothFit} coloca={placedPair} soloEspejo={mirrorOnly} soloCursor={cursorOnly} capturas={pairImage && blockedPairImage}");
+            mirrorAudit = bothFit && placedPair && mirrorOnly && cursorOnly && pairImage && blockedPairImage;
+            _career = career;
+            _shop.Initialize(_career);
+        }
+
         _vessel = ready;
         _selected = selection;
         _symmetry = symmetry;
@@ -218,7 +261,7 @@ public partial class Editor
         GD.Print($"EDITORREVIEW multiple={multiple} career={careerCard} lockedClick={lockedGuard} warning={warned}");
         return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && idleImage && readyImage && guard
             && multiple && multipleImage && careerCard && careerImage && lockedGuard && lockedImage && warned
-            && ghostImage && placed && modes && magnetImage && freeImage
+            && ghostImage && placed && modes && magnetImage && freeImage && mirrorAudit
             && reducedFits && reducedImage && softSurface && reducedMenu && reducedMenuImage;
 
         async System.Threading.Tasks.Task Settle()
