@@ -7,13 +7,15 @@ namespace Ors.Game;
 
 public partial class Editor
 {
-    private enum PlacementHint { Fits, Review, Locked }
+    private enum PlacementHint { Fits, Review, Locked, Neutral }
     private static readonly Color GuideInk = new("#f0eee3");
     private static readonly Color GuideShadow = new("#152128");
     private static readonly Color GuideWarning = new("#ffd18b");
 
     private PlacementHint _drawnPlacementHint;
     private Vector2 _drawnMarkerCenter;
+    private PlacementHint? _drawnMirrorHint;
+    private PlacementHint _drawnPrimaryHint;
 
     private void DrawFocusedPlacement(double x, double y)
     {
@@ -27,16 +29,51 @@ public partial class Editor
         bool paired = _selected.Id != CentralRecoveryModule.Id && _symmetry && System.Math.Abs(mirror.MinX - primary.MinX) >= 1e-9;
         PlacementHint hint = PredictPlacement(primary, paired ? mirror : null);
         _drawnPlacementHint = hint;
-        DrawFootprint(primary, hint, primaryMark: true);
+        var primaryHint = hint;
+        var mirrorHint = hint;
+        GridRect reasonAt = primary;
+        if (paired && hint != PlacementHint.Locked)
+        {
+            bool firstOutside = OutsideGrid(primary), secondOutside = OutsideGrid(mirror);
+            bool firstBlocked = _geometryPreview.Occupied.Any(r => r.Overlaps(primary));
+            bool secondBlocked = _geometryPreview.Occupied.Any(r => r.Overlaps(mirror));
+            if (firstOutside || secondOutside)
+            {
+                _drawnPlacementReason = DeckText("Fuera de la rejilla", "Outside build grid");
+                MarkSides(firstOutside, secondOutside);
+            }
+            else if (!primary.Overlaps(mirror) && firstBlocked != secondBlocked)
+            {
+                _drawnPlacementReason = secondBlocked
+                    ? DeckText("El lado espejo está ocupado", "Mirrored side is occupied")
+                    : DeckText("El lado del cursor está ocupado", "Cursor side is occupied");
+                MarkSides(firstBlocked, secondBlocked);
+            }
+        }
+        _drawnPrimaryHint = primaryHint;
+        _drawnMirrorHint = paired ? mirrorHint : null;
+        DrawFootprint(primary, primaryHint, primaryMark: true);
         if (paired)
-            DrawFootprint(mirror, hint, primaryMark: false);
-        if (hint == PlacementHint.Fits)
+            DrawFootprint(mirror, mirrorHint, primaryMark: false);
+        if (_drawnPlacementHint == PlacementHint.Fits)
         {
             DrawPlacementContacts(primary, paired ? mirror : null);
             if (paired) DrawPlacementContacts(mirror, null);
         }
-        else DrawPlacementReason(primary);
+        else DrawPlacementReason(reasonAt);
+
+        void MarkSides(bool first, bool second)
+        {
+            _drawnPlacementHint = PlacementHint.Review;
+            primaryHint = first ? PlacementHint.Review : PlacementHint.Neutral;
+            mirrorHint = second ? PlacementHint.Review : PlacementHint.Neutral;
+            if (!first && second) reasonAt = mirror;
+        }
     }
+
+    private static bool OutsideGrid(GridRect rect) =>
+        rect.MinX < -GridHalfWidth - 1e-9 || rect.MaxX > GridHalfWidth + 1e-9
+        || rect.MinY < GridBottom - 1e-9 || rect.MaxY > GridTop + 1e-9;
 
     private string _drawnPlacementReason = string.Empty;
 
@@ -111,7 +148,7 @@ public partial class Editor
         Vector2 bottom = ToScreen(footprint.MaxX, footprint.MinY);
         var area = new Rect2(top, bottom - top);
         Vector2 center = area.GetCenter();
-        Color ink = hint == PlacementHint.Fits ? GuideInk : GuideWarning;
+        Color ink = hint is PlacementHint.Fits or PlacementHint.Neutral ? GuideInk : GuideWarning;
         DrawRect(area, new Color(ink, primaryMark ? .13f : .07f));
         Vector2[] corners = [top, new(bottom.X, top.Y), bottom, new(top.X, bottom.Y)];
         float corner = Mathf.Min(9f, Mathf.Min(area.Size.X, area.Size.Y) * .28f);
@@ -121,9 +158,9 @@ public partial class Editor
             Mark(point + (corners[(i + 1) % 4] - point).Normalized() * corner, point);
             Mark(point, point + (corners[(i + 3) % 4] - point).Normalized() * corner);
         }
-        if (!primaryMark)
+        if (primaryMark) _drawnMarkerCenter = center;
+        if (hint == PlacementHint.Neutral || !primaryMark && hint == PlacementHint.Fits)
             return;
-        _drawnMarkerCenter = center;
         if (hint == PlacementHint.Fits)
         {
             Mark(center + new Vector2(-5, 0), center + new Vector2(-1, 4));

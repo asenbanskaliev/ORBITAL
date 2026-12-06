@@ -55,7 +55,8 @@ public partial class Editor
             string family = _editorFamilies.FirstOrDefault(f => f.Parts.Contains(part)).Label?.Text ?? "";
             pair.Key.Visible = (!_onlyFavorites || _favorites.Contains(part.Id))
                 && CatalogSearch.Matches(query, part.Id, part.DisplayName,
-                EditorPartName(part), part.Category.ToString(), EditorCategory(part.Category), family);
+                EditorPartName(part), EditorPalettePartName(part), PartDisplayNames.HistoricalSearchAlias(part),
+                part.Category.ToString(), EditorCategory(part.Category), family);
         }
         foreach (var pair in _editorCategoryLabels)
             pair.Value.Visible = _editorPartLabels.Any(p => p.Value.Category == pair.Key && p.Key.Visible);

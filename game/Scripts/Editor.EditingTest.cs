@@ -16,6 +16,13 @@ public partial class Editor
     {
         try
         {
+            if (OS.GetEnvironment("ORS_EDITOR_TANK_FUNCTIONAL") == "1")
+            {
+                await RunTankEditorRoundtrip();
+                GetTree().Quit();
+                return;
+            }
+
             bool english = OS.GetEnvironment("ORS_EDITOR_EDIT_ENGLISH") == "1";
             Localization.SetLanguage(english ? Language.English : Language.Spanish);
             var expectedSize = english ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
@@ -155,7 +162,6 @@ public partial class Editor
         await ControlKey(Key.C);
         Need(_groupClipboard?.Count == 2 && VesselDesignStore.ToJson(_vessel) == design, "copiar grupo");
         var destination = ToScreen(-2.5, 8.5);
-        GetViewport().WarpMouse(destination);
         MoveMouse(destination);
         await Frames();
         int before = _designHistory.UndoCount;

@@ -575,7 +575,7 @@ public class LocalizationTests
              "Despegar, desplazarse y volver a posarse entero y suave en el mismo cuerpo."),
             ("tutorial.flight.launch.title", "Despegue"),
             ("tutorial.flight.launch.help",
-             "Enciende el motor y despega: la nave deja de estar apoyada en el suelo."),
+             "Mantén + para aumentar el empuje y pulsa Despegar."),
             ("tutorial.flight.altitude.title", "Ascenso"),
             ("tutorial.flight.altitude.help", "Asciende por encima de los 1000 m de altura."),
             ("tutorial.flight.stage.title", "Separación de etapa"),

@@ -47,7 +47,7 @@ public partial class Hud : CanvasLayer
             : Sim.OverheatedPart is not null
                 ? "\n" + TelemetryLine(
                     "hud.telemetry.overheat",
-                    Sim.OverheatedPart.Definition.DisplayName)
+                    PartDisplayNames.InCurrentLanguage(Sim.OverheatedPart.Definition, compact: true))
                 : "\n" + TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed);
         // Un contacto restaurado no es un impacto nuevo. La referencia nominal
         // no es un límite garantizado de supervivencia y se mide antes del daño.

@@ -69,6 +69,8 @@ public static partial class SelfTest
             Need(renderer.RecoveryClusterMarks.Count == 0 && ParachuteRules.EffectiveDeployedArea(lunar) == 0,
                 "La Luna muestra o aplica un paracaídas.");
 
+            await DetachedModule("parcial", 1000d, ParachutePhase.Partial);
+            await DetachedModule("completa", 250d, ParachutePhase.Full);
             await SolarLighting();
             if (!large)
             {
@@ -97,6 +99,39 @@ public static partial class SelfTest
                 await CatalogDescent(catalogDesign);
             GD.Print($"CENTRALRECUPERACION OK size={size.X}x{size.Y} normal=1 modulo=3 punto=1 pausa=True lunaBloqueada=True area={fixedArea:F3}");
             tree.Quit(0);
+
+            async Task DetachedModule(string label, double altitude, ParachutePhase phase)
+            {
+                var sim = Setup(earth, altitude, 38, cluster);
+                var vessel = sim.Vessel;
+                var pack = vessel.Parts.Single(p => p.Definition.Id == CentralRecoveryModule.Id);
+                var capsule = vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
+                var shield = vessel.Parts.Single(p => p.Definition.Id == "heat_shield_2x1");
+                Need(vessel.TryDeployParachutes(sim, out _) && ParachuteRules.PhaseOf(sim) == phase,
+                    "No se alcanzó la fase previa al desprendimiento: " + label);
+                double previousArea = ParachuteRules.EffectiveDeployedArea(sim);
+                using Image attached = await Capture(sim, "modulo-antes-desprendimiento-" + label);
+                Need(previousArea > 0 && renderer.RecoveryClusterMarks.Count == 3
+                    && renderer.PartMarks.Any(p => p.PartId == pack.Id),
+                    "El caso negativo no parte de tres velas visibles y efectivas.");
+
+                // Evento determinista de la API de daño existente. No simula la
+                // colisión causante ni demuestra límites de rotura o de carga.
+                var lost = vessel.TryDetach(pack, DetachCause.Impact);
+                Need(lost.Count == 1 && ReferenceEquals(lost[0], pack) && !pack.Attached
+                    && capsule.Attached && shield.Attached && vessel.BurnedOffCount == 0,
+                    "El evento no aisló sólo el módulo de tres velas.");
+                Need(!vessel.TryDeployParachutes(sim, out _) && ParachuteRules.EffectiveDeployedArea(sim) == 0,
+                    "El módulo desprendido vuelve a desplegarse o aún aplica arrastre.");
+
+                using Image detached = await Capture(sim, "modulo-despues-desprendimiento-" + label);
+                Need(sim.Mode == FlightMode.Physics && renderer.RecoveryClusterMarks.Count == 0
+                    && renderer.PartMarks.Any(p => p.PartId == capsule.Id)
+                    && renderer.PartMarks.All(p => p.PartId != pack.Id)
+                    && !attached.GetData().SequenceEqual(detached.GetData()),
+                    "La nave conserva tela fantasma o pierde la vista de la cápsula.");
+                GD.Print($"CENTRALDESPRENDIDO OK fase={label} velas=3>0 modulo=1>0 capsula=True escudo=True areaAntes={previousArea:F3} areaDespues=0 danosInyectados=True");
+            }
 
             async Task SolarLighting()
             {

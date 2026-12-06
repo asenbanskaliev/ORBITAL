@@ -57,6 +57,8 @@ public static partial class SelfTest
                 renderer.Sim = sim;
 
                 string label = compact ? "compacto" : "motor-unico";
+                if (System.Environment.GetEnvironmentVariable("ORS_FX_NOZZLE_AB") == "1")
+                    await AuditNozzleFinish(sim, vessel, compact);
                 vessel.SetEngines(false);
                 Need(Count(sim) == 0, "Motor activo antes de encender.");
                 double originalMass = vessel.TotalMass;
@@ -259,6 +261,135 @@ public static partial class SelfTest
                 Need(image.GetSize() == size, "La captura no tiene el tamaño esperado.");
                 Need(image.SavePng(Path.Combine(folder, name + ".png")) == Error.Ok, "No se pudo conservar la captura.");
                 return image;
+            }
+
+            async Task AuditNozzleFinish(FlightSimulator sim, Vessel vessel, bool compact)
+            {
+                string label = compact ? "acabado-tres" : "acabado-uno";
+                // Los motores se muestrean en espacio de pieza, no con coordenadas de pantalla fijas.
+                var engines = vessel.Parts.Where(p => p.IsEngine).Select(p => p.Id).ToHashSet();
+                Image? finishedOff = null;
+                try
+                {
+                    foreach (double throttle in new[] { 0d, .35d, 1d })
+                    {
+                        vessel.SetEngines(throttle > 0);
+                        sim.Throttle = throttle;
+                        var before = Snapshot();
+                        string phase = throttle == 0 ? "-corte" : throttle < 1 ? "-35" : "-100";
+                        renderer.ShowFlightNozzleFinish = false;
+                        using Image flat = await Capture(label + phase + "-antes");
+                        renderer.ShowFlightNozzleFinish = true;
+                        using Image rendered = await Capture(label + phase + "-despues");
+                        Need(before.Equals(Snapshot()), "El cambio de acabado mutó estado o telemetría.");
+                        var mouths = renderer.PartMarks.Where(m => engines.Contains(m.PartId))
+                            .Select(m => (From: m.Corners[0], Across: m.Corners[1] - m.Corners[0],
+                                Up: m.Corners[3] - m.Corners[0])).ToArray();
+                        Need(mouths.Length == engines.Count, "No se localizaron todas las bocas.");
+                        foreach (var mouth in mouths)
+                        {
+                            float Value(Image image, float u, float v)
+                            {
+                                Vector2 p = mouth.From + mouth.Across * u + mouth.Up * v;
+                                Color rgb = image.GetPixel((int)p.X, (int)p.Y);
+                                return rgb.R * .42f + rgb.G * .45f + rgb.B * .13f;
+                            }
+                            if (throttle == 0)
+                                Need(Value(rendered, .5f, .046f) + .065f < Value(rendered, .69f, .15f),
+                                    "Boca y borde no se distinguen con el motor apagado.");
+                            else
+                                Need(Value(rendered, .5f, .047f) > Value(finishedOff!, .5f, .047f) + .028f,
+                                    "La llama no ilumina la boca.");
+                        }
+                        float mouthLine = mouths.Min(m => m.From.Y) - 1;
+                        foreach (var by in new[] { (Image: flat, Other: rendered, Height: .275f),
+                            (Image: rendered, Other: finishedOff, Height: .275f) })
+                        {
+                            if (by.Other is null) continue;
+                            // En el segundo par no se cuenta el propio chorro, solo la nave por
+                            // encima de la boca. En el A/B no puede cambiar ningún píxel externo.
+                            byte[] a = by.Image.GetData(), b = by.Other.GetData();
+                            int channels = a.Length / (size.X * size.Y), changed = 0;
+                            for (int y = 0; y < size.Y; y++)
+                            for (int x = 0; x < size.X; x++)
+                            {
+                                if (by.Image != flat && y + .5f >= mouthLine) continue;
+                                int i = (y * size.X + x) * channels;
+                                if (a[i] == b[i] && a[i + 1] == b[i + 1] && a[i + 2] == b[i + 2]) continue;
+                                changed++;
+                                Vector2 point = new(x + .5f, y + .5f);
+                                Need(mouths.Any(m =>
+                                {
+                                    var d = point - m.From;
+                                    float u = d.Dot(m.Across) / m.Across.LengthSquared();
+                                    float v = d.Dot(m.Up) / m.Up.LengthSquared();
+                                    return u is > .18f and < .82f && v > -.025f && v < by.Height + .035f;
+                                }), "Una luz del motor se salió de las bocas.");
+                            }
+                            Need(changed > 24, "Acabado de boca demasiado tenue.");
+                        }
+                        if (throttle == 0) finishedOff = rendered.Duplicate() as Image;
+                    }
+                    renderer.MeasureFlightNozzleFinish = true;
+                    // ABBA/BAAB: cada variante ocupa por igual los bloques iniciales y
+                    // finales. El delta de parejas evita atribuir al dibujo un pico del runner.
+                    var baseTimes = new System.Collections.Generic.List<double>();
+                    var finishTimes = new System.Collections.Generic.List<double>();
+                    var localTimes = new System.Collections.Generic.List<double>();
+                    var pairDeltas = new System.Collections.Generic.List<double>();
+                    bool[] ordering = [false, true, true, false, true, false, false, true];
+                    double pairBase = 0, pairFinish = 0;
+                    for (int block = 0; block < ordering.Length; block++)
+                    {
+                        renderer.ShowFlightNozzleFinish = ordering[block];
+                        var measurements = renderer.ShowFlightNozzleFinish ? finishTimes : baseTimes;
+                        var blockTimes = new System.Collections.Generic.List<double>();
+                        for (int sample = 0; sample < 21; sample++)
+                        {
+                            int serial = renderer.FlightNozzleMeasurementSerial;
+                            renderer.QueueRedraw();
+                            for (int wait = 0; wait < 3 && serial == renderer.FlightNozzleMeasurementSerial; wait++)
+                                await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                            Need(serial != renderer.FlightNozzleMeasurementSerial, "Falta un repintado real.");
+                            if (sample < 6) continue;
+                            double measured = renderer.FlightNozzleVesselMicroseconds;
+                            measurements.Add(measured);
+                            blockTimes.Add(measured);
+                            double local = renderer.FlightNozzleWorkMicroseconds;
+                            Need(renderer.ShowFlightNozzleFinish ? local > 0 : local == 0,
+                                "Coste aislado incoherente con la variante de acabado.");
+                            if (renderer.ShowFlightNozzleFinish) localTimes.Add(local);
+                        }
+                        if (renderer.ShowFlightNozzleFinish) pairFinish = blockTimes.Order().ElementAt(7);
+                        else pairBase = blockTimes.Order().ElementAt(7);
+                        if (block % 2 == 1) pairDeltas.Add(pairFinish - pairBase);
+                    }
+                    double P95(System.Collections.Generic.List<double> list) => list.Order().ElementAt((int)Math.Ceiling(list.Count * .95) - 1);
+                    Need(baseTimes.Count == 60 && finishTimes.Count == 60 && localTimes.Count == 60
+                        && baseTimes.All(n => n > 0) && finishTimes.All(n => n > 0)
+                        && localTimes.Zip(finishTimes).All(pair => pair.First <= pair.Second),
+                        "Faltan muestras visuales comparables.");
+                    GD.Print(FormattableString.Invariant(
+                        $"BOCAVUELO {label} OK fuera=0 estado=True p95BaseUs={P95(baseTimes):F2} p95AcabadoUs={P95(finishTimes):F2} n=60"));
+                    string deltas = string.Join(",", pairDeltas.Select(d => d.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)));
+                    GD.Print(FormattableString.Invariant(
+                        $"BOCAVUELOCOSTE {label} p95LocalUs={P95(localTimes):F2} deltaMedianaPorParUs={deltas} orden=ABBA-BAAB"));
+                }
+                finally
+                {
+                    finishedOff?.Dispose();
+                    renderer.MeasureFlightNozzleFinish = false;
+                    renderer.ShowFlightNozzleFinish = true;
+                    sim.Throttle = .35;
+                }
+
+                object Snapshot()
+                {
+                    var recorder = new Ors.Core.Telemetry.TelemetryRecorder();
+                    recorder.TryRecord(sim);
+                    return (recorder.Latest, sim.RigidBody.Position, sim.RigidBody.Velocity, sim.RigidBody.Angle,
+                        sim.Mode, sim.MotorFuelRate, vessel.TotalMass, Count(sim));
+                }
             }
 
             static int Count(FlightSimulator sim) => sim.Vessel.Parts.Count(p =>

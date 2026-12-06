@@ -102,6 +102,28 @@ public sealed class NamedVesselDesignTests : IDisposable
         Assert.False(Directory.Exists(Library));
     }
 
+    [Fact]
+    public void BloquePersistenteConservaSeleccionYNoModificaElBorrador()
+    {
+        var original = Build();
+        original.AddPart(PartCatalog.Require("capsule_small"), 4, 2, 1);
+        var tank = original.Parts[0];
+        var before = VesselDesignStore.ToJson(original);
+        var saved = NamedVesselDesignStore.SaveGroup(Library, "Bloque", original, new[] { tank.Id });
+        Assert.Equal(1, saved.PartCount);
+        Assert.Equal(before, VesselDesignStore.ToJson(original));
+        var reopened = NamedVesselDesignStore.OpenGroup(Library, saved.Id);
+        Assert.Equal(GroupPasteResult.Locked, reopened.Paste(original, 8, 8, _ => false, null, out _, out _));
+        Assert.Equal(GroupPasteResult.Ready, reopened.Paste(original, 8, 8, _ => true, null, out var pasted, out var ids));
+        Assert.NotNull(pasted);
+        Assert.Single(ids);
+        Assert.Equal(3, pasted!.Parts.Count);
+        Assert.Equal(before, VesselDesignStore.ToJson(original));
+        Assert.Single(NamedVesselDesignStore.OpenCopy(Library, saved.Id).Parts);
+        Assert.Throws<ArgumentException>(() => NamedVesselDesignStore.SaveGroup(Library, "Vacío", original, Array.Empty<int>()));
+        Assert.Single(NamedVesselDesignStore.List(Library).Entries);
+    }
+
     private static Vessel Build()
     {
         var v = new Vessel("Borrador");

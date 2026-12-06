@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Ors.Core.Orbital;
+using Ors.Core.Parts;
 using Ors.Core.Numerics;
 using Ors.Core.Physics;
 using Ors.Core.Text;
@@ -191,7 +192,7 @@ public partial class Hud
                 + (measured.DamageDisabled ? Localized("hud.telemetry.contact.noDamage") : ""));
         else if (Sim.Mode == FlightMode.Destroyed)
             priority.Add(Sim.OverheatedPart is { } part
-                ? TelemetryLine("hud.telemetry.overheat", part.Definition.DisplayName)
+                ? TelemetryLine("hud.telemetry.overheat", PartDisplayNames.InCurrentLanguage(part.Definition, compact: true))
                 : TelemetryLine("hud.telemetry.impact", Sim.LastImpactSpeed));
         else if (heat > 1)
         {
@@ -203,8 +204,9 @@ public partial class Hud
         if (Sim.Mode == FlightMode.Splashed && !contactVisible) priority.Add(T("Amerizaje", "Splashdown"));
         if (AutopilotMark(Guidance).Length > 0 || Burn is not null || TransferPilot is not null)
             priority.Add(T("Piloto automático", "Autopilot"));
-        if (priority.Count < 2 && !string.IsNullOrWhiteSpace(TutorialText))
-            priority.Add(T("Guía activa · consulta Datos", "Guide active · see Data"));
+        // La guía debe poder seguirse sin conocer el panel Datos → Misión.
+        if (Sim.Mode != FlightMode.Destroyed && !string.IsNullOrWhiteSpace(TutorialText))
+            priority.Add(TutorialText.Trim());
         _flightPriority.Text = string.Join("\n", priority);
         _flightPriority.Visible = priority.Count > 0;
         _flightPriority.Position = new Vector2(18, _flightReadings.GetGlobalRect().End.Y + 6);

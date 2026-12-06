@@ -126,7 +126,7 @@ public partial class Editor : Node2D
         GameFlow.ApplyLanguage(GameFlow.Settings);
         LoadCareer();
         LoadChallenges();
-        GetViewport().SizeChanged += QueueRedraw;
+        GetViewport().SizeChanged += () => { _placementCursor = null; QueueRedraw(); };
         _selected = PartCatalog.Require("tank_1x2");
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0
             && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-test") >= 0)
@@ -163,6 +163,8 @@ public partial class Editor : Node2D
                 RunCentralRecoveryCatalogAudit();
             else if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--named-plans") >= 0)
                 RunNamedPlansSelfTest();
+            else if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--editor-rotulos-propulsores") >= 0)
+                RunPropulsionNamesAudit();
             else
                 RunEditorSelfTest();
         }
@@ -404,7 +406,7 @@ public partial class Editor : Node2D
                 PartDefinition? chosen = PartCatalog.Find(_selected.Id);
 
                 // El boton tiene que elegir la pieza que anuncia, no otra.
-                if (chosen is null || chosen.DisplayName != button.Text)
+                if (chosen is null || EditorPalettePartName(chosen) != button.Text)
                 {
                     wrongLabels.Add(button.Text);
                 }
@@ -641,7 +643,7 @@ public partial class Editor : Node2D
             Rect2 buttonRect = first.GetGlobalRect();
             Click(buttonRect.GetCenter());
 
-            bool chosenByClick = _selected.DisplayName == first.Text;
+            bool chosenByClick = EditorPalettePartName(_selected) == first.Text;
             int afterPalette = _vessel.Parts.Count;
 
             // 2. Un clic sobre la rejilla coloca la pieza elegida en la celda
@@ -1418,7 +1420,8 @@ public partial class Editor : Node2D
             PressKey(Key.Enter);
 
             bool blocked = ReferenceEquals(GameFlow.PendingVessel, sentinel)
-                           && _notice.Contains(blockedPart)
+                           && _notice.Contains("ORB-A120 · Ascenso medio")
+                           && !_notice.Contains(blockedPart)
                            && _notice.Contains("no está desbloqueada")
                            && System.Math.Abs(_career.Funds - fundsBefore) < 1e-6;
 
@@ -1574,7 +1577,7 @@ public partial class Editor : Node2D
             bool boosterOk = boosterText.Contains(expectedText)
                              // La ficha conserva lo que ya decia: la pieza y su
                              // estado de desbloqueo siguen en la misma linea.
-                             && boosterText.Contains("Pieza: Booster")
+                             && boosterText.Contains("Pieza: ORB-S60 · Impulso sólido")
                              && boosterText.Contains("desbloqueada");
 
             // 2. Separador: sin empuje y sin capacidad, la cifra no aparece y el
@@ -1900,6 +1903,7 @@ public partial class Editor : Node2D
     private void RefreshTexts()
     {
         _paletteTitle.Text = Localization.Get("editor.palette");
+        RefreshPlacementMode();
         RefreshEditorPaletteLanguage();
         RefreshEditorSearch();
     }
@@ -1953,7 +1957,11 @@ public partial class Editor : Node2D
         var title = new Label { Text = Localization.Get("editor.palette") };
         _paletteTitle = title;
         title.AddThemeFontSizeOverride("font_size", 14);
-        column.AddChild(title);
+        var titleRow = new HBoxContainer();
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        column.AddChild(titleRow);
+        titleRow.AddChild(title);
+        BuildPlacementMode(titleRow);
         BuildEditorSearch(column);
 
         foreach (PartCategory category in System.Enum.GetValues<PartCategory>())
@@ -2008,7 +2016,7 @@ public partial class Editor : Node2D
     {
         var button = new Button
         {
-            Text = EditorPartName(part),
+            Text = EditorPalettePartName(part),
             ToggleMode = false,
             CustomMinimumSize = new Vector2(190, 24),
         };
@@ -2019,6 +2027,7 @@ public partial class Editor : Node2D
             UpdateCentralRecoveryLabel(button);
         }
 
+        RefreshPropulsionButtonTooltip(button, part);
         ApplyEditorPieceIcon(button, part.Id);
         button.Pressed += () =>
         {
@@ -2283,7 +2292,8 @@ public partial class Editor : Node2D
             if (!purchase.Success)
             {
                 _notice = string.Format(
-                    Localization.Get("editor.notice.buyFailed"), part.DisplayName, purchase.Rejection);
+                    Localization.Get("editor.notice.buyFailed"), PartDisplayNames.InCurrentLanguage(part),
+                    EditorPropulsionNameInReason(purchase.Rejection ?? string.Empty, part));
                 UpdateStatus();
                 return;
             }
@@ -2291,7 +2301,7 @@ public partial class Editor : Node2D
             SaveCareer();
             _notice = string.Format(
                 Localization.Get("editor.notice.bought"),
-                part.DisplayName,
+                PartDisplayNames.InCurrentLanguage(part),
                 CareerRules.PriceOf(part.Id));
         }
 
@@ -2398,7 +2408,7 @@ public partial class Editor : Node2D
         _status.Text = (_notice.Length > 0 ? _notice + "\n" : string.Empty) +
             string.Format(
                 Localization.Get("editor.status.part"),
-                _selected.DisplayName,
+                PartDisplayNames.InCurrentLanguage(_selected),
                 _rotation * 90,
                 symmetry,
                 unlock) +
@@ -2528,6 +2538,10 @@ public partial class Editor : Node2D
                     QueueRedraw();
                     return;
 
+                case Key.M:
+                    if (!key.Echo) CyclePlacementMode();
+                    return;
+
                 case Key.X:
                     _symmetry = !_symmetry;
                     UpdateStatus();
@@ -2602,7 +2616,7 @@ public partial class Editor : Node2D
 
             if (mouse.ButtonIndex == MouseButton.Left)
             {
-                Place(grid);
+                Place(grid, enforceWorkspace: true);
             }
             else if (mouse.ButtonIndex == MouseButton.Right)
             {
@@ -2631,10 +2645,12 @@ public partial class Editor : Node2D
     private PartDefinition Scaled(PartDefinition part)
         => DifficultyPresets.For(GameFlow.Settings.Difficulty).Apply(part);
 
-    private void Place(Vec2d grid)
+    private void Place(Vec2d grid, bool enforceWorkspace = false)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        if (PlacementPosition(grid) is not { } position
+            || enforceWorkspace && !InsideBuildArea(position)) return;
+        double x = position.X;
+        double y = position.Y;
 
         // La regla de la carrera: no se construye con lo que no esta comprado.
         if (!CareerRules.IsUnlocked(_career, _selected.Id))
@@ -2644,8 +2660,8 @@ public partial class Editor : Node2D
             // que la rechazaria.
             CareerUpgrade? upgrade = UpgradeTree.UpgradeForPart(_selected.Id);
             _notice = upgrade is null
-                ? string.Format(Localization.Get("editor.notice.locked"), _selected.DisplayName)
-                : string.Format(Localization.Get("editor.notice.upgradeGate"), _selected.DisplayName, upgrade.Name);
+                ? string.Format(Localization.Get("editor.notice.locked"), PartDisplayNames.InCurrentLanguage(_selected))
+                : string.Format(Localization.Get("editor.notice.upgradeGate"), PartDisplayNames.InCurrentLanguage(_selected), upgrade.Name);
             UpdateStatus();
             return;
         }
@@ -2697,8 +2713,8 @@ public partial class Editor : Node2D
     /// </summary>
     private PartInstance? PartAt(Vec2d grid)
     {
-        double x = System.Math.Floor(grid.X);
-        double y = System.Math.Floor(grid.Y);
+        double x = grid.X;
+        double y = grid.Y;
 
         PartInstance? target = null;
 
@@ -2730,7 +2746,7 @@ public partial class Editor : Node2D
     /// </summary>
     private void PaintUnderPointer(Vector2? canvas = null)
     {
-        Vector2 pointer = canvas ?? GetViewport().GetMousePosition();
+        Vector2 pointer = canvas ?? PlacementCursor;
         PartInstance? target = PartAt(ToGrid(pointer));
 
         if (target is null)
@@ -2768,6 +2784,8 @@ public partial class Editor : Node2D
         string careerRejection = CareerLaunchRejection();
         if (careerRejection.Length > 0)
         {
+            foreach (var part in _vessel.Parts)
+                careerRejection = EditorPropulsionNameInReason(careerRejection, part.Definition);
             _notice = string.Format(Localization.Get("editor.notice.launchRejected"), careerRejection);
             UpdateStatus();
             return;
@@ -2880,10 +2898,11 @@ public partial class Editor : Node2D
         DrawStageBalance();
 
         // Vista previa de la pieza en el cursor.
-        if (GetViewport().GetMousePosition().IsFinite())
+        if (PlacementCursor.IsFinite())
         {
-            Vec2d grid = ToGrid(GetViewport().GetMousePosition());
-            DrawGhost(System.Math.Floor(grid.X), System.Math.Floor(grid.Y));
+            Vec2d grid = ToGrid(PlacementCursor);
+            if (PlacementPosition(grid) is { } position && InsideBuildArea(position))
+                DrawGhost(position.X, position.Y);
         }
     }
 
