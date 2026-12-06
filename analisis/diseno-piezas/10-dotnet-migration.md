@@ -38,3 +38,28 @@ medir rendimiento en el mismo agente y revisar avisos de distribución del
 runtime. No se publica el ejecutable. Los resultados del antiguo
 [#4](https://github.com/asenbanskaliev/ORBITAL/pull/4) se consideran
 antecedentes, no validación para esta base.
+
+## Primera evidencia y ajuste del control
+
+[Windows, ejecución original](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47632114998)
+del candidato `4e6254ac1ad0f8c4f51266ead0998affcab57ecf`:
+
+| Evidencia | Control .NET 8 (SDK 9) | Candidato .NET 11 (SDK 11) |
+| --- | --- | --- |
+| Suite de núcleo | 1.630/1.631, 0 omitidas | 1.631/1.631, 0 omitidas |
+| Fallo | `EscaleraDeRieles_NoReservaMemoriaPorConsulta`: 4.488 bytes observados, esperado 0 | Ninguno |
+| Export en ventana | No se ejecutó tras el fallo del control | CoreCLR 11.0.0, `net11.0`, `RUNTIMEPILOT` y `MENUTEST OK` |
+| Lanzamientos del mismo programa de referencia | Catálogo 31 filas y 2 naves × 2 estados (control local) | Los dos CSV coinciden byte a byte con .NET 8 (candidato local) |
+
+La única prueba roja del control no se quita ni se modifica. Para la
+siguiente ejecución, se reproduce la compilación y prueba del proyecto del
+núcleo con SDK 8.0.428, como en la CI habitual. SDK 9 queda únicamente
+para `.slnx` y el comando de exportación del control. No se afirma la
+causa de la asignación medida.
+
+En Linux se comprobaron también la importación headless y `--menu-test`
+con Godot Mono 4.7.2 y .NET 11.0.0, y 21 casos focales del catálogo/JSON.
+El menú requirió un `XDG_RUNTIME_DIR` temporal escribible en el sandbox
+para sus mutex; ese ajuste no cambia el juego. Dos planos sintéticos se
+escribieron y reabrieron en ambos sentidos (8 → 11 y 11 → 8), con JSON
+idéntico al reexportar; no son partidas históricas ni perfiles de usuario.

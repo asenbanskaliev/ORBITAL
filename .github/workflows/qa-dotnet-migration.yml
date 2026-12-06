@@ -19,9 +19,11 @@ jobs:
               8.0.428
               9.0.321
             build-sdk: 9.0.321
+            test-sdk: 8.0.428
           - major: 11
             sdks: 11.0.100
             build-sdk: 11.0.100
+            test-sdk: 11.0.100
     env:
       OrsDotNetPilot: ${{ matrix.major }}
       DOTNET_NOLOGO: true
@@ -42,15 +44,31 @@ jobs:
         shell: pwsh
         env:
           PILOT_SDK: ${{ matrix.build-sdk }}
+          PILOT_TEST_SDK: ${{ matrix.test-sdk }}
         run: |
           New-Item -ItemType Directory -Force evidence | Out-Null
-          @{sdk=@{version=$env:PILOT_SDK;rollForward='disable';allowPrerelease=$false}} | ConvertTo-Json | Set-Content global.json
-          if ((dotnet --version) -ne $env:PILOT_SDK) { throw 'SDK inesperado' }
+          function Select-Sdk([string]$version) {
+            @{sdk=@{version=$version;rollForward='disable';allowPrerelease=$false}} | ConvertTo-Json | Set-Content global.json
+            if ((dotnet --version) -ne $version) { throw "SDK inesperado: $version" }
+          }
+          Select-Sdk $env:PILOT_SDK
           dotnet --info | Tee-Object evidence/sdk.log
           dotnet build Ors.slnx -c Release --nologo | Tee-Object evidence/build.log
           if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
-          dotnet test Ors.slnx -c Release --no-build --results-directory evidence --logger 'trx;LogFileName=core.trx' | Tee-Object evidence/test.log
-          if ($LASTEXITCODE -ne 0) { throw 'Falló la suite' }
+          $tests = 'tests/Ors.Core.Tests/Ors.Core.Tests.csproj'
+          try {
+            Select-Sdk $env:PILOT_TEST_SDK
+            dotnet --info | Tee-Object evidence/test-sdk.log
+            # Reproduce el control de CI del núcleo, sin cambiar entorno JIT ni filtrar casos.
+            if ($env:PILOT_TEST_SDK -ne $env:PILOT_SDK) {
+              dotnet build $tests -c Release --nologo | Tee-Object evidence/test-build.log
+              if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación del control del núcleo' }
+            }
+            dotnet test $tests -c Release --no-build --results-directory evidence --logger 'trx;LogFileName=core.trx' | Tee-Object evidence/test.log
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la suite' }
+          } finally {
+            Select-Sdk $env:PILOT_SDK
+          }
           [xml]$result = Get-Content -LiteralPath evidence/core.trx -Raw
           $c = $result.TestRun.ResultSummary.Counters
           if ([int]$c.total -lt 1631 -or $c.total -ne $c.passed -or [int]$c.failed -ne 0 -or [int]$c.notExecuted -ne 0) {
