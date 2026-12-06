@@ -272,7 +272,9 @@ public partial class Editor
         bool locale = _editorCategoryLabels.Count > 4 && EditorPaletteFits()
             && _editorPartLabels.Count == PartCatalog.All.Count
             && _editorPartLabels.Any(pair => pair.Value.Id == "capsule_small"
-                && pair.Key.Text == DeckText("Cápsula pequeña", "Small capsule"));
+                && pair.Key.Text == DeckText("Cápsula", "Capsule")
+                && pair.Key.TooltipText == DeckText("Cápsula pequeña", "Small capsule")
+                && pair.Key.AccessibilityName == pair.Key.TooltipText);
         GD.Print($"EDITORMENUS menu={menu} controls={controls} details={details} upgrades={upgrades && !_shop.IsOpen} locale={locale} compactStages={stageFit} outsideSafe={outsideWithoutBuild}");
         bool spatial = await ReportEditorSpatialPreview();
         GD.Print($"EDITORDECK compact={closed} stages={stages} details={details} untouched={restored}");

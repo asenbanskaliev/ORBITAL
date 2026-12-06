@@ -1,7 +1,7 @@
 name: ORBITAL · Rótulos propios de propulsión en Windows
 on:
   push:
-    branches: [candidate/orbital-rotulos-propulsores-20261205]
+    branches: [candidate/orbital-rotulos-propulsores-20261205, candidate/orbital-paleta-capsula-720-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -75,7 +75,7 @@ jobs:
               if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -notmatch "ROTULOSPROPULSION OK size=$($case.Size) idioma=.* catalogo=6 alias=True compra=True aviso=True ficha=True plano=True vuelo=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -notmatch "ROTULOSPROPULSION OK size=$($case.Size) idioma=.* catalogo=6 alias=True compra=True aviso=True ficha=True plano=True vuelo=True" -or $trace -notmatch "PALETACAPSULA OK size=$($case.Size) nombreCompleto=True dentro=True" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $($case.Label)"
               }
               if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 2) { throw 'Faltan capturas de catálogo y ficha' }

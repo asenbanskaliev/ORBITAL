@@ -30,11 +30,15 @@ public partial class Editor
                ? name : part.DisplayName);
 
     private static string EditorPalettePartName(PartDefinition part)
-        => PartDisplayNames.StockPropulsion(part, Localization.Current, compact: true) ?? EditorPartName(part);
+        => part.Id == "capsule_small"
+            ? (Localization.Current == Language.English ? "Capsule" : "Cápsula")
+            : PartDisplayNames.StockPropulsion(part, Localization.Current, compact: true) ?? EditorPartName(part);
 
     private static void RefreshPropulsionButtonTooltip(Button button, PartDefinition part)
     {
-        if (PartDisplayNames.StockPropulsion(part, Localization.Current) is not string full) return;
+        string? full = part.Id == "capsule_small"
+            ? EditorPartName(part) : PartDisplayNames.StockPropulsion(part, Localization.Current);
+        if (full is null) return;
         button.TooltipText = full;
         button.AccessibilityName = full;
     }

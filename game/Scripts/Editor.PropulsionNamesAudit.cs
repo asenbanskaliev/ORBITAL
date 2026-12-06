@@ -46,6 +46,21 @@ public partial class Editor
             Need(PartDisplayNames.InCurrentLanguage(prior.Vessel.Parts[1].Definition) == name,
                 "El rótulo antiguo no se resolvió en el vuelo reabierto.");
 
+            string fullCapsule = english ? "Small capsule" : "Cápsula pequeña";
+            string compactCapsule = english ? "Capsule" : "Cápsula";
+            _catalogSearch.Text = fullCapsule;
+            RefreshEditorSearch();
+            for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var capsule = _editorPartLabels.Single(pair => pair.Value.Id == "capsule_small").Key;
+            Rect2 capsuleRect = capsule.GetGlobalRect();
+            Rect2 scrollRect = _paletteScroll.GetGlobalRect();
+            Need(capsule.IsVisibleInTree() && capsule.Text == compactCapsule
+                && capsule.TooltipText == fullCapsule && capsule.AccessibilityName == fullCapsule
+                && Fits(capsule) && capsuleRect.Position.X >= scrollRect.Position.X - 0.5f
+                && capsuleRect.End.X <= scrollRect.End.X + 0.5f,
+                "La cápsula no cabe dentro del catálogo o pierde su nombre íntegro.");
+            GD.Print($"PALETACAPSULA OK size={size.X}x{size.Y} nombreCompleto=True dentro=True");
+
             _catalogSearch.Text = "ORB";
             RefreshEditorSearch();
             for (int i = 0; i < 10; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
