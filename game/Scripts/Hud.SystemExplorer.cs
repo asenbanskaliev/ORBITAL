@@ -264,7 +264,9 @@ public partial class Hud
         _systemReframe.Disabled = !_systemRenderer.IsSystemChartReframed;
         _systemReframe.Text = es ? "Restablecer encuadre" : "Reset framing";
         _systemReframe.AccessibilityName = _systemReframe.Text;
-        _systemReframe.TooltipText = es ? "Conserva el cuerpo y la selección · Inicio" : "Keeps the focused body and selection · Home";
+        _systemReframe.TooltipText = es ? "Conserva el cuerpo y la selección" : "Keeps the focused body and selection";
+        if (KeyMap.ActionFor(Key.Home) is null)
+            _systemReframe.TooltipText += es ? " · Inicio" : " · Home";
         _systemInfo.AccessibilityDescription = _systemMode.Text + ". " + _systemInfoBody.Text + " " + _systemScale.Text;
         _systemTarget.Text = fixedTarget
             ? (es ? "Quitar destino" : "Clear destination") : (es ? "Fijar destino" : "Set destination");

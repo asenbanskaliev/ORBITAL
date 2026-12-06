@@ -6,4 +6,4 @@ Las distancias y tamaños se comprimen en la vista general, sin modificar la dir
 
 **Mapa de vuelo** conserva las posiciones, naves y objetivos propios de la partida. La Vista de planetas no modifica ni muestra destinos de vuelo, no altera las simulaciones guardadas y no reemplaza las órbitas jugables.
 
-La rueda se acerca al punto bajo el puntero incluso tras arrastrar. **Info → Restablecer encuadre** (o tecla **Inicio/Home**) recupera el encuadre del cuerpo o vista actual sin deseleccionar ni cambiar el destino.
+La rueda se acerca al punto bajo el puntero incluso tras arrastrar. **Info → Restablecer encuadre** (o tecla **Inicio/Home** si no está asignada a otra acción) recupera el encuadre del cuerpo o vista actual sin deseleccionar ni cambiar el destino.

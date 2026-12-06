@@ -22,7 +22,9 @@ public partial class Main
             _systemChartDragging = false;
             return false;
         }
-        if (input is InputEventKey { Pressed: true, Echo: false } key && key.Keycode == Key.Home)
+        if (input is InputEventKey
+                { Pressed: true, Echo: false, Keycode: Key.Home, ShiftPressed: false, AltPressed: false, CtrlPressed: false, MetaPressed: false }
+            && KeyMap.ActionFor(Key.Home) is null && _renderer.IsSystemChartReframed)
         {
             ReframeSystemChart();
             return true;
