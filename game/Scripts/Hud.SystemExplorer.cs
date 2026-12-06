@@ -30,6 +30,7 @@ public partial class Hud
     private Button _systemDestinationSearch = null!;
     private PopupMenu _systemDestinationMenu = null!;
     private CelestialBody[] _searchableDestinations = [];
+    internal bool SystemDestinationSearchOpen => _systemDestinationMenu?.Visible == true;
     private Button _systemReference = null!;
     private readonly Dictionary<CelestialBody, Button> _systemButtons = new();
 
@@ -80,6 +81,14 @@ public partial class Hud
             SearchBarFuzzySearchEnabled = false, ForceNative = false,
         };
         _systemExplorer.AddChild(_systemDestinationMenu);
+        _systemDestinationMenu.GuiFocusChanged += control =>
+        {
+            if (control is LineEdit searchBox)
+            {
+                searchBox.PlaceholderText = _systemDestinationSearch.AccessibilityName;
+                searchBox.AccessibilityName = _systemDestinationSearch.AccessibilityName;
+            }
+        };
         _systemDestinationMenu.IdPressed += id =>
         {
             if (_systemDestinationSearch.IsVisibleInTree() && id >= 0 && id < _searchableDestinations.Length)

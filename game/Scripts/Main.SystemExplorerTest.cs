@@ -66,12 +66,17 @@ public partial class Main
         if (System.Environment.GetEnvironmentVariable("ORS_QA_DESTINATION_SEARCH") == "1")
         {
             var search = FindButton("SystemDestinationSearch");
+            await Click(FindButton("SystemInner"));
+            await Click(FindButton("ExploreMars"));
+            Need(_renderer.SystemInnerPlanets && _systemSelection?.CodeName == "Mars",
+                "No se preparó la selección anterior en el encuadre interior.");
             var oldTarget = _target;
             var oldFocus = _renderer.SystemFocus;
             await Click(search);
             var menu = _hud.FindChild("SystemDestinationMenu", true, false) as PopupMenu
                 ?? throw new InvalidOperationException("No se encontró el buscador.");
-            Need(menu.Visible && menu.SearchBarEnabled && menu.GuiGetFocusOwner() is LineEdit,
+            Need(menu.Visible && menu.SearchBarEnabled && menu.GuiGetFocusOwner() is LineEdit input
+                && input.PlaceholderText == (es ? "Buscar destino" : "Find destination"),
                 "No se abrió el buscador con foco de escritura.");
             Need(menu.Position.X >= 0 && menu.Position.Y >= 0
                 && menu.Position.X + menu.Size.X <= size.X && menu.Position.Y + menu.Size.Y <= size.Y,
@@ -79,7 +84,32 @@ public partial class Main
             Need(Enumerable.Range(0, menu.ItemCount).Any(i => menu.GetItemText(i) == (es ? "Titán" : "Titan"))
                 && !Enumerable.Range(0, menu.ItemCount).Any(i => menu.GetItemText(i) == (es ? "Tierra" : "Earth")),
                 "Falta Titán o se ofrece el cuerpo de origen.");
+            // El teclado se comprueba con _Process activo: consumir eventos GUI
+            // no impide que Input conserve las teclas mantenidas globalmente.
+            SetProcess(true);
+            foreach (Key key in new[] { Key.W, Key.A, Key.Left, Key.Up })
+            {
+                using var ev = new InputEventKey { Keycode = key, Pressed = true };
+                Input.ParseInputEvent(ev);
+            }
+            Input.FlushBufferedEvents();
+            await Frames();
+            Need(Input.IsKeyPressed(Key.W) && Input.IsKeyPressed(Key.A) && _sim.Time > time,
+                "El banco no mantuvo teclas con el reloj de simulación activo.");
+            Need(_throttle == throttle && _turn == 0 && _drive == 0 && _translate == Ors.Core.Numerics.Vec2d.Zero,
+                "El buscador dejó que las teclas actuasen sobre el vuelo.");
             await SendPopupKey(Key.Escape);
+            Need(_throttle == throttle && _turn == 0 && _drive == 0 && _translate == Ors.Core.Numerics.Vec2d.Zero,
+                "Se reactivó un mando mientras su tecla seguía pulsada tras cancelar.");
+            foreach (Key key in new[] { Key.W, Key.A, Key.Left, Key.Up })
+            {
+                using var ev = new InputEventKey { Keycode = key, Pressed = false };
+                Input.ParseInputEvent(ev);
+            }
+            Input.FlushBufferedEvents();
+            await Frames();
+            SetProcess(false);
+            time = _sim.Time;
             Need(!menu.Visible && _target == oldTarget && GetViewport().GuiGetFocusOwner() == search,
                 $"Escape: ventana={menu.Visible}, destino={_target?.CodeName}, foco={GetViewport().GuiGetFocusOwner()?.Name}.");
             await Click(search);
@@ -90,8 +120,9 @@ public partial class Main
             await SendPopupKey(Key.Down);
             await SendPopupKey(Key.Enter);
             Need(!menu.Visible && _target?.CodeName == "Titan" && _renderer.SystemFocus == oldFocus
+                && _renderer.SystemInnerPlanets && _systemSelection is null
                 && _sim.Time == time && _sim.Warp.Index == warp,
-                "Confirmar con teclado no fijó Titán o modificó el estado del vuelo.");
+                $"Teclado: destino={_target?.CodeName}, selección={_systemSelection?.CodeName}, visible={menu.Visible}, interior={_renderer.SystemInnerPlanets}, reloj={_sim.Time - time}.");
             await Click(search);
             foreach (char character in es ? "Marte" : "Mars") await SendPopupKey(Key.None, character);
             var results = Descendants(menu).OfType<ScrollContainer>().Single();

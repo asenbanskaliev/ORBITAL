@@ -969,7 +969,14 @@ public partial class Main : Node2D, IFixedKeySink
         // Shift separa el RCS lateral de la rueda: son las mismas flechas.
         bool shiftHeld = Input.IsKeyPressed(Key.Shift);
 
-        if (evaActive)
+        bool searchOwnsInput = SystemSearchBlocksFlightInput();
+        if (searchOwnsInput)
+        {
+            _turn = 0;
+            _translate = Vec2d.Zero;
+            _drive = 0;
+        }
+        else if (evaActive)
         {
             DriveEva(delta);
         }
@@ -1015,7 +1022,7 @@ public partial class Main : Node2D, IFixedKeySink
         // Traccion de ruedas: solo actua con la nave apoyada y con ruedas
         // (el nucleo lo decide). Las flechas no chocan con el giro, y con Shift
         // pasan al RCS lateral: la misma pulsacion no puede pedir las dos cosas.
-        _drive = ManualDrive(
+        if (!searchOwnsInput) _drive = ManualDrive(
             shiftHeld,
             left: Input.IsKeyPressed(Key.Left),
             right: Input.IsKeyPressed(Key.Right));
@@ -1138,6 +1145,12 @@ public partial class Main : Node2D, IFixedKeySink
     {
         if (_renderer is null)
         {
+            return;
+        }
+
+        if (_hud.SystemDestinationSearchOpen)
+        {
+            GetViewport().SetInputAsHandled();
             return;
         }
 

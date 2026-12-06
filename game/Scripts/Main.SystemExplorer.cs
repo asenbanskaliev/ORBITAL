@@ -1,3 +1,4 @@
+using System.Linq;
 using Godot;
 using Ors.Core.Text;
 using Ors.Core.World;
@@ -123,11 +124,35 @@ public partial class Main
         ApplySystemDestination(body == _target ? null : body);
     }
 
+    private bool _systemSearchCapturesFlightKeys;
+    private static readonly Key[] SystemSearchFlightKeys =
+        [Key.W, Key.A, Key.S, Key.D, Key.Up, Key.Down, Key.Left, Key.Right];
+
+    private bool SystemSearchBlocksFlightInput()
+    {
+        if (_hud.SystemDestinationSearchOpen)
+        {
+            _systemSearchCapturesFlightKeys = true;
+            return true;
+        }
+
+        // Al cerrar, no se hereda una tecla que se pulsó en la búsqueda.
+        if (_systemSearchCapturesFlightKeys && !SystemSearchFlightKeys.Any(Input.IsKeyPressed))
+            _systemSearchCapturesFlightKeys = false;
+        return _systemSearchCapturesFlightKeys;
+    }
+
     private void PickSystemDestination(CelestialBody body)
     {
         if (_paused || !_renderer.SystemView || _renderer.SystemReferenceChartActive
             || body.Parent is null || body == _sim.CurrentBody || body == _target) return;
         if (_renderer.IsBodyInSystemChart(body)) SelectSystemBody(body);
+        else
+        {
+            _systemSelection = null;
+            _renderer.SystemGuideSelection = null;
+            _renderer.QueueRedraw();
+        }
         ApplySystemDestination(body);
     }
 
