@@ -135,13 +135,47 @@ jobs:
             [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
             Start-Sleep -Seconds 5
             Save-Window '02-after-build-click.png'
+            # Coordenadas medidas en las capturas del piloto de 976 × 656.
+            # No se extrapola a otra ventana ni se salta por un comando interno.
+            if ($area.Width -ne 976 -or $area.Height -ne 656) { throw "Tamaño no calibrado: $($area.Width)x$($area.Height)" }
+            function Click-Window([int]$clientX,[int]$clientY) {
+              if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'El juego perdió el foco' }
+              if (![WindowInput]::SetCursorPos($area.X+$clientX,$area.Y+$clientY)) { throw 'No se pudo mover el puntero' }
+              Start-Sleep -Milliseconds 150
+              [WindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 80
+              [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 350
+            }
+            # Tanque (0,0), motor (0,-1), cápsula (0,2): todas las celdas tocan.
+            Click-Window 104 248
+            Click-Window 501 513
+            Save-Window '03-tank.png'
+            Click-Window 112 354
+            Click-Window 501 539
+            Save-Window '04-motor.png'
+            Click-Window 107 163
+            Click-Window 501 461
+            Save-Window '05-built-plan.png'
+            Click-Window 896 80
+            Start-Sleep -Seconds 4
+            Save-Window '06-after-launch-click.png'
+            $designs = @(Get-ChildItem -LiteralPath $profile -Recurse -File -Filter 'diseno.json')
+            if ($designs.Count -ne 1) { throw "Lanzar no guardó un plano único en el perfil limpio: $($designs.Count)" }
+            $design = Get-Content -LiteralPath $designs[0].FullName -Raw | ConvertFrom-Json
+            if (@($design.Parts).Count -ne 3) { throw "Se esperaban tres piezas: $(@($design.Parts).Count)" }
+            $actual = @($design.Parts | ForEach-Object { "$($_.DefinitionId)@$($_.GridX),$($_.GridY):$($_.Rotation)" } | Sort-Object)
+            $expected = @('capsule_small@0,2:0','engine_kolibri@0,-1:0','tank_1x2@0,0:0' | Sort-Object)
+            if (Compare-Object $actual $expected) { throw ("El plano no coincide con los clics: " + ($actual -join '; ')) }
+            [ordered]@{ assembledParts = $actual; observed = 'plano guardado tras pulsar Lanzar; revisar captura de plataforma' } |
+              ConvertTo-Json | Set-Content (Join-Path $output 'normal-design-proof.json')
             if ($hash -ne (Get-FileHash $env:ENTRY_EXE).Hash) { throw 'Cambió el ejecutable durante la prueba' }
             [ordered]@{
               commit = (git rev-parse HEAD)
               executableSha256 = $hash
-              window = "${rect.Right}x${rect.Bottom}"
+              window = "$($area.Width)x$($area.Height)"
               screenClick = @($x,$y)
-              outcome = 'capturas pendientes de revisión visual, no acredita despegue ni recuperación'
+              outcome = 'montaje y clic de lanzamiento; sin despegar'
             } | ConvertTo-Json | Set-Content (Join-Path $output 'entry.json')
           } finally {
             if (!$p.HasExited) { $p.Kill($true); [void]$p.WaitForExit(5000) }
