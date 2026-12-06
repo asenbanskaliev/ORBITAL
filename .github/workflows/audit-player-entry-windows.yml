@@ -67,6 +67,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
             [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
             [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
           }
           '@
           [void][WindowInput]::SetProcessDPIAware()
@@ -147,11 +148,17 @@ jobs:
               [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
               Start-Sleep -Milliseconds 350
             }
+            # X desactiva la simetría inicial, igual que lo haría el jugador.
+            if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'El juego perdió el foco' }
+            [WindowInput]::keybd_event(0x58,0,0,[UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 100
+            [WindowInput]::keybd_event(0x58,0,2,[UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 250
             # Tanque (0,0), motor (0,-1), cápsula (0,2): todas las celdas tocan.
             Click-Window 104 248
             Click-Window 501 513
             Save-Window '03-tank.png'
-            Click-Window 112 354
+            Click-Window 112 386
             Click-Window 501 539
             Save-Window '04-motor.png'
             Click-Window 107 163
