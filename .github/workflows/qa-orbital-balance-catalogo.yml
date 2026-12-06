@@ -1,0 +1,47 @@
+name: ORBITAL · Balance nominal de las 31 piezas
+on:
+  push:
+    branches: [qa/orbital-balance-31-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  balance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Probar las fichas y comprobar que el CSV se reproduce
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet test tests/Ors.Core.Tests -c Release --filter FullyQualifiedName~CatalogoInvariantesBalanceTests
+          dotnet run --project tools/Ors.Catalog.Balance -c Release -- balance-catalogo.csv
+          dotnet run --project tools/Ors.Catalog.Balance -c Release --no-build -- "$RUNNER_TEMP/control.csv"
+          cmp balance-catalogo.csv "$RUNNER_TEMP/control.csv"
+          python - <<'PY'
+          import csv
+          from decimal import Decimal
+          with open('balance-catalogo.csv', newline='', encoding='utf-8') as file:
+              rows = list(csv.DictReader(file))
+          ids = [row['id'] for row in rows]
+          assert len(ids) == len(set(ids)) == 31 and ids == sorted(ids)
+          assert {'parachute_2x1', 'recovery_cluster_central_2x1'} <= set(ids)
+          for row in rows:
+              cells = Decimal(row['celdas'])
+              mass = Decimal(row['masa_seca_t']) + Decimal(row['combustible_t'])
+              assert cells > 0 and mass == Decimal(row['masa_llena_t'])
+              if row['combustible_t_por_celda']:
+                  assert abs(Decimal(row['combustible_t_por_celda']) - Decimal(row['combustible_t']) / cells) < Decimal('1e-12')
+          PY
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-balance-catalogo
+          path: balance-catalogo.csv
+          if-no-files-found: error
