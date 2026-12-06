@@ -47,9 +47,16 @@ jobs:
           try {
             $head = git rev-parse HEAD
             if ($head -ne 'a81898b9b3dd2729a00efd1c007c5b15be6dd565') { throw 'SHA de candidato incorrecto.' }
-            git apply --check (Join-Path $kit 'separator-submit.patch')
+            # El checkout de Git para Windows puede usar CRLF. Normalizar solo los archivos de la sonda.
+            foreach ($file in @('Editor.SeparatorArt.cs','Editor.PieceArt.cs','Editor.AssemblyJointsAudit.cs')) {
+              $absolute = (Resolve-Path "game/Scripts/$file").Path
+              [IO.File]::WriteAllText($absolute, [IO.File]::ReadAllText($absolute).Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+            }
+            $patch = Join-Path $out 'separator-submit.patch'
+            [IO.File]::WriteAllText($patch, [IO.File]::ReadAllText((Join-Path $kit 'separator-submit.patch')).Replace("`r`n", "`n"), [Text.UTF8Encoding]::new($false))
+            git apply --check $patch
             if ($LASTEXITCODE -ne 0) { throw 'No se puede aplicar la sonda.' }
-            git apply (Join-Path $kit 'separator-submit.patch')
+            git apply $patch
             if ($LASTEXITCODE -ne 0) { throw 'No se aplicó la sonda.' }
             git diff --binary | Set-Content -LiteralPath (Join-Path $out 'overlay.diff') -Encoding utf8
             dotnet build game/Ors.Game.csproj -c Release --nologo
