@@ -63,6 +63,79 @@ public partial class Main
         Need(_renderer.SystemReferenceChartActive, "Sistema debe abrir la carta planetaria como primera vista.");
         await Click(FindButton("SystemReference"));
         Need(!_renderer.SystemReferenceChartActive, "No se pudo volver al mapa de vuelo antes de fijar destinos.");
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_DESTINATION_SEARCH") == "1")
+        {
+            var search = FindButton("SystemDestinationSearch");
+            var oldTarget = _target;
+            var oldFocus = _renderer.SystemFocus;
+            await Click(search);
+            var menu = _hud.FindChild("SystemDestinationMenu", true, false) as PopupMenu
+                ?? throw new InvalidOperationException("No se encontró el buscador.");
+            Need(menu.Visible && menu.SearchBarEnabled && menu.GuiGetFocusOwner() is LineEdit,
+                "No se abrió el buscador con foco de escritura.");
+            Need(menu.Position.X >= 0 && menu.Position.Y >= 0
+                && menu.Position.X + menu.Size.X <= size.X && menu.Position.Y + menu.Size.Y <= size.Y,
+                $"El buscador se sale de la ventana: {menu.Position} + {menu.Size} en {size}.");
+            Need(Enumerable.Range(0, menu.ItemCount).Any(i => menu.GetItemText(i) == (es ? "Titán" : "Titan"))
+                && !Enumerable.Range(0, menu.ItemCount).Any(i => menu.GetItemText(i) == (es ? "Tierra" : "Earth")),
+                "Falta Titán o se ofrece el cuerpo de origen.");
+            await SendPopupKey(Key.Escape);
+            Need(!menu.Visible && _target == oldTarget && GetViewport().GuiGetFocusOwner() == search,
+                $"Escape: ventana={menu.Visible}, destino={_target?.CodeName}, foco={GetViewport().GuiGetFocusOwner()?.Name}.");
+            await Click(search);
+            foreach (char character in es ? "Titán" : "Titan")
+                await SendPopupKey(Key.None, character);
+            Need(menu.GuiGetFocusOwner() is LineEdit { Text: "Titán" or "Titan" }
+                && _target == oldTarget, "Filtrar modificó la selección o el destino antes de confirmar.");
+            await SendPopupKey(Key.Down);
+            await SendPopupKey(Key.Enter);
+            Need(!menu.Visible && _target?.CodeName == "Titan" && _renderer.SystemFocus == oldFocus
+                && _sim.Time == time && _sim.Warp.Index == warp,
+                "Confirmar con teclado no fijó Titán o modificó el estado del vuelo.");
+            await Click(search);
+            foreach (char character in es ? "Marte" : "Mars") await SendPopupKey(Key.None, character);
+            var results = Descendants(menu).OfType<ScrollContainer>().Single();
+            Need(results.GetGlobalRect().Size.Y >= 16, "No hay espacio para seleccionar el resultado.");
+            if (DisplayServer.GetName() != "headless") await Capture("buscar-destino-filtrado");
+            Vector2 point = (Vector2)menu.Position + results.GetGlobalRect().Position + new Vector2(32, 8);
+            foreach (bool pressed in new[] { true, false })
+            {
+                using var ev = new InputEventMouseButton
+                { ButtonIndex = MouseButton.Left, Pressed = pressed, Position = point, GlobalPosition = point };
+                Input.ParseInputEvent(ev);
+                Input.FlushBufferedEvents();
+                await Frames();
+            }
+            Need(!menu.Visible && _target?.CodeName == "Mars" && _sim.Time == time && _sim.Warp.Index == warp,
+                $"El clic del resultado no fijó Marte: visible={menu.Visible}, destino={_target?.CodeName}.");
+            if (DisplayServer.GetName() != "headless") await Capture("buscar-destino-marte");
+            await Click(FindButton("SystemReference"));
+            Need(_renderer.SystemReferenceChartActive && !search.IsVisibleInTree(), "La carta de referencia expone el buscador.");
+
+            static IEnumerable<Node> Descendants(Node node)
+            {
+                foreach (Node child in node.GetChildren(true))
+                {
+                    yield return child;
+                    foreach (Node nested in Descendants(child)) yield return nested;
+                }
+            }
+            GD.Print($"BUSCADESTINO OK tamaño={size.X}x{size.Y} idioma={Localization.Current} teclado=Titan raton=Mars cancelacion=True");
+            tree.Quit();
+            return;
+
+            async Task SendPopupKey(Key key, uint unicode = 0)
+            {
+                foreach (bool pressed in new[] { true, false })
+                {
+                    using var ev = new InputEventKey { Keycode = key, Unicode = unicode, Pressed = pressed };
+                    Input.ParseInputEvent(ev);
+                    Input.FlushBufferedEvents();
+                    await Frames();
+                }
+            }
+        }
+
         var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
         var markers = CheckLabelLayout("Sun");
         Need(planets.All(p => markers.Any(m => m.Body.CodeName == p)), "Falta un planeta del sistema.");

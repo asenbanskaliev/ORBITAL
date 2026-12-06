@@ -51,7 +51,7 @@ public partial class Main
         _renderer.SystemExplorerEnabled = true;
         _renderer.SystemReferenceChart = true;
         _hud.InstallSystemExplorer(_renderer, () => _systemSelection, SelectSystemBody,
-            CenterSystemBody, SetSystemDestination, SetSystemChartExtent, ToggleSystemReference);
+            CenterSystemBody, SetSystemDestination, PickSystemDestination, SetSystemChartExtent, ToggleSystemReference);
     }
 
     private void SelectSystemBody(CelestialBody body)
@@ -120,7 +120,20 @@ public partial class Main
             || _systemSelection is not { } body) return;
         if (body != _target && (body.Parent is null || body == _sim.CurrentBody)) return;
 
-        _target = body == _target ? null : body;
+        ApplySystemDestination(body == _target ? null : body);
+    }
+
+    private void PickSystemDestination(CelestialBody body)
+    {
+        if (_paused || !_renderer.SystemView || _renderer.SystemReferenceChartActive
+            || body.Parent is null || body == _sim.CurrentBody || body == _target) return;
+        if (_renderer.IsBodyInSystemChart(body)) SelectSystemBody(body);
+        ApplySystemDestination(body);
+    }
+
+    private void ApplySystemDestination(CelestialBody? body)
+    {
+        _target = body;
         _plan = null;
         UpdateTransferPlan();
         ApplyTarget();
@@ -128,7 +141,7 @@ public partial class Main
         bool es = Localization.Current != Language.English;
         _hud.ShowMessage(_target is null
             ? (es ? "Destino quitado." : "Destination cleared.")
-            : (es ? "Destino: " : "Destination: ") + WorldRenderer.LocalizedBodyName(body)
+            : (es ? "Destino: " : "Destination: ") + WorldRenderer.LocalizedBodyName(body!)
                 + (_plan is not null ? "" : es ? " (sin transferencia calculada)" : " (no transfer computed)"));
     }
 }
