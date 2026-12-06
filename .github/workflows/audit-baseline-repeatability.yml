@@ -1,0 +1,89 @@
+name: ORBITAL · Repetibilidad de la línea base en Windows 2022
+
+on:
+  push:
+    branches: [audit/baseline-repeatability-win2022-20261206]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeatability:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    steps:
+      - name: Obtener la misma línea base
+        uses: actions/checkout@v4
+        with:
+          ref: 360097dce289d88679de4680df778fe7e7b8f0a7
+          persist-credentials: false
+      - name: Preparar SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - name: Ejecutar control negativo de la medición
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($head -ne '360097dce289d88679de4680df778fe7e7b8f0a7') { throw "SHA incorrecto: $head" }
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'repeatability-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          dotnet --info | Out-File (Join-Path $evidence 'dotnet-info.txt')
+          dotnet build Ors.slnx -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $project = 'tests/Ors.Core.Tests/Ors.Core.Tests.csproj'
+          $rows = [System.Collections.Generic.List[object]]::new()
+          # Las etiquetas no cambian binarios, comando ni datos; se invierte el orden.
+          for ($block = 0; $block -le 6; $block++) {
+            $order = if ($block % 2 -eq 1) { @('y','x') } else { @('x','y') }
+            foreach ($variant in $order) {
+              $trx = "$block-$variant.trx"
+              $clock = [Diagnostics.Stopwatch]::StartNew()
+              dotnet test $project -c Release --no-build --no-restore --nologo --results-directory $evidence --logger "trx;LogFileName=$trx"
+              $exitCode = $LASTEXITCODE
+              $clock.Stop()
+              if ($exitCode -ne 0) { throw "Falló la suite: $block $variant" }
+              [xml] $result = Get-Content -Raw (Join-Path $evidence $trx)
+              $counts = $result.TestRun.ResultSummary.Counters
+              if ([int]$counts.total -ne 1631 -or [int]$counts.passed -ne 1631 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.failed -ne 0) {
+                throw "Recuento inesperado: $block $variant"
+              }
+              $r3 = @($result.TestRun.Results.UnitTestResult | Where-Object { $_.testName -like '*R3_VeinteRondasDeDosEscritoresEnLaMismaRuta*' })
+              if ($r3.Count -ne 1) { throw 'No se encontró la medición única de R3' }
+              $rows.Add([pscustomobject]@{
+                Block = $block; Label = $variant; WallMs = [math]::Round($clock.Elapsed.TotalMilliseconds, 3)
+                ConcurrentSaveMs = [TimeSpan]::Parse($r3[0].duration).TotalMilliseconds
+                Total = [int]$counts.total; Passed = [int]$counts.passed; Skipped = [int]$counts.notExecuted; Commit = $head
+              })
+              $rows | Export-Csv (Join-Path $evidence 'repeatability.csv') -NoTypeInformation
+            }
+          }
+          # Bloque cero de calentamiento. Diferencia simétrica: no favorece a la etiqueta denominadora.
+          $pairs = foreach ($block in 1..6) {
+            $x = ($rows | Where-Object { $_.Block -eq $block -and $_.Label -eq 'x' }).WallMs
+            $y = ($rows | Where-Object { $_.Block -eq $block -and $_.Label -eq 'y' }).WallMs
+            [pscustomobject]@{
+              Block = $block; XMs = $x; YMs = $y
+              AbsoluteDifferencePct = [math]::Round(200 * [math]::Abs($x - $y) / ($x + $y), 3)
+            }
+          }
+          $pairs | Export-Csv (Join-Path $evidence 'pairs.csv') -NoTypeInformation
+          $pairs | Format-Table
+          $outside = @($pairs | Where-Object { $_.AbsoluteDifferencePct -gt 2 }).Count
+          Write-Host "Pares idénticos con diferencia de pared mayor al 2%: $outside de 6"
+      - name: Publicar TRX y tiempos
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-repeatability-windows
+          path: repeatability-evidence
+          if-no-files-found: error
+          retention-days: 7
