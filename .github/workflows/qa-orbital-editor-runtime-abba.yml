@@ -15,7 +15,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 9900c08ba9902af11a806f1dce21067fbf2fb8b1
+          ref: fdfc7c70c809104fbcd46565235b9280d457b233
+          fetch-depth: 33
           path: runtime-pilot
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
@@ -29,7 +30,7 @@ jobs:
           version: 4.7.2
           use-dotnet: true
           include-templates: true
-      - name: Exportar y comparar el editor nativo
+      - name: Calificar el control A/A antes de comparar el editor nativo
         shell: pwsh
         run: ./tools/MeasureEditorRuntime.ps1
       - name: Guardar mediciones y trazas
