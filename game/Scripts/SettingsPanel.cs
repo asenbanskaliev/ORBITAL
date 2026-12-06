@@ -124,7 +124,120 @@ public partial class SettingsPanel : CanvasLayer
         // pasan por `GameSettings.Clamped`.
         _settings = GameFlow.Settings;
 
-        Vector2 size = GetViewpor…1182 tokens truncated…lue);
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+
+        var dim = CreateSettingsBackdrop(size);
+        AddChild(dim);
+        _settingsDim = dim;
+
+        var column = new VBoxContainer
+        {
+            Position = new Vector2(8, 8),
+            CustomMinimumSize = new Vector2(PanelWidth, 0),
+            Alignment = BoxContainer.AlignmentMode.Center,
+        };
+        AddChild(column);
+        _settingsColumn = column;
+        column.AddThemeConstantOverride("separation", 6);
+
+        var title = new Label { Text = Localization.Get("settings.title"), HorizontalAlignment = HorizontalAlignment.Left };
+        MenuTheme.Heading(title, 30);
+        Remember(title, "settings.title");
+        column.AddChild(title);
+        PlaySettingsEntry(title);
+        _savingExplanation = new Label { Name = "SettingsSavingExplanation" };
+        MenuTheme.Text(_savingExplanation, 13, subdued: true);
+        column.AddChild(_savingExplanation);
+        var panes = new HBoxContainer { Name = "SettingsPanes" };
+        panes.AddThemeConstantOverride("separation", 26);
+        column.AddChild(panes);
+        var left = new VBoxContainer { Name = "SettingsGeneral", CustomMinimumSize = new Vector2(520, 0) };
+        var right = new VBoxContainer { Name = "SettingsControls", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        left.AddThemeConstantOverride("separation", 4);
+        right.AddThemeConstantOverride("separation", 7);
+        panes.AddChild(left);
+        panes.AddChild(right);
+
+        AddCategory(left, "settings.category.general");
+        AddLanguageRow(left);
+
+        _volume = AddSlider(left, "settings.volume", 0, 100, out _volumeValue);
+        _mute = new CheckButton { Text = Localization.Get("settings.mute") };
+        _mute.Toggled += on => { _settings.Muted = on; Persist(); };
+        Remember(_mute, "settings.mute");
+        left.AddChild(_mute);
+
+        AddCategory(left, "settings.category.flight");
+        _heat = AddSlider(left, "settings.heat", 25, 300, out _heatValue);
+        _parachute = AddParachuteRow(left);
+        _warp = AddSlider(left, "settings.warp", 0, 3, out _warpValue);
+
+        var videoTitle = new Label { Text = Localization.Get("settings.video") };
+        MenuTheme.Heading(videoTitle, 16);
+        Remember(videoTitle, "settings.video");
+        left.AddChild(videoTitle);
+
+        var videoRow = new HBoxContainer { CustomMinimumSize = new Vector2(520, 34) };
+
+        // Los nombres van fijos porque el autotest del menu encuentra estos dos
+        // controles por nombre: con dos casillas, buscar por tipo ya no dice
+        // cual es el silencio y cual la pantalla completa.
+        _fullscreen = new CheckButton
+        {
+            Name = "Fullscreen",
+            Text = Localization.Get("settings.fullscreen"),
+            CustomMinimumSize = new Vector2(260, 0),
+        };
+        _fullscreen.AddThemeFontSizeOverride("font_size", 15);
+        _fullscreen.Toggled += on =>
+        {
+            _settings.Fullscreen = on;
+            Apply();
+            Persist();
+
+            // Persist aplica el modo a la ventana; la linea se reescribe
+            // despues para no quedar con el tamano anterior.
+            ShowVideoValue();
+        };
+        Remember(_fullscreen, "settings.fullscreen");
+        videoRow.AddChild(_fullscreen);
+
+        _resolution = new OptionButton
+        {
+            Name = "Resolution",
+            CustomMinimumSize = new Vector2(240, 0),
+        };
+        _resolution.AddThemeFontSizeOverride("font_size", 15);
+
+        foreach (VideoResolution mode in VideoModes.Supported)
+        {
+            _resolution.AddItem(mode.ToString());
+        }
+
+        _resolution.ItemSelected += index =>
+        {
+            if (index < 0 || index >= VideoModes.Supported.Count)
+            {
+                return;
+            }
+
+            _settings.Resolution = VideoModes.Supported[(int)index];
+            Apply();
+            Persist();
+
+            // Persist aplica el tamano a la ventana; la linea se reescribe
+            // despues para decir el tamano nuevo y no el que habia al elegir.
+            ShowVideoValue();
+        };
+        videoRow.AddChild(_resolution);
+
+        left.AddChild(videoRow);
+
+        // El valor aplicado no se escribe desde el ajuste: se lee de la ventana,
+        // porque un entorno sin ventana aplica lo que puede y no lo que se pidio.
+        _videoValue = new Label { Name = "VideoApplied", CustomMinimumSize = new Vector2(520, 20) };
+        MenuTheme.Text(_videoValue, 13, subdued: true);
+        left.AddChild(_videoValue);
 
         var keysTitle = new Label { Text = Localization.Get("settings.keys") };
         MenuTheme.Heading(keysTitle, 16);
