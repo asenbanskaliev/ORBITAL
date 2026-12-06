@@ -1,7 +1,13 @@
 name: ORBITAL · Buscar destino en Windows
 on:
   push:
-    branches: [candidate/orbital-buscar-destino-47]
+    branches: [main, candidate/orbital-buscar-destino-47]
+    paths:
+      - '.github/workflows/qa-orbital-buscar-destino.yml'
+      - 'game/Scripts/Hud.SystemExplorer.cs'
+      - 'game/Scripts/Main.SystemExplorer.cs'
+      - 'game/Scripts/Main.SystemExplorerTest.cs'
+      - 'game/Scripts/Main.cs'
   workflow_dispatch:
 permissions:
   contents: read
