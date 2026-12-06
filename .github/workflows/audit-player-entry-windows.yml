@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 00fa5425199a6c041a11dc9ff0dff3a67f2ca304
+          ref: e24d8dc7d2af2d76016ba9dc0965abc95b5b2252
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -27,7 +27,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $head = git rev-parse HEAD
-          if ($head -ne '00fa5425199a6c041a11dc9ff0dff3a67f2ca304') { throw "SHA inesperado: $head" }
+          if ($head -ne 'e24d8dc7d2af2d76016ba9dc0965abc95b5b2252') { throw "SHA inesperado: $head" }
           $version = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           $scene = (Get-Content game/project.godot | Select-String '^run/main_scene=').Line
@@ -293,6 +293,12 @@ jobs:
             if ($flight.BodyCodeName -ne 'Earth' -or $flightParts.Count -ne 3 -or (Compare-Object $flightParts $wanted)) {
               throw "El guardado no contiene la misma nave en la Tierra: $($flight.BodyCodeName) $($flightParts -join ',')"
             }
+            $pieces = @($flight.Vessel.Parts)
+            $damaged = @($pieces | Where-Object { $_.Integrity -ne 1 -or !$_.Attached -or $_.EngineOn })
+            $tank = $pieces | Where-Object { $_.DefinitionId -eq 'tank_1x2' }
+            if ($flight.Mode -ne 'Landed' -or $damaged.Count -ne 0 -or $flight.VelocityX -ne 0 -or $flight.VelocityY -ne 0 -or $tank.Resources.Fuel -ne 4.5) {
+              throw "En plataforma se esperaban piezas intactas, apagadas y quietas con 4,5 t: modo=$($flight.Mode), piezas=$($damaged.Count), combustible=$($tank.Resources.Fuel)"
+            }
             $savedHash=(Get-FileHash -LiteralPath $flights[0].FullName).Hash
             Save-Window '09-saved.png'
             Tap-GameKey 0x78 'reabrir el guardado con F9'
@@ -301,7 +307,9 @@ jobs:
             if ($savedHash -ne (Get-FileHash -LiteralPath $flights[0].FullName).Hash) { throw 'El artefacto guardado cambió al reabrir' }
             [ordered]@{
               body = $flight.BodyCodeName; mode = $flight.Mode; parts = $flightParts; saveSha256 = $savedHash
-              outcome = 'F5 escribió la misma nave; capturas de mapa y F9 requieren revisión visual; no hubo despegue'
+              pieces = @($pieces | ForEach-Object { [ordered]@{ id=$_.DefinitionId; integrity=$_.Integrity; attached=$_.Attached; engineOn=$_.EngineOn } })
+              fuel = $tank.Resources.Fuel
+              outcome = 'Nave intacta, apagada y quieta; comprobar mapa y F9 en las capturas; no hubo despegue'
             } | ConvertTo-Json | Set-Content (Join-Path $output 'normal-flight-proof.json')
             if ($hash -ne (Get-FileHash $env:ENTRY_EXE).Hash) { throw 'Cambió el ejecutable durante la prueba' }
             [ordered]@{
@@ -322,3 +330,4 @@ jobs:
           path: evidence-player-entry/
           if-no-files-found: warn
           retention-days: 7
+
