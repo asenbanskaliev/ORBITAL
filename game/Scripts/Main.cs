@@ -306,7 +306,11 @@ public partial class Main : Node2D, IFixedKeySink
             // el contacto de vuelo; el apoyo existente usa velocidad relativa
             // al suelo y Launch aporta la corrotación al salir de él.
             if (onPlatform)
+            {
                 _sim.RestoreState(0, spawn.Position, Vec2d.Zero, angle, FlightMode.Landed, 0);
+                // Igual que al revertir, iniciar apoyado no es un aterrizaje.
+                _wasLanded = true;
+            }
             else
                 _sim.RigidBody.Angle = angle;
         }
