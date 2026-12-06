@@ -21,10 +21,22 @@ public partial class Editor
             Localization.SetLanguage(en ? Language.English : Language.Spanish);
             var view = en ? new Vector2I(1920, 1080) : new Vector2I(1280, 720);
             GetWindow().ContentScaleSize = GetWindow().Size = view;
-            _careerPath = Path.Combine(outDir, "carrera-aislada.json");
-            _designPath = Path.Combine(outDir, "borrador-control.json");
+            bool session = SelfTest.HasFlag("--recuperacion-sesion-test");
+            if (session)
+            {
+                string profile = Path.Combine(outDir, "perfil-sesion");
+                Check(Path.IsPathFullyQualified(outDir) && !Directory.Exists(profile),
+                    "Hace falta una carpeta nueva y separada para el perfil del banco.");
+                Directory.CreateDirectory(profile);
+                GameFlow.UseUserDataDir(profile);
+            }
+            _careerPath = session ? GameFlow.CareerPath : Path.Combine(outDir, "carrera-aislada.json");
+            _designPath = session ? GameFlow.DesignPath : Path.Combine(outDir, "borrador-control.json");
             _namedPlansDirectoryOverride = Path.Combine(outDir, "planos");
             _career = CareerRules.NewCareer();
+            // El escudo es parte de la preparación del banco, no una compra acreditada.
+            if (session && !CareerRules.IsUnlocked(_career, "heat_shield_2x1"))
+                _career.UnlockedParts.Add("heat_shield_2x1");
             _vessel = new Vessel("Banco civil");
             _vessel.AddPart(PartCatalog.Require("capsule_small"), -1, 0);
             _vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), -1, -1);
@@ -78,6 +90,17 @@ public partial class Editor
             string savedFile = Path.Combine(_namedPlansDirectoryOverride!, $"{saved.Id:N}.json");
             File.Copy(savedFile, Path.Combine(outDir, "central-diseno.json"));
             GD.Print($"CENTRALCATALOGO OK compra=True montaje=True copia=True unaPieza=True tresVelas=True  huella=2x1 precioFixture={price}");
+            if (session)
+            {
+                SceneTree tree = GetTree();
+                Vessel reopened = _vessel;
+                string canonical = VesselDesignStore.ToJson(VesselDesignStore.LoadFile(savedFile));
+                Check(VesselDesignStore.ToJson(reopened) == canonical && CareerLaunchRejection().Length == 0,
+                    "No coincide el plano reabierto o no está autorizado el lanzamiento.");
+                Main.StartRecoverySessionAudit(tree, outDir, reopened, canonical, view, en);
+                Click(_editorLaunch.GetGlobalRect().GetCenter());
+                return;
+            }
             GetTree().Quit();
         }
         catch (Exception error)
