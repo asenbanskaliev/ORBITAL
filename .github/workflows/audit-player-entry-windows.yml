@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e24d8dc7d2af2d76016ba9dc0965abc95b5b2252
+          ref: 7dbe885aa44f3c575ecadf1393b8eda3ac5e3e73
           persist-credentials: false
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
         with:
@@ -27,7 +27,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $head = git rev-parse HEAD
-          if ($head -ne 'e24d8dc7d2af2d76016ba9dc0965abc95b5b2252') { throw "SHA inesperado: $head" }
+          if ($head -ne '7dbe885aa44f3c575ecadf1393b8eda3ac5e3e73') { throw "SHA inesperado: $head" }
           $version = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           $scene = (Get-Content game/project.godot | Select-String '^run/main_scene=').Line
@@ -86,6 +86,23 @@ jobs:
           $info.Environment['LOCALAPPDATA'] = $profile
           foreach ($arg in @('--windowed','--position','20,20','--resolution',"${width}x${height}",'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log)) { $info.ArgumentList.Add($arg) }
           $hash = (Get-FileHash $env:ENTRY_EXE).Hash
+          $bundleRoot = Split-Path -Parent $env:ENTRY_EXE
+          function Read-Bundle {
+            Get-ChildItem -LiteralPath $bundleRoot -File -Recurse | Where-Object { $_.Extension -in @('.exe','.pck','.dll') } |
+              Sort-Object FullName | ForEach-Object {
+                [ordered]@{
+                  path=[IO.Path]::GetRelativePath($bundleRoot,$_.FullName)
+                  bytes=$_.Length
+                  sha256=(Get-FileHash -LiteralPath $_.FullName).Hash
+                }
+              }
+          }
+          $beforeBundle = @(Read-Bundle)
+          if (!($beforeBundle | Where-Object path -Like '*.pck') -or !($beforeBundle | Where-Object path -Like '*.dll')) {
+            throw 'Faltan los datos PCK o ensamblados .NET del ejecutable comercial'
+          }
+          $beforeBundleJson = ConvertTo-Json -InputObject $beforeBundle
+          $beforeBundleJson | Set-Content (Join-Path $output 'normal-bundle.json')
           $p = [Diagnostics.Process]::Start($info)
           try {
             $deadline = [DateTime]::UtcNow.AddSeconds(35)
@@ -312,6 +329,8 @@ jobs:
               outcome = 'Nave intacta, apagada y quieta; comprobar mapa y F9 en las capturas; no hubo despegue'
             } | ConvertTo-Json | Set-Content (Join-Path $output 'normal-flight-proof.json')
             if ($hash -ne (Get-FileHash $env:ENTRY_EXE).Hash) { throw 'Cambió el ejecutable durante la prueba' }
+            $afterBundleJson = ConvertTo-Json -InputObject @(Read-Bundle)
+            if ($beforeBundleJson -cne $afterBundleJson) { throw 'Cambió el contenido del paquete durante la prueba' }
             [ordered]@{
               commit = (git rev-parse HEAD)
               executableSha256 = $hash
@@ -330,4 +349,5 @@ jobs:
           path: evidence-player-entry/
           if-no-files-found: warn
           retention-days: 7
+
 
