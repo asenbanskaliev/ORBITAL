@@ -1,7 +1,7 @@
 name: ORBITAL · Familia de tanques montados en Windows
 on:
   push:
-    branches: [candidate/orbital-familia-tanques-montaje-20261205]
+    branches: [candidate/orbital-familia-tanques-montaje-20261205, candidate/orbital-tanques-contactos-indice-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -79,7 +79,7 @@ jobs:
                 $widthProof = if ($id -in @('tank_1x2','tank_4x8')) { 'True' } else { 'False' }
                 $trace = Get-Content -LiteralPath $log -Raw
                 Write-Host $trace
-                if ($proc.ExitCode -ne 0 -or $trace -notmatch "JUNTASCONJUNTO OK id=$id size=$($case.Size) uniones=3 ventanillas=True icono=True huella=True plano=True fuera=False anchosDistintos=$widthProof" -or $trace -notmatch "JUNTASLUZ OK id=$id taller=True sombraLocal=True alfa=True" -or $trace -notmatch "JUNTASRENDIMIENTO OK id=$id p95=" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "JUNTASCONJUNTO OK id=$id size=$($case.Size) uniones=3 ventanillas=True icono=True huella=True plano=True fuera=False anchosDistintos=$widthProof" -or $trace -notmatch "JUNTASLUZ OK id=$id taller=True sombraLocal=True alfa=True" -or $trace -notmatch "JUNTASINDICE OK id=$id revisados=[0-9]+/[0-9]+ iguales=True" -or $trace -notmatch "JUNTASINDICEPIXEL OK id=$id igualdad=True" -or $trace -notmatch "JUNTASRENDIMIENTO OK id=$id p95=" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                   throw "Falló el escenario $($case.Label)"
                 }
                 if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 11) { throw 'Faltan capturas de montaje y detalle' }
