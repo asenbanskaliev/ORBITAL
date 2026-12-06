@@ -40,7 +40,121 @@ jobs:
           $exe = Join-Path $export 'Orbital.exe'
           & $godot --headless --path game --export-release "Windows Desktop" $exe
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $exe)) { throw 'Falló la exportación' }
-          if (@(git status --porcelain -- game src).Count -ne 0) { throw 'Cambió el árbol de producción' }
+          $tracked = @(git diff --name-status HEAD -- game src)
+          if ($tracked.Count -ne 0) { throw ("Cambió una ruta versionada de producción: " + ($tracked -join '; ')) }
+          $generated = @(git ls-files --others --exclude-standard -- game src)
+          Write-Host ("Archivos no versionados después de importar: " + ($generated -join '; '))
+          $unexpected = @($generated | Where-Object { $_ -notmatch '^game/.+\.(uid|import)
+          "ENTRY_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Abrir el menú y pulsar Construir con el ratón del sistema
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing,System.Windows.Forms
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class WindowInput {
+            [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
+            [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, uint flags);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+          }
+          '@
+          [void][WindowInput]::SetProcessDPIAware()
+          $output = (New-Item -ItemType Directory "$env:GITHUB_WORKSPACE/evidence-player-entry").FullName
+          $profile = (New-Item -ItemType Directory "$env:RUNNER_TEMP/ors-entry-profile-$([Guid]::NewGuid())").FullName
+          $log = Join-Path $output 'normal.log'
+          $size = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          $width = [Math]::Min(1280, $size.Width - 48)
+          $height = [Math]::Min(720, $size.Height - 64)
+          if ($width -lt 800 -or $height -lt 540) { throw "Area de escritorio insuficiente: $size" }
+          $info = [Diagnostics.ProcessStartInfo]::new($env:ENTRY_EXE)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = Split-Path -Parent $env:ENTRY_EXE
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          foreach ($arg in @('--windowed','--position','20,20','--resolution',"${width}x${height}",'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log)) { $info.ArgumentList.Add($arg) }
+          $hash = (Get-FileHash $env:ENTRY_EXE).Hash
+          $p = [Diagnostics.Process]::Start($info)
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(35)
+            do {
+              Start-Sleep -Milliseconds 250
+              $p.Refresh()
+              if ($p.HasExited) { throw "Salió antes de mostrar ventana: $($p.ExitCode)" }
+              $hwnd = $p.MainWindowHandle
+            } while ($hwnd -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+            if ($hwnd -eq 0) { throw 'El escritorio no ofrece una ventana interactiva' }
+            [void][WindowInput]::SetForegroundWindow($hwnd)
+            Start-Sleep -Seconds 3
+            if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'La ventana del juego no tiene el foco del escritorio' }
+            $rect = [WindowInput+Rect]::new()
+            $origin = [WindowInput+Point]::new()
+            if (![WindowInput]::GetClientRect($hwnd, [ref]$rect) -or ![WindowInput]::ClientToScreen($hwnd,[ref]$origin)) { throw 'No se pudo localizar el área de juego' }
+            $area = [System.Drawing.Rectangle]::new($origin.X,$origin.Y,$rect.Right,$rect.Bottom)
+            if (!$size.Contains($area)) {
+              $outer = [WindowInput+Rect]::new()
+              if (![WindowInput]::GetWindowRect($hwnd,[ref]$outer)) { throw 'No se pudo medir el marco de la ventana' }
+              $borderW = $outer.Right - $outer.Left - $area.Width
+              $borderH = $outer.Bottom - $outer.Top - $area.Height
+              if (![WindowInput]::SetWindowPos($hwnd,[IntPtr]::Zero,$size.Left+10,$size.Top+10,$width+$borderW,$height+$borderH,0x14)) { throw 'No se pudo ajustar la ventana al escritorio' }
+              Start-Sleep -Seconds 2
+              $origin = [WindowInput+Point]::new()
+              if (![WindowInput]::GetClientRect($hwnd,[ref]$rect) -or ![WindowInput]::ClientToScreen($hwnd,[ref]$origin)) { throw 'No se pudo medir la ventana ajustada' }
+              $area = [System.Drawing.Rectangle]::new($origin.X,$origin.Y,$rect.Right,$rect.Bottom)
+            }
+            if (!$size.Contains($area)) { throw "La ventana no cabe en el escritorio: $area / $size" }
+            function Save-Window([string]$name) {
+              if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'Se perdió el foco del juego' }
+              $picture = [System.Drawing.Bitmap]::new($area.Width,$area.Height)
+              $graphics = [System.Drawing.Graphics]::FromImage($picture)
+              try {
+                $graphics.CopyFromScreen($area.Location,[System.Drawing.Point]::Empty,$area.Size)
+                $picture.Save((Join-Path $output $name),[System.Drawing.Imaging.ImageFormat]::Png)
+              } finally { $graphics.Dispose(); $picture.Dispose() }
+            }
+            Save-Window '01-normal-menu.png'
+            # En perfil limpio Construir es la primera fila del menú normal.
+            $left = [Math]::Max(30, ($area.Width - [Math]::Min($area.Width-100,1460)) * .5)
+            $factor = if ($area.Height -lt 580) { .09 } else { .105 }
+            $top = [Math]::Clamp($area.Height * $factor, 42, 105)
+            $x = [int]($area.X + $left + 130)
+            $y = [int]($area.Y + $top + 125 + 18)
+            if (!$area.Contains($x,$y) -or ![WindowInput]::SetCursorPos($x,$y)) { throw 'No se pudo apuntar a Construir' }
+            [WindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 80
+            [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+            Start-Sleep -Seconds 5
+            Save-Window '02-after-build-click.png'
+            if ($hash -ne (Get-FileHash $env:ENTRY_EXE).Hash) { throw 'Cambió el ejecutable durante la prueba' }
+            [ordered]@{
+              commit = (git rev-parse HEAD)
+              executableSha256 = $hash
+              window = "${rect.Right}x${rect.Bottom}"
+              screenClick = @($x,$y)
+              outcome = 'capturas pendientes de revisión visual, no acredita despegue ni recuperación'
+            } | ConvertTo-Json | Set-Content (Join-Path $output 'entry.json')
+          } finally {
+            if (!$p.HasExited) { $p.Kill($true); [void]$p.WaitForExit(5000) }
+            $p.Dispose()
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: normal-windows-entry
+          path: evidence-player-entry/
+          if-no-files-found: warn
+          retention-days: 7
+ })
+          if ($unexpected.Count -ne 0) { throw ("Archivos inesperados en la exportación: " + ($unexpected -join '; ')) }
           "ENTRY_EXE=$exe" >> $env:GITHUB_ENV
       - name: Abrir el menú y pulsar Construir con el ratón del sistema
         shell: pwsh
