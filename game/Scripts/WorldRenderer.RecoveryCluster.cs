@@ -10,10 +10,12 @@ namespace Ors.Game;
 public partial class WorldRenderer
 {
     internal readonly record struct RecoveryClusterMark(Vector2 Anchor, Vector2 Skirt, float Height,
-        float Width, float Angle, float Slack, float Alpha, float FoldDepth, bool HemReversed, Rect2 Bounds);
+        float Width, float Angle, float Slack, float Alpha, float FoldDepth, bool HemReversed, Rect2 Bounds,
+        float CordHemError, int ReturnedFaces);
 
     internal readonly record struct RecoverySunLight(Vector2 Direction, float Day);
     internal RecoverySunLight RecoveryClusterSun { get; private set; }
+    internal bool UsePriorHemForAudit { get; set; }
     internal bool UsePriorClusterForAudit { get; set; }
     internal bool ShowSeparateLowClusterForAudit { get; set; }
     internal bool UseCatalogScaleForAudit { get; set; }
@@ -27,6 +29,14 @@ public partial class WorldRenderer
     private static readonly (int[] Indices, Vector2[] Uvs) ClusterMesh = MakeClusterMesh();
     private readonly Vector2[] _clothPoints = new Vector2[(ClothColumns + 1) * (ClothRows + 1)];
     private readonly Color[] _clothColors = new Color[(ClothColumns + 1) * (ClothRows + 1)];
+
+    private readonly int[] _orderedClothIndices = new int[ClothColumns * ClothRows * 6];
+    // Pasadores sobre la cara interior del dobladillo de lona-central, en UV.
+    private static readonly Vector2[] ClusterHem =
+    [new(.155f, .854f), new(.27f, .888f), new(.385f, .913f), new(.5f, .929f),
+     new(.615f, .913f), new(.73f, .888f), new(.845f, .854f)];
+
+    internal static IReadOnlyList<Vector2> RecoveryHemUvForAudit => ClusterHem;
 
     internal IReadOnlyList<RecoveryClusterMark> RecoveryClusterMarks => _clusterMarks;
 
@@ -159,10 +169,21 @@ public partial class WorldRenderer
 
             Vector2 across = new(-sailUp.Y, sailUp.X);
             float crease = .51f + .072f * Mathf.Sin(phase * .45f + i);
-            for (int cord = 0; cord < 7; cord++)
+            bool oldHem = UsePriorHemForAudit || UsePriorClusterForAudit;
+            // Preparar los vértices antes de los cordones. Punto de unión y
+            // pintura comparten exactamente la misma interpolación triangular.
+            for (int vertex = 0; vertex < ClusterMesh.Uvs.Length; vertex++)
+            {
+                Vector2 uv = ClusterMesh.Uvs[vertex];
+                _clothPoints[vertex] = Point(uv.X, uv.Y);
+            }
+            float cordHemError = 0f;
+            for (int cord = 0; cord < ClusterHem.Length; cord++)
             {
                 float u = (cord - 3f) / 3f;
-                Vector2 end = Point(.5f + .46f * u, .955f - .13f * u * u);
+                Vector2 sewn = ProjectClusterUv(ClusterHem[cord]);
+                Vector2 end = oldHem ? Point(.5f + .46f * u, .955f - .13f * u * u) : sewn;
+                cordHemError = Mathf.Max(cordHemError, end.DistanceTo(sewn));
                 // Tres haces, con curva de holgura gradual en el medio. Aun
                 // con la tela ladeada, la punta de cada cordón sigue el faldón.
                 Vector2 lineNormal = (across * u + sailUp * .46f).Normalized();
@@ -203,7 +224,6 @@ public partial class WorldRenderer
             for (int vertex = 0; vertex < ClusterMesh.Uvs.Length; vertex++)
             {
                 Vector2 uv = ClusterMesh.Uvs[vertex];
-                _clothPoints[vertex] = Point(uv.X, uv.Y);
                 Vector2 normal = (across * (uv.X * 2f - 1f)
                     + sailUp * (1f - uv.Y) * .79f).Normalized();
                 // Oscurece el revés junto al pliegue sin picar ni iluminar
@@ -212,10 +232,22 @@ public partial class WorldRenderer
                 float reverse = FoldAngle(uv.X, uv.Y);
                 if (reverse > .15f)
                     ripple *= 1f - .24f * Mathf.SmoothStep(.55f, 2.1f, reverse);
+                if (!oldHem && curlAmount > 0f)
+                {
+                    // Pliegue mate: sombra donde el tejido pasa de cara a
+                    // revés; el revés húmedo difunde y pierde algo de luz.
+                    float valley = 1f - Mathf.Abs(Mathf.Cos(reverse));
+                    float wetBack = Mathf.SmoothStep(1.3f, 2.5f, reverse);
+                    Vector2 turnedNormal = (-across * foldSide + sailUp * .24f).Normalized();
+                    normal = normal.Lerp(turnedNormal, .58f * wetBack).Normalized();
+                    ripple *= 1f - curlAmount * (.13f * valley + .09f * uv.Y * wetBack);
+                }
                 _clothColors[vertex] = SolarTint(sun, normal, alpha)
                     * new Color(ripple, ripple, ripple);
             }
-            RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), ClusterMesh.Indices,
+            var (ordered, returnedFaces) = !oldHem && curlAmount > 0f
+                ? FaceOrder(sailUp, across) : (ClusterMesh.Indices, 0);
+            RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), ordered,
                 _clothPoints, _clothColors, ClusterMesh.Uvs, texture: cloth.GetRid());
             float probeInside = foldSide > 0 ? .73f : .27f;
             float probeEdge = foldSide > 0 ? .96f : .04f;
@@ -225,7 +257,7 @@ public partial class WorldRenderer
             for (int vertex = 1; vertex < _clothPoints.Length; vertex++)
                 bounds = bounds.Expand(_clothPoints[vertex]);
             _clusterMarks.Add(new RecoveryClusterMark(root, skirt, height, width,
-                sailUp.Angle(), slack, alpha, depth, reversed, bounds));
+                sailUp.Angle(), slack, alpha, depth, reversed, bounds, cordHemError, returnedFaces));
 
             float FoldAngle(float u, float v)
             {
@@ -267,6 +299,42 @@ public partial class WorldRenderer
             }
         }
     }
+    private Vector2 ProjectClusterUv(Vector2 uv)
+    {
+        float x = uv.X * ClothColumns, y = uv.Y * ClothRows;
+        int col = Mathf.Min((int)x, ClothColumns - 1), row = Mathf.Min((int)y, ClothRows - 1);
+        float u = x - col, v = y - row;
+        const int stride = ClothColumns + 1;
+        int start = row * stride + col;
+        Vector2 a = _clothPoints[start], b = _clothPoints[start + 1];
+        Vector2 c = _clothPoints[start + stride], d = _clothPoints[start + stride + 1];
+        // Misma diagonal b–c de MakeClusterMesh; la UV nunca sale del material.
+        return u + v <= 1f ? a * (1f - u - v) + b * u + c * v
+            : b * (1f - v) + c * (1f - u) + d * (u + v - 1f);
+    }
+
+    private (int[] Indices, int ReturnedFaces) FaceOrder(Vector2 up, Vector2 across)
+    {
+        // El revés del faldón se proyecta por encima del paño que tapa,
+        // independientemente de si se dobló por la izquierda o la derecha.
+        int write = 0, frontCount = 0;
+        for (int pass = 0; pass <= 1; pass++)
+        {
+            for (int i = 0; i < ClusterMesh.Indices.Length; i += 3)
+            {
+                int a = ClusterMesh.Indices[i], b = ClusterMesh.Indices[i + 1], c = ClusterMesh.Indices[i + 2];
+                bool returned = (_clothPoints[b] - _clothPoints[a]).Cross(_clothPoints[c] - _clothPoints[a])
+                    * across.Cross(-up) < 0f;
+                if (returned != (pass == 1)) continue;
+                _orderedClothIndices[write++] = a;
+                _orderedClothIndices[write++] = b;
+                _orderedClothIndices[write++] = c;
+            }
+            if (pass == 0) frontCount = write;
+        }
+        return (_orderedClothIndices, (write - frontCount) / 3);
+    }
+
     // Ajuste sobre recorridos de escala unitaria. Cada gajo conserva proporción
     // con su falda y su raíz; se encuadra el abanico, no se deforma por separado.
     internal static float CentralFanFit(Vector2 root, Vector2 axis, Vector2 view, bool full)
