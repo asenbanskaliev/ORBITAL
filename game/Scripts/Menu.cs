@@ -31,6 +31,13 @@ public partial class Menu : Control
 
     public override void _Ready()
     {
+        if (System.Environment.GetEnvironmentVariable("ORS_RUNTIME_PILOT") == "1"
+            && SelfTest.HasFlag("--menu-test"))
+        {
+            var target = (System.Runtime.Versioning.TargetFrameworkAttribute?)System.Attribute.GetCustomAttribute(
+                typeof(Menu).Assembly, typeof(System.Runtime.Versioning.TargetFrameworkAttribute));
+            GD.Print($"RUNTIMEPILOT tfm={target?.FrameworkName} runtime={System.Environment.Version}");
+        }
         if (SelfTest.TryRun())
         {
             return;

@@ -1,0 +1,113 @@
+name: ORBITAL · Piloto de .NET en Windows
+on:
+  push:
+    branches: [qa/orbital-dotnet11-native-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    name: Windows x64 · net${{ matrix.major }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 8
+            sdks: |
+              8.0.428
+              9.0.321
+            build-sdk: 9.0.321
+          - major: 11
+            sdks: 11.0.100
+            build-sdk: 11.0.100
+    env:
+      OrsDotNetPilot: ${{ matrix.major }}
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: ${{ matrix.sdks }}
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar la solución y comprobar todos los casos
+        shell: pwsh
+        env:
+          PILOT_SDK: ${{ matrix.build-sdk }}
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          @{sdk=@{version=$env:PILOT_SDK;rollForward='disable';allowPrerelease=$false}} | ConvertTo-Json | Set-Content global.json
+          if ((dotnet --version) -ne $env:PILOT_SDK) { throw 'SDK inesperado' }
+          dotnet --info | Tee-Object evidence/sdk.log
+          dotnet build Ors.slnx -c Release --nologo | Tee-Object evidence/build.log
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          dotnet test Ors.slnx -c Release --no-build --results-directory evidence --logger 'trx;LogFileName=core.trx' | Tee-Object evidence/test.log
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la suite' }
+          [xml]$result = Get-Content -LiteralPath evidence/core.trx -Raw
+          $c = $result.TestRun.ResultSummary.Counters
+          if ([int]$c.total -lt 1631 -or $c.total -ne $c.passed -or [int]$c.failed -ne 0 -or [int]$c.notExecuted -ne 0) {
+            throw 'Suite incompleta o con casos omitidos'
+          }
+      - name: Exportar y comprobar el ejecutable en ventana
+        shell: pwsh
+        run: |
+          $major = [int]$env:OrsDotNetPilot
+          $godotDir = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$godotDir/${godotDir}_console.exe"
+          $out = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/ors-pilot").FullName
+          $exe = Join-Path $out 'Orbital.exe'
+          try {
+            if ($major -eq 11) { $env:DOTNET_ROLL_FORWARD = 'LatestMajor' }
+            & $godot --headless --path game --editor --import | Tee-Object evidence/import.log
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+            & $godot --headless --path game --export-release 'Windows Desktop' $exe | Tee-Object evidence/export.log
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          } finally {
+            Remove-Item Env:DOTNET_ROLL_FORWARD -ErrorAction SilentlyContinue
+          }
+          $configs = @(Get-ChildItem -LiteralPath $out -Filter Ors.Game.runtimeconfig.json -Recurse -File)
+          $core = @(Get-ChildItem -LiteralPath $out -Filter coreclr.dll -Recurse -File)
+          if ($configs.Count -ne 1 -or $core.Count -ne 1) { throw 'Runtime exportado ambiguo' }
+          $opts = (Get-Content -LiteralPath $configs[0].FullName -Raw | ConvertFrom-Json).runtimeOptions
+          $fw = @($opts.includedFrameworks | Where-Object name -eq 'Microsoft.NETCore.App')
+          $expected = '^' + $major + '\.0\.\d+$'
+          if ($opts.tfm -ne "net$major.0" -or $fw.Count -ne 1 -or $fw[0].version -notmatch $expected -or $core[0].VersionInfo.ProductMajorPart -ne $major) {
+            throw 'La plantilla no contiene el runtime esperado'
+          }
+          $profile = (New-Item -ItemType Directory "$env:RUNNER_TEMP/ors-pilot-profile").FullName
+          $log = Join-Path (Resolve-Path evidence).Path 'native.log'
+          $info = [Diagnostics.ProcessStartInfo]::new($exe)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = $out
+          $null = $info.Environment.Remove('DOTNET_ROLL_FORWARD')
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          $info.Environment['ORS_RUNTIME_PILOT'] = '1'
+          foreach ($arg in @('--audio-driver','Dummy','--log-file',$log,'--','--menu-test')) { $info.ArgumentList.Add($arg) }
+          $process = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$process.WaitForExit(60000)) { $process.Kill($true); throw 'El menú no cerró' }
+            if ($process.ExitCode -ne 0) { throw "Salida nativa $($process.ExitCode)" }
+          } finally { $process.Dispose() }
+          Get-Content -LiteralPath $log
+          $trace = Get-Content -LiteralPath $log -Raw
+          $marker = '(?m)^RUNTIMEPILOT tfm=\.NETCoreApp,Version=v' + $major + '\.0 runtime=' + $major + '\.0\.\d+\s*$'
+          if ($trace -notmatch $marker -or $trace -notmatch '(?m)^MENUTEST OK\s*$' -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+            throw 'El binario no acredita menú y runtime sin errores'
+          }
+          @{ tfm=$opts.tfm; runtime=$fw[0].version; coreclr=$core[0].VersionInfo.ProductVersion; sha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash } |
+            ConvertTo-Json | Set-Content evidence/native-runtime.json
+      - name: Conservar evidencia, no el ejecutable
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-runtime-net${{ matrix.major }}
+          path: evidence/
