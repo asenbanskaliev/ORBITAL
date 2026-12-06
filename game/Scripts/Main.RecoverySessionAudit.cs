@@ -88,6 +88,7 @@ public partial class Main
         for (int i = 0; i < 86; i++) flight.AdvancePhysics(.05);
         Need(flight.Mode == FlightMode.Splashed && AllBags(flight, capsule), "No se completó el inflado.");
         await Capture("sesion-agua");
+        Need(BagsVisible(capsule), "El render no mostró los cinco flotadores inflados.");
 
         Tap(KeyAction.Save);
         Need(File.Exists(GameFlow.SavePath), "El control Guardar no escribió el vuelo en disco.");
@@ -99,6 +100,8 @@ public partial class Main
             && _sim.OceanContactTime is null && AllBags(_sim, _sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small")),
             "Cargar no reabrió el vuelo, perdió partes o reinició el inflado.");
         await Capture("sesion-reabierta");
+        Need(BagsVisible(_sim.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small")),
+            "El render perdió los flotadores tras cargar.");
         GD.Print($"RECUPERACIONSESION OK size={size.X}x{size.Y} PID={System.Environment.ProcessId} mismoPlano=True mismoVuelo=True parcial=True completa=True amerizo=True reabierto=True entradaPreparada=True");
 
         bool ThreeCanopies()
@@ -106,6 +109,11 @@ public partial class Main
             var marks = _renderer.RecoveryClusterMarks;
             return marks.Count == 3 && marks.All(mark => mark.Anchor.DistanceTo(marks[0].Anchor) < .001f);
         }
+
+        bool BagsVisible(PartInstance cabin)
+            => _renderer.RecoveryBagMarks.Count == RecoveryFloatBags.Count
+            && _renderer.RecoveryBagMarks.All(mark => mark.PartId == cabin.Id
+                && mark.LowestLocalY < 0 && mark.Inflation == 1d);
 
         static bool AllBags(FlightSimulator current, PartInstance cabin) =>
             Enumerable.Range(0, RecoveryFloatBags.Count).All(i => RecoveryFloatBags.Inflation(current, cabin, i) == 1d);
@@ -119,6 +127,9 @@ public partial class Main
 
         async Task Capture(string name)
         {
+            // Encuadre del banco visual de recuperación: la escala normal
+            // oculta la tela a distancia. No se toca el zoom del jugador.
+            _renderer.Zoom = (Math.Max(0, _sim.Altitude) + 14) / 14 * 1.65;
             _renderer.QueueRedraw();
             await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
