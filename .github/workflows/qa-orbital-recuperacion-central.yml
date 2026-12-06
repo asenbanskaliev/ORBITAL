@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   visual-windows:
-    if: github.event_name != 'pull_request' || github.head_ref == 'candidate/orbital-recuperacion-central-arte-20261205' || github.head_ref == 'qa/orbital-recuperacion-desprendimiento-20261205'
+    if: github.event_name != 'pull_request' || github.head_ref == 'candidate/orbital-recuperacion-central-arte-20261205' || github.head_ref == 'qa/orbital-recuperacion-desprendimiento-20261205' || github.head_ref == 'candidate/orbital-piloto-recuperacion-v4-20261206'
     runs-on: windows-latest
     env:
       ORS_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
