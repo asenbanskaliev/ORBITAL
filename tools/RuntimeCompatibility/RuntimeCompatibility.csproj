@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(OrsDotNetPilot)' == '11'">net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup><Reference Include="Ors.Core"><HintPath>$(CoreProjectDir)/bin/Release/$(TargetFramework)/Ors.Core.dll</HintPath></Reference></ItemGroup>
+</Project>
