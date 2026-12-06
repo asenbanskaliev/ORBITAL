@@ -1,5 +1,16 @@
 # PROGRESO.md — Bitácora de avance
 
+## 06/12/2026 — Banco aislado de recuperación
+
+- [#472](https://github.com/asenbanskaliev/ORBITAL/pull/472) integrado en `1c4a0e4a7d2954b1735a4d439510dd9ed7399def`. Aperturas parcial/completa de las tres velas, amerizaje y reapertura de la misma sesión en 720p ES y 1080p EN, a partir de una entrada preparada a 1.000 m. Banco optativo, no ejecutable comercial ni vuelo de jugador desde la plataforma.
+- [Núcleo posterior](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47649200987) y [juego/exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47649200955) verdes. `pwsh -File tools/verify.ps1 -SoloNucleo`: 1631 verdes, 0 fallos, 0 omitidas. CSV del catálogo y naves de ejemplo idénticos.
+
+## 06/12/2026 — Anclajes del editor y medición de referencia
+
+- [#468](https://github.com/asenbanskaliev/ORBITAL/pull/468) integrado en `f8803d5501fe6cbf6a4f70e465c7c7efbdadf049`. Auditoría nativa del montaje simétrico a 720p ES y 1080p EN con positivo y control desplazado. El banco solo se añade en una copia de QA; no entra en el ejecutable normal.
+- Verificación posterior a la fusión: [núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47643685831), [juego y exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47643685834), y `pwsh -File tools/verify.ps1 -SoloNucleo`: 1631 casos, cero fallos y cero omitidas. CSV del catálogo y naves de ejemplo idénticos a la línea base.
+- [Windows Server 2022](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47642951303): cinco de seis pares con el mismo binario superan el 2 %. A y B no se fusionan; el siguiente criterio es demostrar que un equipo dedicado puede resolver ese margen con la suite completa.
+
 ## 05/12/2026 — Persistencia: primeras dos megatandas
 
 - [#395](https://github.com/asenbanskaliev/ORBITAL/pull/395): fusión confirmada en `401e9a640ff1b0cc12ed8443ad1e862942e5256f`. Conservación byte a byte de versiones futuras del archivo vivo y respaldo, incluidas flotas. [Núcleo](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561253260) y [juego/exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47561253286) superados.
@@ -1552,3 +1563,14 @@ Se porta el arte `1e0330ce` sobre la física `74540958` basada en main `6d25a202
 ## 05/12/2026 — Flotadores de recuperación visuales
 
 El candidato de agua 416e07fc superó Windows: 1362 pruebas de núcleo, 720p y 1080p, volumen 6,9041 m³. Sobre él se añade el despliegue de cinco bolsas originales inspirado en Orion, con reloj de simulación y anclaje al morro. Es una unidad visual, no adrizamiento físico. Se exige el banco de tres orientaciones, pausa y carga antes de integrar.
+
+### Primer vuelo: encuentro de la guía en cabina (candidato)
+
+La cabina compacta muestra el paso activo sin exigir abrir Datos → Misión.
+La primera instrucción nombra los controles de ratón que aparecen en pantalla.
+El banco `--primer-vuelo-test` arranca con perfil vacío y usa el menú y
+controles de juego: partida rápida, guardar en la plataforma, despegar,
+alcanzar 1 km, cortar empuje, comprobar el impacto y que no cuenta como
+regreso, y reintentar tras F9. El flujo no modifica el esquema de guardado
+ni prueba una sesión con un jugador humano. La puerta de Windows pide el
+ejecutable exportado, el registro y las cuatro imágenes nativas.

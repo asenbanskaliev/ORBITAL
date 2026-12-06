@@ -36,7 +36,7 @@ public partial class Editor
         }
         if (!key.CtrlPressed || key.Keycode is not (Key.C or Key.V)) return false;
         if (key.Echo || _editorUtility.Visible || _editorDetails.Visible || _editorReview.Visible) return true;
-        var point = ToGrid(_syntheticPointer ?? GetViewport().GetMousePosition());
+        var point = ToGrid(_syntheticPointer ?? PlacementCursor);
         if (key.Keycode == Key.C)
         {
             var single = PartAt(point);

@@ -102,6 +102,19 @@ public sealed class FlightArchiveTests : IDisposable
     }
 
     [Fact]
+    public void AutoguardadoAsincrono_RechazaCapturaInvalidaAntesDelTrabajador()
+    {
+        var sim = Flight("Sin piezas unidas", 10);
+        foreach (var piece in sim.Vessel.Parts)
+            piece.Attached = false;
+        Assert.Throws<FleetSaveException>(() =>
+        {
+            _ = FlightArchiveStore.SaveAutomaticAsync(Library, sim, null);
+        });
+        Assert.False(Directory.Exists(Library));
+    }
+
+    [Fact]
     public async Task AutoguardadoAsincrono_NoOcultaErroresDeEscritura()
     {
         File.WriteAllText(Library, "obstáculo");

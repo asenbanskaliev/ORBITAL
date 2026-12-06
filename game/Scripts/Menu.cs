@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using Ors.Core.Text;
 
@@ -33,6 +34,19 @@ public partial class Menu : Control
         if (SelfTest.TryRun())
         {
             return;
+        }
+
+        if (SelfTest.HasFlag("--primer-vuelo-test"))
+        {
+            string? profile = System.Environment.GetEnvironmentVariable("ORS_FIRST_FLIGHT_PROFILE");
+            if (string.IsNullOrEmpty(profile) || !System.IO.Directory.Exists(profile)
+                || System.IO.Directory.EnumerateFileSystemEntries(profile).Any())
+            {
+                GD.PushError("PRIMERVUELO ERROR se requiere un perfil vacío de pruebas.");
+                GetTree().Quit(1);
+                return;
+            }
+            GameFlow.UseUserDataDir(profile);
         }
 
         CareerScreenAudit.Install(this);
@@ -95,6 +109,8 @@ public partial class Menu : Control
         column.AddChild(hasSave ? primary : build);
         column.AddChild(hasSave ? build : primary);
         var quick = MakeButton("menu.quick", OnQuickStart);
+        if (SelfTest.HasFlag("--primer-vuelo-test"))
+            CallDeferred(nameof(RunFirstFlightAudit), quick);
         var career = MakeButton("menu.career", OnCareer);
         column.AddChild(quick);
         column.AddChild(career);

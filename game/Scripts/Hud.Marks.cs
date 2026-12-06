@@ -76,7 +76,7 @@ public partial class Hud : CanvasLayer
         }
 
         int percent = (int)System.Math.Round(worst.Integrity * 100.0);
-        return string.Format(Localized("hud.marks.damage"), AccentFree(worst.Definition.DisplayName), percent);
+        return string.Format(Localized("hud.marks.damage"), AccentFree(PartDisplayNames.InCurrentLanguage(worst.Definition, compact: true)), percent);
     }
 
     /// <summary>

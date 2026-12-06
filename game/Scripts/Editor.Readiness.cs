@@ -144,6 +144,86 @@ public partial class Editor
             part.Definition.Id == "tank_1x2" && part.Attached && GridRect.Of(part).MinY == top
             && GridRect.Of(part).MinX == 0.0);
 
+        // Banco independiente: encaje a una pieza con posición fraccionaria
+        // y modo libre mediante los mismos botones y clics de construcción.
+        _vessel = new Vessel("Banco de encaje");
+        _vessel.AddPart(PartCatalog.Require("tank_1x2"), -.25, 0);
+        _selected = PartCatalog.Require("tank_1x2");
+        _symmetry = false;
+        _rotation = 0;
+        UpdateStatus();
+        Click(_placementModeButton.GetGlobalRect().GetCenter());
+        await Settle();
+        Vector2 magneticTarget = ToScreen(-.20, 2.10);
+        await PointAt(magneticTarget);
+        bool modes = _placementMode == DesignPlacementMode.Magnet && _drawnPlacementHint == PlacementHint.Fits
+            && PlacementPosition(ToGrid(PlacementCursor)) is { } snap
+            && System.Math.Abs(snap.X + .25) < 1e-9 && System.Math.Abs(snap.Y - 2) < 1e-9;
+        GD.Print($"EDITORPOSICION_IMAN cursor={PlacementCursor} esperado={magneticTarget} modo={_placementMode} pista={_drawnPlacementHint} resuelto={PlacementPosition(ToGrid(PlacementCursor))}");
+        bool magnetImage = await CaptureEditorDeck("iman");
+        Click(magneticTarget);
+        await Settle();
+        modes &= _vessel.Parts.Count == 2 && _vessel.Parts.Any(p =>
+            System.Math.Abs(p.GridX + .25) < 1e-9 && System.Math.Abs(p.GridY - 2) < 1e-9);
+        Click(_placementModeButton.GetGlobalRect().GetCenter());
+        await Settle();
+        Vector2 freeTarget = ToScreen(2.25, 4.25);
+        await PointAt(freeTarget);
+        modes &= _placementMode == DesignPlacementMode.Free && _drawnPlacementHint == PlacementHint.Review;
+        GD.Print($"EDITORPOSICION_LIBRE cursor={PlacementCursor} esperado={freeTarget} modo={_placementMode} pista={_drawnPlacementHint}");
+        bool freeImage = await CaptureEditorDeck("libre");
+        Click(freeTarget);
+        await Settle();
+        modes &= _vessel.Parts.Count == 3 && _vessel.Parts.Any(p =>
+            System.Math.Abs(p.GridX - 2.25) < .05 && System.Math.Abs(p.GridY - 4.25) < .05);
+        Click(_placementModeButton.GetGlobalRect().GetCenter());
+        await Settle();
+        modes &= _placementMode == DesignPlacementMode.Grid;
+        GD.Print($"EDITORPOSICION modos={modes} capturas={magnetImage && freeImage}");
+
+        bool mirrorAudit = true;
+        if (System.Environment.GetEnvironmentVariable("ORS_EDITOR_MIRROR_EVIDENCE") == "1")
+        {
+            // Mismos eventos que usa el editor, con un bloqueo únicamente en el lado reflejado.
+            _vessel = new Vessel("Banco de patas simétricas");
+            var support = PartCatalog.Require("tank_2x4");
+            _vessel.AddPart(support, -1, 0);
+            _career = Ors.Core.Career.CareerState.FromJson(career.ToJson());
+            if (!Ors.Core.Career.CareerRules.IsUnlocked(_career, "landing_leg")) _career.UnlockedParts.Add("landing_leg");
+            _shop.Initialize(_career);
+            _selected = PartCatalog.Require("landing_leg");
+            _symmetry = true;
+            _rotation = 0;
+            UpdateStatus();
+            Vector2 footTarget = ToScreen(1.25, .25);
+            await PointAt(footTarget);
+            bool bothFit = _drawnPlacementHint == PlacementHint.Fits
+                && _drawnPrimaryHint == PlacementHint.Fits && _drawnMirrorHint == PlacementHint.Fits
+                && _vessel.Parts.Count == 1;
+            bool pairImage = await CaptureEditorDeck("patas-simetria");
+            Click(footTarget);
+            await Settle();
+            bool placedPair = _vessel.Parts.Count == 3 && _vessel.Parts.Count(p => p.Definition.Id == "landing_leg") == 2;
+            _vessel = new Vessel("Banco con espejo ocupado");
+            _vessel.AddPart(support, -1, 0);
+            _vessel.AddPart(PartCatalog.Require("tank_1x2"), -2, 0);
+            UpdateStatus();
+            await PointAt(footTarget);
+            bool mirrorOnly = _drawnPlacementHint == PlacementHint.Review
+                && _drawnPrimaryHint == PlacementHint.Neutral && _drawnMirrorHint == PlacementHint.Review
+                && _drawnPlacementReason == DeckText("El lado espejo está ocupado", "Mirrored side is occupied")
+                && _vessel.Parts.Count == 2;
+            bool blockedPairImage = await CaptureEditorDeck("patas-espejo-ocupado");
+            await PointAt(ToScreen(-1.75, .25));
+            bool cursorOnly = _drawnPlacementHint == PlacementHint.Review
+                && _drawnPrimaryHint == PlacementHint.Review && _drawnMirrorHint == PlacementHint.Neutral
+                && _drawnPlacementReason == DeckText("El lado del cursor está ocupado", "Cursor side is occupied");
+            GD.Print($"EDITORESPEJO caben={bothFit} coloca={placedPair} soloEspejo={mirrorOnly} soloCursor={cursorOnly} capturas={pairImage && blockedPairImage}");
+            mirrorAudit = bothFit && placedPair && mirrorOnly && cursorOnly && pairImage && blockedPairImage;
+            _career = career;
+            _shop.Initialize(_career);
+        }
+
         _vessel = ready;
         _selected = selection;
         _symmetry = symmetry;
@@ -181,7 +261,8 @@ public partial class Editor
         GD.Print($"EDITORREVIEW multiple={multiple} career={careerCard} lockedClick={lockedGuard} warning={warned}");
         return readyLabel && readyReason && blockedLabel && blockedReason && blockedImage && idleImage && readyImage && guard
             && multiple && multipleImage && careerCard && careerImage && lockedGuard && lockedImage && warned
-            && ghostImage && placed && reducedFits && reducedImage && softSurface && reducedMenu && reducedMenuImage;
+            && ghostImage && placed && modes && magnetImage && freeImage && mirrorAudit
+            && reducedFits && reducedImage && softSurface && reducedMenu && reducedMenuImage;
 
         async System.Threading.Tasks.Task Settle()
         {
@@ -191,8 +272,8 @@ public partial class Editor
 
         async System.Threading.Tasks.Task PointAt(Vector2 position)
         {
-            // Una notificación sintética no mueve el cursor físico que consulta el dibujado.
-            GetViewport().WarpMouse(position);
+            // El editor consume el evento de movimiento, igual que el clic.
+            // No se pide al sistema mover el cursor físico en otra resolución.
             MoveMouse(position);
             QueueRedraw();
             await Settle();

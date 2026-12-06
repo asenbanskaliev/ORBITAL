@@ -368,10 +368,10 @@ public partial class Main
                 }
             }
 
-            if (sim.Vessel.Parts.Count != 30 || attached != 30)
+            if (sim.Vessel.Parts.Count != PartCatalog.All.Count || attached != PartCatalog.All.Count)
             {
                 throw new System.InvalidOperationException(
-                    $"El escenario FPS requiere 30 piezas unidas por nave: piezas={sim.Vessel.Parts.Count} unidas={attached}.");
+                    $"El escenario FPS requiere {PartCatalog.All.Count} piezas unidas por nave: piezas={sim.Vessel.Parts.Count} unidas={attached}.");
             }
 
             counts += counts.Length == 0 ? attached.ToString() : $",{attached}";
@@ -381,12 +381,12 @@ public partial class Main
     }
 
     /// <summary>
-    /// Construye una nave representativa de 30 piezas del catalogo para medir el
+    /// Construye una nave representativa con todas las piezas del catalogo para medir el
     /// editor y la flota multi-nave sin depender de archivos en disco.
     /// </summary>
     private static Vessel BuildRepresentativeCatalogVessel()
     {
-        var vessel = new Vessel("Representativa 30");
+        var vessel = new Vessel("Representativa del catálogo");
         int y = 0;
         foreach (PartDefinition def in PartCatalog.All)
         {

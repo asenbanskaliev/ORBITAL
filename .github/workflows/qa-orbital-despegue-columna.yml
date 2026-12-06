@@ -1,7 +1,7 @@
 name: ORBITAL · Columna de ascenso y nube de despegue
 on:
   push:
-    branches: [candidate/orbital-despegue-columna-20261205]
+    branches: [candidate/orbital-despegue-columna-20261205, candidate/orbital-bocas-vuelo-20261205]
   workflow_dispatch:
 permissions:
   contents: read
@@ -115,9 +115,21 @@ jobs:
               'despegue-ascenso-y-estela','despegue-corte-nube-gris','despegue-corte-control',
               'despegue-disipado','despegue-disipado-control','despegue-vacio-control','despegue-vacio-sin-nube'
             )
+            $nozzle = $env:GITHUB_REF_NAME -eq 'candidate/orbital-bocas-vuelo-20261205'
+            if ($nozzle) {
+              $effectMarkers += 'BOCAVUELO acabado-uno OK fuera=0 estado=True', 'BOCAVUELO acabado-tres OK fuera=0 estado=True', 'BOCAVUELOCOSTE acabado-uno', 'BOCAVUELOCOSTE acabado-tres'
+              foreach ($craft in @('uno','tres')) {
+                foreach ($phase in @('corte','35','100')) {
+                  foreach ($look in @('antes','despues')) {
+                    $effectCaptures += "acabado-$craft-$phase-$look"
+                  }
+                }
+              }
+            }
             Test-Render $case 'efectos' '--efectos-propulsion-test' @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'
               ORS_FX_LARGE=$case.English
+              ORS_FX_NOZZLE_AB=[string][int]$nozzle
             } $effectMarkers $effectCaptures
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE

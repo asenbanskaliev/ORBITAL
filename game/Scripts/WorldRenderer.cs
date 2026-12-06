@@ -507,9 +507,11 @@ public partial class WorldRenderer : Node2D
         // su propia nave.
         bool active = ReferenceEquals(simulator, Sim);
         bool shrunk = false;
+        long nozzleStarted = active && MeasureFlightNozzleFinish ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
 
         if (active)
         {
+            _flightNozzleWorkTicks = 0;
             BeginRecoveryClusterPass(simulator);
             _partMarks.Clear();
             _vesselDots.Clear();
@@ -518,6 +520,8 @@ public partial class WorldRenderer : Node2D
         if (active)
             DrawFlightExhaust(simulator, reference, center, scale, referenceAngle);
 
+        RecoverySunLight? exhaustSun = null;
+        bool exhaustFuel = active && ShowFlightNozzleFinish && simulator.Vessel.HasReachableFuel;
         foreach (PartInstance part in simulator.Vessel.Parts)
         {
             if (!part.Attached)
@@ -558,7 +562,8 @@ public partial class WorldRenderer : Node2D
             // Una pieza que en pantalla no llega a un pixel no se le entrega al
             // triangulador: ver MinPartSidePixels. La nave no desaparece, se
             // pinta como punto unas lineas mas abajo.
-            if (ShortSideOf(corners) < MinPartSidePixels)
+            float shortSide = ShortSideOf(corners);
+            if (shortSide < MinPartSidePixels)
             {
                 shrunk = true;
                 continue;
@@ -589,6 +594,13 @@ public partial class WorldRenderer : Node2D
                     DrawRecoveryMount(simulator.Vessel, part, corners, flange);
                 }
             }
+            if (active && ShowFlightNozzleFinish && part.IsEngine && shortSide >= 13f)
+            {
+                long work = nozzleStarted != 0 ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+                exhaustSun ??= ClusterSun(simulator, reference, center, scale, referenceAngle);
+                DrawFlightNozzleFinish(part, corners, color, simulator, exhaustFuel, exhaustSun.Value);
+                if (work != 0) _flightNozzleWorkTicks += System.Diagnostics.Stopwatch.GetTimestamp() - work;
+            }
             DrawRecoveryFloatBags(simulator, part, corners, active, tint ?? Colors.White);
 
             if (active)
@@ -613,6 +625,12 @@ public partial class WorldRenderer : Node2D
             {
                 _vesselDots.Add(new VesselDot(comScreen, VesselDotPixels, dotColor));
             }
+        }
+        if (nozzleStarted != 0)
+        {
+            FlightNozzleVesselMicroseconds = System.Diagnostics.Stopwatch.GetElapsedTime(nozzleStarted).TotalMicroseconds;
+            FlightNozzleWorkMicroseconds = _flightNozzleWorkTicks * (1_000_000.0 / System.Diagnostics.Stopwatch.Frequency);
+            FlightNozzleMeasurementSerial++;
         }
     }
 

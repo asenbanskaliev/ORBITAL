@@ -1,7 +1,7 @@
 name: ORBITAL · Verificación visual conjunta de Windows
 on:
   push:
-    branches: [candidate/orbital-editor-main-20261204, candidate/orbital-editor-analisis-etapas-20261205, candidate/orbital-editor-geometria-20261205, candidate/orbital-editor-equilibrio-20261205]
+    branches: [candidate/orbital-editor-main-20261204, candidate/orbital-editor-analisis-etapas-20261205, candidate/orbital-editor-geometria-20261205, candidate/orbital-editor-encaje-20261205, candidate/orbital-editor-equilibrio-20261205, candidate/orbital-espejo-patas-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -86,7 +86,7 @@ jobs:
               if (!$proc.WaitForExit($timeout)) { throw "Tiempo agotado: $name" }
               $trace = Get-Content -LiteralPath $log -Raw
               Write-Host $trace
-              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
                 throw "Falló el escenario $name"
               }
               return @{Text=$trace; Folder=$folder}
@@ -97,7 +97,7 @@ jobs:
           }
           foreach ($case in @(@{Size='1280x720'; Label='720p-es'; English='0'},@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
             $editor = Invoke-Scenario "editor/$($case.Label)" '--editor-test' $case.Size @{
-              ORS_EDITOR_VISUAL_EVIDENCE='@EVIDENCE@'; ORS_EDITOR_VISUAL_SIZE=$case.Size; ORS_EDITOR_SPATIAL_EVIDENCE='1'
+              ORS_EDITOR_VISUAL_EVIDENCE='@EVIDENCE@'; ORS_EDITOR_VISUAL_SIZE=$case.Size; ORS_EDITOR_SPATIAL_EVIDENCE='1'; ORS_EDITOR_MIRROR_EVIDENCE='1'
             } 160000
             if ($editor.Text -notmatch 'EDITORTEST OK' -or
                 $editor.Text -notmatch 'EDITORDECK compact=True stages=True details=True untouched=True' -or
@@ -108,7 +108,9 @@ jobs:
                 $editor.Text -notmatch 'EDITORPHOTO .*hangar=True twoStages=True' -or
                 $editor.Text -notmatch 'EDITORSTAGEBUDGET OK rows=2 visible=True' -or
                 $editor.Text -notmatch 'EDITORBALANCE OK masa=True empuje=True' -or
-                @(Get-ChildItem -LiteralPath $editor.Folder -Filter '*.png').Count -ne 14 -or
+                $editor.Text -notmatch 'EDITORPOSICION modos=True capturas=True' -or
+                $editor.Text -notmatch 'EDITORESPEJO caben=True coloca=True soloEspejo=True soloCursor=True capturas=True' -or
+                @(Get-ChildItem -LiteralPath $editor.Folder -Filter '*.png').Count -ne 18 -or
                 !(Test-Path -LiteralPath (Join-Path $editor.Folder 'atlas-960x540-menu-reducido.png'))) {
               throw "Evidencia incompleta del editor en $($case.Label)"
             }

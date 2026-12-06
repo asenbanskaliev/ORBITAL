@@ -1,7 +1,7 @@
 name: ORBITAL · Módulo central de tres velas en Windows
 on:
   push:
-    branches: [candidate/orbital-recuperacion-central-arte-20261205]
+    branches: [candidate/orbital-recuperacion-central-arte-20261205, qa/orbital-recuperacion-desprendimiento-20261205]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened]
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   visual-windows:
-    if: github.event_name != 'pull_request' || github.head_ref == 'candidate/orbital-recuperacion-central-arte-20261205'
+    if: github.event_name != 'pull_request' || github.head_ref == 'candidate/orbital-recuperacion-central-arte-20261205' || github.head_ref == 'qa/orbital-recuperacion-desprendimiento-20261205'
     runs-on: windows-latest
     env:
       ORS_TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -149,6 +149,10 @@ jobs:
             foreach ($phase in @('parcial','completa','agua')) {
               $centralMarkers += "CENTRALARTEAB OK fase=$phase"
               $centralCaptures += "arte-anterior-$phase", "arte-nuevo-$phase"
+            }
+            foreach ($phase in @('parcial','completa')) {
+              $centralMarkers += "CENTRALDESPRENDIDO OK fase=$phase velas=3>0 modulo=1>0 capsula=True escudo=True"
+              $centralCaptures += "modulo-antes-desprendimiento-$phase", "modulo-despues-desprendimiento-$phase"
             }
             Test-Render $case 'modulo-central' '--recuperacion-tres-central-test' @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'

@@ -1,7 +1,7 @@
 name: ORBITAL · Edición y búsqueda de naves · Windows
 on:
   push:
-    branches: [candidate/orbital-editor-historial-busqueda-20261205, candidate/orbital-editor-favoritos-20261205, candidate/orbital-editor-grupos-20261205]
+    branches: [candidate/orbital-editor-historial-busqueda-20261205, candidate/orbital-editor-favoritos-20261205, candidate/orbital-editor-grupos-20261205, candidate/orbital-editor-encaje-20261205]
   workflow_dispatch:
 permissions:
   contents: read
