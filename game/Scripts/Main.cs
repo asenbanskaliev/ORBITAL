@@ -242,7 +242,7 @@ public partial class Main : Node2D, IFixedKeySink
         GameFlow.EnsureKeyBindingsLoaded();
         if (_interfaceStudy is not null) _interfaceStudyClock.Start();
 
-        Vessel? built = GameFlow.TakeVessel();
+        Vessel? built = GameFlow.TakeVessel(out bool fromEditor);
         bool wantsSave = GameFlow.TakeStartFromSave();
         PreparedArchive? archive = GameFlow.TakeArchive();
 
@@ -293,13 +293,22 @@ public partial class Main : Node2D, IFixedKeySink
         FlightSimulator? loaded = loadedVessels.Count > 0 ? loadedVessels[activeIndexAtSave] : null;
 
         _vessel = built ?? loaded?.Vessel ?? DemoRocket.Build();
-        _sim = loaded ?? new FlightSimulator(_system, _vessel, _system.Require("Earth"), SpawnState(_vessel));
-
-        if (loaded is null)
+        if (loaded is not null)
         {
-            // La nave arranca apoyada, con el morro apuntando lejos del planeta.
-            // Con angulo cero el empuje saldria tangente al suelo.
-            _sim.RigidBody.Angle = _sim.RigidBody.Position.AngleRadians - System.Math.PI / 2.0;
+            _sim = loaded;
+        }
+        else
+        {
+            OrbitalState spawn = SpawnState(fromEditor && built is not null, out bool onPlatform);
+            _sim = new FlightSimulator(_system, _vessel, _system.Require("Earth"), spawn);
+            double angle = spawn.Position.AngleRadians - System.Math.PI / 2.0;
+            // Construir ya entrega la nave apoyada. No debe caer ni disparar
+            // el contacto de vuelo; el apoyo existente usa velocidad relativa
+            // al suelo y Launch aporta la corrotación al salir de él.
+            if (onPlatform)
+                _sim.RestoreState(0, spawn.Position, Vec2d.Zero, angle, FlightMode.Landed, 0);
+            else
+                _sim.RigidBody.Angle = angle;
         }
 
         // Punto de retorno del vuelo: el instante en que la partida empieza a
@@ -920,10 +929,11 @@ public partial class Main : Node2D, IFixedKeySink
     /// La Tierra tiene mar, asi que un angulo fijo puede caer en el oceano y la
     /// nave empezaria amerizada; se busca el primer tramo de suelo seco.
     /// </summary>
-    private OrbitalState SpawnState(Vessel vessel)
+    private OrbitalState SpawnState(bool fromEditor, out bool onPlatform)
     {
         var earth = _system.Require("Earth");
         double angle = 0.0;
+        onPlatform = false;
 
         for (int i = 0; i < 720; i++)
         {
@@ -932,17 +942,18 @@ public partial class Main : Node2D, IFixedKeySink
             if (!_system.IsWaterAt(earth, candidate))
             {
                 angle = candidate;
+                onPlatform = fromEditor;
                 break;
             }
         }
 
         double terrain = _system.TerrainHeightAt(earth, angle);
-        Vec2d spawnPosition = Vec2d.FromAngle(angle, earth.Radius + terrain + 0.5);
+        Vec2d spawnPosition = Vec2d.FromAngle(angle, earth.Radius + terrain + (onPlatform ? 0.0 : 0.5));
 
-        // El estado inicial sale con la velocidad de la superficie: una nave
-        // colocada sobre un cuerpo que gira no puede arrancar quieta en el marco
-        // del cuerpo (item 562). La cuenta es la del nucleo (item 568).
-        return new OrbitalState(0, spawnPosition, CoRotation.VelocityAt(earth, spawnPosition));
+        // Sin suelo seco detectable se conserva el arranque anterior, igual
+        // que en los ejemplos: el estado físico usa el marco del cuerpo.
+        return new OrbitalState(0, spawnPosition,
+            onPlatform ? Vec2d.Zero : CoRotation.VelocityAt(earth, spawnPosition));
     }
 
     public override void _Process(double delta)

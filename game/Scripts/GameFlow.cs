@@ -15,8 +15,18 @@ namespace Ors.Game;
 /// </summary>
 public static class GameFlow
 {
-    /// <summary>Nave construida en el editor.</summary>
-    public static Ors.Core.Parts.Vessel? PendingVessel { get; set; }
+    private static (Ors.Core.Parts.Vessel? Vessel, bool FromEditor) _pendingLaunch;
+
+    /// <summary>Nave pendiente sin origen de plataforma (por ejemplo, una nave de muestra).</summary>
+    public static Ors.Core.Parts.Vessel? PendingVessel
+    {
+        get => _pendingLaunch.Vessel;
+        set => _pendingLaunch = (value, false);
+    }
+
+    /// <summary>Entrega el diseño del editor junto con su origen en plataforma.</summary>
+    internal static void QueueEditorLaunch(Ors.Core.Parts.Vessel vessel)
+        => _pendingLaunch = (vessel, true);
 
     /// <summary>Pide que el vuelo arranque desde la partida guardada.</summary>
     public static bool StartFromSave { get; set; }
@@ -298,12 +308,13 @@ public static class GameFlow
         return $"{DisplayServer.WindowGetMode()} {size.X}x{size.Y}";
     }
 
-    /// <summary>Toma la nave pendiente y la olvida.</summary>
-    public static Ors.Core.Parts.Vessel? TakeVessel()
+    /// <summary>Consume juntos la nave y su origen para el próximo vuelo.</summary>
+    internal static Ors.Core.Parts.Vessel? TakeVessel(out bool fromEditor)
     {
-        var vessel = PendingVessel;
-        PendingVessel = null;
-        return vessel;
+        var pending = _pendingLaunch;
+        _pendingLaunch = default;
+        fromEditor = pending.FromEditor;
+        return pending.Vessel;
     }
 
     /// <summary>Consume la peticion de cargar partida.</summary>

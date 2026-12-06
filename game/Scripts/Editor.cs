@@ -2804,7 +2804,7 @@ public partial class Editor : Node2D
             return;
         }
 
-        GameFlow.PendingVessel = _vessel;
+        GameFlow.QueueEditorLaunch(_vessel);
         GetTree().ChangeSceneToFile("res://Scenes/Main.tscn");
     }
 
