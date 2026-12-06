@@ -13,6 +13,7 @@ jobs:
     runs-on: windows-latest
     env:
       ORS_TEST_SHA: e7f34b98b93ad7d904d784c4e8fbdbd7a4f38e40
+      ORS_WORKFLOW_SHA: ${{ github.sha }}
     timeout-minutes: 32
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -54,6 +55,20 @@ jobs:
             $blob = git -C $testCheckout rev-parse ":$($item.Key)"
             if ($blob -ne $item.Value) { throw "El blob QA no coincide: $($item.Key) $blob" }
           }
+          $foldFixture = Join-Path $scratch 'Main.RecoverySessionAudit.cs'
+          $qaBranch = $env:ORS_WORKFLOW_SHA
+          git -C $sourceCheckout fetch --no-tags --depth=1 origin $qaBranch
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo recuperar el diagnóstico del pliegue' }
+          $object = "${qaBranch}:tools/qa/RecoveryFoldSession.cs.fixture"
+          $foldBlob = git -C $sourceCheckout rev-parse $object
+          $fixtureZip = Join-Path $scratch 'fold-fixture.zip'
+          git -C $sourceCheckout archive --format=zip --output=$fixtureZip $qaBranch tools/qa/RecoveryFoldSession.cs.fixture
+          if ($LASTEXITCODE -ne 0) { throw 'No se obtuvo el diagnóstico' }
+          $fixtureRoot = Join-Path $scratch 'fold-fixture'
+          Expand-Archive -LiteralPath $fixtureZip -DestinationPath $fixtureRoot
+          $foldFixture = Join-Path $fixtureRoot 'tools/qa/RecoveryFoldSession.cs.fixture'
+          if ((git hash-object $foldFixture) -ne $foldBlob) { throw 'El diagnóstico del pliegue no coincide' }
+          Copy-Item -LiteralPath $foldFixture -Destination (Join-Path $testCheckout 'game/Scripts/Main.RecoverySessionAudit.cs')
           Push-Location $testCheckout
           dotnet build game/Ors.Game.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
@@ -121,8 +136,9 @@ jobs:
           foreach ($case in @(@{Size='1280x720'; Label='720-es'; English='0'},@{Size='1920x1080'; Label='1080-en'; English='1'})) {
             $markers = @('CENTRALCATALOGO OK compra=True montaje=True copia=True',
               "RECUPERACIONSESION OK size=$($case.Size)",
-              'mismoPlano=True mismoVuelo=True parcial=True completa=True amerizo=True reabierto=True entradaPreparada=True')
-            $captures = @('catalogo-colocado','sesion-entrada','sesion-parcial','sesion-completa','sesion-agua','sesion-reabierta')
+              'mismoPlano=True mismoVuelo=True parcial=True completa=True amerizo=True reabierto=True entradaPreparada=True',
+              'RECUPERACIONPLIEGUE OK revés=True holgura=True flotadores=True velasFinal=0')
+            $captures = @('catalogo-colocado','sesion-entrada','sesion-parcial','sesion-completa','sesion-contacto','sesion-pliegue-16','sesion-pliegue-28','sesion-pliegue-42','sesion-agua','sesion-reabierta')
             Test-Render $case 'sesion' @('--editor-test','--recovery-catalog','--recuperacion-sesion-test') @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'
               ORS_FX_LARGE=$case.English
