@@ -1,0 +1,120 @@
+name: ORBITAL · Host del editor Godot con .NET 8 y 11
+on:
+  push:
+    branches: [audit/orbital-godot-editor-host-dotnet-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  editor-host:
+    name: Godot editor · net${{ matrix.major }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: 8
+            sdk: 8.0.428
+          - major: 11
+            sdk: 11.0.100
+    env:
+      OrsDotNetPilot: ${{ matrix.major }}
+      PILOT_SDK: ${{ matrix.sdk }}
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 9900c08ba9902af11a806f1dce21067fbf2fb8b1
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: ${{ matrix.sdk }}
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+      - name: Compilar e importar sin parches en el proyecto
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($head -ne '9900c08ba9902af11a806f1dce21067fbf2fb8b1') { throw "SHA inesperado: $head" }
+          New-Item -ItemType Directory evidence -Force | Out-Null
+          @{sdk=@{version=$env:PILOT_SDK;rollForward='disable';allowPrerelease=$false}} | ConvertTo-Json | Set-Content global.json
+          if ((dotnet --version) -ne $env:PILOT_SDK) { throw 'SDK inesperado' }
+          dotnet --info | Tee-Object evidence/sdk.log
+          dotnet build game/Ors.Game.csproj -c Debug --nologo | Tee-Object evidence/build.log
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $config = 'game/.godot/mono/temp/bin/Debug/Ors.Game.runtimeconfig.json'
+          $runtime = (Get-Content $config -Raw | ConvertFrom-Json).runtimeOptions
+          if ($runtime.tfm -ne "net$env:OrsDotNetPilot.0") { throw "TFM de Ors.Game no coincide: $($runtime.tfm)" }
+          Copy-Item $config evidence/game-runtimeconfig.json
+          $godotDir = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$godotDir/${godotDir}_console.exe"
+          if ($env:OrsDotNetPilot -eq '11') { $env:DOTNET_ROLL_FORWARD = 'LatestMajor' }
+          & $godot --headless --path game --editor --import | Tee-Object evidence/import.log
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+      - name: Abrir el editor Godot en ventana y comprobar CoreCLR
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $godotDir = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$godotDir/$godotDir.exe"
+          if (!(Test-Path -LiteralPath $godot -PathType Leaf)) { throw "No se encontró el editor: $godot" }
+          $profile = (New-Item -ItemType Directory "$env:RUNNER_TEMP/ors-godot-editor-profile").FullName
+          $log = Join-Path (Resolve-Path evidence).Path 'native-editor.log'
+          $info = [Diagnostics.ProcessStartInfo]::new($godot)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = (Resolve-Path game).Path
+          $info.Environment['APPDATA'] = $profile
+          $info.Environment['LOCALAPPDATA'] = $profile
+          $null = $info.Environment.Remove('DOTNET_ROLL_FORWARD')
+          if ($env:OrsDotNetPilot -eq '11') { $info.Environment['DOTNET_ROLL_FORWARD'] = 'LatestMajor' }
+          foreach ($arg in @('--editor','--path',$info.WorkingDirectory,'--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log)) { $info.ArgumentList.Add($arg) }
+          $p = [Diagnostics.Process]::Start($info)
+          try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(75)
+            do {
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+              if ($p.HasExited) { throw "El editor cerró prematuramente: $($p.ExitCode)" }
+              $title = $p.MainWindowTitle
+              $core = @($p.Modules | Where-Object ModuleName -eq 'coreclr.dll')
+            } while (($p.MainWindowHandle -eq 0 -or $title -notmatch 'Godot' -or $core.Count -ne 1) -and [DateTime]::UtcNow -lt $deadline)
+            if ($p.MainWindowHandle -eq 0 -or $title -notmatch 'Godot') { throw "No se detectó una ventana de Godot: $title" }
+            if ($core.Count -ne 1) { throw "CoreCLR ambiguo o no cargado: $($core.Count)" }
+            $major = [int]$env:OrsDotNetPilot
+            $vi = (Get-Item -LiteralPath $core[0].FileName).VersionInfo
+            if ($vi.ProductMajorPart -ne $major) { throw "El proceso cargó CoreCLR $($vi.ProductVersion), se esperaba .NET $major" }
+            Start-Sleep -Seconds 4
+            if ($p.HasExited -or !$p.Responding -or $p.MainWindowHandle -eq 0) { throw 'La ventana no permaneció activa' }
+            $trace = Get-Content -LiteralPath $log -Raw
+            if ($trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') { throw 'El arranque del editor tiene errores en el registro' }
+            [ordered]@{
+              commit = (git rev-parse HEAD)
+              sdk = $env:PILOT_SDK
+              title = $title
+              process = $p.Id
+              coreclrVersion = $vi.ProductVersion
+              coreclrFile = $core[0].FileName
+              window = $true
+              responding = $p.Responding
+              rollForward = $info.Environment['DOTNET_ROLL_FORWARD']
+            } | ConvertTo-Json | Set-Content evidence/editor-host.json
+            Get-Content evidence/editor-host.json
+          } finally {
+            if (!$p.HasExited) {
+              $null = $p.CloseMainWindow()
+              if (!$p.WaitForExit(7000)) { $p.Kill($true) }
+            }
+            $p.Dispose()
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: orbital-godot-editor-host-net${{ matrix.major }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
