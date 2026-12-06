@@ -161,6 +161,7 @@ jobs:
               $matchesInSequence=0
               do {
                 $picture=Get-GameFrame $view
+                $layout='menu'
                 try {
                   if ($view -eq 'menu') {
                     $first=BrightFraction $picture 42 124 246 159 3 185
@@ -170,14 +171,22 @@ jobs:
                     $first=BrightFraction $picture 8 66 47 78 2 145
                     $second=BrightFraction $picture 875 74 919 87 2 145
                     $visible=($first -ge 0.07 -and $second -ge 0.04)
+                    $layout='escalada'
+                    if (!$visible) {
+                      # Algunos hosts recortan el viewport 1280×720 sin reescalarlo.
+                      $first=BrightFraction $picture 12 18 59 32 2 150
+                      $second=BrightFraction $picture 73 430 195 448 2 150
+                      $visible=($first -ge 0.12 -and $second -ge 0.12)
+                      $layout='recortada'
+                    }
                   }
-                  $metrics="vista=$view regiones=$($first.ToString('F3')),$($second.ToString('F3'))"
+                  $metrics="vista=$view trazado=$layout regiones=$($first.ToString('F3')),$($second.ToString('F3'))"
                   Write-Host $metrics
                   if ($visible) { $matchesInSequence++ } else { $matchesInSequence=0 }
                   if ($matchesInSequence -ge 2) {
                     $picture.Save((Join-Path $output $name),[System.Drawing.Imaging.ImageFormat]::Png)
                     $metrics | Add-Content (Join-Path $output 'visual-checkpoints.txt')
-                    return
+                    return $layout
                   }
                   if ([DateTime]::UtcNow -ge $until) {
                     $picture.Save((Join-Path $output "$view-timeout.png"),[System.Drawing.Imaging.ImageFormat]::Png)
@@ -188,7 +197,7 @@ jobs:
               } while ($true)
             }
             # Dos imágenes consecutivas distinguen el menú real de una ventana gris.
-            Wait-View 'menu' '01-normal-menu.png'
+            [void](Wait-View 'menu' '01-normal-menu.png')
             # En perfil limpio Construir es la primera fila del menú normal.
             $left = [Math]::Max(30, ($area.Width - [Math]::Min($area.Width-100,1460)) * .5)
             $factor = if ($area.Height -lt 580) { .09 } else { .105 }
@@ -199,7 +208,7 @@ jobs:
             [WindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
             Start-Sleep -Milliseconds 80
             [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-            Wait-View 'editor' '02-after-build-click.png'
+            $editorLayout = Wait-View 'editor' '02-after-build-click.png'
             # Coordenadas medidas en las capturas del piloto de 976 × 656.
             # No se extrapola a otra ventana ni se salta por un comando interno.
             if ($area.Width -ne 976 -or $area.Height -ne 656) { throw "Tamaño no calibrado: $($area.Width)x$($area.Height)" }
@@ -219,16 +228,33 @@ jobs:
             [WindowInput]::keybd_event(0x58,0,2,[UIntPtr]::Zero)
             Start-Sleep -Milliseconds 250
             # Tanque (0,0), motor (0,-1), cápsula (0,2): todas las celdas tocan.
-            Click-Window 104 248
-            Click-Window 501 513
-            Save-Window '03-tank.png'
-            Click-Window 112 386
-            Click-Window 501 539
-            Save-Window '04-motor.png'
-            Click-Window 107 163
-            Click-Window 501 461
-            Save-Window '05-built-plan.png'
-            Click-Window 896 80
+            if ($editorLayout -eq 'recortada') {
+              Click-Window 132 255
+              Click-Window 657 602
+              Save-Window '03-tank.png'
+              Click-Window 130 438
+              Click-Window 657 636
+              Save-Window '04-motor.png'
+              Click-Window 129 143
+              Click-Window 657 534
+              Save-Window '05-built-plan.png'
+              # Atajo visible en el juego para el botón que queda fuera de esta captura.
+              Use-GameFocus 'lanzar con Enter'
+              [WindowInput]::keybd_event(0x0D,0,0,[UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 100
+              [WindowInput]::keybd_event(0x0D,0,2,[UIntPtr]::Zero)
+            } else {
+              Click-Window 104 248
+              Click-Window 501 513
+              Save-Window '03-tank.png'
+              Click-Window 112 386
+              Click-Window 501 539
+              Save-Window '04-motor.png'
+              Click-Window 107 163
+              Click-Window 501 461
+              Save-Window '05-built-plan.png'
+              Click-Window 896 80
+            }
             Start-Sleep -Seconds 4
             Save-Window '06-after-launch-click.png'
             $designs = @(Get-ChildItem -LiteralPath $profile -Recurse -File -Filter 'diseno.json')
@@ -247,7 +273,8 @@ jobs:
               [WindowInput]::keybd_event($key,0,2,[UIntPtr]::Zero)
             }
             # Mapa con botón visible. Se usa M para volver y F5/F9 como jugador.
-            Click-Window 946 76
+            if ($editorLayout -eq 'recortada') { Tap-GameKey 0x4D 'abrir mapa' }
+            else { Click-Window 946 76 }
             Start-Sleep -Seconds 2
             Save-Window '07-map.png'
             Tap-GameKey 0x4D 'volver del mapa'
