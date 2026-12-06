@@ -396,6 +396,8 @@ public partial class Main : Node2D, IFixedKeySink
             CallDeferred(nameof(RunMapFlightControlsTest));
         if (SelfTest.HasFlag("--pausa-contexto-test"))
             CallDeferred(nameof(RunPauseContextAudit));
+        if (SelfTest.HasFlag("--c22-pause-menu-test"))
+            CallDeferred(nameof(RunC22PauseMenuAudit));
     }
 
     /// <summary>
