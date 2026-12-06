@@ -127,6 +127,8 @@ public partial class Main
             foreach (char character in es ? "Marte" : "Mars") await SendPopupKey(Key.None, character);
             var results = Descendants(menu).OfType<ScrollContainer>().Single();
             Need(results.GetGlobalRect().Size.Y >= 16, "No hay espacio para seleccionar el resultado.");
+            Need(menu.Size.Y <= 180 && menu.Size.X >= 216,
+                $"La lista filtrada roba mapa o no tiene ancho de lectura: {menu.Size}.");
             if (DisplayServer.GetName() != "headless") await Capture("buscar-destino-filtrado");
             Vector2 point = (Vector2)menu.Position + results.GetGlobalRect().Position + new Vector2(32, 8);
             foreach (bool pressed in new[] { true, false })

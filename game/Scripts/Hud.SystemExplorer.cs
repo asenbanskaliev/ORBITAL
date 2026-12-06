@@ -79,7 +79,13 @@ public partial class Hud
         {
             Name = "SystemDestinationMenu", SearchBarEnabled = true, SearchBarMinItemCount = 0,
             SearchBarFuzzySearchEnabled = false, ForceNative = false,
+            ShrinkWidth = false,
         };
+        var searchPanel = MapSurface(new Color(.047f, .083f, .136f, .98f));
+        searchPanel.SetCornerRadiusAll(8);
+        _systemDestinationMenu.AddThemeStyleboxOverride("panel", searchPanel);
+        _systemDestinationMenu.AddThemeStyleboxOverride("hover", MapSurface(new Color(.126f, .254f, .387f)));
+        _systemDestinationMenu.AddThemeColorOverride("font_color", new Color(.86f, .92f, .98f));
         _systemExplorer.AddChild(_systemDestinationMenu);
         _systemDestinationMenu.GuiFocusChanged += control =>
         {
@@ -145,8 +151,11 @@ public partial class Hud
         for (int i = 0; i < _searchableDestinations.Length; i++)
             _systemDestinationMenu.AddItem(WorldRenderer.LocalizedBodyName(_searchableDestinations[i]), i);
         Vector2 size = GetViewport().GetVisibleRect().Size;
-        _systemDestinationMenu.MaxSize = new Vector2I(320, Math.Min(340, (int)(size.Y * .7f)));
-        _systemDestinationMenu.PopupCenteredClamped(new Vector2I(300, _systemDestinationMenu.MaxSize.Y), .85f);
+        _systemDestinationMenu.MaxSize = new Vector2I(272, Math.Min(176, (int)(size.Y * .38f)));
+        var bounds = new Vector2I(Math.Min(256, (int)(size.X * .80f)), _systemDestinationMenu.MaxSize.Y);
+        _systemDestinationMenu.PopupCenteredClamped(bounds, .85f);
+        _systemDestinationMenu.Size = bounds;
+        _systemDestinationMenu.MoveToCenter();
     }
 
     private static void TuneToolbarButton(Button button, string glyph)
