@@ -1,0 +1,58 @@
+diff --git a/game/Scripts/Main.cs b/game/Scripts/Main.cs
+index bc0676a..7564b39 100644
+--- a/game/Scripts/Main.cs
++++ b/game/Scripts/Main.cs
+@@ -389,6 +389,8 @@ public partial class Main : Node2D, IFixedKeySink
+             _hud.ShowMessage(noticeText);
+         }
+ 
++        if (SelfTest.HasFlag("--autosave-window-probe"))
++            CallDeferred(nameof(RunAutosaveWindowProbe));
+         if (SelfTest.HasFlag("--main-compact-map-test"))
+             CallDeferred(nameof(RunMainCompactMapTest));
+         if (SelfTest.HasFlag("--flight-cockpit-test"))
+diff --git a/game/Scripts/SelfTest.cs b/game/Scripts/SelfTest.cs
+index 9f8d871..81938c2 100644
+--- a/game/Scripts/SelfTest.cs
++++ b/game/Scripts/SelfTest.cs
+@@ -77,6 +77,8 @@ public static partial class SelfTest
+             Main.StartMissionAudit();
+             return false;
+         }
++        if (HasFlag("--autosave-window-probe"))
++            return EnsureScene("res://Scenes/Main.tscn", static scene => scene is Main);
+         if (HasFlag("--catalogo-planetas-estaticos-test"))
+             return StartStaticPlanetCatalog();
+         if (HasFlag("--gigantes-tres-luz-test"))
+diff --git a/src/Ors.Core/Persistence/FlightArchiveStore.cs b/src/Ors.Core/Persistence/FlightArchiveStore.cs
+index d02c818..51627b0 100644
+--- a/src/Ors.Core/Persistence/FlightArchiveStore.cs
++++ b/src/Ors.Core/Persistence/FlightArchiveStore.cs
+@@ -38,6 +38,7 @@ public static class FlightArchiveStore
+         VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
+     {
+         var prepared = Prepare(Path.GetFullPath(directory), Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
++        AutosaveProbeEvents.Mark("preparado");
+         return Task.Run(() => Publish(prepared));
+     }
+ 
+@@ -52,7 +53,9 @@ public static class FlightArchiveStore
+     {
+         if (!IsValidName(name)) throw new ArgumentException("El nombre de la partida no es válido.", nameof(name));
+         ArgumentNullException.ThrowIfNull(simulator);
++        AutosaveProbeEvents.Mark("captura");
+         string flight = SaveSlotService.CaptureJson(simulator, fleet, tutorials, careerMissions);
++        AutosaveProbeEvents.Mark("json");
+         _ = FleetSaveService.Restore(FleetSaveService.FromJson(flight), simulator.World);
+         using var document = JsonDocument.Parse(flight);
+         string body = JsonSerializer.Serialize(new
+@@ -68,7 +71,9 @@ public static class FlightArchiveStore
+     {
+         if (prepared.Summary.Id != Guid.Empty && File.Exists(prepared.Path))
+             throw new IOException("La ranura ya existe.");
++        AutosaveProbeEvents.Mark("escritura");
+         PlayerFile.Write(prepared.Path, prepared.Envelope);
++        AutosaveProbeEvents.Mark("publicado");
+         return prepared.Summary;
+     }
+ 
