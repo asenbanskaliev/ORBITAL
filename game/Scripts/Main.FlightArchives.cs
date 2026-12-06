@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Godot;
 using Ors.Core.Persistence;
 using Ors.Core.Text;
@@ -12,6 +13,7 @@ public partial class Main
 {
     internal sealed record PreparedArchive(LoadedSave Loaded, TutorialProgress Tutorials, bool FromBackup);
     private readonly AutoSaveClock _autoSaveClock = new();
+    private Task<FlightArchiveSummary>? _pendingAutoSave;
 
     internal static SolarSystem ArchiveWorld(WorldSettings settings)
     {
@@ -55,18 +57,44 @@ public partial class Main
 
     private void TickAutoSave(double delta)
     {
+        CompleteAutoSave(wait: false);
         if (!_autoSaveClock.Advance(delta, GameFlow.Settings.AutoSaveIntervalSeconds)) return;
+        // No se acumulan tareas ni se escriben dos generaciones a la vez.
+        if (_pendingAutoSave is not null) return;
         try
         {
-            FlightArchiveStore.SaveAutomatic(GameFlow.ArchiveDirectory, _sim, _fleet,
+            _pendingAutoSave = FlightArchiveStore.SaveAutomaticAsync(GameFlow.ArchiveDirectory, _sim, _fleet,
                 GameFlow.Tutorials, _income?.Career.CompletedMissions);
-            _hud.ShowMessage(Localization.Current == Language.English ? "Autosaved." : "Autoguardado completado.");
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SaveGameException
-            or FleetSaveException or ArgumentException)
+        catch (Exception error) when (IsAutoSaveError(error))
         {
-            _hud.ShowMessage((Localization.Current == Language.English
-                ? "Autosave failed: " : "No se pudo autoguardar: ") + error.Message);
+            ShowAutoSaveError(error);
         }
     }
+
+    private void CompleteAutoSave(bool wait)
+    {
+        var pending = _pendingAutoSave;
+        if (pending is null || (!wait && !pending.IsCompleted)) return;
+        _pendingAutoSave = null;
+        try
+        {
+            pending.GetAwaiter().GetResult();
+            if (!wait)
+                _hud.ShowMessage(Localization.Current == Language.English ? "Autosaved." : "Autoguardado completado.");
+        }
+        catch (Exception error) when (IsAutoSaveError(error))
+        {
+            if (wait) GD.PushWarning("No se pudo completar el autoguardado: " + error.Message);
+            else ShowAutoSaveError(error);
+        }
+    }
+
+    private static bool IsAutoSaveError(Exception error)
+        => error is IOException or UnauthorizedAccessException or SaveGameException
+            or FleetSaveException or ArgumentException;
+
+    private void ShowAutoSaveError(Exception error)
+        => _hud.ShowMessage((Localization.Current == Language.English
+            ? "Autosave failed: " : "No se pudo autoguardar: ") + error.Message);
 }

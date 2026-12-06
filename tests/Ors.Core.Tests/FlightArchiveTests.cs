@@ -88,6 +88,42 @@ public sealed class FlightArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task AutoguardadoAsincrono_ConservaLaFotoTomadaAntesDeCambiarLaNave()
+    {
+        var sim = Flight("Antes", 10);
+        var pending = FlightArchiveStore.SaveAutomaticAsync(Library, sim, null);
+        sim.Vessel.Name = "Después";
+        sim.AdvancePhysics(1);
+        var summary = await pending;
+        var saved = FleetSaveService.FromJson(FlightArchiveStore.Open(Library, summary.Id).FlightJson);
+        Assert.Equal("Antes", saved.Vessels[0].Vessel.Name);
+        Assert.Equal(10, saved.Vessels[0].Time, 6);
+        Assert.Equal(Guid.Empty, summary.Id);
+    }
+
+    [Fact]
+    public void AutoguardadoAsincrono_RechazaCapturaInvalidaAntesDelTrabajador()
+    {
+        var sim = Flight("Sin piezas unidas", 10);
+        foreach (var piece in sim.Vessel.Parts)
+            piece.Attached = false;
+        Assert.Throws<FleetSaveException>(() =>
+        {
+            _ = FlightArchiveStore.SaveAutomaticAsync(Library, sim, null);
+        });
+        Assert.False(Directory.Exists(Library));
+    }
+
+    [Fact]
+    public async Task AutoguardadoAsincrono_NoOcultaErroresDeEscritura()
+    {
+        File.WriteAllText(Library, "obstáculo");
+        var sim = Flight("Nave", 10);
+        await Assert.ThrowsAnyAsync<IOException>(() => FlightArchiveStore.SaveAutomaticAsync(Library, sim, null));
+        Assert.Equal("obstáculo", File.ReadAllText(Library));
+    }
+
+    [Fact]
     public void Autoguardado_RotaSoloSuPropiaRanuraYRecuperaElRespaldo()
     {
         var manual = FlightArchiveStore.SaveManual(Library, "Manual", Flight("Manual", 0), null);

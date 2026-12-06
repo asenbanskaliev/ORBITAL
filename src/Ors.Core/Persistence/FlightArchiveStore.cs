@@ -30,24 +30,59 @@ public static class FlightArchiveStore
         VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
         => Save(directory, Guid.Empty, "Auto", simulator, fleet, tutorials, careerMissions);
 
+    /// <summary>
+    /// Captura y valida contra el mundo vivo en el hilo del llamador.
+    /// El trabajador recibe sólo el texto confirmado, ruta y fecha inmutables,
+    /// y aún debe verificar el sobre completo antes de publicarlo.
+    /// </summary>
+    public static Task<FlightArchiveSummary> SaveAutomaticAsync(string directory, FlightSimulator simulator,
+        VesselFleet? fleet, TutorialProgress? tutorials = null, int? careerMissions = null)
+    {
+        string absolute = Path.GetFullPath(directory);
+        string flight = CaptureValidated(simulator, fleet, tutorials, careerMissions);
+        DateTimeOffset capturedAtUtc = DateTimeOffset.UtcNow;
+        return Task.Run(() => Publish(PrepareEnvelope(absolute, Guid.Empty, "Auto", flight, capturedAtUtc)));
+    }
+
+    private sealed record PreparedWrite(string Path, string Envelope, FlightArchiveSummary Summary);
+
     private static FlightArchiveSummary Save(string directory, Guid id, string name, FlightSimulator simulator,
         VesselFleet? fleet, TutorialProgress? tutorials, int? careerMissions)
     {
         if (!IsValidName(name)) throw new ArgumentException("El nombre de la partida no es válido.", nameof(name));
+        string flight = CaptureValidated(simulator, fleet, tutorials, careerMissions);
+        return Publish(PrepareEnvelope(directory, id, name, flight, DateTimeOffset.UtcNow));
+    }
+
+    private static string CaptureValidated(FlightSimulator simulator, VesselFleet? fleet,
+        TutorialProgress? tutorials, int? careerMissions)
+    {
         ArgumentNullException.ThrowIfNull(simulator);
         string flight = SaveSlotService.CaptureJson(simulator, fleet, tutorials, careerMissions);
+        // No pasa al trabajador ni el simulador ni el sistema solar mutable.
         _ = FleetSaveService.Restore(FleetSaveService.FromJson(flight), simulator.World);
+        return flight;
+    }
+
+    private static PreparedWrite PrepareEnvelope(string directory, Guid id, string name, string flight,
+        DateTimeOffset capturedAtUtc)
+    {
         using var document = JsonDocument.Parse(flight);
         string body = JsonSerializer.Serialize(new
         {
-            Name = name.Trim(), SavedAtUtc = DateTimeOffset.UtcNow, Flight = document.RootElement,
+            Name = name.Trim(), SavedAtUtc = capturedAtUtc, Flight = document.RootElement,
         });
         string envelope = "{\"Version\":1,\"Sha256\":\"" + Hash(body) + "\",\"Body\":" + body + "}";
         FlightArchive archive = Decode(id, envelope);
-        string path = PathFor(directory, id);
-        if (id != Guid.Empty && File.Exists(path)) throw new IOException("La ranura ya existe.");
-        PlayerFile.Write(path, envelope);
-        return archive.Summary;
+        return new(PathFor(directory, id), envelope, archive.Summary);
+    }
+
+    private static FlightArchiveSummary Publish(PreparedWrite prepared)
+    {
+        if (prepared.Summary.Id != Guid.Empty && File.Exists(prepared.Path))
+            throw new IOException("La ranura ya existe.");
+        PlayerFile.Write(prepared.Path, prepared.Envelope);
+        return prepared.Summary;
     }
 
     public static FlightArchive Open(string directory, Guid id)
