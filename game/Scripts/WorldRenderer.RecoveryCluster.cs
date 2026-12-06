@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Ors.Core.Numerics;
+using Ors.Core.World;
 using Ors.Core.Parts;
 using Ors.Core.Physics;
 
@@ -23,6 +24,8 @@ public partial class WorldRenderer
     private readonly List<RecoveryClusterMark> _clusterMarks = new();
     private readonly Dictionary<int, Vector2> _clusterAirAxes = new();
     private FlightSimulator? _clusterSim;
+    private CelestialBody? _clusterBody;
+    private FlightMode _clusterMode;
     private double _clusterWaterStart = double.NaN;
     private Texture2D? _clusterCloth;
     private const int ClothColumns = 8, ClothRows = 4;
@@ -43,21 +46,29 @@ public partial class WorldRenderer
     private void BeginRecoveryClusterPass(FlightSimulator sim)
     {
         _clusterMarks.Clear();
-        if (!ReferenceEquals(_clusterSim, sim))
-        {
-            _clusterSim = sim;
+        bool sameFlight = ReferenceEquals(_clusterSim, sim) && ReferenceEquals(_clusterBody, sim.CurrentBody);
+        double? contact = sim.OceanContactTime;
+        // Los mares sin oleaje no publican OceanContactTime, pero sí el
+        // contacto físico del mismo cuerpo. Cargar borra ambos testimonios.
+        if (sim.Mode == FlightMode.Splashed && !OceanSurface.HasWaves(sim.CurrentBody)
+            && sim.LastContact is { Outcome: FlightMode.Splashed, IsWater: true } stillWater
+            && stillWater.BodyCode == sim.CurrentBody.CodeName)
+            contact = stillWater.Time;
+
+        // Conserva el último eje aéreo visible, incluso si un cuadro no dibuja
+        // el módulo por encuadre. Una carga o un nuevo tramo no lo hereda.
+        if (!sameFlight || sim.Mode is not (FlightMode.Physics or FlightMode.Splashed)
+            || (sim.Mode == FlightMode.Physics && _clusterMode == FlightMode.Splashed)
+            || (sim.Mode == FlightMode.Splashed && !contact.HasValue)
+            || (contact.HasValue && !double.IsNaN(_clusterWaterStart) && contact.Value != _clusterWaterStart))
             _clusterAirAxes.Clear();
-            _clusterWaterStart = double.NaN;
-        }
-        if (sim.Mode == FlightMode.Splashed && _clusterAirAxes.Count > 0)
-        {
-            if (double.IsNaN(_clusterWaterStart)) _clusterWaterStart = sim.Time;
-        }
-        else
-        {
-            _clusterAirAxes.Clear();
-            _clusterWaterStart = double.NaN;
-        }
+
+        _clusterSim = sim;
+        _clusterBody = sim.CurrentBody;
+        _clusterMode = sim.Mode;
+        // El mapa y los cambios de encuadre pueden retrasar el primer dibujo.
+        // Sin contacto acreditado (p. ej. al cargar) no se repite el pliegue.
+        _clusterWaterStart = contact ?? double.NaN;
     }
 
     private void DrawRecoveryCluster(FlightSimulator sim, PartInstance pack, Vector2[] corners,
