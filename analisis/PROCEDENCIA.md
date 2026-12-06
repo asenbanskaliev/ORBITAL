@@ -5,12 +5,15 @@ con el proyecto. Es la referencia para decidir si un recurso puede versionarse.
 
 ## 1. Regla general
 
-El repositorio contiene **material propio** del proyecto ORBITAL ROCKET
-SIMULATOR: codigo, documentacion, escenas y datos de simulacion generados para
-este proyecto. **No se incluye codigo, arte, audio, texturas, modelos, datos
-binarios ni recursos de ninguna obra ajena.** Cuando un recurso no tiene una
-procedencia o una licencia que verifique su distribucion, **no se versiona**:
-queda fuera del repositorio y su ausencia se declara aqui.
+La procedencia debe verificarse por archivo y, en el catálogo, por campo. Una
+referencia consultada, un recurso incorporado y un dato de origen pendiente
+son tres casos distintos. No incorporar material nuevo sin registrar su origen,
+transformaciones y condiciones de uso cuando correspondan.
+
+Los análisis y archivos privados de contraste no se distribuyen. No confundir
+esa regla con una afirmación de que todos los recursos públicos ya estén
+auditados: las texturas planetarias incorporadas tienen sus propias fichas de
+[fuentes y créditos](../game/Assets/PlanetMaps/SOURCES.md).
 
 ## 2. Material propio
 
@@ -25,8 +28,11 @@ queda fuera del repositorio y su ausencia se declara aqui.
 
 ## 3. Dependencias de terceros
 
-Se usan como dependencia, no se redistribuyen dentro del repositorio. Sus
-licencias y avisos completos estan en `game/THIRD-PARTY-NOTICES.txt`.
+Los componentes de desarrollo y los que viajan con el ejecutable deben
+revisarse por separado. [Los avisos de la distribución](../game/THIRD-PARTY-NOTICES.txt)
+identifican Godot y .NET; el propio documento indica pendiente el listado
+completo de avisos de terceros del runtime .NET. Verificarlo en el paquete
+exportado, no deducirlo de la presencia de este documento.
 
 | Componente | Version | Licencia |
 | --- | --- | --- |
@@ -38,22 +44,41 @@ licencias y avisos completos estan en `game/THIRD-PARTY-NOTICES.txt`.
 
 `NuGet.config` no contiene credenciales: solo fuentes publicas.
 
-## 4. Calibracion numerica del modelo
+## 4. Calibración numérica del modelo
 
-Las constantes fisicas y de balance del modelo (arrastre, calentamiento de
-reingreso, tolerancias termicas y de impacto, presets de dificultad, sistema
-solar) estan calibradas con hechos fisicos documentados y con mediciones de
-comportamiento publico. Los valores viven en el codigo
-(`src/Ors.Core`) y cada uno esta fijado por una prueba o por un protocolo de
-medicion. **No se distribuye ningun material de terceros**: solo los numeros,
-las formulas y el criterio de calibracion, que son parte del trabajo propio de
-este proyecto.
+Una fórmula, un valor de balance y el origen de una tabla son cuestiones
+distintas. La estabilidad de una cifra cubierta por un test no acredita su
+procedencia. En este corte se observan dos clases de anotaciones en
+[`PartCatalog.cs`](../src/Ors.Core/Parts/PartCatalog.cs):
+
+| Conjunto | Qué indican los comentarios actuales | Decisión |
+| --- | --- | --- |
+| Masas y capacidades de depósitos; valores nominales de propulsión y ciertas tolerancias | Se atribuyen a datos de una obra de referencia. El depósito 2×8 está identificado como excepción a la densidad de la familia. | Legado pendiente de contrastar campo por campo. No declarar calibración propia sin un rastro que lo sustente. |
+| Capacidad eléctrica, áreas de paracaídas y ángulos de cardán, entre otros | Se describen como calibraciones del proyecto. | Declaración histórica, no certificación: registrar objetivo jugable, método, prueba y revisión que la sustenta. |
+| Efemérides y recursos de cartografía | Tienen fuentes propias por conjunto de datos, no son una prueba del origen del catálogo. | Conservar vínculos y créditos específicos. |
+
+### Cómo reemplazar el legado sin romper partidas
+
+1. Congelar la línea base actual por ID y separar valores declarados, valores
+   derivados y el resultado medido dentro de ORBITAL.
+2. Elaborar una propuesta de balance propio a partir de objetivos jugables:
+   tamaño en rejilla, coste, progresión, función y diferenciación. Una regla
+   uniforme para una familia es un candidato, no una obligación.
+3. Guardar revisión, justificación, referencia permitida si aplica y prueba
+   antes/después por campo. No borrar comentarios de procedencia hasta
+   documentar la sustitución; el historial no se reescribe.
+4. Si cambia un valor, ensayar la compatibilidad con los planos y partidas
+   anteriores y equilibrar carrera por separado. Mantener IDs estables y no
+   reinterpretar un archivo antiguo en silencio. La conversión a JSON y sus
+   campos de capacidad no entran en este cambio documental.
 
 ## 5. Recursos sin procedencia verificable
 
-Regla operativa: si no se puede identificar el origen de un recurso o su
-licencia no permite distribuirlo, el recurso **no entra** al repositorio. Se
-anota aqui el motivo y, si aplica, la decision de producto asociada.
+Regla operativa para nuevas incorporaciones: si el origen no está verificado
+o no se han comprobado las condiciones de distribución aplicables, el recurso
+no se incorpora. Para los recursos existentes sin ficha, registrar la duda y
+resolverla antes de una nueva distribución. Esta auditoría no asigna una
+licencia al proyecto.
 
 Los informes de contraste y los volcados de analisis que no forman parte del
 producto se conservan **solo en el archivo local del proyecto**: no se suben al
