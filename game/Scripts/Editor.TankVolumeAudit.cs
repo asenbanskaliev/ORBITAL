@@ -44,6 +44,9 @@ public partial class Editor
         using var a = await CaptureEditorPieceArt("montaje-anterior");
         _tankVolumeClassicForAudit = false;
         using var b = await CaptureEditorPieceArt("montaje-volumen");
+        _tankVolumePlainForAudit = true;
+        using var smooth = await CaptureEditorPieceArt("montaje-liso");
+        _tankVolumePlainForAudit = false;
         Need(a.GetSize() == native && b.GetSize() == native, "El raster no coincide con la ventana.");
         float scale = (float)native.X / logical.X;
         Rect2 At(Rect2 r) => new(r.Position * scale, r.Size * scale);
@@ -78,6 +81,12 @@ public partial class Editor
 
         SaveCrop(a, "detalle-anterior");
         SaveCrop(b, "detalle-volumen");
+        SaveCrop(smooth, "detalle-liso");
+        int ornamentPixels = Changed(smooth, b, tankArea);
+        Need(ornamentPixels > tankArea.Size.X * tankArea.Size.Y * .075f
+            && Changed(smooth, b, At(Area(capsule))) == 0
+            && Changed(smooth, b, At(Area(hawk))) == 0,
+            "La placa y los aros no se distinguen en montaje normal o alteran las piezas vecinas.");
         // Un zoom de cámara del banco vuelve a rasterizar la escena: no se
         // amplía un PNG. El editor estándar no ofrece zoom de cuadrícula.
         var viewport = GetViewport();
@@ -119,7 +128,19 @@ public partial class Editor
             _tankVolumeClassicForAudit = false;
         }
         using var shape = MakeMountedTankVolume(0, 3).GetImage();
+        using var plainShape = MakeMountedTankVolume(0, 3, false).GetImage();
         int width = shape.GetWidth(), height = shape.GetHeight();
+        var originalShape = plainShape.GetData();
+        var enhancedShape = shape.GetData();
+        for (int i = 3; i < width * height * 4; i += 4)
+            Need(originalShape[i] == enhancedShape[i], "Los adornos cambiaron el alfa de la silueta.");
+        float PlateTone(Image texture, float u, float v) =>
+            Tone(texture.GetPixel((int)(width * u), (int)(height * v)));
+        float Relief(float u, float v) => PlateTone(plainShape, u, v) - PlateTone(shape, u, v);
+        Need(Relief(.51f, .485f) > .09f && Relief(.51f, .132f) > .06f && Relief(.51f, .87f) > .06f
+            && Mathf.Abs(Relief(.51f, .69f)) < .002f,
+            "Placa, aros o zona de control sin detalle diferenciable.");
+        GD.Print($"TANQUEDETALLE OK size={native.X}x{native.Y} placa=True aros=2 alfaIgual=True normal={ornamentPixels}");
         float Alpha(float x, float y) => shape.GetPixel((int)(width * x), (int)(height * y)).A;
         Need(Alpha(.5f, .03f) > .97f && Alpha(.5f, .97f) > .97f
             && Alpha(.06f, .03f) < .05f && Alpha(.06f, .5f) > .97f

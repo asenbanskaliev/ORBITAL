@@ -1,7 +1,7 @@
 name: ORBITAL · Volumen del tanque montado en Windows
 on:
   push:
-    branches: [candidate/orbital-tanque-2x4-luz-taller-20261206]
+    branches: [candidate/orbital-tanque-2x4-detalle-casco-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -80,7 +80,8 @@ jobs:
                 throw "Falló el escenario $($case.Label)"
               }
               if ($trace -notmatch "TANQUEZOOM OK size=$($case.Size) factor=1.35 exterior=0 silueta=True uniones=2") { throw 'No pasó el zoom de cámara' }
-              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 6) { throw 'Faltan capturas de montaje, detalle y zoom' }
+              if ($trace -notmatch "TANQUEDETALLE OK size=$($case.Size) placa=True aros=2 alfaIgual=True normal=") { throw 'No pasó la lectura de la placa y los aros' }
+              if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 8) { throw 'Faltan capturas de montaje, detalle y zoom' }
             } finally {
               if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
               $proc.Dispose()

@@ -10,6 +10,8 @@ namespace Ors.Game;
 public partial class Editor
 {
     private bool _tankVolumeClassicForAudit;
+    private bool _tankVolumePlainForAudit;
+    private static readonly ImageTexture?[] MountedTankPlainTints = new ImageTexture?[16];
     private static readonly ImageTexture?[] MountedTankTints = new ImageTexture?[16];
     private const int MountedTankWidthPx = 192;
     private const int MountedTankHeightPx = 384;
@@ -19,7 +21,8 @@ public partial class Editor
         int rotation = part.Rotation & 3;
         var contacts = TankAssemblyContacts(part);
         int index = rotation * 4 + contacts;
-        var art = MountedTankTints[index] ??= MakeMountedTankVolume(rotation, contacts);
+        var cache = _tankVolumePlainForAudit ? MountedTankPlainTints : MountedTankTints;
+        var art = cache[index] ??= MakeMountedTankVolume(rotation, contacts, !_tankVolumePlainForAudit);
         DrawTextureRect(art, target, false);
     }
 
@@ -52,7 +55,32 @@ public partial class Editor
         return (a ? 1 : 0) | (b ? 2 : 0);
     }
 
-    private static ImageTexture MakeMountedTankVolume(int rotation, int contacts)
+    // Aros delgados y placa de inspección siguiendo la curva del cuerpo.
+    // No cambian la silueta, las bocas ni los puntos de apoyo.
+    private static void AddTankIdentification(float x, float v, float forward, ref Color material, ref float value)
+    {
+        float bow = (1f - forward) * .014f;
+        float z = Mathf.Min(v + bow, 1f - v - bow);
+        float ring = Band(z, .105f, .148f, .003f);
+        float lip = Band(z, .109f, .117f, .002f);
+        float underside = Band(z, .139f, .148f, .002f);
+        material = material.Lerp(new Color(.56f, .60f, .54f), ring * .65f);
+        value *= 1f + lip * .115f - underside * .16f;
+
+        float p = v - bow;
+        float face = Band(x, -.29f, .34f, .019f) * Band(p, .403f, .573f, .010f);
+        float inset = Band(x, -.25f, .30f, .021f) * Band(p, .423f, .552f, .008f);
+        material = material.Lerp(new Color(.72f, .74f, .68f), face * .38f);
+        material = material.Lerp(new Color(.42f, .48f, .43f), inset * .78f);
+        float index = Band(x, -.17f, .16f, .018f)
+            * (Band(p, .457f, .476f, .004f) + Band(p, .497f, .515f, .004f));
+        value *= 1f + index * .29f;
+
+        static float Band(float x, float from, float to, float edge) =>
+            Mathf.SmoothStep(from, from + edge, x) * (1f - Mathf.SmoothStep(to - edge, to, x));
+    }
+
+    private static ImageTexture MakeMountedTankVolume(int rotation, int contacts, bool details = true)
     {
         var pixels = new byte[MountedTankWidthPx * MountedTankHeightPx * 4];
         var lightXY = new Vector2(-.49f, -.34f).Rotated(rotation * Mathf.Pi * .5f);
@@ -88,6 +116,7 @@ public partial class Editor
                 float panelGrain = Grain(ix, iy) * .010f;
                 float value = irradiance * ao * (1 - joint * .107f - join * .117f) - weld * .026f + panelGrain;
                 Color ceramic = new Color(.90f, .897f, .844f).Lerp(new Color(.79f, .81f, .79f), joint * .64f + (1 - forward) * .11f);
+                if (details) AddTankIdentification(x, v, forward, ref ceramic, ref value);
                 int p = (iy * MountedTankWidthPx + ix) * 4;
                 pixels[p] = Channel(ceramic.R * value);
                 pixels[p + 1] = Channel(ceramic.G * value);
