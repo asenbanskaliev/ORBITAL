@@ -455,7 +455,12 @@ public partial class WaterVisualAudit : Node
                 Need(older.Length == 5 && older.All(m => (m.Anchor - projected.Center).Dot(nose) > projected.Size.Y * .40f),
                     "El A/B no ha reproducido la salida anterior junto al morro.");
                 renderer.UsePriorBagMouthForAudit = false;
+                renderer.UseRoundBagsForAudit = true;
+                var round = await Capture("flotadores-central-antes-perfil-bajo");
+                renderer.UseRoundBagsForAudit = false;
                 var after = await Capture("flotadores-central-" + label);
+                Need(Changes(round, after) > 100 && snapshot == ReadState(),
+                    "El A/B de perfil bajo no aisló el efecto visual.");
                 Need(Changes(before, after) > 100 && snapshot == ReadState(), "El A/B no aisló el dibujo en la misma pose.");
             }
             else
@@ -465,6 +470,8 @@ public partial class WaterVisualAudit : Node
                 "La variante visual cambia la pose, el módulo o el escudo del montaje.");
         }
         GD.Print("FLOTADORESBASE OK capsula=True moduloCentral=True vertical=True lateral=True invertida=True tapaVacia=True escudoLibre=True contacto=True mismoEstado=True");
+
+        GD.Print("FLOTADORESPERFILBAJO OK aplanados=True pegados=True encuadre=True mismoEstado=True");
 
         (Vector2 Center, Vector2 Size, float Angle) CapsuleFrame(FlightSimulator flight)
         {
@@ -477,10 +484,15 @@ public partial class WaterVisualAudit : Node
         {
             var frame = CapsuleFrame(flight);
             Vector2 nose = Vector2.Up.Rotated(frame.Angle);
+            Vector2 right = Vector2.Right.Rotated(frame.Angle);
             Need(renderer.RecoveryBagMarks.Count == 5 && renderer.RecoveryBagMarks.All(m => m.Inflation == 1
                 && (m.Center - m.Anchor).Dot(nose) > 0
                 && (m.Anchor - frame.Center).Dot(nose) / frame.Size.Y is >= -.43f and <= -.41f
-                && m.LowestLocalY / frame.Size.Y > -.47f),
+                && m.LowestLocalY / frame.Size.Y > -.47f
+                && m.HalfHeight / frame.Size.Y <= .061f
+                && m.HalfHeight < m.HalfWidth * .45f
+                && (m.Center - m.Anchor).Length() <= frame.Size.Y * .080f + frame.Size.X * .04f
+                && Mathf.Abs((m.Center - frame.Center).Dot(right)) + m.HalfWidth <= frame.Size.X * .575f),
                 "El flotador no sale del faldón de la base o invade el escudo: " + label);
         }
     }
