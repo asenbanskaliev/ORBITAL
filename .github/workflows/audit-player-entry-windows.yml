@@ -98,7 +98,7 @@ jobs:
             if ($hwnd -eq 0) { throw 'El escritorio no ofrece una ventana interactiva' }
             function Use-GameFocus([string]$stage) {
               for ($attempt=0; $attempt -lt 6; $attempt++) {
-                if ($p.HasExited) { throw "El juego salió en $stage" }
+                if ($p.HasExited) { throw "El juego salió en $stage; ExitCode=$($p.ExitCode)" }
                 [uint32]$owner = 0
                 [void][WindowInput]::GetWindowThreadProcessId($hwnd,[ref]$owner)
                 if ($owner -ne $p.Id) { throw "El identificador de ventana ya no pertenece al juego en $stage" }
@@ -130,16 +130,65 @@ jobs:
               $area = [System.Drawing.Rectangle]::new($origin.X,$origin.Y,$rect.Right,$rect.Bottom)
             }
             if (!$size.Contains($area)) { throw "La ventana no cabe en el escritorio: $area / $size" }
-            function Save-Window([string]$name) {
-              Use-GameFocus $name
+            if ($area.Width -ne 976 -or $area.Height -ne 656) { throw "Tamaño no calibrado: $($area.Width)x$($area.Height)" }
+            function Get-GameFrame([string]$stage) {
+              Use-GameFocus $stage
               $picture = [System.Drawing.Bitmap]::new($area.Width,$area.Height)
               $graphics = [System.Drawing.Graphics]::FromImage($picture)
-              try {
-                $graphics.CopyFromScreen($area.Location,[System.Drawing.Point]::Empty,$area.Size)
-                $picture.Save((Join-Path $output $name),[System.Drawing.Imaging.ImageFormat]::Png)
-              } finally { $graphics.Dispose(); $picture.Dispose() }
+              try { $graphics.CopyFromScreen($area.Location,[System.Drawing.Point]::Empty,$area.Size) }
+              catch { $picture.Dispose(); throw }
+              finally { $graphics.Dispose() }
+              return $picture
             }
-            Save-Window '01-normal-menu.png'
+            function Save-Window([string]$name) {
+              $picture = Get-GameFrame $name
+              try { $picture.Save((Join-Path $output $name),[System.Drawing.Imaging.ImageFormat]::Png) }
+              finally { $picture.Dispose() }
+            }
+            function BrightFraction($picture,[int]$x0,[int]$y0,[int]$x1,[int]$y1,[int]$step,[int]$level) {
+              $hits=0; $count=0
+              for ($y=$y0; $y -lt $y1; $y+=$step) {
+                for ($x=$x0; $x -lt $x1; $x+=$step) {
+                  $pixel=$picture.GetPixel($x,$y)
+                  if ($pixel.R -ge $level -and $pixel.G -ge $level -and $pixel.B -ge $level) { $hits++ }
+                  $count++
+                }
+              }
+              return $hits / $count
+            }
+            function Wait-View([string]$view,[string]$name) {
+              $until=[DateTime]::UtcNow.AddSeconds(35)
+              $matchesInSequence=0
+              do {
+                $picture=Get-GameFrame $view
+                try {
+                  if ($view -eq 'menu') {
+                    $first=BrightFraction $picture 42 124 246 159 3 185
+                    $second=BrightFraction $picture 43 210 231 233 3 185
+                    $visible=($first -ge 0.15 -and $second -ge 0.35)
+                  } else {
+                    $first=BrightFraction $picture 8 66 47 78 2 145
+                    $second=BrightFraction $picture 875 74 919 87 2 145
+                    $visible=($first -ge 0.07 -and $second -ge 0.04)
+                  }
+                  $metrics="vista=$view regiones=$($first.ToString('F3')),$($second.ToString('F3'))"
+                  Write-Host $metrics
+                  if ($visible) { $matchesInSequence++ } else { $matchesInSequence=0 }
+                  if ($matchesInSequence -ge 2) {
+                    $picture.Save((Join-Path $output $name),[System.Drawing.Imaging.ImageFormat]::Png)
+                    $metrics | Add-Content (Join-Path $output 'visual-checkpoints.txt')
+                    return
+                  }
+                  if ([DateTime]::UtcNow -ge $until) {
+                    $picture.Save((Join-Path $output "$view-timeout.png"),[System.Drawing.Imaging.ImageFormat]::Png)
+                    throw "No apareció $view antes del límite: $metrics"
+                  }
+                } finally { $picture.Dispose() }
+                Start-Sleep -Milliseconds 500
+              } while ($true)
+            }
+            # Dos imágenes consecutivas distinguen el menú real de una ventana gris.
+            Wait-View 'menu' '01-normal-menu.png'
             # En perfil limpio Construir es la primera fila del menú normal.
             $left = [Math]::Max(30, ($area.Width - [Math]::Min($area.Width-100,1460)) * .5)
             $factor = if ($area.Height -lt 580) { .09 } else { .105 }
@@ -150,8 +199,7 @@ jobs:
             [WindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
             Start-Sleep -Milliseconds 80
             [WindowInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-            Start-Sleep -Seconds 5
-            Save-Window '02-after-build-click.png'
+            Wait-View 'editor' '02-after-build-click.png'
             # Coordenadas medidas en las capturas del piloto de 976 × 656.
             # No se extrapola a otra ventana ni se salta por un comando interno.
             if ($area.Width -ne 976 -or $area.Height -ne 656) { throw "Tamaño no calibrado: $($area.Width)x$($area.Height)" }
