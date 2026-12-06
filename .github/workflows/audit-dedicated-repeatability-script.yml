@@ -1,0 +1,26 @@
+name: ORBITAL · Validación estática del banco Windows dedicado
+on:
+  push:
+    branches: [audit/dedicated-windows-repeatability-20261206]
+    paths:
+      - 'tools/audit-windows-repeatability.ps1'
+      - '.github/workflows/audit-dedicated-repeatability-script.yml'
+permissions:
+  contents: read
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validar sintaxis y cálculo sin ejecutar el banco
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $path = (Resolve-Path tools/audit-windows-repeatability.ps1).Path
+          $null = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+          if ($errors.Count -ne 0) { $errors | Format-List; throw 'Sintaxis inválida' }
+          & $path -CheckImplementation
