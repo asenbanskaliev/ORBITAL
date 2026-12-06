@@ -1,0 +1,96 @@
+name: ORBITAL · A/B aislado del depósito en Windows
+on:
+  push:
+    branches: [audit/tank-single-switch-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-tank-single-switch-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: qa
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a81898b9b3dd2729a00efd1c007c5b15be6dd565
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Compilar una única exportación con superposición de auditoría
+        shell: pwsh
+        run: |
+          $out = (New-Item -ItemType Directory evidence).FullName
+          $kit = (Resolve-Path 'qa/tools/TankIsolation').Path
+          $root = (Resolve-Path candidate).Path
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          $export = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-tank-isolation-export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          python (Join-Path $kit 'overlay.py') $root
+          if ($LASTEXITCODE -ne 0) { throw 'La superposición no respetó el alcance de auditoría.' }
+          Push-Location $root
+          try {
+            $head = git rev-parse HEAD
+            if ($head -ne 'a81898b9b3dd2729a00efd1c007c5b15be6dd565') { throw 'SHA de candidato incorrecto.' }
+            git diff --binary | Set-Content -LiteralPath (Join-Path $out 'overlay.diff') -Encoding utf8
+            dotnet build game/Ors.Game.csproj -c Release --nologo
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación.' }
+            & $godot --headless --path game --editor --import
+            if ($LASTEXITCODE -ne 0) { throw 'Falló la importación.' }
+            & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación.' }
+            "SHA_CANDIDATO=$head; SHA_WORKFLOW=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+            "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+            "AUDITORIA_CS=$((Get-FileHash -LiteralPath 'game/Scripts/Editor.AssemblyJointsAudit.cs' -Algorithm SHA256).Hash)" | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+            $hashes = @(Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            })
+            if (!$hashes) { throw 'Exportación vacía.' }
+            $hashes | Set-Content -LiteralPath (Join-Path $out 'export-before.txt')
+            $hashes | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          } finally {
+            Pop-Location
+          }
+          "ORS_ISOLATION_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_ISOLATION_OUT=$out" >> $env:GITHUB_ENV
+          "ORS_ISOLATION_KIT=$kit" >> $env:GITHUB_ENV
+      - name: Medir solo el interruptor de volumen, secuencialmente
+        shell: pwsh
+        run: |
+          $runner = Join-Path $env:ORS_ISOLATION_KIT 'run-isolated.ps1'
+          $summary = Join-Path $env:ORS_ISOLATION_OUT 'resumen.txt'
+          foreach ($tank in @('tank_2x4', 'tank_4x8')) {
+            & $runner -Executable $env:ORS_ISOLATION_EXE -Output (Join-Path $env:ORS_ISOLATION_OUT "$tank-forward") -Tank $tank -Resolution '1920x1080' -Lane tank |
+              Tee-Object -FilePath $summary -Append
+            & $runner -Executable $env:ORS_ISOLATION_EXE -Output (Join-Path $env:ORS_ISOLATION_OUT "$tank-reverse") -Tank $tank -Resolution '1920x1080' -Lane tank -Reverse |
+              Tee-Object -FilePath $summary -Append
+          }
+          if (@(Select-String -LiteralPath $summary -Pattern '1920x1080 tank;').Count -ne 4) { throw 'No hay cuatro comparaciones válidas.' }
+          $root = Split-Path -Parent $env:ORS_ISOLATION_EXE
+          $before = @(Get-Content -LiteralPath (Join-Path $env:ORS_ISOLATION_OUT 'export-before.txt'))
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre corridas.' }
+      - name: Conservar muestras, capturas y manifiesto
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tank-single-switch-windows
+          path: evidence/
+          if-no-files-found: warn
