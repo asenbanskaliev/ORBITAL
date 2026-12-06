@@ -57,6 +57,17 @@ public partial class RecoveryMapRouteAudit : Node
             var main = tree.CurrentScene as Main ?? throw new InvalidOperationException("No abrió Main.");
             var flight = (FlightSimulator)Field(main, "_sim");
             var renderer = (WorldRenderer)Field(main, "_renderer");
+            var targetSize = new Vector2I(1280, 720);
+            if (native)
+            {
+                // Pedir la resolución en el proceso no garantiza el tamaño
+                // efectivo después de cambiar de escena en el runner.
+                tree.Root.Mode = Window.ModeEnum.Windowed;
+                tree.Root.ContentScaleSize = targetSize;
+                tree.Root.Size = targetSize;
+                await Frames(8);
+                GD.Print($"RECUPERACIONMAPA ventana solicitada={targetSize} real={tree.Root.Size}");
+            }
             Need(ReferenceEquals(flight.Vessel, design) && flight.CurrentBody.CodeName == "Earth"
                 && !flight.World.IsWaterAt(flight.CurrentBody, flight.RigidBody.Position.AngleRadians),
                 "No es el diseño inicial en tierra.");
@@ -162,6 +173,9 @@ public partial class RecoveryMapRouteAudit : Node
                 using Image image = tree.Root.GetTexture().GetImage();
                 Need(!image.IsEmpty() && image.SavePng(Path.Combine(outDir, name + ".png")) == Error.Ok,
                     "No se pudo capturar " + name);
+                GD.Print($"RECUPERACIONMAPA captura={name} png={image.GetWidth()}x{image.GetHeight()} ventana={tree.Root.Size}");
+                Need(image.GetWidth() == targetSize.X && image.GetHeight() == targetSize.Y,
+                    "Dimensión nativa inesperada en " + name);
             }
             void SetTurn(bool a, bool d)
             {

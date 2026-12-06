@@ -44,7 +44,7 @@ jobs:
           $fixture = Join-Path $scratch 'diagnostico'
           $zip = Join-Path $scratch 'diagnostico.zip'
           $expected = @{
-            'game/Diagnostics/RecoveryMapRouteAudit.cs' = 'B7ADD112CB725FDFB310C8033E2EADBE242B189F5B45314F610C0043A25EF364'
+            'game/Diagnostics/RecoveryMapRouteAudit.cs' = '5F1121DD368AC99DD0D9741DC0A4C258EE89F32B0B7145C36F8A8ABB09183265'
             'game/Diagnostics/RecoveryMapRouteAudit.tscn' = 'B1E5F42DCAB68B770C8F38AEB193598BF764C927CB97DCADB35A23C2E4CEDA7B'
           }
           git -C $qa fetch --no-tags --depth=1 origin $env:ORS_PRODUCT_SHA
@@ -114,6 +114,7 @@ jobs:
           foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--resolution','1280x720','--log-file',$log)) {
             $info.ArgumentList.Add($arg)
           }
+          $names = @('01-vuelo-antes-del-mapa','02-mapa-antes-del-contacto','03-mapa-tras-contacto','04-cabina-en-pliegue','05-cabina-fase-final')
           $run = [Diagnostics.Process]::Start($info)
           try {
             if (!$run.WaitForExit(480000)) { throw 'Se agotó el tiempo de la sesión con ventana' }
@@ -126,7 +127,6 @@ jobs:
                 $trace -notmatch 'RECUPERACIONMAPA OK salidaPlataforma=True mismoVuelo=True contactoEnMapa=True cabina=True postContacto=[\d.,]+ imagenes=True') {
               throw 'Faltan los testigos del mismo vuelo desde la plataforma y el regreso a cabina'
             }
-            $names = @('01-vuelo-antes-del-mapa','02-mapa-antes-del-contacto','03-mapa-tras-contacto','04-cabina-en-pliegue','05-cabina-fase-final')
             if (@(Get-ChildItem -LiteralPath $scenario -Filter '*.png' -File).Count -ne $names.Count) { throw 'Cantidad de PNG inesperada' }
             foreach ($name in $names) {
               $file = Join-Path $scenario "$name.png"
@@ -137,7 +137,6 @@ jobs:
                   [Convert]::ToHexString([byte[]]($png[16..23])) -ne '00000500000002D0') {
                 throw "No es un PNG válido de 1280×720: $name"
               }
-              Copy-Item -LiteralPath $file -Destination $env:ORS_ROUTE_OUT
             }
             $export = Split-Path -Parent $exe
             $hashes = @(Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
@@ -149,6 +148,14 @@ jobs:
           } finally {
             if (!$run.HasExited) { $run.Kill($true); $null = $run.WaitForExit(5000) }
             $run.Dispose()
+            # Conserva las capturas parciales de la lista permitida incluso si
+            # falla el tamaño. Nunca incluye el perfil de la sesión.
+            foreach ($name in $names) {
+              $file = Join-Path $scenario "$name.png"
+              if (Test-Path -LiteralPath $file -PathType Leaf) {
+                Copy-Item -LiteralPath $file -Destination $env:ORS_ROUTE_OUT
+              }
+            }
             Remove-Item -LiteralPath $scenario, $runtime -Force -Recurse
           }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
