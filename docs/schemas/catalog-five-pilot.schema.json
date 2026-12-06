@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Exportación explícita de cinco piezas · piloto ORBITAL v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "Version",
+    "Name",
+    "Parts"
+  ],
+  "properties": {
+    "Version": {
+      "const": 1
+    },
+    "Name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "Parts": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "Id",
+          "DisplayName",
+          "Category",
+          "Width",
+          "Height",
+          "DryMass",
+          "FuelCapacity",
+          "Thrust",
+          "Isp",
+          "GimbalRange",
+          "HeatTolerance",
+          "SeparationImpulse",
+          "CrashTolerance",
+          "PowerStorage",
+          "PowerGeneration",
+          "PowerConsumption",
+          "ParachuteArea",
+          "BurnSeconds",
+          "HasGimbal",
+          "IsDecoupler",
+          "SolidFuel",
+          "CrewCapacity"
+        ],
+        "properties": {
+          "Id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "DisplayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "Category": {
+            "enum": [
+              "Command",
+              "FuelTank",
+              "Engine",
+              "Structural",
+              "Aerodynamic",
+              "Utility",
+              "Separator",
+              "Docking",
+              "Rcs"
+            ]
+          },
+          "Width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "Height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "DryMass": {
+            "type": "number",
+            "minimum": 0
+          },
+          "FuelCapacity": {
+            "type": "number",
+            "minimum": 0
+          },
+          "Thrust": {
+            "type": "number",
+            "minimum": 0
+          },
+          "Isp": {
+            "type": "number",
+            "minimum": 0
+          },
+          "GimbalRange": {
+            "type": "number",
+            "minimum": 0
+          },
+          "HeatTolerance": {
+            "type": "number",
+            "minimum": 0
+          },
+          "SeparationImpulse": {
+            "type": "number",
+            "minimum": 0
+          },
+          "CrashTolerance": {
+            "type": "number",
+            "minimum": 0
+          },
+          "PowerStorage": {
+            "type": "number",
+            "minimum": 0
+          },
+          "PowerGeneration": {
+            "type": "number",
+            "minimum": 0
+          },
+          "PowerConsumption": {
+            "type": "number",
+            "minimum": 0
+          },
+          "ParachuteArea": {
+            "type": "number",
+            "minimum": 0
+          },
+          "BurnSeconds": {
+            "type": "number",
+            "minimum": 0
+          },
+          "HasGimbal": {
+            "type": "boolean"
+          },
+          "IsDecoupler": {
+            "type": "boolean"
+          },
+          "SolidFuel": {
+            "type": "boolean"
+          },
+          "CrewCapacity": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}
