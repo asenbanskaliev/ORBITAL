@@ -1,0 +1,144 @@
+name: ORBITAL · Sesión de recuperación aislada en Windows
+on:
+  push:
+    branches: [qa/recovery-session-overlay-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-recuperacion-sesion-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    env:
+      ORS_TEST_SHA: ${{ github.sha }}
+      ORS_MAIN_SOURCE: 00fa5425199a6c041a11dc9ff0dff3a67f2ca304
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.ORS_TEST_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:ORS_TEST_SHA) { throw 'El checkout no corresponde al SHA del candidato' }
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=recuperacion-civil.trx"
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          $originalProduct = git rev-parse HEAD:game
+          if ($originalProduct -ne 'c9fa51de80b29f2402048c73e9eea56098926970') { throw 'El árbol de producción no coincide con main observado' }
+          $sourceCheckout = $env:GITHUB_WORKSPACE
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-recuperacion-civil')).FullName
+          $testCheckout = Join-Path $scratch 'overlay'
+          $patch = Join-Path $sourceCheckout 'tools/visual/recovery-session-audit/session-test.patch'
+          git -C $sourceCheckout worktree add --detach $testCheckout $env:ORS_TEST_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo aislar el banco' }
+          git -C $testCheckout apply --check --index $patch
+          if ($LASTEXITCODE -ne 0) { throw 'El parche QA no coincide con el árbol base' }
+          git -C $testCheckout apply --index $patch
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo preparar el banco QA' }
+          $expected = @{
+            'game/Scripts/Editor.CentralRecoveryAudit.cs' = '349adb0573eb9bd8a65632b97ce5d467881c0d2c'
+            'game/Scripts/Main.RecoverySessionAudit.cs' = '1445bb126531f9dce0a1e92948cb72eb3b12d6fa'
+            'game/Scripts/SelfTest.cs' = '1b0e66ef647683390a5139a889280c1a9a9675bd'
+          }
+          foreach ($item in $expected.GetEnumerator()) {
+            $blob = git -C $testCheckout rev-parse ":$($item.Key)"
+            if ($blob -ne $item.Value) { throw "El blob QA no coincide: $($item.Key) $blob" }
+          }
+          Push-Location $testCheckout
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          Pop-Location
+          if (@(git -C $sourceCheckout status --porcelain --untracked-files=no -- game src).Count -ne 0) { throw 'Cambió la copia de producción' }
+          $out = (New-Item -ItemType Directory -Path 'orbital-recuperacion-sesion-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          Copy-Item 'tests/Ors.Core.Tests/TestResults/recuperacion-civil.trx' -Destination $out
+          "SHA=$env:ORS_TEST_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Ejecutar el banco de recuperación en 720 ES y 1080 EN
+        shell: pwsh
+        run: |
+          function Test-Render($case, [string]$name, [string[]]$flags, [hashtable]$variables, [string[]]$markers, [string[]]$captures) {
+            $folder = (New-Item -ItemType Directory -Force -Path (Join-Path $env:ORS_VISUAL_OUT "$($case.Label)/$name")).FullName
+            $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+            $log = Join-Path $folder 'escenario.log'
+            $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+            $info.UseShellExecute = $false
+            $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+            $info.Environment['APPDATA'] = $profile
+            $info.Environment['LOCALAPPDATA'] = $profile
+            foreach ($item in $variables.GetEnumerator()) {
+              $info.Environment[$item.Key] = $item.Value.Replace('@EVIDENCIA@', $folder)
+            }
+            foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--log-file',$log,'--resolution',$case.Size,'--') + $flags) {
+              $info.ArgumentList.Add($arg)
+            }
+            $proc = [Diagnostics.Process]::Start($info)
+            try {
+              if (!$proc.WaitForExit(120000)) { throw "Tiempo agotado: $($case.Label)/$name" }
+              $trace = Get-Content -LiteralPath $log -Raw
+              Write-Host $trace
+              if ($proc.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                throw "Falló $($case.Label)/$name"
+              }
+              foreach ($marker in $markers) {
+                if (!$trace.Contains($marker)) { throw "Falta el testigo de $($case.Label)/${name}: $marker" }
+              }
+              $png = @(Get-ChildItem -LiteralPath $folder -Filter '*.png')
+              if ($png.Count -ne $captures.Count) { throw "Número de capturas inesperado para $($case.Label)/$name" }
+              foreach ($file in $captures) {
+                if (!(Test-Path -LiteralPath (Join-Path $folder ($file + '.png')) -PathType Leaf)) { throw "Falta $file" }
+              }
+            } finally {
+              if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+              $proc.Dispose()
+            }
+          }
+          foreach ($case in @(@{Size='1280x720'; Label='720-es'; English='0'},@{Size='1920x1080'; Label='1080-en'; English='1'})) {
+            $markers = @('CENTRALCATALOGO OK compra=True montaje=True copia=True',
+              "RECUPERACIONSESION OK size=$($case.Size)",
+              'mismoPlano=True mismoVuelo=True parcial=True completa=True amerizo=True reabierto=True entradaPreparada=True')
+            $captures = @('catalogo-colocado','sesion-entrada','sesion-parcial','sesion-completa','sesion-agua','sesion-reabierta')
+            Test-Render $case 'sesion' @('--editor-test','--recovery-catalog','--recuperacion-sesion-test') @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+            } $markers $captures
+          }
+          $export = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          if (Compare-Object (Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt')) $after) { throw 'Cambió la exportación entre capturas' }
+      - name: Conservar capturas nativas, pruebas y trazas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-recuperacion-sesion-windows
+          path: orbital-recuperacion-sesion-evidence/
+          if-no-files-found: warn
+          retention-days: 7
