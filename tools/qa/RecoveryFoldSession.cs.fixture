@@ -85,14 +85,25 @@ public partial class Main
             && ReferenceEquals(flight.Vessel, reopened) && reopened.Parts.All(p => p.Attached)
             && RecoveryFloatBags.Inflation(flight, capsule, 0) == 0,
             "No llegó al agua el mismo vuelo o cambió el conjunto antes del contacto.");
-        // Fija el primer dibujo en el propio contacto, no 4,3 s después.
-        await Capture("sesion-contacto");
-        Need(ThreeCanopies(), "Faltan las tres velas en el instante de tocar agua.");
+        bool lateWaterDraw = System.Environment.GetEnvironmentVariable("ORS_FX_DELAY_WATER") == "1";
+        if (!lateWaterDraw)
+        {
+            await Capture("sesion-primer-cuadro-agua");
+            Need(ThreeCanopies(), "Faltan las tres velas en el instante de tocar agua.");
+        }
         bool folded = false;
         for (int i = 1; i <= 86; i++)
         {
             flight.AdvancePhysics(.05);
-            if (i is not (16 or 28 or 42)) continue;
+            if (i is not (16 or 28 or 42) || (lateWaterDraw && i < 28)) continue;
+            if (lateWaterDraw && i == 28)
+            {
+                await Capture("sesion-primer-cuadro-agua");
+                Need(_renderer.RecoveryClusterMarks.Any(mark => mark.FoldDepth > 0
+                    && mark.Slack > 0 && mark.ReturnedFaces > 0),
+                    "El primer dibujo tardío volvió a iniciar la deformación desde cero.");
+                GD.Print("RECUPERACIONPLIEGUE relojTardio=True");
+            }
             await Capture($"sesion-pliegue-{i:00}");
             var marks = _renderer.RecoveryClusterMarks;
             folded |= marks.Any(mark => mark.FoldDepth > 0 && mark.Slack > 0 && mark.ReturnedFaces > 0);

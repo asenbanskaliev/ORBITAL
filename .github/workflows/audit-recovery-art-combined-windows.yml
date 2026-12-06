@@ -12,7 +12,7 @@ jobs:
   visual-windows:
     runs-on: windows-latest
     env:
-      ORS_TEST_SHA: e7f34b98b93ad7d904d784c4e8fbdbd7a4f38e40
+      ORS_TEST_SHA: 6c3cdf229b3f15e73070c32c5ba212b7ed93d53b
       ORS_WORKFLOW_SHA: ${{ github.sha }}
     timeout-minutes: 32
     steps:
@@ -35,7 +35,7 @@ jobs:
           dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo --logger "trx;LogFileName=recuperacion-civil.trx"
           if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
           $originalProduct = git rev-parse HEAD:game
-          if ($originalProduct -ne 'cebdf7c739a2ddea72ed33508d27a3271f18f4e2') { throw 'El árbol de producción no coincide con el candidato auditado' }
+          if ($originalProduct -ne 'bb9f687d60f6ae2fe35f99e4a6d0aa5232b4b227') { throw 'El árbol de producción no coincide con el candidato auditado' }
           $sourceCheckout = $env:GITHUB_WORKSPACE
           $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-recuperacion-civil')).FullName
           $testCheckout = Join-Path $scratch 'overlay'
@@ -138,11 +138,17 @@ jobs:
               "RECUPERACIONSESION OK size=$($case.Size)",
               'mismoPlano=True mismoVuelo=True parcial=True completa=True amerizo=True reabierto=True entradaPreparada=True',
               'RECUPERACIONPLIEGUE OK revés=True holgura=True flotadores=True velasFinal=0')
-            $captures = @('catalogo-colocado','sesion-entrada','sesion-parcial','sesion-completa','sesion-contacto','sesion-pliegue-16','sesion-pliegue-28','sesion-pliegue-42','sesion-agua','sesion-reabierta')
+            $captures = @('catalogo-colocado','sesion-entrada','sesion-parcial','sesion-completa','sesion-primer-cuadro-agua','sesion-pliegue-16','sesion-pliegue-28','sesion-pliegue-42','sesion-agua','sesion-reabierta')
             Test-Render $case 'sesion' @('--editor-test','--recovery-catalog','--recuperacion-sesion-test') @{
               ORS_FX_EVIDENCE='@EVIDENCIA@'
               ORS_FX_LARGE=$case.English
             } $markers $captures
+            $late = @($captures | Where-Object { $_ -ne 'sesion-pliegue-16' })
+            Test-Render $case 'dibujo-tardio' @('--editor-test','--recovery-catalog','--recuperacion-sesion-test') @{
+              ORS_FX_EVIDENCE='@EVIDENCIA@'
+              ORS_FX_LARGE=$case.English
+              ORS_FX_DELAY_WATER='1'
+            } ($markers + 'RECUPERACIONPLIEGUE relojTardio=True') $late
           }
           $export = Split-Path -Parent $env:ORS_VISUAL_EXE
           $after = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
