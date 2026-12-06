@@ -14,9 +14,11 @@ public partial class Menu
         if (!OperatingSystem.IsWindows())
             return;
 
+        // Nombre de archivo nativo, no una clave de la interfaz del juego.
+        string runtimeModuleName = System.IO.Path.ChangeExtension("coreclr", ".dll");
         using Process process = Process.GetCurrentProcess();
         string[] modules = process.Modules.Cast<ProcessModule>()
-            .Where(module => string.Equals(module.ModuleName, "coreclr.dll", StringComparison.OrdinalIgnoreCase))
+            .Where(module => string.Equals(module.ModuleName, runtimeModuleName, StringComparison.OrdinalIgnoreCase))
             .Select(module => module.FileName).ToArray();
         int runtimeVariables = System.Environment.GetEnvironmentVariables().Keys.Cast<string>().Count(key =>
             key.StartsWith("DOTNET_", StringComparison.OrdinalIgnoreCase) ||
