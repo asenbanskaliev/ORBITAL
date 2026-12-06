@@ -1,0 +1,74 @@
+name: ORBITAL · Diagnóstico de guardado concurrente R3
+on:
+  push:
+    branches: [audit/r3-windows-diagnostic-20261206]
+    paths: ['.github/workflows/audit-r3-save-diagnostics.yml', 'tests/Ors.Core.Tests/PlayerFileWriteGateTests.cs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: '1'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Compilar y medir R3 aislado y dentro de la suite
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $project = 'tests/Ors.Core.Tests/Ors.Core.Tests.csproj'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'r3-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          dotnet --info | Out-File (Join-Path $evidence 'dotnet-info.txt')
+          dotnet build $project -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $rows = [System.Collections.Generic.List[object]]::new()
+          # Las corridas completas son diagnósticas, no se usan como puerta de rendimiento A/B.
+          foreach ($case in @('focal-pool-1','focal-dedicated-1','full-pool-1','full-dedicated-1','full-dedicated-2','full-pool-2')) {
+            $scope, $mode, $index = $case -split '-'
+            $env:ORS_R3_DIAGNOSTIC_WORKERS = $mode
+            $env:ORS_R3_DIAGNOSTIC_CSV = Join-Path $evidence "$case.csv"
+            $argsTest = @('test', $project, '-c', 'Release', '--no-build', '--no-restore', '--nologo', '--results-directory', $evidence, '--logger', "trx;LogFileName=$case.trx")
+            if ($scope -eq 'focal') { $argsTest += @('--filter','FullyQualifiedName~R3_VeinteRondasDeDosEscritoresEnLaMismaRuta') }
+            $wall = [Diagnostics.Stopwatch]::StartNew()
+            dotnet @argsTest
+            $exitCode = $LASTEXITCODE
+            $wall.Stop()
+            if ($exitCode -ne 0) { throw "Falló $case" }
+            [xml] $result = Get-Content -Raw (Join-Path $evidence "$case.trx")
+            $counters = $result.TestRun.ResultSummary.Counters
+            $expected = if ($scope -eq 'full') { 1631 } else { 1 }
+            if ([int]$counters.total -ne $expected -or [int]$counters.passed -ne $expected -or [int]$counters.notExecuted -ne 0) { throw "Recuento inesperado: $case" }
+            $samples = @(Import-Csv $env:ORS_R3_DIAGNOSTIC_CSV)
+            if ($samples.Count -ne 40) { throw "Muestras incompletas: $case" }
+            $r3 = @($result.TestRun.Results.UnitTestResult | Where-Object { $_.testName -like '*R3_VeinteRondasDeDosEscritoresEnLaMismaRuta*' })
+            if ($r3.Count -ne 1) { throw "Falta la duración R3: $case" }
+            # Máximos individuales. Las dos esperas de una ronda se superponen.
+            $rows.Add([pscustomobject]@{
+              Case = $case; WallMs = [math]::Round($wall.Elapsed.TotalMilliseconds, 3)
+              R3Ms = [TimeSpan]::Parse($r3[0].duration).TotalMilliseconds
+              QueueMaxMs = ($samples | ForEach-Object { [double]$_.QueueMs } | Measure-Object -Maximum).Maximum
+              BarrierMaxMs = ($samples | ForEach-Object { [double]$_.BarrierMs } | Measure-Object -Maximum).Maximum
+              WriteAndGateMaxMs = ($samples | ForEach-Object { [double]$_.WriteAndGateMs } | Measure-Object -Maximum).Maximum
+              Passed = [int]$counters.passed; Skipped = [int]$counters.notExecuted
+            })
+            $rows | Export-Csv (Join-Path $evidence 'summary.csv') -NoTypeInformation
+            Write-Host ('R3_DIAGNOSTIC ' + ($rows[$rows.Count - 1] | ConvertTo-Json -Compress))
+          }
+      - name: Publicar evidencia
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-save-diagnostics
+          path: r3-evidence
+          if-no-files-found: error
+          retention-days: 7
