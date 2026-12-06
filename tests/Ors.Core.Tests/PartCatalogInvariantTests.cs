@@ -41,7 +41,12 @@ public sealed class PartCatalogInvariantTests
 
         NonNegative(piece.Thrust, nameof(piece.Thrust));
         NonNegative(piece.Isp, nameof(piece.Isp));
-        if (piece.IsEngine)
+        // La categoría es independiente del empuje: un cero accidental en una
+        // pieza propulsora no debe desactivar su propia comprobación.
+        var declaresPropulsion = piece.Category is PartCategory.Engine or PartCategory.Rcs;
+        if (declaresPropulsion)
+            Positive(piece.Thrust, nameof(piece.Thrust));
+        if (declaresPropulsion || piece.IsEngine)
             Positive(piece.Isp, nameof(piece.Isp));
 
         void Positive(double value, string field) =>

@@ -28,3 +28,22 @@ git diff 360097d -- src/Ors.Core game
 Para el negativo, solo en una copia descartable, poner a cero la masa seca de la ficha `capsule_small` sin modificar el banco, correr el filtro `FullyQualifiedName~PartCatalogInvariantTests` con compilación y restaurar el archivo original. El negativo no forma parte del candidato.
 
 **Riesgos y decisión.** Ningún archivo de producto, dependencia, ID ni fixture del repositorio cambia. El negativo mide una detección concreta, no una puntuación global de mutación. El tiempo dirigido local no se compara con el tiempo total de otro agente: la puerta de suite completa en Windows y cualquier veredicto temporal del 2 % se leen por separado. Pendiente el segundo pase independiente sobre este candidato exacto; conservar como borrador, sin fusión. No verificado en escenas.
+
+## Segunda pasada: propulsión declarada
+
+La revisión independiente detectó que `IsEngine` se deriva de `Thrust > 0`:
+no es un oráculo para exigir empuje mayor que cero. Se probó el mismo defecto
+sembrado en motor principal (`engine_kolibri`) y en el propulsor de maniobra
+(`rcs_thruster`), antes y después del ajuste. El catálogo no cambia.
+
+| Misma mutación temporal: empuje nominal cero | Resultados dirigidos |
+| --- | --- |
+| Antes de corregir la prueba | 32/32, falso verde |
+| Con categoría declarada Engine o Rcs | 30/32, dos fallos previstos que identifican la ficha y el campo |
+
+Se conservó la comprobación previa del impulso específico para cualquier ficha
+reconocida como propulsora. En Engine y Rcs, tanto empuje como impulso específico
+se exigen positivos aun si la definición deja de ser reconocida por `IsEngine`.
+Los demás registros siguen admitiendo cero. Se verificó el blob original del
+catálogo después de restaurarlo. La CI completa del SHA anterior no acredita
+esta revisión: se requiere una ejecución nueva y una revisión del cambio.
