@@ -85,6 +85,37 @@ public partial class Editor
                 "La sombra apaga un lado sin contacto o no se ve donde se apoyan.");
         }
         GD.Print($"JUNTASLUZ OK id={id} taller=True sombraLocal=True alfa=True");
+        // La nave grande usa la ruta de índice. Mantener el banco de píxeles
+        // anterior y comprobar que las máscaras que alimentan el raster son idénticas.
+        _vessel = new Vessel("Banco de contactos densos");
+        var probes = new System.Collections.Generic.List<PartInstance>();
+        var column = PartCatalog.Require("tank_4x8");
+        for (int i = 0; i < 10; i++)
+            _vessel.AddPart(column, 0, i * 8);
+        for (int y = 0; y < 72; y += 4)
+        {
+            probes.Add(_vessel.AddPart(definition, 4, y, 1));
+            probes.Add(_vessel.AddPart(definition, -definition.Height, y, 3));
+        }
+        // Cuatro orientaciones, bordes exactos y vecinos más estrechos/anchos.
+        probes.Add(_vessel.AddPart(definition, 0, 80));
+        probes.Add(_vessel.AddPart(definition, 0, -definition.Height, 2));
+        _geometryPreview.Refresh(_vessel);
+        ResetTankFaceIndex();
+        int scan = 0, lookup = 0;
+        foreach (var probe in probes)
+        {
+            var expected = TankEndOverlap(probe, false, out int visitedScan);
+            var actual = TankEndOverlap(probe, true, out int visitedIndex);
+            Need(actual == expected && actual != default, "El índice alteró una máscara de contacto o el banco perdió contacto.");
+            scan += visitedScan;
+            lookup += visitedIndex;
+        }
+        Need(lookup * 2 < scan, "El índice no redujo al menos a la mitad los candidatos a revisar.");
+        GD.Print($"JUNTASINDICE OK id={id} revisados={scan}/{lookup} iguales=True");
+        ResetTankFaceIndex();
+        _vessel = assembly;
+        _geometryPreview.Refresh(_vessel);
         var oldDesign = VesselDesignStore.ToJson(_vessel);
         var oldMass = _vessel.TotalMass;
         var oldFunds = _career.Funds;
@@ -108,6 +139,14 @@ public partial class Editor
         using var joined = await CaptureEditorPieceArt("conjunto-previo-sin-remate");
         _editorCabinSeatOffForAudit = false;
         using var after = await CaptureEditorPieceArt("conjunto-candidato");
+        _forceTankFaceIndexForAudit = true;
+        QueueRedraw();
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using var withIndex = GetViewport().GetTexture().GetImage();
+        _forceTankFaceIndexForAudit = false;
+        Need(withIndex.GetData().AsSpan().SequenceEqual(after.GetData()), "El índice alteró los píxeles montados.");
+        GD.Print($"JUNTASINDICEPIXEL OK id={id} igualdad=True");
         float scale = (float)native.X / logical.X;
         Need(before.GetSize() == native && after.GetSize() == native, "El raster no coincide con la ventana.");
         Rect2 At(Rect2 r) => new(r.Position * scale, r.Size * scale);

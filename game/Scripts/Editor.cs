@@ -2913,6 +2913,7 @@ public partial class Editor : Node2D
     private void DrawVessel()
     {
         _geometryPreview.Refresh(_vessel);
+        ResetTankFaceIndex();
         _partMarks.Clear();
 
         foreach (PartInstance part in _vessel.Parts)

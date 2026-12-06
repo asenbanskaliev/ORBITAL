@@ -16,6 +16,49 @@ public partial class Editor
     private static readonly Dictionary<MountedTankKey, ImageTexture>?[] MountedTankTints = new Dictionary<MountedTankKey, ImageTexture>?[4];
     private readonly record struct MountedTankKey(int Rotation, uint Upper, uint Lower, bool Relief);
     private int _tankVolumeTextureBuilds;
+    private const int MinimumPartsForTankFaceIndex = 12;
+    private readonly Dictionary<TankFace, List<PartInstance>> _tankFaces = new();
+    private readonly Stack<List<PartInstance>> _tankFaceLists = new();
+    private bool _tankFacesReady;
+    private bool _forceTankFaceIndexForAudit;
+    private readonly record struct TankFace(int AxisSide, double Coordinate);
+
+    // Se llama después de comprobar la geometría y antes de dibujar cada nave.
+    // No depende del tiempo, del ID del plano ni de si cambió desde el último cuadro.
+    private void ResetTankFaceIndex()
+    {
+        foreach (var list in _tankFaces.Values)
+        {
+            list.Clear();
+            _tankFaceLists.Push(list);
+        }
+        _tankFaces.Clear();
+        _tankFacesReady = false;
+    }
+
+    private void BuildTankFaceIndex()
+    {
+        foreach (var part in _vessel.Parts)
+        {
+            if (!part.Attached || _geometryPreview.IsDisconnected(part.Id)) continue;
+            var bounds = GridRect.Of(part);
+            Add(new TankFace(0, bounds.MinY), part);
+            Add(new TankFace(1, bounds.MaxY), part);
+            Add(new TankFace(2, bounds.MaxX), part);
+            Add(new TankFace(3, bounds.MinX), part);
+        }
+        _tankFacesReady = true;
+
+        void Add(TankFace face, PartInstance part)
+        {
+            if (!_tankFaces.TryGetValue(face, out var parts))
+            {
+                parts = _tankFaceLists.TryPop(out var recycled) ? recycled : new();
+                _tankFaces.Add(face, parts);
+            }
+            parts.Add(part);
+        }
+    }
 
     private readonly record struct MountedTankStyle(int Slot, int WidthPx, int HeightPx,
         float JointLength, float Relief, float MatteGrain, bool HasHatch, float WeldAt);
@@ -36,7 +79,7 @@ public partial class Editor
     private void DrawMountedTankVolume(PartInstance part, Rect2 target, MountedTankStyle style)
     {
         int rotation = part.Rotation & 3;
-        var (upper, lower) = TankEndOverlap(part);
+        var (upper, lower) = TankEndOverlap(part, _forceTankFaceIndexForAudit || _vessel.Parts.Count >= MinimumPartsForTankFaceIndex, out _);
         var key = new MountedTankKey(rotation, upper, lower, !_tankVolumeNoReliefForAudit);
         var textures = MountedTankTints[style.Slot] ??= new();
         if (!textures.TryGetValue(key, out var art))
@@ -60,7 +103,11 @@ public partial class Editor
     }
 
     private (uint Upper, uint Lower) TankEndOverlap(PartInstance part)
+        => TankEndOverlap(part, false, out _);
+
+    private (uint Upper, uint Lower) TankEndOverlap(PartInstance part, bool indexed, out int visits)
     {
+        visits = 0;
         GridRect current = GridRect.Of(part);
         int rotation = part.Rotation & 3;
         bool vertical = (rotation & 1) == 0;
@@ -68,23 +115,50 @@ public partial class Editor
         double high = vertical ? current.MaxX : current.MaxY;
         if (!(high > low)) return default;
         uint a = 0, b = 0;
-        foreach (var other in _vessel.Parts)
+        if (indexed)
         {
-            if (other == part || !other.Attached || _geometryPreview.IsDisconnected(other.Id)) continue;
-            var rect = GridRect.Of(other);
-            bool faceA = vertical ? rect.MinY == current.MaxY : rect.MaxX == current.MinX;
-            bool faceB = vertical ? rect.MaxY == current.MinY : rect.MinX == current.MaxX;
-            if (!faceA && !faceB) continue;
-            double near = vertical ? rect.MinX : rect.MinY;
-            double far = vertical ? rect.MaxX : rect.MaxY;
-            if (Math.Min(far, high) <= Math.Max(near, low)) continue;
-            double u = (near - low) / (high - low), v = (far - low) / (high - low);
-            if (rotation >= 2) (u, v) = (1 - v, 1 - u);
-            uint mask = OverlapBits(u, v);
-            if (faceA) a |= mask;
-            if (faceB) b |= mask;
+            if (!_tankFacesReady) BuildTankFaceIndex();
+            var faceA = vertical ? new TankFace(0, current.MaxY) : new TankFace(2, current.MinX);
+            var faceB = vertical ? new TankFace(1, current.MinY) : new TankFace(3, current.MaxX);
+            if (_tankFaces.TryGetValue(faceA, out var first))
+            {
+                visits += first.Count;
+                foreach (var other in first)
+                    if (other != part) a |= Overlap(GridRect.Of(other));
+            }
+            if (_tankFaces.TryGetValue(faceB, out var second))
+            {
+                visits += second.Count;
+                foreach (var other in second)
+                    if (other != part) b |= Overlap(GridRect.Of(other));
+            }
+        }
+        else
+        {
+            foreach (var other in _vessel.Parts)
+            {
+                visits++;
+                if (other == part || !other.Attached || _geometryPreview.IsDisconnected(other.Id)) continue;
+                var rect = GridRect.Of(other);
+                bool faceA = vertical ? rect.MinY == current.MaxY : rect.MaxX == current.MinX;
+                bool faceB = vertical ? rect.MaxY == current.MinY : rect.MinX == current.MaxX;
+                if (!faceA && !faceB) continue;
+                uint mask = Overlap(rect);
+                if (faceA) a |= mask;
+                if (faceB) b |= mask;
+            }
         }
         return rotation >= 2 ? (b, a) : (a, b);
+
+        uint Overlap(GridRect rect)
+        {
+            double near = vertical ? rect.MinX : rect.MinY;
+            double far = vertical ? rect.MaxX : rect.MaxY;
+            if (Math.Min(far, high) <= Math.Max(near, low)) return 0;
+            double u = (near - low) / (high - low), v = (far - low) / (high - low);
+            if (rotation >= 2) (u, v) = (1 - v, 1 - u);
+            return OverlapBits(u, v);
+        }
     }
 
     private static uint OverlapBits(double left, double right)
