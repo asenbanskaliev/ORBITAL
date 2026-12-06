@@ -240,6 +240,42 @@ jobs:
             if (Compare-Object $actual $expected) { throw ("El plano no coincide con los clics: " + ($actual -join '; ')) }
             [ordered]@{ assembledParts = $actual; observed = 'plano guardado tras pulsar Lanzar; revisar captura de plataforma' } |
               ConvertTo-Json | Set-Content (Join-Path $output 'normal-design-proof.json')
+            function Tap-GameKey([byte]$key,[string]$stage) {
+              Use-GameFocus $stage
+              [WindowInput]::keybd_event($key,0,0,[UIntPtr]::Zero)
+              Start-Sleep -Milliseconds 100
+              [WindowInput]::keybd_event($key,0,2,[UIntPtr]::Zero)
+            }
+            # Mapa con botón visible. Se usa M para volver y F5/F9 como jugador.
+            Click-Window 946 76
+            Start-Sleep -Seconds 2
+            Save-Window '07-map.png'
+            Tap-GameKey 0x4D 'volver del mapa'
+            Start-Sleep -Seconds 2
+            Save-Window '08-back-from-map.png'
+            Tap-GameKey 0x74 'guardar la nave en plataforma'
+            $deadline = [DateTime]::UtcNow.AddSeconds(12)
+            do {
+              Start-Sleep -Milliseconds 300
+              $flights = @(Get-ChildItem -LiteralPath $profile -Recurse -File -Filter 'partida.json')
+            } while ($flights.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+            if ($flights.Count -ne 1) { throw "F5 no creó un guardado único: $($flights.Count)" }
+            $flight = Get-Content -LiteralPath $flights[0].FullName -Raw | ConvertFrom-Json
+            $flightParts = @($flight.Vessel.Parts | ForEach-Object DefinitionId | Sort-Object)
+            $wanted = @('capsule_small','engine_kolibri','tank_1x2' | Sort-Object)
+            if ($flight.BodyCodeName -ne 'Earth' -or $flightParts.Count -ne 3 -or (Compare-Object $flightParts $wanted)) {
+              throw "El guardado no contiene la misma nave en la Tierra: $($flight.BodyCodeName) $($flightParts -join ',')"
+            }
+            $savedHash=(Get-FileHash -LiteralPath $flights[0].FullName).Hash
+            Save-Window '09-saved.png'
+            Tap-GameKey 0x78 'reabrir el guardado con F9'
+            Start-Sleep -Seconds 3
+            Save-Window '10-after-load.png'
+            if ($savedHash -ne (Get-FileHash -LiteralPath $flights[0].FullName).Hash) { throw 'El artefacto guardado cambió al reabrir' }
+            [ordered]@{
+              body = $flight.BodyCodeName; mode = $flight.Mode; parts = $flightParts; saveSha256 = $savedHash
+              outcome = 'F5 escribió la misma nave; capturas de mapa y F9 requieren revisión visual; no hubo despegue'
+            } | ConvertTo-Json | Set-Content (Join-Path $output 'normal-flight-proof.json')
             if ($hash -ne (Get-FileHash $env:ENTRY_EXE).Hash) { throw 'Cambió el ejecutable durante la prueba' }
             [ordered]@{
               commit = (git rev-parse HEAD)
