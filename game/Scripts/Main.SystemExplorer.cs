@@ -22,6 +22,13 @@ public partial class Main
             _systemChartDragging = false;
             return false;
         }
+        if (input is InputEventKey
+                { Pressed: true, Echo: false, Keycode: Key.Home, ShiftPressed: false, AltPressed: false, CtrlPressed: false, MetaPressed: false }
+            && KeyMap.ActionFor(Key.Home) is null && _renderer.IsSystemChartReframed)
+        {
+            ReframeSystemChart();
+            return true;
+        }
         var size = GetViewport().GetVisibleRect().Size;
         if (input is InputEventMouseButton mouse)
         {
@@ -46,12 +53,19 @@ public partial class Main
         return true;
     }
 
+    private void ReframeSystemChart()
+    {
+        if (_paused || !_renderer.IsSystemChartReframed) return;
+        ResetSystemChartCamera();
+        _renderer.QueueRedraw();
+    }
+
     private void InstallSystemExplorer()
     {
         _renderer.SystemExplorerEnabled = true;
         _renderer.SystemReferenceChart = true;
         _hud.InstallSystemExplorer(_renderer, () => _systemSelection, SelectSystemBody,
-            CenterSystemBody, SetSystemDestination, SetSystemChartExtent, ToggleSystemReference);
+            CenterSystemBody, SetSystemDestination, SetSystemChartExtent, ToggleSystemReference, ReframeSystemChart);
     }
 
     private void SelectSystemBody(CelestialBody body)

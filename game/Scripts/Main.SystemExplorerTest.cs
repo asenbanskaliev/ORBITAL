@@ -61,6 +61,41 @@ public partial class Main
         if (options.ButtonPressed) await Click(options);
         Need(_renderer.SystemView, "No se abrió el sistema.");
         Need(_renderer.SystemReferenceChartActive, "Sistema debe abrir la carta planetaria como primera vista.");
+        if (System.Environment.GetEnvironmentVariable("ORS_QA_SYSTEM_HOME_BINDING") == "1")
+        {
+            _renderer.SystemChartInclinationEnabled = true;
+            CheckReframeKeyBinding();
+            GD.Print($"SYSTEMREFRAME BINDING OK size={size.X}x{size.Y} reserved=False intact=True");
+            tree.Quit();
+            return;
+        }
+
+        void CheckReframeKeyBinding()
+        {
+            const Ors.Core.Settings.KeyAction action = Ors.Core.Settings.KeyAction.Log;
+            Key priorKey = KeyMap.KeyFor(action);
+            using var homeKey = new InputEventKey { Pressed = true, Keycode = Key.Home };
+            Need(_renderer.SystemChartCameraActive, "La carta no tiene cámara activa.");
+            _renderer.ZoomSystemChartCamera(true, (Vector2)size / 2, size);
+            Need(_renderer.IsSystemChartReframed, "No se preparó un encuadre manual.");
+            try
+            {
+                Need(KeyMap.TryBind(action, Key.Home, out _), "No se pudo preparar una asignación de usuario a Inicio.");
+                Need(!HandleSystemChartCameraInput(homeKey) && _renderer.IsSystemChartReframed,
+                    "La carta consume Inicio aunque pertenezca a otra acción.");
+            }
+            finally
+            {
+                Need(KeyMap.TryBind(action, priorKey, out _), "No se restauró la asignación del ensayo.");
+            }
+
+            var before = (_systemSelection, _renderer.SystemFocus, _target, _sim.Time);
+            Need(HandleSystemChartCameraInput(homeKey) && !_renderer.IsSystemChartReframed
+                && before == (_systemSelection, _renderer.SystemFocus, _target, _sim.Time),
+                "Inicio libre no restablece sólo la cámara.");
+            Need(!HandleSystemChartCameraInput(homeKey), "La carta consume un Inicio que no cambia nada.");
+        }
+
         await Click(FindButton("SystemReference"));
         Need(!_renderer.SystemReferenceChartActive, "No se pudo volver al mapa de vuelo antes de fijar destinos.");
         var planets = new[] { "Mercury", "Venus", "Earth", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune" };
@@ -406,6 +441,24 @@ public partial class Main
             Vector2 pannedEarth = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
             Need(pannedEarth.DistanceTo(zoomedEarth + shift) < .01f,
                 "El arrastre no movió discos y trazas con la misma cámara.");
+            await InjectChartButton(MouseButton.WheelUp, true, pannedEarth);
+            Vector2 afterPanZoom = _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point;
+            Need(afterPanZoom.DistanceTo(pannedEarth) < .01f,
+                "Al hacer zoom tras arrastrar, se perdió el anclaje al puntero.");
+            await Click(FindButton("SystemInfo"));
+            var reframe = FindButton("SystemReframe");
+            Need(reframe.IsVisibleInTree() && !reframe.Disabled
+                && reframe.GetGlobalRect().End.Y < FindButton("SystemInfo").GetGlobalRect().Position.Y,
+                "El restablecimiento no está al alcance del ratón.");
+            await Capture("carta-encuadre-movido");
+            await Click(reframe);
+            Need(!_renderer.IsSystemChartReframed && reframe.Disabled
+                && _systemSelection?.CodeName == "Earth" && _renderer.SystemFocus is null
+                && _renderer.GetSystemMarkers(size).Single(m => m.Body.CodeName == "Earth").Point.DistanceTo(earthPoint) < .01f,
+                "Restablecer con ratón cambió la selección o el encuadre base.");
+            await Capture("carta-encuadre-restablecido");
+            await Click(FindButton("SystemInfo"));
+            await InjectChartButton(MouseButton.WheelUp, true, earthPoint);
             await Click(FindButton("SystemCenter"));
             Need(_renderer.SystemFocus?.CodeName == "Earth" && _renderer.SystemChartCameraZoom == 1
                 && _renderer.SystemChartCameraPan == Vector2.Zero, "El nuevo encuadre heredó la cámara manual.");
@@ -415,6 +468,16 @@ public partial class Main
             await Click(FindButton("ExploreTitan"));
             Need(_renderer.SystemFocus?.CodeName == "Saturn" && _systemSelection?.CodeName == "Titan"
                 && _renderer.LastDrawnSystemOrbits.Contains("Titan"), "La oblicua no conserva el acceso a Saturno y Titán.");
+            await InjectChartButton(MouseButton.WheelUp, true, sky);
+            Need(_renderer.IsSystemChartReframed, "No se preparó la cámara manual en Saturno.");
+            Input.ParseInputEvent(new InputEventKey { Pressed = true, Keycode = Key.Home });
+            Input.ParseInputEvent(new InputEventKey { Pressed = false, Keycode = Key.Home });
+            Input.FlushBufferedEvents();
+            await Frames();
+            Need(!_renderer.IsSystemChartReframed && _renderer.SystemFocus?.CodeName == "Saturn"
+                && _systemSelection?.CodeName == "Titan", "Inicio cambió Saturno o Titán.");
+            CheckReframeKeyBinding();
+            GD.Print("SYSTEMREFRAME OK zoomTrasPan=True raton=True inicio=True seleccion=True bindingPreservado=True");
             CheckLabelLayout("Saturn");
             using var obliqueSaturn = await ReadFrame();
             double selectedCue = OrbitCueContrast(obliqueSaturn, "Titan");

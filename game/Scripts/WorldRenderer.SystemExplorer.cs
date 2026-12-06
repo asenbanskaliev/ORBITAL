@@ -26,6 +26,8 @@ public partial class WorldRenderer
     internal bool SystemChartCameraActive => SystemView && SystemReferenceChartActive && SystemChartInclinationEnabled;
     internal float SystemChartCameraZoom { get; private set; } = 1;
     internal Vector2 SystemChartCameraPan { get; private set; }
+    internal bool IsSystemChartReframed => SystemChartCameraActive
+        && (SystemChartCameraZoom != 1 || SystemChartCameraPan != Vector2.Zero);
     private float SystemChartYScale => SystemChartCameraActive ? SystemChartInclinationY : 1f;
 
     internal void ResetSystemChartCamera()
