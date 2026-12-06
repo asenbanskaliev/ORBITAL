@@ -1,0 +1,40 @@
+name: ORBITAL · Piloto de mutaciones del guardado en Windows
+on:
+  push:
+    branches: [qa/orbital-stryker-guardado-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mutacion:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Ejecutar solo el piloto de respaldo y cuarentena
+        shell: pwsh
+        working-directory: tests/Ors.Core.Tests
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'stryker'
+          dotnet tool install dotnet-stryker --version 4.12.0 --tool-path $bin
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar la herramienta' }
+          $cfg = Join-Path $env:RUNNER_TEMP 'ors-mutation.json'
+          @'
+          {"stryker-config":{"project":"Ors.Core.csproj","mutate":["**/Persistence/PlayerFile.cs"],"test-case-filter":"FullyQualifiedName~PlayerFileBackupTests|FullyQualifiedName~PlayerFileQuarantineTests","concurrency":2,"reporters":["cleartext","json"],"thresholds":{"high":80,"low":60,"break":0}}}
+          '@ | Set-Content -LiteralPath $cfg -Encoding utf8
+          & (Join-Path $bin 'dotnet-stryker.exe') --config-file $cfg
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron los controles iniciales o la ejecución' }
+          if (!(Get-ChildItem StrykerOutput -Recurse -Filter mutation-report.json)) { throw 'El piloto no produjo informe' }
+      - name: Conservar informe y registros
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-mutation-playerfile
+          path: tests/Ors.Core.Tests/StrykerOutput/
+          if-no-files-found: warn
