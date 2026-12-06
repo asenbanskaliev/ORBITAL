@@ -13,9 +13,7 @@ public partial class Editor
     {
         ["capsule_small"] = "Small capsule", ["probe_core"] = "Probe core",
         ["tank_1x2"] = "Tank 1×2", ["tank_2x4"] = "Tank 2×4", ["tank_2x8"] = "Tank 2×8", ["tank_4x8"] = "Tank 4×8",
-        ["engine_kolibri"] = "Kolibri engine", ["engine_hawk"] = "Hawk engine", ["engine_valiant"] = "Valiant engine",
-        ["engine_frontier"] = "Frontier engine", ["engine_titan"] = "Titan engine",
-        ["rcs_thruster"] = "RCS thruster", ["booster_solid_1x2"] = "Solid booster 1×2",
+        ["rcs_thruster"] = "RCS thruster",
         ["strut_1x1"] = "Strut 1×1", ["strut_1x4"] = "Strut 1×4", ["gravity_ring_4x2"] = "Gravity ring 4×2",
         ["fuel_pipe_1x1"] = "Fuel pipe 1×1", ["wheel_1x1"] = "Wheel 1×1", ["escape_tower_1x2"] = "Escape tower 1×2",
         ["decoupler_2x1"] = "Decoupler 2×1", ["fairing_2x2"] = "Fairing 2×2", ["nose_cone_2x2"] = "Nose cone 2×2", ["fin_small"] = "Small fin",
@@ -27,8 +25,24 @@ public partial class Editor
     private readonly List<(Label Label, List<PartDefinition> Parts, string Original)> _editorFamilies = new();
 
     private static string EditorPartName(PartDefinition part)
-        => Localization.Current == Language.English && EditorEnglishParts.TryGetValue(part.Id, out string? name)
-            ? name : part.DisplayName;
+        => PartDisplayNames.StockPropulsion(part, Localization.Current)
+           ?? (Localization.Current == Language.English && EditorEnglishParts.TryGetValue(part.Id, out string? name)
+               ? name : part.DisplayName);
+
+    private static string EditorPalettePartName(PartDefinition part)
+        => PartDisplayNames.StockPropulsion(part, Localization.Current, compact: true) ?? EditorPartName(part);
+
+    private static void RefreshPropulsionButtonTooltip(Button button, PartDefinition part)
+    {
+        if (PartDisplayNames.StockPropulsion(part, Localization.Current) is not string full) return;
+        button.TooltipText = full;
+        button.AccessibilityName = full;
+    }
+
+    private static string EditorPropulsionNameInReason(string reason, PartDefinition part)
+        => PartDisplayNames.StockPropulsion(part, Localization.Current) is string name
+            ? reason.Replace($"'{part.Id}'", $"'{name}'", System.StringComparison.Ordinal)
+            : reason;
 
     private void RefreshEditorPaletteLanguage()
     {
@@ -36,7 +50,8 @@ public partial class Editor
             label.Text = EditorCategory(category);
         foreach ((Button label, PartDefinition part) in _editorPartLabels)
         {
-            label.Text = EditorPartName(part);
+            label.Text = EditorPalettePartName(part);
+            RefreshPropulsionButtonTooltip(label, part);
             if (part.Id == CentralRecoveryModule.Id) UpdateCentralRecoveryLabel(label);
         }
         foreach (var family in _editorFamilies)
@@ -47,7 +62,9 @@ public partial class Editor
     {
         // El prefijo común mantiene juntas las variantes sin cambiar su orden ni el modelo.
         var names = parts.Select(EditorPartName).ToArray();
-        if (names.All(name => name.EndsWith(" engine", System.StringComparison.Ordinal)))
+        if (parts.All(part => part.Category == PartCategory.Engine
+            && (PartDisplayNames.StockPropulsion(part, Localization.Current) is not null
+                || EditorPartName(part).EndsWith(" engine", System.StringComparison.Ordinal))))
             return "Engine";
         string prefix = names[0];
         foreach (string name in names.Skip(1))

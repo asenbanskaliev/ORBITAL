@@ -87,10 +87,16 @@ public partial class WaterVisualAudit : Node
         }
         double coast = (aCoast + bCoast) / 2;
 
-        FlightSimulator Seed(double phase, bool wet, double height, double speed)
+        FlightSimulator Seed(double phase, bool wet, double height, double speed, bool central = false)
         {
             var vessel = new Vessel("Cápsula de recuperación");
             vessel.AddPart(PartCatalog.Require("capsule_small"), 0, 0);
+            if (central)
+            {
+                vessel.AddPart(PartCatalog.Require("heat_shield_2x1"), 0, -1);
+                vessel.AddPart(PartCatalog.Require(CentralRecoveryModule.Id), 0, 2);
+                Need(vessel.Validate().IsValid, "El montaje central de recuperación no es válido.");
+            }
             double radius = wet ? sea : world.SurfaceRadiusAt(earth, phase);
             var position = Vec2d.FromAngle(phase, radius + height);
             var velocity = position.Perpendicular * (Math.Tau / earth.RotationPeriod) -
@@ -418,12 +424,64 @@ public partial class WaterVisualAudit : Node
                 && PoseMatchesPhysics() && snapshot == ReadState() && renderer.WaterContactEvents == contacts
                 && renderer.WaterDrawCalls > 0,
                 "No se conservan cinco bolsas sin alterar la pose o se recreó el contacto.");
-            var frame = WorldRenderer.RecoveryFlightFrame(0, renderer.PartMarks[0].Corners);
-            Vector2 nose = Vector2.Up.Rotated(frame.Angle);
-            Need(renderer.RecoveryBagMarks.All(m => (m.Center - m.Anchor).Dot(nose) > 0
-                && (m.Anchor - frame.Center).Dot(nose) > 0),
-                "Los flotadores no siguen los anclajes del morro al girar.");
+            CheckBase(floating, label);
         }
         GD.Print("FLOTADORES OK cinco=True demora=True pausa=True vertical=True lateral=True invertida=True carga=True poseFisica=True");
+
+        renderer.Sim = Seed(day, true, 1.2, 2.8, central: true);
+        await Draw();
+        Need(renderer.RecoveryBagMarks.Count == 0, "El montaje central muestra las bolsas antes del agua.");
+        for (int i = 0; i < 140 && renderer.Sim.Mode == FlightMode.Physics; i++)
+            renderer.Sim.AdvancePhysics(.02);
+        var centralShip = renderer.Sim;
+        Need(centralShip.Mode == FlightMode.Splashed && centralShip.OceanContactTime.HasValue,
+            "No se alcanzó el agua con el conjunto de recuperación.");
+        await Draw();
+        Need(renderer.RecoveryBagMarks.Count == 0, "Se omitió la demora de contacto en el montaje central.");
+        var cs = centralShip.RigidBody;
+        double site = cs.Position.AngleRadians;
+        foreach (var (label, offset) in new[] { ("vertical", 0d), ("lateral", Math.PI / 2), ("invertida", Math.PI) })
+        {
+            centralShip.RestoreState(centralShip.Time, cs.Position, cs.Velocity, site - Math.PI / 2 + offset,
+                FlightMode.Splashed, 0);
+            var snapshot = ReadState();
+            if (label == "vertical")
+            {
+                renderer.UsePriorBagMouthForAudit = true;
+                var before = await Capture("flotadores-central-antes-base");
+                var older = renderer.RecoveryBagMarks.ToArray();
+                var projected = CapsuleFrame(centralShip);
+                Vector2 nose = Vector2.Up.Rotated(projected.Angle);
+                Need(older.Length == 5 && older.All(m => (m.Anchor - projected.Center).Dot(nose) > projected.Size.Y * .40f),
+                    "El A/B no ha reproducido la salida anterior junto al morro.");
+                renderer.UsePriorBagMouthForAudit = false;
+                var after = await Capture("flotadores-central-" + label);
+                Need(Changes(before, after) > 100 && snapshot == ReadState(), "El A/B no aisló el dibujo en la misma pose.");
+            }
+            else
+                await Capture("flotadores-central-" + label);
+            CheckBase(centralShip, label);
+            Need(snapshot == ReadState() && renderer.PartMarks.Count == 3 && centralShip.Vessel.Parts.All(p => p.Attached),
+                "La variante visual cambia la pose, el módulo o el escudo del montaje.");
+        }
+        GD.Print("FLOTADORESBASE OK capsula=True moduloCentral=True vertical=True lateral=True invertida=True tapaVacia=True escudoLibre=True contacto=True mismoEstado=True");
+
+        (Vector2 Center, Vector2 Size, float Angle) CapsuleFrame(FlightSimulator flight)
+        {
+            var capsule = flight.Vessel.Parts.Single(p => p.Definition.Id == "capsule_small");
+            return WorldRenderer.RecoveryFlightFrame(capsule.Rotation,
+                renderer.PartMarks.Single(m => m.PartId == capsule.Id).Corners);
+        }
+
+        void CheckBase(FlightSimulator flight, string label)
+        {
+            var frame = CapsuleFrame(flight);
+            Vector2 nose = Vector2.Up.Rotated(frame.Angle);
+            Need(renderer.RecoveryBagMarks.Count == 5 && renderer.RecoveryBagMarks.All(m => m.Inflation == 1
+                && (m.Center - m.Anchor).Dot(nose) > 0
+                && (m.Anchor - frame.Center).Dot(nose) / frame.Size.Y is >= -.43f and <= -.41f
+                && m.LowestLocalY / frame.Size.Y > -.47f),
+                "El flotador no sale del faldón de la base o invade el escudo: " + label);
+        }
     }
 }
