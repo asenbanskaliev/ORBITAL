@@ -1,0 +1,153 @@
+name: ORBITAL · Repetibilidad de los tanques a 1080p
+on:
+  push:
+    branches: [audit/tank-p95-counterbalance-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: orbital-tres-juntas-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e157fadc10e9a0eb651bcbccc9b20c3cb8dcba0c
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: '4.7.2'
+          use-dotnet: true
+          include-templates: true
+      - name: Fijar corte y ampliar solo la instrumentación temporal
+        shell: pwsh
+        run: |
+          $base = git rev-parse HEAD
+          if ($base -ne 'e157fadc10e9a0eb651bcbccc9b20c3cb8dcba0c') { throw "Base de la auditoría inesperada: $base" }
+          git fetch --no-tags --depth=1 origin a81898b9b3dd2729a00efd1c007c5b15be6dd565
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el SHA del candidato' }
+          git checkout --detach a81898b9b3dd2729a00efd1c007c5b15be6dd565
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne 'a81898b9b3dd2729a00efd1c007c5b15be6dd565') { throw 'No se obtuvo el candidato exacto' }
+          $file = 'game/Scripts/Editor.AssemblyJointsAudit.cs'
+          $source = [IO.File]::ReadAllText((Resolve-Path $file).Path)
+          $marker = 'double a1 = await Measure(true), b1 = await Measure(false), b2 = await Measure(false), a2 = await Measure(true);'
+          if (!$source.Contains($marker)) { throw 'Falta el banco original' }
+          $block = @'
+                var blocks = new[] { true, false, false, true, false, true, true, false };
+                double[] p95 = new double[blocks.Length];
+                for (int block = 0; block < blocks.Length; block++)
+                    p95[block] = await Measure(blocks[block], block);
+                double a1 = p95[0], a2 = p95[3], b1 = p95[1], b2 = p95[2];
+          '@
+          $source = $source.Replace($marker, $block.TrimStart())
+          $source = $source.Replace('Task<double> Measure(bool classic)', 'Task<double> Measure(bool classic, int block)')
+          $source = $source.Replace('for (int i = 0; i < 6; i++) await ToSignal', 'for (int i = 0; i < 20; i++) await ToSignal')
+          $source = $source.Replace('double[] frames = new double[36];', 'double[] frames = new double[96];')
+          $newReturn = @'
+                    var kind = classic ? "A" : "B";
+                    var samples = string.Join(",", frames.Select(frame => frame.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)));
+                    GD.Print(FormattableString.Invariant($"JUNTASBLOQUE id={id} bloque={block} modo={kind} n={frames.Length} p95={frames[91]:F4} ms={samples}"));
+                    return frames[91];
+          '@
+          $source = $source.Replace('return frames[34];', $newReturn.TrimStart())
+          if (!$source.Contains('JUNTASBLOQUE') -or !$source.Contains('new double[96]')) { throw 'Instrumentación incompleta' }
+          [IO.File]::WriteAllText((Resolve-Path $file).Path, $source)
+          if ((git diff --name-only) -ne $file) { throw 'La superposición tocó el producto fuera de la prueba' }
+      - name: Probar el núcleo y exportar el SHA una sola vez
+        shell: pwsh
+        run: |
+          dotnet test tests/Ors.Core.Tests/Ors.Core.Tests.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el núcleo' }
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-tanque-volumen')).FullName
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
+          & $godot --headless --path game --export-release "Windows Desktop" "$exe"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          $out = (New-Item -ItemType Directory -Path 'tank-p95-evidence').FullName
+          $before = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          }
+          $before | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
+          "SHA_CANDIDATO=$(git rev-parse HEAD); SHA_WORKFLOW=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "EXE=$((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)" | Add-Content (Join-Path $out 'manifiesto.txt')
+          $before | Add-Content (Join-Path $out 'manifiesto.txt')
+          "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
+          "ORS_VISUAL_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_VISUAL_OUT=$out" >> $env:GITHUB_ENV
+      - name: Comparar las tres juntas del montaje y su detalle con el mismo ejecutable
+        shell: pwsh
+        run: |
+          foreach ($id in @('tank_2x4','tank_4x8')) {
+            foreach ($case in @(@{Size='1920x1080'; Label='1080p-en'; English='1'})) {
+              $folder = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_OUT ($id + '-' + $case.Label))).FullName
+              $profile = (New-Item -ItemType Directory -Path (Join-Path $env:ORS_VISUAL_ROOT ([guid]::NewGuid().ToString()))).FullName
+              $log = Join-Path $folder 'editor.log'
+              $info = [Diagnostics.ProcessStartInfo]::new($env:ORS_VISUAL_EXE)
+              $info.UseShellExecute = $false
+              $info.WorkingDirectory = Split-Path -Parent $env:ORS_VISUAL_EXE
+              $info.Environment['APPDATA'] = $profile
+              $info.Environment['LOCALAPPDATA'] = $profile
+              $info.Environment['ORS_EDITOR_VISUAL_EVIDENCE'] = $folder
+              $info.Environment['ORS_EDITOR_ART_ENGLISH'] = $case.English
+              $info.Environment['ORS_EDITOR_ASSEMBLY_JOINTS_AB'] = '1'
+              $info.Environment['ORS_EDITOR_TANK_VARIANT'] = $id
+              foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--log-file',$log,'--resolution',$case.Size,'--','--editor-pieza-arte-test')) {
+                $info.ArgumentList.Add($arg)
+              }
+              $proc = [Diagnostics.Process]::Start($info)
+              try {
+                if (!$proc.WaitForExit(90000)) { throw "Tiempo agotado: $($case.Label)" }
+                $widthProof = if ($id -in @('tank_1x2','tank_4x8')) { 'True' } else { 'False' }
+                $trace = Get-Content -LiteralPath $log -Raw
+                Write-Host $trace
+                if ($proc.ExitCode -ne 0 -or $trace -notmatch "JUNTASCONJUNTO OK id=$id size=$($case.Size) uniones=3 ventanillas=True icono=True huella=True plano=True fuera=False anchosDistintos=$widthProof" -or $trace -notmatch "JUNTASLUZ OK id=$id taller=True sombraLocal=True alfa=True" -or $trace -notmatch "JUNTASINDICE OK id=$id revisados=[0-9]+/[0-9]+ iguales=True" -or $trace -notmatch "JUNTASINDICEPIXEL OK id=$id igualdad=True" -or $trace -notmatch "JUNTASRENDIMIENTO OK id=$id p95=" -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+                  throw "Falló el escenario $($case.Label)"
+                }
+                if (@(Get-ChildItem -LiteralPath $folder -Filter '*.png').Count -ne 11) { throw 'Faltan capturas de montaje y detalle' }
+                $points = [regex]::Matches($trace,'JUNTASBLOQUE id=(\S+) bloque=([0-7]) modo=([AB]) n=96 p95=([\d.]+)')
+                if ($points.Count -ne 8) { throw 'Faltan bloques de 96 cuadros' }
+                $a = @(); $b = @()
+                $expected = 'ABBA BAAB'.Replace(' ','')
+                foreach ($j in 0..7) {
+                  $g = $points[$j].Groups
+                  if ($g[1].Value -ne $id -or [int]$g[2].Value -ne $j -or $g[3].Value -ne [string]$expected[$j]) { throw 'Orden de bloques no verificable' }
+                  $p = [double]::Parse($g[4].Value, [cultureinfo]::InvariantCulture)
+                  if ($g[3].Value -eq 'A') { $a += $p } else { $b += $p }
+                }
+                $a = @($a | Sort-Object); $b = @($b | Sort-Object)
+                $delta = 100 * (($b[1]+$b[2])/($a[1]+$a[2])-1)
+                [ordered]@{ id=$id; Baseline=$a; Candidate=$b; MedianDeltaPct=[math]::Round($delta,3); MaxDeltaPct=[math]::Round(100*($b[3]/$a[3]-1),3); Note='Medición diagnóstica, no una aprobación del 2 %' } |
+                  ConvertTo-Json | Set-Content (Join-Path $folder 'p95.json')
+              } finally {
+                if (!$proc.HasExited) { $proc.Kill($true); $null = $proc.WaitForExit(5000) }
+                $proc.Dispose()
+              }
+            }
+          }
+          $root = Split-Path -Parent $env:ORS_VISUAL_EXE
+          $before = @(Get-Content (Join-Path $env:ORS_VISUAL_ROOT 'export-before.txt'))
+          $after = @(Get-ChildItem -LiteralPath $root -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($root.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          })
+          if (!$before -or (Compare-Object $before $after)) { throw 'La exportación cambió entre capturas.' }
+      - name: Conservar capturas nativas y huellas
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: tank-p95-windows
+          path: tank-p95-evidence/
+          if-no-files-found: warn
+          retention-days: 7
