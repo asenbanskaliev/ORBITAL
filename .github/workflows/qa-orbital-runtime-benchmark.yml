@@ -1,0 +1,88 @@
+name: ORBITAL · Comparación de runtimes en Windows
+on:
+  push:
+    branches: [qa/orbital-runtime-benchmark-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: |
+            8.0.x
+            11.0.100
+      - name: Compilar los dos destinos sin cambios en el código fuente del núcleo
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $dir = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP 'ors-runtime')
+          $evidence = New-Item -ItemType Directory -Force (Join-Path $env:GITHUB_WORKSPACE 'runtime-evidence')
+          '{"sdk":{"version":"11.0.100","rollForward":"disable","allowPrerelease":false}}' | Set-Content global.json
+          dotnet --info | Out-File (Join-Path $evidence 'environment.txt')
+          Add-Content (Join-Path $evidence 'environment.txt') "Commit: $env:GITHUB_SHA"
+          if ((dotnet --version).Trim() -ne '11.0.100') { throw 'SDK inesperado' }
+          foreach ($n in 8, 11) {
+            $work = New-Item -ItemType Directory (Join-Path $dir "build-${n}")
+            $null = New-Item -ItemType Directory (Join-Path $work 'src'), (Join-Path $work 'tools')
+            Copy-Item src/Ors.Core (Join-Path $work 'src') -Recurse
+            Copy-Item tools/RuntimeBenchmarks (Join-Path $work 'tools') -Recurse
+            Copy-Item NuGet.config $work
+            foreach ($file in 'src/Ors.Core/Ors.Core.csproj', 'tools/RuntimeBenchmarks/RuntimeBenchmarks.csproj') {
+              $path = Join-Path $work $file
+              $content = Get-Content -Raw -LiteralPath $path
+              if ($content -notmatch '<TargetFramework>net8.0</TargetFramework>') { throw "TFM esperado ausente: $file" }
+              $content.Replace('<TargetFramework>net8.0</TargetFramework>', "<TargetFramework>net${n}.0</TargetFramework>") | Set-Content -LiteralPath $path
+            }
+            dotnet build (Join-Path $work 'tools/RuntimeBenchmarks/RuntimeBenchmarks.csproj') -c Release -o (Join-Path $dir "net${n}") --nologo
+            if ($LASTEXITCODE -ne 0) { throw "No compiló net${n}" }
+          }
+      - name: Medir secuencia ABBA en el mismo agente Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+          $env:DOTNET_ROLL_FORWARD = 'LatestPatch'
+          $dir = Join-Path $env:RUNNER_TEMP 'ors-runtime'
+          $evidence = Join-Path $env:GITHUB_WORKSPACE 'runtime-evidence'
+          $block = 0
+          $reports = foreach ($n in 8, 11, 11, 8) {
+            $block++
+            $dll = Join-Path $dir "net${n}/RuntimeBenchmarks.dll"
+            $raw = dotnet $dll $n
+            if ($LASTEXITCODE -ne 0) { throw "Fallo en bloque $block" }
+            $raw | Set-Content (Join-Path $evidence "$block-net${n}.json")
+            $d = $raw | ConvertFrom-Json
+            if ($d.framework -ne ".NETCoreApp,Version=v${n}.0" -or $d.version -notmatch "^${n}\." -or
+                $d.warmups -ne 8 -or $d.samples -ne 24 -or @($d.results).Count -ne 72) {
+              throw "Configuración o cuotas inesperadas en bloque $block"
+            }
+            foreach ($method in 'catalog', 'vessel_mass', 'physics_step') {
+              $items = @($d.results | Where-Object method -eq $method | Sort-Object nsPerOp)
+              $quota = @{catalog=1024;vessel_mass=200000;physics_step=16384}[$method]
+              if ($items.Count -ne 24 -or @($items | Where-Object { $_.operations -ne $quota }).Count -ne 0 -or
+                  @($items.iteration | Sort-Object -Unique).Count -ne 24) { throw "Muestras inválidas: $method / bloque $block" }
+              [pscustomobject]@{
+                block=$block; runtime=$d.version; method=$method; samples=$items.Count; operations_per_sample=$quota;
+                median_ns=($items[11].nsPerOp+$items[12].nsPerOp)/2; p95_ns=$items[22].nsPerOp;
+                mean_alloc_B=($items | Measure-Object -Property bytesPerOp -Average).Average
+              }
+            }
+          }
+          $reports | Export-Csv -NoTypeInformation (Join-Path $evidence 'summary.csv')
+          $reports | Format-Table
+      - name: Guardar mediciones y entorno
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-runtime-benchmark-windows
+          path: runtime-evidence/
+          if-no-files-found: warn
