@@ -1,0 +1,163 @@
+name: ORBITAL · Amerizaje desde plataforma con mapa en Windows
+
+on:
+  push:
+    branches: ['qa/recovery-map-route-20261206']
+    paths:
+      - '.github/workflows/audit-recovery-map-route-windows.yml'
+      - 'game/Diagnostics/RecoveryMapRouteAudit.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recuperacion-mapa-plataforma-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ventana:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      ORS_PRODUCT_SHA: 6c3cdf229b3f15e73070c32c5ba212b7ed93d53b
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: 8.0.x
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with:
+          version: 4.7.2
+          use-dotnet: true
+          include-templates: true
+      - name: Preparar copia aislada y exportar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $qa = $env:GITHUB_WORKSPACE
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "ors-recuperacion-mapa-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT")).FullName
+          $source = Join-Path $scratch 'overlay'
+          $out = (New-Item -ItemType Directory -Path (Join-Path $qa 'evidencia-recuperacion-mapa')).FullName
+          $fixture = Join-Path $scratch 'diagnostico'
+          $zip = Join-Path $scratch 'diagnostico.zip'
+          $expected = @{
+            'game/Diagnostics/RecoveryMapRouteAudit.cs' = 'B7ADD112CB725FDFB310C8033E2EADBE242B189F5B45314F610C0043A25EF364'
+            'game/Diagnostics/RecoveryMapRouteAudit.tscn' = 'B1E5F42DCAB68B770C8F38AEB193598BF764C927CB97DCADB35A23C2E4CEDA7B'
+          }
+          git -C $qa fetch --no-tags --depth=1 origin $env:ORS_PRODUCT_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se recuperó el SHA exacto de producto' }
+          git -C $qa worktree add --detach $source $env:ORS_PRODUCT_SHA
+          if ($LASTEXITCODE -ne 0 -or (git -C $source rev-parse HEAD) -ne $env:ORS_PRODUCT_SHA) { throw 'Copia de producto incorrecta' }
+          git -C $qa archive --format=zip "--output=$zip" $env:GITHUB_SHA -- game/Diagnostics/RecoveryMapRouteAudit.cs game/Diagnostics/RecoveryMapRouteAudit.tscn
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo materializar el banco QA por SHA' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $fixture
+          foreach ($item in $expected.GetEnumerator()) {
+            $inputFile = Join-Path $fixture $item.Key
+            $destFile = Join-Path $source $item.Key
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $inputFile).Hash -ne $item.Value -or (Test-Path -LiteralPath $destFile)) {
+              throw "Blob QA inesperado o colisión de producción: $($item.Key)"
+            }
+            Copy-Item -LiteralPath $inputFile -Destination $destFile
+          }
+
+          # El ejecutable de QA tiene una entrada propia. La versión de producto
+          # sigue con su menú normal, sin flags de prueba ni modificación del vuelo.
+          $project = Join-Path $source 'game/project.godot'
+          $before = [IO.File]::ReadAllText($project)
+          $entry = '(?m)^run/main_scene="res://Scenes/Menu\.tscn"\r?$'
+          if ([regex]::Matches($before, $entry).Count -ne 1) { throw 'No se encontró la entrada original del juego' }
+          [IO.File]::WriteAllText($project, [regex]::Replace($before, $entry, 'run/main_scene="res://Diagnostics/RecoveryMapRouteAudit.tscn"'))
+          if ((git -C $source diff --name-only) -ne 'game/project.godot') { throw 'Se tocó un archivo rastreado fuera de la entrada de QA' }
+
+          Push-Location $source
+          dotnet build game/Ors.Game.csproj -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = 'Godot_v4.7.2-stable_mono_win64'
+          $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
+          & $godot --headless --path game --editor --import
+          if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
+          $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
+          $exe = Join-Path $export 'Orbital.exe'
+          & $godot --headless --path game --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Falló la exportación' }
+          Pop-Location
+
+          $hashes = @(Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+            "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+          })
+          $hashes | Set-Content -LiteralPath (Join-Path $scratch 'export-hashes.txt')
+          @("producto=$env:ORS_PRODUCT_SHA", "qa=$env:GITHUB_SHA", 'ventana=1280x720', 'entrada=plataforma-no-orbita') + $hashes |
+            Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ORS_ROUTE_EXE=$exe" >> $env:GITHUB_ENV
+          "ORS_ROUTE_OUT=$out" >> $env:GITHUB_ENV
+          "ORS_ROUTE_SCRATCH=$scratch" >> $env:GITHUB_ENV
+
+      - name: Volar, amerizar con el mapa abierto y volver a cabina
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scratch = $env:ORS_ROUTE_SCRATCH
+          $runtime = (New-Item -ItemType Directory -Path (Join-Path $scratch 'motor')).FullName
+          $scenario = (New-Item -ItemType Directory -Path (Join-Path $scratch 'sesion')).FullName
+          $log = Join-Path $env:ORS_ROUTE_OUT 'recorrido.log'
+          $exe = $env:ORS_ROUTE_EXE
+          $info = [Diagnostics.ProcessStartInfo]::new($exe)
+          $info.UseShellExecute = $false
+          $info.WorkingDirectory = Split-Path -Parent $exe
+          $info.Environment['APPDATA'] = $runtime
+          $info.Environment['LOCALAPPDATA'] = $runtime
+          $info.Environment['ORS_RECOVERY_MAP_OUT'] = $scenario
+          $null = $info.Environment.Remove('ORS_RECOVERY_MAP_HEADLESS')
+          foreach ($arg in @('--rendering-method','gl_compatibility','--audio-driver','Dummy','--fixed-fps','60','--resolution','1280x720','--log-file',$log)) {
+            $info.ArgumentList.Add($arg)
+          }
+          $run = [Diagnostics.Process]::Start($info)
+          try {
+            if (!$run.WaitForExit(480000)) { throw 'Se agotó el tiempo de la sesión con ventana' }
+            $trace = Get-Content -LiteralPath $log -Raw
+            Write-Host $trace
+            if ($run.ExitCode -ne 0 -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
+              throw 'Falló la sesión nativa'
+            }
+            if ($trace -notmatch 'RECUPERACIONMAPA ruta .*parcial=True completa=True mapa=True modo=Splashed' -or
+                $trace -notmatch 'RECUPERACIONMAPA OK salidaPlataforma=True mismoVuelo=True contactoEnMapa=True cabina=True postContacto=[\d.,]+ imagenes=True') {
+              throw 'Faltan los testigos del mismo vuelo desde la plataforma y el regreso a cabina'
+            }
+            $names = @('01-vuelo-antes-del-mapa','02-mapa-antes-del-contacto','03-mapa-tras-contacto','04-cabina-en-pliegue','05-cabina-fase-final')
+            if (@(Get-ChildItem -LiteralPath $scenario -Filter '*.png' -File).Count -ne $names.Count) { throw 'Cantidad de PNG inesperada' }
+            foreach ($name in $names) {
+              $file = Join-Path $scenario "$name.png"
+              if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Falta $name" }
+              $png = [IO.File]::ReadAllBytes($file)
+              if ($png.Length -lt 24 -or [Convert]::ToHexString([byte[]]($png[0..7])) -ne '89504E470D0A1A0A' -or
+                  [Text.Encoding]::ASCII.GetString($png, 12, 4) -ne 'IHDR' -or
+                  [Convert]::ToHexString([byte[]]($png[16..23])) -ne '00000500000002D0') {
+                throw "No es un PNG válido de 1280×720: $name"
+              }
+              Copy-Item -LiteralPath $file -Destination $env:ORS_ROUTE_OUT
+            }
+            $export = Split-Path -Parent $exe
+            $hashes = @(Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
+              "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
+            })
+            if (Compare-Object (Get-Content -LiteralPath (Join-Path $scratch 'export-hashes.txt')) $hashes) {
+              throw 'La exportación cambió durante el ensayo'
+            }
+          } finally {
+            if (!$run.HasExited) { $run.Kill($true); $null = $run.WaitForExit(5000) }
+            $run.Dispose()
+            Remove-Item -LiteralPath $scenario, $runtime -Force -Recurse
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: recuperacion-mapa-plataforma-windows
+          path: |
+            evidencia-recuperacion-mapa/manifiesto.txt
+            evidencia-recuperacion-mapa/recorrido.log
+            evidencia-recuperacion-mapa/*.png
+          if-no-files-found: warn
+          retention-days: 7
