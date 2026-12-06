@@ -61,6 +61,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
             [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint owner);
             [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
             [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -95,9 +96,24 @@ jobs:
               $hwnd = $p.MainWindowHandle
             } while ($hwnd -eq 0 -and [DateTime]::UtcNow -lt $deadline)
             if ($hwnd -eq 0) { throw 'El escritorio no ofrece una ventana interactiva' }
-            [void][WindowInput]::SetForegroundWindow($hwnd)
+            function Use-GameFocus([string]$stage) {
+              for ($attempt=0; $attempt -lt 6; $attempt++) {
+                if ($p.HasExited) { throw "El juego salió en $stage" }
+                [uint32]$owner = 0
+                [void][WindowInput]::GetWindowThreadProcessId($hwnd,[ref]$owner)
+                if ($owner -ne $p.Id) { throw "El identificador de ventana ya no pertenece al juego en $stage" }
+                if ([WindowInput]::GetForegroundWindow() -eq $hwnd) { return }
+                # Eleva solo la ventana de esta prueba; no envía teclas a otras aplicaciones.
+                [void][WindowInput]::SetWindowPos($hwnd,[IntPtr]::new(-1),0,0,0,0,0x43)
+                [void][WindowInput]::SetForegroundWindow($hwnd)
+                Start-Sleep -Milliseconds 250
+              }
+              [uint32]$foregroundOwner = 0
+              [void][WindowInput]::GetWindowThreadProcessId([WindowInput]::GetForegroundWindow(),[ref]$foregroundOwner)
+              throw "No se pudo mantener el foco del juego en ${stage}: proceso visible=$foregroundOwner"
+            }
             Start-Sleep -Seconds 3
-            if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'La ventana del juego no tiene el foco del escritorio' }
+            Use-GameFocus 'menú inicial'
             $rect = [WindowInput+Rect]::new()
             $origin = [WindowInput+Point]::new()
             if (![WindowInput]::GetClientRect($hwnd, [ref]$rect) -or ![WindowInput]::ClientToScreen($hwnd,[ref]$origin)) { throw 'No se pudo localizar el área de juego' }
@@ -115,7 +131,7 @@ jobs:
             }
             if (!$size.Contains($area)) { throw "La ventana no cabe en el escritorio: $area / $size" }
             function Save-Window([string]$name) {
-              if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'Se perdió el foco del juego' }
+              Use-GameFocus $name
               $picture = [System.Drawing.Bitmap]::new($area.Width,$area.Height)
               $graphics = [System.Drawing.Graphics]::FromImage($picture)
               try {
@@ -140,7 +156,7 @@ jobs:
             # No se extrapola a otra ventana ni se salta por un comando interno.
             if ($area.Width -ne 976 -or $area.Height -ne 656) { throw "Tamaño no calibrado: $($area.Width)x$($area.Height)" }
             function Click-Window([int]$clientX,[int]$clientY) {
-              if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'El juego perdió el foco' }
+              Use-GameFocus "clic $clientX,$clientY"
               if (![WindowInput]::SetCursorPos($area.X+$clientX,$area.Y+$clientY)) { throw 'No se pudo mover el puntero' }
               Start-Sleep -Milliseconds 150
               [WindowInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
@@ -149,7 +165,7 @@ jobs:
               Start-Sleep -Milliseconds 350
             }
             # X desactiva la simetría inicial, igual que lo haría el jugador.
-            if ([WindowInput]::GetForegroundWindow() -ne $hwnd) { throw 'El juego perdió el foco' }
+            Use-GameFocus 'desactivar simetría'
             [WindowInput]::keybd_event(0x58,0,0,[UIntPtr]::Zero)
             Start-Sleep -Milliseconds 100
             [WindowInput]::keybd_event(0x58,0,2,[UIntPtr]::Zero)
