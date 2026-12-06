@@ -82,7 +82,12 @@ jobs:
               $p.Dispose()
             }
           }
-          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 62) { throw 'Faltan capturas exactas A/B de agua' }
+          if (@(Get-ChildItem -LiteralPath $out -Filter '*.png').Count -ne 64) { throw 'Faltan capturas exactas A/B de agua' }
+          foreach ($prefix in @('720es','1080en')) {
+            if (!(Test-Path -LiteralPath (Join-Path $out "$prefix-flotadores-central-antes-perfil-bajo.png"))) {
+              throw "Falta la captura de control del perfil bajo: $prefix"
+            }
+          }
           $clip = Join-Path $out 'amerizaje-secuencia'
           if (@(Get-ChildItem -LiteralPath $clip -Filter 'cuadro-*.png').Count -ne 36 -or
               @(Get-Content (Join-Path $clip 'tiempos.csv')).Count -ne 37) { throw 'Faltan cuadros o tiempos de amerizaje.' }
