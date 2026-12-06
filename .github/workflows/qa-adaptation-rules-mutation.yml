@@ -1,0 +1,73 @@
+name: ORBITAL · Piloto de mutaciones de adaptación en Windows
+on:
+  push:
+    branches: [qa/orbital-adaptation-rules-mutation-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mutation:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+        with:
+          dotnet-version: '8.0.x'
+      - name: Verificar la línea base y ejecutar mutaciones focales
+        shell: pwsh
+        working-directory: tests/Ors.Core.Tests
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'stryker'
+          $cfg = Join-Path $env:RUNNER_TEMP 'ors-adaptation-mutation.json'
+          $filter = 'FullyQualifiedName~AdaptationTests|FullyQualifiedName~DesignGeometryPreviewTests'
+          New-Item evidence -ItemType Directory -Force | Out-Null
+          dotnet test Ors.Core.Tests.csproj --filter $filter --results-directory evidence --logger 'trx;LogFileName=adaptation-control.trx'
+          if ($LASTEXITCODE -ne 0) { throw 'Falló el control sin mutaciones' }
+          [xml]$result = Get-Content -LiteralPath 'evidence/adaptation-control.trx'
+          $c = $result.TestRun.ResultSummary.Counters
+          if ([int]$c.total -le 0 -or [int]$c.total -ne [int]$c.passed -or [int]$c.notExecuted -ne 0) { throw 'Control vacío, fallido o incompleto' }
+
+          dotnet tool install dotnet-stryker --version 4.12.0 --tool-path $bin
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar la herramienta' }
+          @{
+            'stryker-config' = @{
+              project = 'Ors.Core.csproj'
+              mutate = @('**/Parts/AdaptationRules.cs')
+              'test-case-filter' = $filter
+              concurrency = 2
+              reporters = @('cleartext', 'json')
+              thresholds = @{high=80; low=60; break=0}
+            }
+          } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $cfg -Encoding utf8
+          & (Join-Path $bin 'dotnet-stryker.exe') --config-file $cfg
+          if ($LASTEXITCODE -ne 0) { throw 'Fallaron los controles iniciales o la ejecución' }
+          $reports = @(Get-ChildItem StrykerOutput -Recurse -Filter mutation-report.json)
+          if ($reports.Count -ne 1) { throw 'No hay un único informe de mutaciones' }
+          $report = Get-Content -LiteralPath $reports[0].FullName -Raw | ConvertFrom-Json -AsHashtable
+          $files = @($report.files.GetEnumerator() | Where-Object { @($_.Value.mutants).Count -gt 0 })
+          if ($files.Count -ne 1 -or $files[0].Key -notmatch '[/\\]Parts[/\\]AdaptationRules\.cs$') { throw 'El alcance de mutación no coincide con AdaptationRules' }
+          $mutants = @($files[0].Value.mutants)
+          $groups = $mutants | Group-Object status | Sort-Object Name
+          if (@($mutants | Where-Object { $_.status -in @('Killed', 'Survived', 'Timeout') }).Count -eq 0) { throw 'El piloto no ejecutó mutaciones medibles' }
+          $categories = [ordered]@{}
+          foreach ($group in $groups) { $categories[$group.Name] = $group.Count }
+          [ordered]@{
+            commit = $env:GITHUB_SHA
+            target = 'src/Ors.Core/Parts/AdaptationRules.cs'
+            tool = 'dotnet-stryker 4.12.0'
+            tests = [int]$c.total
+            statuses = $categories
+          } | ConvertTo-Json -Depth 6 | Tee-Object -FilePath 'evidence/mutation-summary.json'
+      - name: Conservar evidencias nativas de la auditoría
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: orbital-adaptation-rules-mutation
+          path: |
+            tests/Ors.Core.Tests/evidence/
+            tests/Ors.Core.Tests/StrykerOutput/
+          if-no-files-found: warn
