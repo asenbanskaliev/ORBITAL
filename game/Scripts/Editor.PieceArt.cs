@@ -88,6 +88,9 @@ public partial class Editor
         if (disconnected || part.CustomColor is not null || EditorPieceArt(part.Definition.Id) is not Texture2D art)
             return false;
 
+        if (ConicProbeShadowForAudit && part.Definition.Id == "probe_core")
+            art = EditorProbeConicShadow(art);
+
         var size = bottomRight - topLeft;
         var center = topLeft + size * .5f;
         if ((part.Rotation & 1) != 0)
