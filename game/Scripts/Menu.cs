@@ -37,6 +37,7 @@ public partial class Menu : Control
             var target = (System.Runtime.Versioning.TargetFrameworkAttribute?)System.Attribute.GetCustomAttribute(
                 typeof(Menu).Assembly, typeof(System.Runtime.Versioning.TargetFrameworkAttribute));
             GD.Print($"RUNTIMEPILOT tfm={target?.FrameworkName} runtime={System.Environment.Version}");
+            PrintRuntimePackagingProbe();
         }
         if (SelfTest.TryRun())
         {

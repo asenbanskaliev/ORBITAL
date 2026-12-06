@@ -1,7 +1,7 @@
-name: ORBITAL · Piloto de .NET en Windows
+name: ORBITAL · Aislamiento de .NET exportado en Windows
 on:
   push:
-    branches: [qa/orbital-dotnet11-native-20261206]
+    branches: [qa/orbital-runtime-packaging-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,6 +91,9 @@ jobs:
           } finally {
             Remove-Item Env:DOTNET_ROLL_FORWARD -ErrorAction SilentlyContinue
           }
+          $pcks = @(Get-ChildItem -LiteralPath $out -Filter '*.pck' -File)
+          $games = @(Get-ChildItem -LiteralPath $out -Filter Ors.Game.dll -Recurse -File)
+          if ($pcks.Count -ne 1 -or $games.Count -ne 1) { throw 'Faltan datos desacoplados del ejecutable' }
           $configs = @(Get-ChildItem -LiteralPath $out -Filter Ors.Game.runtimeconfig.json -Recurse -File)
           $core = @(Get-ChildItem -LiteralPath $out -Filter coreclr.dll -Recurse -File)
           if ($configs.Count -ne 1 -or $core.Count -ne 1) { throw 'Runtime exportado ambiguo' }
@@ -105,7 +108,11 @@ jobs:
           $info = [Diagnostics.ProcessStartInfo]::new($exe)
           $info.UseShellExecute = $false
           $info.WorkingDirectory = $out
-          $null = $info.Environment.Remove('DOTNET_ROLL_FORWARD')
+          # El hijo no hereda variables de host .NET ni directorios de SDK.
+          foreach ($key in @($info.Environment.Keys)) {
+            if ($key -match '^(DOTNET|COREHOST|CORECLR)_') { $null = $info.Environment.Remove($key) }
+          }
+          $info.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
           $info.Environment['APPDATA'] = $profile
           $info.Environment['LOCALAPPDATA'] = $profile
           $info.Environment['ORS_RUNTIME_PILOT'] = '1'
@@ -121,11 +128,43 @@ jobs:
           if ($trace -notmatch $marker -or $trace -notmatch '(?m)^MENUTEST OK\s*$' -or $trace -match '(?im)^\s*(ERROR:|SCRIPT ERROR:|SHADER ERROR)') {
             throw 'El binario no acredita menú y runtime sin errores'
           }
-          @{ tfm=$opts.tfm; runtime=$fw[0].version; coreclr=$core[0].VersionInfo.ProductVersion; sha=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash } |
-            ConvertTo-Json | Set-Content evidence/native-runtime.json
+          function Test-RuntimePath([string]$observed, [string]$expectedFile) {
+            return [IO.Path]::IsPathFullyQualified($observed) -and
+              [string]::Equals([IO.Path]::GetFullPath($observed), [IO.Path]::GetFullPath($expectedFile), [StringComparison]::OrdinalIgnoreCase)
+          }
+          # Control negativo: una DLL homónima de una instalación externa no acredita el paquete.
+          $wrong = Join-Path (Split-Path $out) 'ors-pilot-externo/coreclr.dll'
+          if (Test-RuntimePath $wrong $core[0].FullName) { throw 'El control negativo aceptó CoreCLR externo' }
+          $lines = [regex]::Matches($trace, '(?m)^RUNTIMEPACKAGE ([^\r\n]+)\r?$')
+          if ($lines.Count -ne 1) { throw 'No hay una sonda inequívoca del CoreCLR cargado' }
+          $loaded = $lines[0].Groups[1].Value | ConvertFrom-Json
+          if ($loaded.runtimeVariables -ne 0 -or $loaded.path -cne $info.Environment['PATH'] -or
+              !(Test-RuntimePath $loaded.coreclr $core[0].FullName)) {
+            throw 'El proceso cargó un CoreCLR externo o heredó un entorno no aislado'
+          }
+          function PackageFile([string]$path) {
+            @{
+              file = [IO.Path]::GetRelativePath($out, $path)
+              sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+              bytes = (Get-Item -LiteralPath $path).Length
+            }
+          }
+          @{
+            tfm = $opts.tfm
+            runtime = $fw[0].version
+            coreclrVersion = $core[0].VersionInfo.ProductVersion
+            loadedCoreclr = [IO.Path]::GetRelativePath($out, $loaded.coreclr)
+            hostVariables = $loaded.runtimeVariables
+            systemPath = $loaded.path
+            executable = PackageFile $exe
+            pck = PackageFile $pcks[0].FullName
+            gameAssembly = PackageFile $games[0].FullName
+            runtimeConfig = PackageFile $configs[0].FullName
+            coreclr = PackageFile $core[0].FullName
+          } | ConvertTo-Json -Depth 4 | Set-Content evidence/native-runtime.json
       - name: Conservar evidencia, no el ejecutable
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: orbital-runtime-net${{ matrix.major }}
+          name: orbital-runtime-packaging-net${{ matrix.major }}
           path: evidence/
