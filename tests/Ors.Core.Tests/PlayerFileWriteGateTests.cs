@@ -133,43 +133,58 @@ public class PlayerFileWriteGateTests
 
         const int rondas = 20;
         var fallos = new List<string>();
+        var report = Environment.GetEnvironmentVariable("ORS_R3_DIAGNOSTIC_CSV");
+        bool dedicated = Environment.GetEnvironmentVariable("ORS_R3_DIAGNOSTIC_WORKERS") == "dedicated";
+        var timings = new List<string>();
 
         for (int ronda = 1; ronda <= rondas; ronda++)
         {
             string primero = Relleno($"A{ronda}");
             string segundo = Relleno($"B{ronda}");
-            Exception? errorPrimero = null;
-            Exception? errorSegundo = null;
+            var measurement = new WriterMeasurement[2];
 
             using (var barrera = new Barrier(2))
             {
-                Task uno = Task.Run(() =>
+                Task StartWriter(int index, string contents)
                 {
-                    barrera.SignalAndWait();
-                    try
+                    long queued = System.Diagnostics.Stopwatch.GetTimestamp();
+                    void Write()
                     {
-                        PlayerFile.Write(path, primero);
+                        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                        barrera.SignalAndWait();
+                        long writing = System.Diagnostics.Stopwatch.GetTimestamp();
+                        Exception? failure = null;
+                        try
+                        {
+                            PlayerFile.Write(path, contents);
+                        }
+                        catch (Exception error)
+                        {
+                            failure = error;
+                        }
+                        measurement[index] = new(queued, started, writing,
+                            System.Diagnostics.Stopwatch.GetTimestamp(), failure);
                     }
-                    catch (Exception error)
-                    {
-                        errorPrimero = error;
-                    }
-                });
 
-                Task dos = Task.Run(() =>
-                {
-                    barrera.SignalAndWait();
-                    try
-                    {
-                        PlayerFile.Write(path, segundo);
-                    }
-                    catch (Exception error)
-                    {
-                        errorSegundo = error;
-                    }
-                });
+                    return dedicated
+                        ? Task.Factory.StartNew(Write, CancellationToken.None,
+                            TaskCreationOptions.LongRunning, TaskScheduler.Default)
+                        : Task.Run(Write);
+                }
 
+                Task uno = StartWriter(0, primero);
+                Task dos = StartWriter(1, segundo);
                 await Task.WhenAll(uno, dos);
+            }
+
+            Exception? errorPrimero = measurement[0].Error;
+            Exception? errorSegundo = measurement[1].Error;
+            for (int writer = 0; writer < measurement.Length; writer++)
+            {
+                var m = measurement[writer];
+                // Write incluye la espera del cerrojo, no atribuye toda la duración al disco.
+                timings.Add(FormattableString.Invariant(
+                    $"{ronda},{writer},{Milliseconds(m.Queued, m.Started):F3},{Milliseconds(m.Started, m.Writing):F3},{Milliseconds(m.Writing, m.Completed):F3}"));
             }
 
             if (errorPrimero is not null)
@@ -191,8 +206,19 @@ public class PlayerFileWriteGateTests
             }
         }
 
+        if (report is not null)
+        {
+            timings.Insert(0, "Round,Writer,QueueMs,BarrierMs,WriteAndGateMs");
+            System.IO.File.WriteAllLines(report, timings);
+        }
         Assert.True(fallos.Count == 0, string.Join(" | ", fallos));
     }
+
+    private readonly record struct WriterMeasurement(
+        long Queued, long Started, long Writing, long Completed, Exception? Error);
+
+    private static double Milliseconds(long start, long end)
+        => System.Diagnostics.Stopwatch.GetElapsedTime(start, end).TotalMilliseconds;
 
     /// <summary>
     /// R6. El temporal esta completo y forzado a disco antes de cualquier paso
