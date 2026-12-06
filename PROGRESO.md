@@ -1,5 +1,10 @@
 # PROGRESO.md — Bitácora de avance
 
+## 06/12/2026 — Banco aislado de recuperación
+
+- [#472](https://github.com/asenbanskaliev/ORBITAL/pull/472) integrado en `1c4a0e4a7d2954b1735a4d439510dd9ed7399def`. Aperturas parcial/completa de las tres velas, amerizaje y reapertura de la misma sesión en 720p ES y 1080p EN, a partir de una entrada preparada a 1.000 m. Banco optativo, no ejecutable comercial ni vuelo de jugador desde la plataforma.
+- [Núcleo posterior](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47649200987) y [juego/exportación](https://github.com/asenbanskaliev/ORBITAL/actions/runs/47649200955) verdes. `pwsh -File tools/verify.ps1 -SoloNucleo`: 1631 verdes, 0 fallos, 0 omitidas. CSV del catálogo y naves de ejemplo idénticos.
+
 ## 06/12/2026 — Anclajes del editor y medición de referencia
 
 - [#468](https://github.com/asenbanskaliev/ORBITAL/pull/468) integrado en `f8803d5501fe6cbf6a4f70e465c7c7efbdadf049`. Auditoría nativa del montaje simétrico a 720p ES y 1080p EN con positivo y control desplazado. El banco solo se añade en una copia de QA; no entra en el ejecutable normal.
