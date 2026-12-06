@@ -19,13 +19,16 @@ El control detecta un desfase de posición sin invalidar la unión lógica.
 | Geometría y marca visible | #443 comprueba colocación y avisos; #424 registra las 31 piezas y recortes | Mide el píxel de unión a los dos lados y rechaza el encuadre desplazado; pendiente de ejecutar en Windows. |
 | Silueta montada | Los recortes #424 no contrastan una escena base | Diferencia de raster contra tanque sin patas; verifica el interior de las dos huellas y el descarte fuera; pendiente en Windows. |
 
-La tarea `qa-native-anchors-windows.yml` compila
+La tarea `qa-native-anchors-windows.yml` crea un árbol de trabajo temporal,
+incorpora ahí las tres piezas del banco desde `tools/visual/native-anchor-audit/`
+y verifica que el árbol original del juego siga limpio. Solo la copia compila
 `dotnet build game/Ors.Game.csproj -c Release --nologo`, importa y exporta
 la escena diagnóstica con Godot 4.7.2 Mono, y ejecuta el mismo paquete dos
 veces (720p ES y 1080p EN). Exige `ANCLAJESNATIVOS OK`, tres PNG por
 resolución y manifiesto con SHA. La sustitución de la escena de entrada es
-sólo temporal durante la exportación QA. No verificado en escenas hasta
-tener evidencia del candidato.
+sólo temporal durante la exportación QA. El banco no entra en la compilación
+ni en la exportación normal. Hay que validar en escenas la revisión exacta
+que incorpora este aislamiento.
 
 ## Riesgos y decisión
 

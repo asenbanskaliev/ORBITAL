@@ -28,13 +28,30 @@ jobs:
       - name: Compilar y exportar el SHA una sola vez
         shell: pwsh
         run: |
+          $sourceCheckout = $env:GITHUB_WORKSPACE
+          $productTree = git -C $sourceCheckout rev-parse HEAD:game
+          if ($LASTEXITCODE -ne 0) { throw 'No se encontró el árbol del juego' }
+          $originalProduct = @(git -C $sourceCheckout status --porcelain -- game)
+          if ($originalProduct.Count -ne 0) { throw 'El árbol normal no está limpio' }
+          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-matriz-visual')).FullName
+          $testCheckout = Join-Path $scratch 'checkout'
+          git -C $sourceCheckout worktree add --detach $testCheckout $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo aislar el árbol de pruebas' }
+          $assets = Join-Path $testCheckout 'tools/visual/native-anchor-audit'
+          $target = Join-Path $testCheckout 'game/Diagnostics'
+          $null = New-Item -ItemType Directory -Path $target -Force
+          foreach ($name in 'Editor.NativeAnchorAudit.cs','EditorNativeAnchorAudit.cs','EditorNativeAnchorAudit.tscn') {
+            $destination = Join-Path $target $name
+            if (Test-Path -LiteralPath $destination) { throw "Colisión con archivo normal: $name" }
+            Copy-Item -LiteralPath (Join-Path $assets $name) -Destination $destination
+          }
+          Set-Location -LiteralPath $testCheckout
           dotnet build game/Ors.Game.csproj -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación' }
           $version = 'Godot_v4.7.2-stable_mono_win64'
           $godot = Join-Path $HOME "godot/$version/${version}_console.exe"
           & $godot --headless --path game --editor --import
           if ($LASTEXITCODE -ne 0) { throw 'Falló la importación' }
-          $scratch = (New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'ors-matriz-visual')).FullName
           $export = (New-Item -ItemType Directory -Path (Join-Path $scratch 'export')).FullName
           $exe = Join-Path $export 'OrbitalRocketSimulator.exe'
           # El ejecutable exportado usa la escena QA como entrada, sin tocar la
@@ -51,12 +68,15 @@ jobs:
           } finally {
             [IO.File]::WriteAllBytes($project, $originalBytes)
           }
-          $out = (New-Item -ItemType Directory -Path 'orbital-matriz-visual-evidence').FullName
+          $originalProduct = @(git -C $sourceCheckout status --porcelain -- game)
+          if ($originalProduct.Count -ne 0) { throw 'El banco tocó el árbol normal' }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $sourceCheckout 'orbital-matriz-visual-evidence')).FullName
           $files = Get-ChildItem -LiteralPath $export -File -Recurse | Sort-Object FullName | ForEach-Object {
             "$($_.FullName.Substring($export.Length)) $((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)"
           }
           $files | Set-Content -LiteralPath (Join-Path $scratch 'export-before.txt')
           "SHA=$env:GITHUB_SHA" | Set-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
+          "ARBOL_JUEGO_NORMAL=$productTree" | Add-Content (Join-Path $out 'manifiesto.txt')
           "ENTRADA=escena QA del editor (sólo en esta exportación)" | Add-Content (Join-Path $out 'manifiesto.txt')
           $files | Add-Content -LiteralPath (Join-Path $out 'manifiesto.txt')
           "ORS_VISUAL_ROOT=$scratch" >> $env:GITHUB_ENV
