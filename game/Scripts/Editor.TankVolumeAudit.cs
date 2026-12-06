@@ -72,10 +72,20 @@ public partial class Editor
             return b.GetPixel((int)point.X, (int)point.Y);
         }
         static float Tone(Color c) => .21f * c.R + .72f * c.G + .07f * c.B;
-        float center = Tone(Sample(.41f, .52f)), shadow = Tone(Sample(.91f, .52f));
+        // Dos cortes de chapa desnuda, a ambos lados de la placa. Los
+        // detalles tienen su propia comprobación de contraste más abajo.
         float nearTop = Tone(Sample(.42f, .048f)), nearBottom = Tone(Sample(.42f, .953f));
-        Need(center - shadow > .10f && center - nearTop > .07f && center - nearBottom > .07f
-            && center < .94f, "El volumen no tiene curvatura o las uniones no proyectan sombra mate.");
+        float curvature = float.PositiveInfinity, topShade = float.PositiveInfinity, bottomShade = float.PositiveInfinity;
+        foreach (float row in new[] { .30f, .62f })
+        {
+            float center = Tone(Sample(.41f, row)), shadow = Tone(Sample(.91f, row));
+            curvature = Mathf.Min(curvature, center - shadow);
+            topShade = Mathf.Min(topShade, center - nearTop);
+            bottomShade = Mathf.Min(bottomShade, center - nearBottom);
+            Need(center - shadow > .10f && center - nearTop > .07f && center - nearBottom > .07f
+                && center < .94f,
+                FormattableString.Invariant($"No se lee el volumen mate en sección {row:F2}: curvatura={center - shadow:F3} apoyos={center - nearTop:F3}/{center - nearBottom:F3} centro={center:F3}."));
+        }
         Need(design == VesselDesignStore.ToJson(_vessel) && funds == _career.Funds && mass == _vessel.TotalMass,
             "La mejora alteró edición, masa o plano.");
 
@@ -147,7 +157,7 @@ public partial class Editor
             && Alpha(.94f, .97f) < .05f && Alpha(.94f, .5f) > .97f,
             "La silueta perdió hombros, extremos o volumen central.");
         GD.Print($"TANQUEZOOM OK size={native.X}x{native.Y} factor=1.35 exterior=0 silueta=True uniones=2 delta={zoomDiff}");
-        GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={center - shadow:F3} extremos={center - nearTop:F3}/{center - nearBottom:F3} capsula=True hawk=True icono=True plano=True"));
+        GD.Print(FormattableString.Invariant($"TANQUEVOLUMEN OK size={native.X}x{native.Y} escala={scale:F2} curvatura={curvature:F3} extremos={topShade:F3}/{bottomShade:F3} capsula=True hawk=True icono=True plano=True"));
 
         void SaveCrop(Image source, string name)
         {
